@@ -82,9 +82,6 @@ const GROUND_CAP = -200;
 // Per-layer noise offsets: a seed moves the pattern, never its statistics.
 const SEED_OFFSET = [1731.37, 2903.71, 1187.93];
 
-// The jitter pattern moves by the golden ratio each frame (a paused frame is stable).
-const GOLDEN_RATIO_FRACTION = 0.6180339887498949;
-
 function vec4Array() {
     return Array.from({length: CLOUD_MAX_LAYERS}, () => new Vector4());
 }
@@ -124,7 +121,6 @@ function createUniforms() {
         cloudDetailTex: {value: null},
         cloudWeatherTex: {value: null},
         cloudBlueNoise: {value: null},
-        cloudJitterOffset: {value: 0},
         cloudMarchSize: {value: new Vector2(1, 1)},
         cloudComposite: {value: false},
         cloudMarchColor: {value: null},
@@ -235,7 +231,7 @@ export function setMarchPixelSize(uniforms, camera, marchHeight, lens) {
  * @param {Camera} camera - the camera of this draw (matrixWorld current)
  * @param {Object} state - from CNodeCloudLayers.renderState():
  *   {layers: [normalized layer], derived: [{windECEF:[3], windDir:[3], discECEF:[3]|null, discUp:[3]}],
- *    frame, quality, radii: {a, b}, sun: {dir: Vector3, intensity, angle}, ambient,
+ *    quality, radii: {a, b}, sun: {dir: Vector3, intensity, angle}, ambient,
  *    airlightScale, lens: fisheye lens or null}
  */
 export function updateCloudUniforms(uniforms, camera, state) {
@@ -264,8 +260,6 @@ export function updateCloudUniforms(uniforms, camera, state) {
     uniforms.cloudNear.value = camera.near ?? 0.1;
     // Far enough to reach the horizon of a high camera (an orbital main view).
     uniforms.cloudTMax.value = MARCH_RANGE + 4 * Math.max(0, h0);
-    const wholeFrame = Math.floor(state.frame ?? 0);
-    uniforms.cloudJitterOffset.value = positiveModulo(wholeFrame * GOLDEN_RATIO_FRACTION, 1);
 
     // Terrestrial refraction lifts the terrain by the scene's shared k for this
     // camera; each layer then sits on a larger sphere (CloudMath.refractedRadius).

@@ -143,7 +143,6 @@ export const CLOUD_FRAGMENT_SHADER = /* glsl */`
     uniform sampler3D cloudDetailTex;
     uniform sampler3D cloudWeatherTex;
     uniform sampler2D cloudBlueNoise;
-    uniform float cloudJitterOffset;
     uniform vec2 cloudMarchSize;   // pixels of the target the march renders into
     uniform bool cloudComposite;
     uniform sampler2D cloudMarchColor;
@@ -190,11 +189,12 @@ export const CLOUD_FRAGMENT_SHADER = /* glsl */`
         return (value - low) / max(high - low, 1e-5);
     }
 
-    // Per-pixel jitter of the march: blue noise (fine, even grain that the
-    // upsample blurs away), shifted per whole frame so a paused frame is stable.
+    // Keep the blue-noise pattern fixed during playback. Dither within the
+    // middle quarter of the first search step to break up bands while keeping
+    // neighboring rays close in phase as a cloud edge moves across pixels.
     float marchJitter() {
         float noise = texelFetch(cloudBlueNoise, ivec2(gl_FragCoord.xy) & 63, 0).r;
-        return fract(noise + cloudJitterOffset);
+        return mix(0.375, 0.625, noise);
     }
 
     float henyeyGreenstein(float cosTheta, float g) {

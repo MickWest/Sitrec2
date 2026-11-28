@@ -96,7 +96,7 @@ export class CNodeCloudLayers extends CNode {
         this._velocity = {east: 0, north: 0};
         this._enu = {east: [0, 0, 0], north: [0, 0, 0], up: [0, 0, 0]};
         this._renderState = {
-            layers: this.visibleLayers, derived: this.visibleDerived, frame: 0, quality: this.quality,
+            layers: this.visibleLayers, derived: this.visibleDerived, quality: this.quality,
             radii: {a: WGS84_A, b: WGS84_B}, sun: {dir: new Vector3(0, 0, 1), intensity: 0, angle: 90},
             ambient: 0, airlightScale: 1, lens: null,
         };
@@ -306,7 +306,6 @@ export class CNodeCloudLayers extends CNode {
         const state = this._renderState;
         const frame = Number.isFinite(par.frame) ? par.frame : 0;
         const fps = Sit?.fps > 0 ? Sit.fps : 30;
-        state.frame = frame;
         state.quality = this.quality;
         state.radii.a = Globals.equatorRadius ?? WGS84_A;
         state.radii.b = Globals.polarRadius ?? WGS84_B;
