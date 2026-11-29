@@ -3590,6 +3590,12 @@ class CSitrecAPI {
             return { success: false, error: "FileManager not available" };
         }
 
+        // FileManager.saveSitchNamed also refuses a save while a sitch loads. This test
+        // stops it sooner: before the template check on the server and the rename below.
+        if (Globals.deserializing) {
+            return { success: false, error: t("file.sitchStillLoading") };
+        }
+
         const normalizedTarget = String(target).toLowerCase();
         if (!["auto", "server", "local"].includes(normalizedTarget)) {
             return { success: false, error: `Unknown save target '${target}'. Available: auto, server, local` };

@@ -13,6 +13,7 @@ import {
     hasPendingVideoFrames,
 } from "./indexRender";
 import {asyncOperationRegistry} from "./AsyncOperationRegistry";
+import {requestFrameOrTimeout} from "./frameOrTimeout";
 import {looksLikeURL, sanitizeLabelForPrompt} from "./PromptSafety";
 
 export const SITREC_WEBMCP_SOURCE = "webmcp";
@@ -260,37 +261,17 @@ function safeCall(fn, fallback = null) {
 function waitForFrame(signal) {
     return new Promise((resolve, reject) => {
         assertNotAborted(signal);
-        let done = false;
-        let rafID = null;
-        let timerID = null;
-
-        const cleanup = () => {
-            signal?.removeEventListener("abort", onAbort);
-            if (timerID !== null) clearTimeout(timerID);
-            if (rafID !== null && typeof cancelAnimationFrame === "function") {
-                cancelAnimationFrame(rafID);
-            }
-        };
-        const finish = () => {
-            if (done) return;
-            done = true;
-            cleanup();
-            resolve();
-        };
         const onAbort = () => {
-            if (done) return;
-            done = true;
-            cleanup();
+            cancel();
             reject(abortError());
         };
-
-        signal?.addEventListener("abort", onAbort, {once: true});
         // requestAnimationFrame can stop in a background tab. The timeout is only a
         // settling fallback; it never changes or cancels application work.
-        timerID = setTimeout(finish, 100);
-        if (typeof requestAnimationFrame === "function") {
-            rafID = requestAnimationFrame(finish);
-        }
+        const cancel = requestFrameOrTimeout(() => {
+            signal?.removeEventListener("abort", onAbort);
+            resolve();
+        }, 100);
+        signal?.addEventListener("abort", onAbort, {once: true});
     });
 }
 

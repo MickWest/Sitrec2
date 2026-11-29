@@ -75,6 +75,37 @@ afterEach(() => {
 });
 
 describe('Save', () => {
+    // The settings that a loading sitch has not yet applied would be saved with their
+    // default values. Every save goes through saveSitchNamed, so it stops there.
+    test('saveSitchNamed refuses while a saved sitch is still loading', async () => {
+        setSit({sitchName: 'Work'});
+        Globals.deserializing = true;
+        try {
+            await expect(saveMethods.saveSitchNamed.call(manager, 'Work')).rejects.toThrow(/still loading/);
+        } finally {
+            Globals.deserializing = false;
+        }
+    });
+
+    // The commands refuse before they change anything: a refused save must not clear the
+    // owner of the open sitch (sourceUserID), rename it, or switch the storage folder.
+    test.each(['saveSitchFromMenu', 'saveSitchAs', 'saveLocal', 'saveLocalAs', 'saveSitchAsTemplate'])(
+        '%s refuses while a saved sitch is still loading, and changes nothing', async method => {
+            setSit({sitchName: 'Work'});
+            Globals.deserializing = true;
+            try {
+                expect(await manager[method]()).toBeFalsy();
+            } finally {
+                Globals.deserializing = false;
+            }
+            expect(showError).toHaveBeenCalledWith(expect.stringMatching(/still loading/));
+            expect(manager.saveSitchNamed).not.toHaveBeenCalled();
+            expect(manager.activateStorageFolder).not.toHaveBeenCalled();
+            expect(promptForText).not.toHaveBeenCalled();
+            expect(manager.sourceUserID).toBe(7);
+            expect(Sit.sitchName).toBe('Work');
+        });
+
     test.each(['saveSitchFromMenu', 'saveSitchAs'])('%s reports a failed save but leaves cancellation quiet', async method => {
         setSit({sitchName: 'Work'});
         const error = new Error('Could not serialize color');

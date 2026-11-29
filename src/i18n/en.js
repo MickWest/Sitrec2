@@ -1010,6 +1010,9 @@ const en = {
         // Shown over the main view when a step late in restoring a saved sitch fails, and the
         // app carries on with what did load (CustomManagerSerialize.deserialize).
         sitchNotFullyLoaded: "This sitch did not fully load. Saving it now may lose parts of it.",
+        // A save that comes while a saved sitch is still loading. The settings that are not
+        // yet applied would be saved with their default values (CFileManagerSave.saveSitchNamed).
+        sitchStillLoading: "The sitch is still loading, so it was not saved. Save again when it has loaded.",
         // Shown over the main view when the startup login check fails (network error, or an
         // error page instead of an answer) and the app carries on logged out (src/login.js).
         loginCheckFailed: "Could not check your login. Reload the page to try again.",

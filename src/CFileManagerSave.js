@@ -157,11 +157,25 @@ export const saveMethods = {
     },
 
     /**
+     * True, after it tells the user, when a saved sitch is still loading. The settings that
+     * the load has not yet applied (the camera, FOV, objects) have their default values, and
+     * a save would write those over the saved ones. Each save command calls this first,
+     * before it changes any state (storage folder, name, sourceUserID, template options).
+     * @returns {boolean}
+     */
+    refuseSaveWhileLoading() {
+        if (!Globals.deserializing) return false;
+        showError(t("file.sitchStillLoading"));
+        return true;
+    },
+
+    /**
      * GUI menu handler for the "Save" button.
      * Reports server save errors to the user.
      * @returns {Promise<boolean>}
      */
     saveSitchFromMenu() {
+        if (this.refuseSaveWhileLoading()) return Promise.resolve(false);
         const saveGeneration = Globals.loadGeneration;
         this.activateStorageFolder("server");
         return this.saveSitch().then(() => {
@@ -373,6 +387,7 @@ export const saveMethods = {
      */
     async saveSitchAsTemplate() {
         if (!isAdmin()) return false;
+        if (this.refuseSaveWhileLoading()) return false;
         const saveGeneration = Globals.loadGeneration;
         const superseded = () => saveGeneration !== Globals.loadGeneration;
         this.activateStorageFolder("server");
@@ -501,6 +516,7 @@ export const saveMethods = {
      * @returns {Promise<void>}
      */
     saveSitchAs() {
+        if (this.refuseSaveWhileLoading()) return Promise.resolve();
         const saveGeneration = Globals.loadGeneration;
         this.activateStorageFolder("server");
         const lastSitchName = Sit.sitchName;
@@ -531,6 +547,13 @@ export const saveMethods = {
      * @returns {Promise<void>} Resolves when save is complete
      */
     saveSitchNamed(sitchName, local = false, directoryHandle = null, fileHandle = null) {
+        // Every save comes through here. The save commands refuse sooner, before they change
+        // any state (refuseSaveWhileLoading); this is the backstop for any other caller. Stop
+        // before the save pauses or blocks input.
+        if (Globals.deserializing) {
+            return Promise.reject(new Error(t("file.sitchStillLoading")));
+        }
+
         const saveGeneration = Globals.loadGeneration;
 
         // and then save the sitch to the server where it will be versioned by data in a folder named for this sitch, for this user
@@ -627,6 +650,7 @@ export const saveMethods = {
      * @returns {Promise<boolean>}
      */
     async saveLocal({recordAction = true} = {}) {
+        if (this.refuseSaveWhileLoading()) return false;
         const saveGeneration = Globals.loadGeneration;
         this.activateStorageFolder("local");
         if (this.isDesktopLocalFsAvailable()) {
@@ -726,6 +750,7 @@ export const saveMethods = {
      * @returns {Promise<boolean>}
      */
     async saveLocalAs({recordAction = true} = {}) {
+        if (this.refuseSaveWhileLoading()) return false;
         const saveGeneration = Globals.loadGeneration;
         this.activateStorageFolder("local");
         if (this.isDesktopLocalFsAvailable()) {

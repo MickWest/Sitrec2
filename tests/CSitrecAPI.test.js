@@ -456,6 +456,20 @@ describe('CSitrecAPI sitch APIs', () => {
         });
     });
 
+    test('refuses to save while a saved sitch is still loading', async () => {
+        // Settings not yet applied would be saved with their default values.
+        mockSit.sitchName = 'StillLoading';
+        mockGlobalsState.deserializing = true;
+        mockFileManager.hasServerBackedSaves.mockReturnValue(true);
+
+        const result = await sitrecAPI.call('saveSitch', {target: 'server', name: 'Renamed'});
+
+        expect(result.success).toBe(false);
+        expect(result.error).toMatch(/still loading/);
+        expect(mockFileManager.saveSitchNamed).not.toHaveBeenCalled();
+        expect(mockSit.sitchName).toBe('StillLoading');
+    });
+
     test('returns the share link after saving when requested', async () => {
         mockSit.sitchName = 'TestSitch';
         mockFileManager.hasServerBackedSaves.mockReturnValue(true);

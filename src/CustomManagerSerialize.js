@@ -118,6 +118,7 @@ import {
 import {Color} from "three";
 import {currentBuild} from './release/ChannelUI';
 import {restoreRefractionTool} from "./refraction/RefractionLoader";
+import {requestFrameOrTimeout} from "./frameOrTimeout";
 
 // The globals a saved sitch can set on load, and the type each must have: the same keys
 // getCustomSitchString writes (globalsNeeded). A ?custom= sitch can come from anyone, so
@@ -1843,16 +1844,22 @@ export const serializeMethods = {
 
     /**
      * Wait for all pending actions to complete
-     * @returns {Promise} - Promise that resolves when Globals.pendingActions === 0
+     * @returns {Promise} - Promise that resolves when Globals.pendingActions is 0 or less
      */
     waitForPendingActions() {
         return new Promise((resolve) => {
             const checkPending = () => {
-                if (Globals.pendingActions === 0) {
+                // "<= 0", the same test as the caller's "> 0": an unmatched decrement can
+                // take the counter to -1, and then "=== 0" never comes.
+                if (Globals.pendingActions <= 0) {
                     resolve();
                 } else {
-                    // Check again in the next frame
-                    requestAnimationFrame(checkPending);
+                    // Check again on the next frame, or after the timeout if no frame comes.
+                    // Chrome draws no frames for a hidden tab or a minimized or covered
+                    // window. A check that waited only for a frame stopped the load here,
+                    // with Globals.deserializing still true and the remaining mods (camera,
+                    // FOV, objects) not applied, until the page was drawn again.
+                    requestFrameOrTimeout(checkPending, 500);
                 }
             };
             checkPending();
