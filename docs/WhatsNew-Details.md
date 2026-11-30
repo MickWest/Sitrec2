@@ -9,6 +9,17 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.211.5 (2026-11-30)
+
+### Improvements
+- The cloud sampling pattern now stays fixed during playback, and the offset between neighboring rays is limited, so moving cloud edges shimmer less at every quality setting. Edge detail is kept and no samples are added. (6aed8290; src/clouds/cloudShaders.js, src/clouds/CloudVolumeMaterial.js, src/nodes/CNodeCloudLayers.js)
+
+### Bug Fixes
+- `waitForPendingActions` checked only on animation frames, so a hidden or covered tab stopped a sitch load part-way: `Globals.deserializing` stayed true and the camera, FOV and objects were never applied. It now uses the new `requestFrameOrTimeout` helper, which also replaces the hand-written logic in WebMCP `waitForFrame`, and it also finishes when the counter is 0 or less. (0e0c207b; src/frameOrTimeout.js, src/CustomManagerSerialize.js, src/WebMCP.js)
+- A save during a sitch load wrote default values over the saved settings. Each save command and the `saveSitch` API now refuse with the `sitchStillLoading` message before they change any state, and `saveSitchNamed` rejects as a backstop. Tests cover the helper, the wait and the refused saves. (0e0c207b; src/CFileManagerSave.js, src/CSitrecAPI.js, src/i18n/en.js)
+- Chrome reports a network-level timeout to an XMLHttpRequest as the "timeout" event, but the three upload requests in `CRehoster.js` listened only for "load" and "error", so their promise never settled and the SAVING overlay stayed. They now share one helper, `sendUpload`, which settles on load, error, timeout and abort, and the save fails with a message that gives the timeout as the cause. (30064805; src/CRehoster.js)
+- `rehostFile` now changes sitch text to its UTF-8 bytes before upload, so the save progress shows the real size instead of "NaN MB". (30064805; src/CRehoster.js)
+
 ## Version 2.211.4 (2026-11-27)
 
 ### Bug Fixes

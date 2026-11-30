@@ -9,6 +9,17 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.211.5 (2026-11-30)
+
+### Improvements
+- **Clouds**: Moving cloud edges now flicker less during playback, at every quality setting, with no loss of edge detail.
+
+### Bug Fixes
+- Fixed a sitch load that stopped part-way when the browser tab was hidden or covered, so the camera, FOV and objects of the saved sitch were not applied.
+- Fixed a save made while a sitch was still loading, which wrote default values over the saved settings. Sitrec now refuses the save and says: "The sitch is still loading, so it was not saved. Save again when it has loaded."
+- Fixed a save that never ended when the network timed out during an upload: the SAVING screen stayed and blocked all input until a reload, and the changes were lost. The save now fails with an error message, so you can save again.
+- Fixed the save progress display, which showed "NaN MB" as the size of a sitch.
+
 ## Version 2.211.4 (2026-11-27)
 
 ### Bug Fixes
