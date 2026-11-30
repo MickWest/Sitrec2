@@ -44,6 +44,60 @@ async function computeContentHash(data) {
     return (h >>> 0).toString(16).padStart(8, '0').slice(0, 12);
 }
 
+/**
+ * Sends one upload request. The promise settles for every way that a request can end.
+ *
+ * A request ends with exactly one of four events: "load", "error", "timeout" or "abort".
+ * Chrome reports a network-level timeout (net::ERR_TIMED_OUT) as "timeout", not as "error",
+ * and it does so when xhr.timeout is 0. This is not in the XMLHttpRequest standard, where
+ * "timeout" comes only from the timeout attribute. It is in Chromium's code: in
+ * XMLHttpRequest::DidFail (xml_http_request.cc), an error for which
+ * ResourceError::IsTimeout() is true goes to HandleDidTimeout(), and IsTimeout() is only
+ * "error code == net::ERR_TIMED_OUT". An upload that listens only for "load" and "error"
+ * then never settles, and the save that waits for it stays on the SAVING screen with all
+ * input blocked.
+ *
+ * Resolves with the request on "load" at any HTTP status. The caller checks the status.
+ *
+ * @param {string} method
+ * @param {string} url
+ * @param {*} body
+ * @param {{headers?: Object<string, string>, onProgress?: function(ProgressEvent): void}} [options]
+ * @returns {Promise<XMLHttpRequest>}
+ */
+function sendUpload(method, url, body, {headers = {}, onProgress} = {}) {
+    return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open(method, url);
+        for (const [name, value] of Object.entries(headers)) {
+            xhr.setRequestHeader(name, value);
+        }
+
+        if (onProgress) {
+            xhr.upload.onprogress = (evt) => {
+                if (evt.lengthComputable) onProgress(evt);
+            };
+        }
+
+        xhr.onload = () => resolve(xhr);
+        xhr.onerror = () => reject(new Error('Network error during upload'));
+        xhr.ontimeout = () => reject(new Error('Network timeout during upload'));
+        xhr.onabort = () => reject(new Error('Upload aborted'));
+        xhr.send(body);
+    });
+}
+
+// Progress callback for an upload that is one request: the bytes sent, and the mean speed
+// since the upload started.
+function singleUploadProgress(filename) {
+    const uploadStartTime = Date.now();
+    return (evt) => {
+        const elapsedSeconds = (Date.now() - uploadStartTime) / 1000;
+        const speedMbps = elapsedSeconds > 0 ? (evt.loaded * 8 / 1000000) / elapsedSeconds : 0;
+        updateUploadProgress(filename, evt.loaded, evt.total, speedMbps);
+    };
+}
+
 export class CRehoster {
 
     constructor() {
@@ -195,49 +249,38 @@ export class CRehoster {
                         
                         console.log(`[Multipart Upload] Starting part ${i + 1}/${totalParts} (${(chunk.byteLength / 1024 / 1024).toFixed(2)} MB)`);
                         
-                        return new Promise((resolve, reject) => {
-                            const xhr = new XMLHttpRequest();
-                            xhr.open('PUT', uploadUrls[i]);
-                            
-                            let lastLoggedPercent = -1;
-                            let hasLoggedAny = false;
-                            
-                            xhr.upload.onprogress = (evt) => {
-                                if (evt.lengthComputable) {
-                                    uploadedBytesPerPart[i] = evt.loaded;
-                                    updateProgress();
-                                    
-                                    const percentComplete = Math.floor(evt.loaded / evt.total * 100);
-                                    if (!hasLoggedAny || (percentComplete !== lastLoggedPercent && percentComplete % 5 === 0)) {
-                                        console.log(`  Part ${i + 1}/${totalParts}: ${percentComplete}%`);
-                                        lastLoggedPercent = percentComplete;
-                                        hasLoggedAny = true;
-                                    }
+                        let lastLoggedPercent = -1;
+                        let hasLoggedAny = false;
+
+                        const xhr = await sendUpload('PUT', uploadUrls[i], chunk, {
+                            onProgress: (evt) => {
+                                uploadedBytesPerPart[i] = evt.loaded;
+                                updateProgress();
+
+                                const percentComplete = Math.floor(evt.loaded / evt.total * 100);
+                                if (!hasLoggedAny || (percentComplete !== lastLoggedPercent && percentComplete % 5 === 0)) {
+                                    console.log(`  Part ${i + 1}/${totalParts}: ${percentComplete}%`);
+                                    lastLoggedPercent = percentComplete;
+                                    hasLoggedAny = true;
                                 }
-                            };
-                            
-                            xhr.onload = () => {
-                                if (xhr.status === 200) {
-                                    const etag = xhr.getResponseHeader('ETag');
-                                    if (etag) {
-                                        uploadedBytesPerPart[i] = chunk.byteLength;
-                                        updateProgress();
-                                        console.log(`[Multipart Upload] Part ${i + 1}/${totalParts} completed (ETag: ${etag.substring(1, 9)}...)`);
-                                        resolve({
-                                            ETag: etag.replace(/"/g, ''),
-                                            PartNumber: i + 1
-                                        });
-                                    } else {
-                                        reject(new Error('No ETag in response'));
-                                    }
-                                } else {
-                                    reject(new Error(`Upload failed with status ${xhr.status}`));
-                                }
-                            };
-                            
-                            xhr.onerror = () => reject(new Error('Network error during upload'));
-                            xhr.send(chunk);
+                            },
                         });
+
+                        if (xhr.status !== 200) {
+                            throw new Error(`Upload failed with status ${xhr.status}`);
+                        }
+                        const etag = xhr.getResponseHeader('ETag');
+                        if (!etag) {
+                            throw new Error('No ETag in response');
+                        }
+
+                        uploadedBytesPerPart[i] = chunk.byteLength;
+                        updateProgress();
+                        console.log(`[Multipart Upload] Part ${i + 1}/${totalParts} completed (ETag: ${etag.substring(1, 9)}...)`);
+                        return {
+                            ETag: etag.replace(/"/g, ''),
+                            PartNumber: i + 1
+                        };
                     };
 
                     const uploadQueue = [];
@@ -327,32 +370,13 @@ export class CRehoster {
                 
                 const { presignedUrl } = presignedData;
 
-                await new Promise((resolve, reject) => {
-                    const xhr = new XMLHttpRequest();
-                    xhr.open('PUT', presignedUrl);
-                    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-                    
-                    const uploadStartTime = Date.now();
-                    
-                    xhr.upload.onprogress = (evt) => {
-                        if (evt.lengthComputable) {
-                            const elapsedSeconds = (Date.now() - uploadStartTime) / 1000;
-                            const speedMbps = elapsedSeconds > 0 ? (evt.loaded * 8 / 1000000) / elapsedSeconds : 0;
-                            updateUploadProgress(filename, evt.loaded, evt.total, speedMbps);
-                        }
-                    };
-                    
-                    xhr.onload = () => {
-                        if (xhr.status === 200) {
-                            resolve();
-                        } else {
-                            reject(new Error(`S3 upload failed with ${xhr.status}`));
-                        }
-                    };
-                    
-                    xhr.onerror = () => reject(new Error('Network error during upload'));
-                    xhr.send(data);
+                const xhr = await sendUpload('PUT', presignedUrl, data, {
+                    headers: {'Content-Type': 'application/octet-stream'},
+                    onProgress: singleUploadProgress(filename),
                 });
+                if (xhr.status !== 200) {
+                    throw new Error(`S3 upload failed with ${xhr.status}`);
+                }
 
                 console.log('File uploaded to storage');
 
@@ -378,31 +402,13 @@ export class CRehoster {
 
                 const serverURL = SITREC_SERVER + 'rehost.php?unique=' + Date.now();
 
-                const resultUrl = await new Promise((resolve, reject) => {
-                    const xhr = new XMLHttpRequest();
-                    xhr.open('POST', serverURL);
-                    
-                    const uploadStartTime = Date.now();
-                    
-                    xhr.upload.onprogress = (evt) => {
-                        if (evt.lengthComputable) {
-                            const elapsedSeconds = (Date.now() - uploadStartTime) / 1000;
-                            const speedMbps = elapsedSeconds > 0 ? (evt.loaded * 8 / 1000000) / elapsedSeconds : 0;
-                            updateUploadProgress(filename, evt.loaded, evt.total, speedMbps);
-                        }
-                    };
-                    
-                    xhr.onload = () => {
-                        if (xhr.status === 200) {
-                            resolve(xhr.responseText);
-                        } else {
-                            reject(new Error(`Server responded with ${xhr.status}`));
-                        }
-                    };
-                    
-                    xhr.onerror = () => reject(new Error('Network error during upload'));
-                    xhr.send(formData);
+                const xhr = await sendUpload('POST', serverURL, formData, {
+                    onProgress: singleUploadProgress(filename),
                 });
+                if (xhr.status !== 200) {
+                    throw new Error(`Server responded with ${xhr.status}`);
+                }
+                const resultUrl = xhr.responseText;
 
                 console.log('File uploaded');
 
@@ -439,6 +445,13 @@ export class CRehoster {
 
 
     rehostFile(filename, data, version, options) {
+
+        // A string (the sitch text) has no byteLength. Change it to its UTF-8 bytes, which are
+        // what goes to the server in each case. The size limit, the size sent to the server
+        // and the progress display then all use the real size, not undefined ("NaN MB").
+        if (typeof data === 'string') {
+            data = new TextEncoder().encode(data);
+        }
 
         // Use server-provided limit if available (accounts for admin status server-side),
         // otherwise fall back to env vars with client-side admin check.
