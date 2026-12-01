@@ -227,6 +227,7 @@ describe("docs on disk", () => {
     const INTENTIONALLY_UNREGISTERED = new Set([
         "ControlPanels",        // developer reference for control adapters and native widget composition
         "FitPointsAPI",          // API reference for agents driving the MCP bridge
+        "MatchSkylineAPI",       // API reference for agents driving the MCP bridge
         "TransitionToECEF",      // coordinate-frame reference, cited from CLAUDE.md
         "Wind-Internals",        // internals reference linked from Wind.md
         "UserDataEgressCheck",   // developer reference for the per-push egress check, linked from README

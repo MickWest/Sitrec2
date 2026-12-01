@@ -571,6 +571,132 @@ class CSitrecAPI {
                 }
             },
 
+            // ---- Match Skyline --------------------------------------------------------
+            //
+            // Programmatic access to the "Match Skyline" tool (CNodeMatchSkyline): find the
+            // camera from the shape of the horizon in the video frame. Workflow and
+            // conventions: docs/MatchSkyline.md.
+
+            matchSkylineStatus: {
+                doc: "State of the 'Match Skyline' tool: its settings, whether a match is running"
+                    + " and its 'progress' in percent, the status line, and the candidates of the"
+                    + " last match, best first. Each"
+                    + " candidate is a camera (lat, lon, altitudes, azDeg, elDeg, rollDeg, vfovDeg)"
+                    + " with its score: 'inliers' is the part of the picture's skyline that it"
+                    + " explains (0-1), 'rmsPx' is how closely, in video pixels, and 'cost' is the"
+                    + " number the search minimised (0 is perfect, 1 explains nothing)."
+                    + " 'positionSpreadMetres' is how far away a place scores about as well: a"
+                    + " distant skyline fixes the heading and the lens much better than the"
+                    + " position. Candidates differ in heading or lens; 'matchIndex' is the one"
+                    + " the camera now has.",
+                fn: () => {
+                    const node = this._skylineNode();
+                    if (!node) return {success: false, error: "no matchSkyline node (needs a custom sitch with a video or image)"};
+                    return {success: true, ...this._skylineSummary(node)};
+                }
+            },
+
+            matchSkylineConfigure: {
+                doc: "Set the 'Match Skyline' search. All parameters optional; returns the"
+                    + " resulting state (as matchSkylineStatus). The search starts from the look"
+                    + " camera as it is, so first put the camera near where the picture was taken"
+                    + " (gotoLLA) and give it a field of view of about the right size.",
+                params: {
+                    searchRadius: "How far from its present position the camera may be, metres, up to 100000 (float, optional). The time goes up with the square of the radius: seconds for a few kilometres, minutes for 50 km or more",
+                    lockPosition: "Keep the camera position and find only heading, tilt and field of view (bool, optional)",
+                    lockFOV: "Keep the present field of view (bool, optional)",
+                    lockRoll: "Keep the present roll (bool, optional, default true)",
+                    fovSearch: "With lockFOV off, search the field of view from present/this to present*this (float 1.1-6, optional, default 3)",
+                    headingSearch: "Degrees each side of the present heading to search; 180 is every heading (float, optional, default 180)",
+                    maxRange: "Kilometres of terrain round the camera to consider (float, optional, default 100)",
+                    useMask: "Leave out the parts of the frame covered by the video mask (bool, optional)",
+                    showOverlay: "Draw the picture's skyline (yellow) and the matched terrain horizon (cyan) on the video (bool, optional)",
+                },
+                fn: (v) => {
+                    const node = this._skylineNode();
+                    if (!node) return {success: false, error: "no matchSkyline node (needs a custom sitch with a video or image)"};
+                    const error = this._skylineConfigure(node, v);
+                    if (error) return {success: false, error};
+                    return {success: true, ...this._skylineSummary(node)};
+                }
+            },
+
+            matchSkylinePreview: {
+                doc: "Find the skyline in the current video frame and draw it on the video (yellow),"
+                    + " without searching. 'coverage' is the part of the frame's columns that have a"
+                    + " skyline (0-1). Take a screenshot of the video view to see what the match"
+                    + " will work from.",
+                fn: async () => {
+                    const node = this._skylineNode();
+                    if (!node) return {success: false, error: "no matchSkyline node (needs a custom sitch with a video or image)"};
+                    const result = await node.previewSkyline();
+                    return result.ok ? {success: true, coverage: result.coverage, status: node.status}
+                        : {success: false, error: result.reason};
+                }
+            },
+
+            matchSkylineRun: {
+                doc: "Run 'Match Skyline' on the current video frame: find the skyline, search the"
+                    + " terrain round the camera, and apply the best match to the look camera"
+                    + " (undoable). Accepts the same settings as matchSkylineConfigure, applied"
+                    + " first. Returns when the match is done, with the candidates as"
+                    + " matchSkylineStatus gives them; a search of a large radius can take tens of"
+                    + " seconds. Pass wait false to return at once and poll matchSkylineStatus"
+                    + " until 'running' is false. A skyline with little shape can match in more"
+                    + " than one place: compare the candidates' inliers and cost, and judge each"
+                    + " against the video with matchSkylineSelect and a screenshot.",
+                params: {
+                    searchRadius: "Metres (float, optional)",
+                    lockPosition: "(bool, optional)",
+                    lockFOV: "(bool, optional)",
+                    lockRoll: "(bool, optional)",
+                    fovSearch: "(float 1.1-6, optional)",
+                    headingSearch: "Degrees each side of the present heading (float, optional)",
+                    maxRange: "Kilometres (float, optional)",
+                    useMask: "(bool, optional)",
+                    wait: "Wait for the match to finish before returning (bool, optional, default true)",
+                },
+                fn: async (v) => {
+                    const node = this._skylineNode();
+                    if (!node) return {success: false, error: "no matchSkyline node (needs a custom sitch with a video or image)"};
+                    if (node.running) return {success: false, error: "a match is already running; call matchSkylineStop or wait"};
+                    const error = this._skylineConfigure(node, v);
+                    if (error) return {success: false, error};
+                    const promise = node.matchNow();
+                    if (v?.wait === false) return {success: true, started: true, ...this._skylineSummary(node)};
+                    const result = await promise;
+                    if (!result.ok) return {success: false, error: result.reason, ...this._skylineSummary(node)};
+                    return {success: true, ...this._skylineSummary(node)};
+                }
+            },
+
+            matchSkylineSelect: {
+                doc: "Apply one candidate of the last 'Match Skyline' run to the look camera"
+                    + " (undoable). index 0 is the best. Use it to compare candidates when the"
+                    + " skyline is ambiguous.",
+                params: {
+                    index: "Candidate index from matchSkylineStatus, best first from 0 (integer)",
+                },
+                fn: async (v) => {
+                    const node = this._skylineNode();
+                    if (!node) return {success: false, error: "no matchSkyline node (needs a custom sitch with a video or image)"};
+                    const result = await node.selectMatch(v?.index);
+                    if (!result.ok) return {success: false, error: result.reason};
+                    return {success: true, ...this._skylineSummary(node)};
+                }
+            },
+
+            matchSkylineStop: {
+                doc: "Stop a 'Match Skyline' run that is in progress. The camera is not changed.",
+                fn: () => {
+                    const node = this._skylineNode();
+                    if (!node) return {success: false, error: "no matchSkyline node (needs a custom sitch with a video or image)"};
+                    const wasRunning = !!node.running;
+                    node.stop();
+                    return {success: true, wasRunning};
+                }
+            },
+
             setCameraToEyeLevel: {
                 doc: "Put the camera at eye height above the ground at its current lat/lon, using"
                     + " the 3D tile surface where available. This is how to place an observer for a"
@@ -2640,6 +2766,49 @@ class CSitrecAPI {
             videoSize: fit.videoSize,
             points: fit.points.map((p) => this._fitPointOut(p)),
             camera,
+        };
+    }
+
+    // ---- Match Skyline helpers (see the matchSkyline* API entries) ----
+
+    _skylineNode() {
+        return NodeMan.get("matchSkyline", false);
+    }
+
+    /** Apply the settings among API args. Returns an error string, or null when all were valid. */
+    _skylineConfigure(node, v) {
+        if (!v) return null;
+        const numbers = {searchRadius: [0, 100000], fovSearch: [1.1, 6], headingSearch: [1, 180], maxRange: [5, 500]};
+        for (const [key, [lo, hi]] of Object.entries(numbers)) {
+            if (v[key] === undefined) continue;
+            if (!Number.isFinite(v[key]) || v[key] < lo || v[key] > hi) return `${key} must be a number from ${lo} to ${hi}`;
+            node[key] = v[key];
+        }
+        for (const key of ["lockPosition", "lockFOV", "lockRoll", "useMask", "showOverlay"]) {
+            if (typeof v[key] === "boolean") node[key] = v[key];
+        }
+        node.syncVisible();
+        return null;
+    }
+
+    /** The tool's state as the API reports it. Heights are given both ways, as the fit tool does. */
+    _skylineSummary(node) {
+        const s = node.summary();
+        return {
+            ...s,
+            matches: s.matches.map((m, index) => {
+                const geoid = meanSeaLevelOffset(m.lat, m.lon);
+                return {
+                    index, lat: m.lat, lon: m.lon,
+                    altHAE: m.height, altMSL: m.height - geoid,
+                    groundAltHAE: m.groundHeight, heightAboveGround: m.heightAboveGround,
+                    azDeg: m.azDeg, elDeg: m.elDeg, rollDeg: m.rollDeg, vfovDeg: m.vfovDeg,
+                    cost: m.cost, inliers: m.inliers, rmsPx: m.rmsPx,
+                    movedMetres: m.moved,
+                    positionSpreadMetres: m.positionSpread,
+                    skylineRangeMetres: m.horizonRange,
+                };
+            }),
         };
     }
 

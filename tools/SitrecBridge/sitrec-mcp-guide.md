@@ -188,6 +188,25 @@ Functions accessible via `window.sitrecAPI.call(fn, args)`. Type coercion is aut
 - `pointCameraAtRaDec({ra, dec})` — point at sky coordinates
 - `pointCameraAtNamedObject({object})` — point at planet/Moon/Sun
 
+### Finding the camera from the picture
+Two tools recover an unknown look camera from the video frame. Both write the answer into the
+ordinary camera nodes, and both are undoable.
+- **Fit Camera to Points** — from landmarks that you match between the video and the world:
+  `fitPointsStatus`, `fitPointsConfigure`, `fitPointsAdd`, `fitPointsMove`, `fitPointsRemove`,
+  `fitPointsSolve`, `pickWorldPoint`. See `docs/FitPointsAPI.md`.
+- **Match Skyline** — from the shape of the horizon, with no landmarks: `matchSkylineStatus`,
+  `matchSkylineConfigure`, `matchSkylinePreview`, `matchSkylineRun`, `matchSkylineSelect`,
+  `matchSkylineStop`. See `docs/MatchSkylineAPI.md`.
+
+Match Skyline in four calls: put the camera near the place with `gotoLLA({lat, lon, alt: 2})`
+and give it an approximate field of view; `matchSkylinePreview()` and screenshot the video
+view to check that the yellow line follows the hills; `matchSkylineRun({searchRadius: 2000})`;
+then screenshot and compare the look view with the video. A run of a few kilometres takes a
+few seconds, 50 km about 20 seconds and 100 km about a minute: for a large radius pass
+`wait: false` and poll `matchSkylineStatus()` (`progress`, `status`) until `running` is false.
+`matches[0]` is the best camera. Read its `positionSpreadMetres`: a distant skyline fixes the
+heading and the field of view well and the position poorly.
+
 ### Playback
 - `getFrame()`, `setFrame({frame})`, `play()`, `pause()`, `togglePlayPause()`
 - `getCurrentSimTime()`, `getRealTime()`, `setDateTime({dateTime})`

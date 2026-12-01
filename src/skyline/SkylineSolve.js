@@ -1,0 +1,1366 @@
+// Match a skyline from a picture to the terrain: find where the camera stood, which way it
+// pointed and its field of view.
+//
+// THE QUESTION. The picture gives a curve: in each column, the row where sky meets ground. The
+// terrain gives, for any place a camera could stand, the elevation angle of the horizon along
+// every bearing. A camera pose (a place, a heading, a tilt, a roll and a focal length) turns
+// each point of the picture's curve into a bearing and an elevation. The pose is right when
+// those land on the terrain's horizon.
+//
+// THE SCORE. For one pose, each skyline point has a miss: its elevation less the terrain's
+// horizon elevation on its bearing, in picture pixels. The score adds a penalty for each miss
+// that grows with the miss at first and then levels off, so that a point which is simply wrong
+// (a roof, a tree, a mast) costs a fixed amount and no more. That is what lets half the skyline
+// be buildings and the other half still decide the answer.
+//
+// The two directions of a miss are not alike. A picture skyline ABOVE the terrain horizon is
+// ordinary: something stands in front of the hills. A picture skyline BELOW it means sky showing
+// where the terrain says there is ground, which no object in front can cause. So that side is
+// charged more (`belowPenalty`).
+//
+// THE SEARCH, coarse to fine:
+//
+//   1. A grid of places over the search area. At each one, every heading and field of view is
+//      tried cheaply (scanOrientation) and the few best are scored properly and tidied up.
+//   2. The best places are searched again on a finer grid around them, and again, with a
+//      tighter tolerance each time.
+//   3. Nelder-Mead finishes the best few: an outer search over the place, and for each place
+//      it tries an inner search over heading, tilt, roll and focal length. The inner search is
+//      cheap because the horizon does not change while the place is fixed.
+//
+// Pure module: typed arrays and plain objects, no imports from the app.
+
+import {cameraOnGround, computeHorizon} from "./SkylineTerrain.js";
+import {nelderMead} from "./NelderMead.js";
+
+const DEG = Math.PI / 180;
+
+export const SOLVE_DEFAULTS = {
+    /** A miss on the wrong side (terrain above the picture's sky edge) costs this many times more. */
+    belowPenalty: 2,
+    /**
+     * The tolerance of the first grid is this part of the skyline's own relief (how far it
+     * rises and falls within one unbroken stretch). It has to be well under the relief: at a
+     * tolerance near the relief, a straight line matches as well as the right terrain does.
+     */
+    reliefTolerance: 0.4,
+    /** ...but never more than this part of the picture height. */
+    coarseTolerance: 0.03,
+    /** Tolerance of the final fit: this many times the precision of the extracted skyline,
+     *  or this part of the picture height when that is larger. */
+    finePrecision: 1.5,
+    fineTolerance: 0.0015,
+    /** Skyline points used while scanning headings, and in the final fit. */
+    scanSamples: 48,
+    fineSamples: 200,
+    /** Places across the search area on the first grid. */
+    gridAcross: 15,
+    /** How many of the best places go on to each finer grid, and how many grids. */
+    keep: 10,
+    refineLevels: 4,
+    /** How many candidates get the final Nelder-Mead fit. */
+    finalists: 3,
+    /** Hypotheses per place that get a proper score, and that get tidied by Nelder-Mead. */
+    verify: 40,
+    polish: 5,
+    /**
+     * Ignore terrain nearer to the camera than this, metres. An elevation model has a post
+     * every 10 to 30 m, so a "horizon" made by ground a few posts away is the interpolation
+     * between them and not a shape that is really there. Left in, it gives the search a way
+     * to explain any picture by standing next to a bump.
+     */
+    minDist: 100,
+    /**
+     * A finer elevation level is fetched only if it is expected to change the ground by more
+     * than this many metres: loosely for the search over the whole area, and to about the
+     * accuracy of a survey for the final fit, which looks at one sector only.
+     *
+     * The fit's value is set by a measurement. Round Cusco the source's zoom 14 is zoom 13
+     * drawn larger, and the enlarging alone leaves up to about 3.2 m of ripple at the
+     * roughest crests, where real zoom 13 adds 4 to 9 m over zoom 12. At 3 the fit fetched 39
+     * tiles of that ripple; at 4 it fetches the real level and not the false one.
+     */
+    searchHeightAccuracy: 8,
+    fitHeightAccuracy: 4,
+    /** At most this many tiles are fetched for the search over the whole area. */
+    searchMaxTiles: 80,
+    /**
+     * How much the ridges in front of the horizon count beside the skyline itself. Small: it
+     * is there to choose among places that the skyline cannot tell apart, and must never
+     * outweigh the skyline. See interiorSupport.
+     */
+    interiorWeight: 0.15,
+    /** A ridge counts as found when an edge of the picture is within this many working rows. */
+    interiorReach: 2,
+    /** The walk along the line of sight before the final fit goes this far each way, metres. */
+    walkReach: 3000,
+    /**
+     * The places of the first grid are never further apart than this, metres. An answer
+     * shows only from near the place: with skylines 2 to 12 km away, a grid of 290 to 360 m
+     * found it and coarser ones did not. So this, and not the radius, sets the number of
+     * places in a wide search: about 64,000 for 50 km and 256,000 for 100 km.
+     */
+    maxGridSpacing: 350,
+    /** Past this radius the search is "wide": see the terrain of the first grid. Metres. */
+    wideRadius: 5000,
+    /** A wide search covers this far beyond its edge at the level of the search area, metres. */
+    widePad: 25000,
+    /** ...with at most this many tiles at that level. */
+    wideMaxTiles: 220,
+    /** With this many places or more, the first grid goes to the workers, if there are any. */
+    poolThreshold: 400,
+    /**
+     * A wide grid is judged in two passes. The second pass judges the places next to this
+     * part of the first pass, taken from its best end.
+     */
+    secondPassShare: 0.15,
+    /**
+     * ...but only if the first pass found a place with a cost not above this (half of the
+     * skyline explained). If it did not, the second pass judges every place.
+     */
+    secondPassLead: 0.5,
+};
+
+// ---------------------------------------------------------------------------------------
+// The camera.
+//
+// A pinhole with square pixels and its axis through the middle of the picture. Directions are
+// in the camera's own level frame: [east, north, up]. Heading (az) is clockwise from north,
+// tilt (el) is up from level, roll turns the picture about the view axis. This is the same
+// construction as basisFromAzElRoll in CameraPointFit.js (tests/SkylineSolve.test.js holds the
+// two together), so a pose solved here is the pose the app's camera makes.
+// ---------------------------------------------------------------------------------------
+
+/** Focal length in pixels for a vertical field of view over a picture height. */
+export const focalFromVFOV = (vfovDeg, height) => (height / 2) / Math.tan(vfovDeg * DEG / 2);
+export const vfovFromFocal = (f, height) => 2 * Math.atan(height / (2 * f)) / DEG;
+
+/** {right, down, fwd}: where the picture's +x, +y and the view axis point, in [east, north, up]. */
+export function cameraBasis(azDeg, elDeg, rollDeg) {
+    const az = azDeg * DEG, el = elDeg * DEG;
+    const sa = Math.sin(az), ca = Math.cos(az), se = Math.sin(el), ce = Math.cos(el);
+    const fwd = [sa * ce, ca * ce, se];
+    const right0 = [ca, -sa, 0];
+    const down0 = [se * sa, se * ca, -ce];
+    if (!rollDeg) return {right: right0, down: down0, fwd};
+    const c = Math.cos(rollDeg * DEG), s = Math.sin(rollDeg * DEG);
+    return {
+        right: [right0[0] * c - down0[0] * s, right0[1] * c - down0[1] * s, right0[2] * c - down0[2] * s],
+        down: [right0[0] * s + down0[0] * c, right0[1] * s + down0[1] * c, right0[2] * s + down0[2] * c],
+        fwd,
+    };
+}
+
+/** Bearing (degrees) and elevation (radians) of the ray through a pixel. */
+export function pixelToAzEl(pose, width, height, x, y, out = [0, 0]) {
+    const b = cameraBasis(pose.azDeg, pose.elDeg, pose.rollDeg);
+    const f = focalFromVFOV(pose.vfovDeg, height);
+    const xc = x - width / 2, yc = y - height / 2;
+    const e = xc * b.right[0] + yc * b.down[0] + f * b.fwd[0];
+    const n = xc * b.right[1] + yc * b.down[1] + f * b.fwd[1];
+    const u = xc * b.right[2] + yc * b.down[2] + f * b.fwd[2];
+    out[0] = Math.atan2(e, n) / DEG;
+    out[1] = Math.atan2(u, Math.hypot(e, n));
+    return out;
+}
+
+/**
+ * Where the terrain's horizon falls in the picture for a pose: one point per profile sample
+ * that is in front of the camera. Used to draw the match, and by tests.
+ * @returns {{x: number[], y: number[]}} in picture pixels; points off the picture are kept
+ */
+export function projectHorizon(profile, pose, width, height) {
+    const b = cameraBasis(pose.azDeg, pose.elDeg, pose.rollDeg);
+    const f = focalFromVFOV(pose.vfovDeg, height);
+    const xs = [], ys = [];
+    for (let k = 0; k < profile.count; k++) {
+        const az = (profile.azStartDeg + k * profile.azStepDeg) * DEG;
+        const el = profile.el[k];
+        if (el !== el) continue;
+        const ce = Math.cos(el);
+        const d = [Math.sin(az) * ce, Math.cos(az) * ce, Math.sin(el)];
+        const z = d[0] * b.fwd[0] + d[1] * b.fwd[1] + d[2] * b.fwd[2];
+        if (z <= 0.05) continue;
+        const x = (d[0] * b.right[0] + d[1] * b.right[1] + d[2] * b.right[2]) / z * f + width / 2;
+        const y = (d[0] * b.down[0] + d[1] * b.down[1] + d[2] * b.down[2]) / z * f + height / 2;
+        // Break the line where it leaves the picture by a wide margin, or wraps behind.
+        if (x < -width || x > 2 * width) { xs.push(NaN); ys.push(NaN); continue; }
+        xs.push(x); ys.push(y);
+    }
+    return {x: xs, y: ys};
+}
+
+// ---------------------------------------------------------------------------------------
+// Skyline samples.
+// ---------------------------------------------------------------------------------------
+
+/**
+ * Pick up to `count` points of an extracted skyline, evenly along the picture, as offsets
+ * from the picture centre. `link[i]` is 1 when sample i and sample i + 1 are neighbours on
+ * one unbroken stretch of skyline, with no jump between them: only such pairs say anything
+ * about the SHAPE of the skyline.
+ */
+export function pickSamples(skyline, count) {
+    const valid = [];
+    for (let i = 0; i < skyline.x.length; i++) {
+        if (skyline.y[i] === skyline.y[i] && skyline.weight[i] > 0) valid.push(i);
+    }
+    const n = Math.min(count, valid.length);
+    const xc = new Float64Array(n), yc = new Float64Array(n), w = new Float64Array(n);
+    const link = new Uint8Array(n), column = new Int32Array(n);
+    const columnStep = skyline.x.length > 1 ? skyline.x[1] - skyline.x[0] : 1;
+    for (let k = 0; k < n; k++) {
+        const i = valid[Math.min(valid.length - 1, Math.floor((k + 0.5) * valid.length / n))];
+        column[k] = i;
+        xc[k] = skyline.x[i] - skyline.width / 2;
+        yc[k] = skyline.y[i] - skyline.height / 2;
+        w[k] = skyline.weight[i];
+    }
+    // A pair is linked when every column between the two has a skyline and none of them
+    // steps by more than a roof edge would.
+    const jump = Math.max(3 * columnStep, 0.02 * skyline.height);
+    for (let k = 0; k + 1 < n; k++) {
+        let ok = true;
+        for (let i = column[k]; i < column[k + 1] && ok; i++) {
+            const a = skyline.y[i], b = skyline.y[i + 1];
+            if (!(a === a) || !(b === b) || Math.abs(b - a) > jump) ok = false;
+        }
+        link[k] = ok ? 1 : 0;
+    }
+
+    // RUNS: the unbroken stretches, as [first, last + 1) pairs of sample indices. Each has a
+    // relief: the spread of its heights about their mean. A stretch of three samples or fewer
+    // says nothing about shape and is not a run.
+    const runs = [];
+    for (let k = 0; k < n;) {
+        let end = k + 1;
+        while (end < n && link[end - 1]) end++;
+        if (end - k >= 4) {
+            let mean = 0;
+            for (let i = k; i < end; i++) mean += yc[i];
+            mean /= end - k;
+            let ss = 0;
+            for (let i = k; i < end; i++) ss += (yc[i] - mean) * (yc[i] - mean);
+            runs.push({start: k, end, relief: Math.sqrt(ss / (end - k))});
+        }
+        k = end;
+    }
+    // The relief and the slope that are typical of the skyline, each as the middle value over
+    // the samples (so that the longest stretch decides, and one steep roof does not).
+    const weightedMiddle = (pairs) => {
+        pairs.sort((a, b) => a[0] - b[0]);
+        let total = 0;
+        for (const p of pairs) total += p[1];
+        let seen = 0;
+        for (const p of pairs) { seen += p[1]; if (seen >= total / 2) return p[0]; }
+        return pairs.length ? pairs[pairs.length - 1][0] : 0;
+    };
+    const relief = weightedMiddle(runs.map((r) => [r.relief, r.end - r.start]));
+    const slopes = [];
+    for (let k = 0; k + 1 < n; k++) {
+        if (link[k] && xc[k + 1] > xc[k]) slopes.push([Math.abs((yc[k + 1] - yc[k]) / (xc[k + 1] - xc[k])), 1]);
+    }
+    const slope = weightedMiddle(slopes);
+    return {n, xc, yc, w, link, runs, relief, slope, width: skyline.width, height: skyline.height};
+}
+
+// ---------------------------------------------------------------------------------------
+// The score of one pose against one horizon profile.
+// ---------------------------------------------------------------------------------------
+
+const scratchStats = {cost: 0, inliers: 0, rms: 0};
+
+/**
+ * @param {object} S        samples from pickSamples
+ * @param {object} P        horizon profile from computeHorizon
+ * @param {number} f        focal length, pixels
+ * @param {number} tau      tolerance, pixels: a miss of this size costs about 0.4 of a full miss
+ * @param {number} below    belowPenalty
+ * @param {object} [stats]  filled with {cost, inliers, rms} when given; inliers is the weighted
+ *                          part of the skyline within 2 x tau, and rms is their spread in pixels
+ * @returns {number} cost: 0 is a perfect match, 1 is "explains nothing"
+ */
+export function scorePose(S, P, azDeg, elDeg, rollDeg, f, tau, below, stats = null) {
+    const az = azDeg * DEG, el = elDeg * DEG;
+    const sa = Math.sin(az), ca = Math.cos(az), se = Math.sin(el), ce = Math.cos(el);
+    const cr = Math.cos(rollDeg * DEG), sr = Math.sin(rollDeg * DEG);
+    // right = right0 * cr - down0 * sr, down = right0 * sr + down0 * cr, with
+    // right0 = [ca, -sa, 0] and down0 = [se * sa, se * ca, -ce].
+    const rE = ca * cr - se * sa * sr, rN = -sa * cr - se * ca * sr, rU = ce * sr;
+    const dE = ca * sr + se * sa * cr, dN = -sa * sr + se * ca * cr, dU = -ce * cr;
+    const fE = sa * ce, fN = ca * ce, fU = se;
+
+    const count = P.count, start = P.azStartDeg, invStep = 1 / P.azStepDeg, pel = P.el;
+    const wraps = Math.abs(count * P.azStepDeg - 360) < 1e-6;
+    const inv2 = 0.5 / (tau * tau);
+    let cost = 0, wsum = 0, inW = 0, inSS = 0;
+    for (let i = 0; i < S.n; i++) {
+        const xc = S.xc[i], yc = S.yc[i], w = S.w[i];
+        const e = xc * rE + yc * dE + f * fE;
+        const n = xc * rN + yc * dN + f * fN;
+        const u = xc * rU + yc * dU + f * fU;
+        const hor = Math.sqrt(e * e + n * n);
+        let idx = (Math.atan2(e, n) / DEG - start) * invStep;
+        let horizon;
+        if (wraps) {
+            idx %= count;
+            if (idx < 0) idx += count;
+            const i0 = idx | 0, i1 = i0 + 1 === count ? 0 : i0 + 1;
+            horizon = pel[i0] + (pel[i1] - pel[i0]) * (idx - i0);
+        } else {
+            // A profile of part of the circle starts wherever the caller chose.
+            if (idx < 0) idx += 360 * invStep; else if (idx > count - 1) idx -= 360 * invStep;
+            if (idx < 0 || idx > count - 1) { cost += w * below; wsum += w; continue; }
+            const i0 = Math.min(count - 2, idx | 0);
+            horizon = pel[i0] + (pel[i0 + 1] - pel[i0]) * (idx - i0);
+        }
+        // Pixels per radian of elevation at this place in the picture.
+        const xf = xc * xc + f * f;
+        const scale = (xf + yc * yc) / Math.sqrt(xf);
+        const miss = (Math.atan2(u, hor) - horizon) * scale;
+        if (!(miss === miss)) { cost += w * below; wsum += w; continue; }
+        const rho = 1 - Math.exp(-miss * miss * inv2);
+        cost += w * (miss < 0 ? below * rho : rho);
+        wsum += w;
+        if (stats && Math.abs(miss) < 2 * tau) { inW += w; inSS += w * miss * miss; }
+    }
+    const value = wsum > 0 ? cost / wsum : Infinity;
+    if (stats) {
+        stats.cost = value;
+        stats.inliers = wsum > 0 ? inW / wsum : 0;
+        stats.rms = inW > 0 ? Math.sqrt(inSS / inW) : Infinity;
+    }
+    return value;
+}
+
+// ---------------------------------------------------------------------------------------
+// Ridges in front of the horizon.
+//
+// A far skyline fixes the heading and the lens, and says little about where along the view
+// the camera stands: walk forward and widen the lens a little, and the skyline is the same.
+// A ridge that stands IN FRONT of the horizon does not behave that way. It is nearer, so it
+// slides against the skyline as the camera moves. If the picture shows such ridges, they say
+// where along the view the camera is.
+//
+// The terrain side comes from the ray march (computeHorizon with `crests`). The picture side is
+// the edge map of the extraction, below the skyline. A pose is supported when the crests it
+// predicts fall on edges of the picture.
+//
+// It is a weak witness and is weighted as one. A street photograph has edges everywhere below
+// the skyline, none of them terrain, and the elevation model is least accurate for the nearest
+// ground. So the support is measured against what a random row would score, and it is added to
+// the skyline cost with a small weight.
+// ---------------------------------------------------------------------------------------
+
+/** What a row chosen at random below the skyline scores: the level that means "no support". */
+function interiorBaseline(skyline, reach) {
+    const work = skyline.work;
+    const edge = work.edge, W = work.width, H = work.height;
+    let sum = 0, n = 0;
+    for (let i = 0; i < W; i += 3) {
+        for (let row = Math.ceil(work.boundary[i]) + 4; row < H - 1; row += 3) {
+            let best = 0;
+            for (let d = -reach; d <= reach; d++) {
+                const r = row + d;
+                if (r < 1 || r >= H) continue;
+                const v = edge[r * W + i] * (1 - Math.abs(d) / (reach + 1));
+                if (v > best) best = v;
+            }
+            sum += best; n++;
+        }
+    }
+    return n ? sum / n : 0;
+}
+
+/**
+ * How well the picture's edges below the skyline agree with the inner crests of a profile,
+ * seen through a pose: positive when the crests fall on edges more than chance would have
+ * them, zero when there is nothing to judge by.
+ *
+ * @param {object} P        a profile from computeHorizon with crests
+ * @param {number} baseline from interiorBaseline
+ */
+export function interiorSupport(skyline, P, azDeg, elDeg, rollDeg, f, baseline, reach) {
+    const work = skyline.work, crests = P.crests;
+    if (!work?.edge || !crests || crests.n < 8) return 0;
+    const edge = work.edge, W = work.width, H = work.height;
+    const xScale = skyline.width / W, yScale = skyline.height / H;
+    const b = cameraBasis(azDeg, elDeg, rollDeg);
+    let sum = 0, n = 0;
+    for (let j = 0; j < crests.n; j++) {
+        const az = (P.azStartDeg + crests.ray[j] * P.azStepDeg) * DEG;
+        const t = crests.tan[j], c = 1 / Math.sqrt(1 + t * t);
+        const dE = Math.sin(az) * c, dN = Math.cos(az) * c, dU = t * c;
+        const z = dE * b.fwd[0] + dN * b.fwd[1] + dU * b.fwd[2];
+        if (z <= 0.05) continue;
+        const x = (dE * b.right[0] + dN * b.right[1] + dU * b.right[2]) / z * f + skyline.width / 2;
+        const y = (dE * b.down[0] + dN * b.down[1] + dU * b.down[2]) / z * f + skyline.height / 2;
+        const i = Math.floor(x / xScale), row = Math.round(y / yScale);
+        if (i < 0 || i >= W || row >= H - 1) continue;
+        // Only below the picture's own skyline: a crest above it is in the sky of the picture.
+        if (!(row > work.boundary[i] + 3)) continue;
+        let best = 0;
+        for (let d = -reach; d <= reach; d++) {
+            const r = row + d;
+            if (r < 1 || r >= H) continue;
+            const v = edge[r * W + i] * (1 - Math.abs(d) / (reach + 1));
+            if (v > best) best = v;
+        }
+        sum += best; n++;
+    }
+    // A handful of crests in view is not evidence either way.
+    return n >= 8 ? sum / n - baseline : 0;
+}
+
+// ---------------------------------------------------------------------------------------
+// Every heading and field of view at one place, cheaply.
+// ---------------------------------------------------------------------------------------
+
+/**
+ * The focal lengths to try, in pixels, between two fields of view. The spacing is in ratio,
+ * and close enough that the true focal length is never further from a candidate than moves
+ * the edge of the picture sideways by about half of `slidePx`.
+ */
+export function focalCandidates(vfovMinDeg, vfovMaxDeg, width, height, slidePx) {
+    const fLo = focalFromVFOV(Math.max(vfovMinDeg, vfovMaxDeg), height);
+    const fHi = focalFromVFOV(Math.min(vfovMinDeg, vfovMaxDeg), height);
+    if (fHi / fLo < 1.002) return [Math.sqrt(fLo * fHi)];
+    const ratio = 1 + Math.max(0.01, slidePx / (width / 2));
+    const steps = Math.max(1, Math.ceil(Math.log(fHi / fLo) / Math.log(ratio)));
+    return Array.from({length: steps + 1}, (_, k) => fLo * (fHi / fLo) ** (k / steps));
+}
+
+/**
+ * Where each skyline sample points for a camera of one focal length and one tilt, heading
+ * north: its bearing as a whole number of ring steps and the fraction left over, and its
+ * elevation in radians. These depend only on the picture, so one set of tables serves every
+ * place of the search. They are built when first asked for.
+ */
+function createScanTables(S, focals, rollDeg, ringStep, n) {
+    const cr = Math.cos(rollDeg * DEG), sr = Math.sin(rollDeg * DEG);
+    const N = S.n;
+    const cache = new Map();
+    return (focalIndex, tiltDeg) => {
+        const key = focalIndex * 512 + (tiltDeg + 128);
+        let table = cache.get(key);
+        if (table) return table;
+        const f = focals[focalIndex];
+        const st = Math.sin(tiltDeg * DEG), ct = Math.cos(tiltDeg * DEG);
+        table = {whole: new Int32Array(N), part: new Float32Array(N), elevation: new Float32Array(N)};
+        for (let i = 0; i < N; i++) {
+            // The picture offsets with the roll taken out, then the ray in [east, north, up].
+            const x = S.xc[i] * cr + S.yc[i] * sr, y = -S.xc[i] * sr + S.yc[i] * cr;
+            const e = x, north = f * ct + y * st, u = f * st - y * ct;
+            const steps = Math.atan2(e, north) / DEG / ringStep + n;
+            table.whole[i] = Math.floor(steps);
+            table.part[i] = steps - table.whole[i];
+            table.elevation[i] = Math.atan2(u, Math.hypot(e, north));
+        }
+        cache.set(key, table);
+        return table;
+    };
+}
+
+const MIN_TILT = -45, MAX_TILT = 60;
+
+/**
+ * Try every heading for every focal length at one place and return the most promising.
+ *
+ * WHAT IS COMPARED. Each unbroken stretch of skyline (a "run") is compared with the terrain's
+ * horizon over the bearings it covers. The tilt of the camera is not known, and it matters in
+ * two ways. It moves the whole curve up or down, and it changes how much a level ridge BOWS in
+ * the picture: a ridge at a constant elevation h is at the row f * tan(h) / cos(a) for a level
+ * camera, where a is the bearing from the heading, so it sags toward the edges, and the sag
+ * depends on the tilt. At a tolerance of a pixel or two that sag is many times the tolerance.
+ *
+ * So a run is compared twice. The first pass assumes a level camera; the mean difference
+ * between the terrain and the run is then the tilt that would put the run on the horizon. The
+ * second pass uses the table for that tilt, and what is left after its own mean is taken out is
+ * the true error in SHAPE. A run that is a roof simply fails to match and adds nothing; it
+ * cannot spoil the runs that are terrain.
+ *
+ * TWO TOLERANCES. `tauPx` is how far a point may miss UP OR DOWN and still count. `slidePx` is
+ * how far the curve may be slid SIDEWAYS before a typical point misses by that much, which on
+ * a gentle skyline is many times further. The heading is stepped by the second one, and that
+ * is why a tight tolerance does not make the scan slow.
+ *
+ * @param {object} S          samples from pickSamples
+ * @param {Float32Array} ring the horizon elevation (radians) at `ringStep` degrees all round,
+ *                            written three times over so that no index has to wrap
+ * @param {number} n          entries in one turn of the ring
+ * @param {number} ringStep   degrees
+ * @param {object} o          {focals, tables, tauPx, slidePx, headingCentre, headingHalf, verify}
+ * @returns {{azDeg, elDeg, f, score}[]} best first; at most o.verify of them
+ */
+function scanOrientation(S, ring, n, ringStep, o) {
+    const {focals, tables, tauPx, slidePx, headingCentre, headingHalf} = o;
+    const N = S.n;
+    const diff = new Float64Array(N);
+    // Only a run with more relief than the tolerance can tell one horizon from another.
+    const runs = S.runs.filter((r) => r.relief > tauPx);
+    const found = [];
+    if (!runs.length) return found;
+
+    /** Mean of (terrain - run) over a run for a table; the differences are left in `diff`. */
+    const compare = (table, a, first, last) => {
+        const whole = table.whole, part = table.part, elevation = table.elevation;
+        let mean = 0;
+        for (let i = first; i < last; i++) {
+            const k = a + whole[i];
+            const d = ring[k] + (ring[k + 1] - ring[k]) * part[i] - elevation[i];
+            diff[i] = d;
+            mean += d;
+        }
+        return mean / (last - first);
+    };
+
+    for (let fi = 0; fi < focals.length; fi++) {
+        const f = focals[fi];
+        const stride = Math.max(1, Math.floor(Math.atan(slidePx / f) / DEG / ringStep));
+        const level = tables(fi, 0);
+        const tolerance = Math.atan(tauPx / f);
+        const invTol2 = 1 / (tolerance * tolerance);
+        // How much a level ridge bows across this lens, for each radian of tilt. Through a
+        // long lens it does not bow enough to matter, and the second comparison is skipped.
+        const bowPerRadian = 1 / Math.cos(Math.atan(S.width / (2 * f))) - 1;
+
+        let a0 = 0, a1 = n;
+        if (headingHalf < 180) {
+            a0 = Math.floor((headingCentre - headingHalf) / ringStep);
+            a1 = Math.ceil((headingCentre + headingHalf) / ringStep) + 1;
+        }
+        let bestA = -1, bestScore = 0, secondA = -1, secondScore = 0;
+        for (let step = a0; step < a1; step += stride) {
+            const a = ((step % n) + n) % n;
+            let score = 0;
+            for (let r = 0; r < runs.length; r++) {
+                const first = runs[r].start, last = runs[r].end;
+                let mean = compare(level, a, first, last);
+                const tilt = Math.round(mean / DEG);
+                if (tilt < MIN_TILT || tilt > MAX_TILT) continue;
+                if (tilt !== 0 && Math.abs(mean) * bowPerRadian > 0.5 * tolerance) {
+                    mean = compare(tables(fi, tilt), a, first, last);
+                }
+                for (let i = first; i < last; i++) {
+                    const q = (diff[i] - mean) * (diff[i] - mean) * invTol2;
+                    if (q < 1) score += S.w[i] * (1 - q);
+                }
+            }
+            if (score > bestScore) {
+                // Keep the runner-up only if it is a different heading, not the next step.
+                if (bestA >= 0 && Math.abs(a - bestA) > 4 * stride) { secondA = bestA; secondScore = bestScore; }
+                bestA = a; bestScore = score;
+            } else if (score > secondScore && Math.abs(a - bestA) > 4 * stride) {
+                secondA = a; secondScore = score;
+            }
+        }
+        if (bestA >= 0) found.push({a: bestA, fi, score: bestScore});
+        if (secondA >= 0) found.push({a: secondA, fi, score: secondScore});
+    }
+
+    found.sort((p, q) => q.score - p.score);
+    const out = [];
+    const proposal = new Float64Array(N);
+    for (const h of found.slice(0, o.verify)) {
+        // The tilt of the whole camera. Every sample proposes the tilt that would put it on
+        // the horizon. Samples on the terrain agree; samples on roofs each propose something
+        // else. Take the value the most samples agree on, then do it once more with the table
+        // for that tilt, because the first proposals assumed a level camera.
+        const f = focals[h.fi];
+        const tolerance = Math.atan(tauPx / f);
+        let tilt = 0, elevation = 0;
+        for (let pass = 0; pass < 2; pass++) {
+            const table = tables(h.fi, tilt);
+            for (let i = 0; i < N; i++) {
+                const k = h.a + table.whole[i];
+                proposal[i] = ring[k] + (ring[k + 1] - ring[k]) * table.part[i] - table.elevation[i];
+            }
+            let best = 0, bestVotes = -1;
+            for (let i = 0; i < N; i++) {
+                let votes = 0;
+                for (let j = 0; j < N; j++) {
+                    const q = (proposal[j] - proposal[i]) / tolerance;
+                    if (q > -1 && q < 1) votes += S.w[j] * (1 - q * q);
+                }
+                if (votes > bestVotes) { bestVotes = votes; best = proposal[i]; }
+            }
+            elevation = tilt + best / DEG;
+            const next = Math.max(MIN_TILT, Math.min(MAX_TILT, Math.round(elevation)));
+            if (next === tilt) break;
+            tilt = next;
+        }
+        out.push({azDeg: h.a * ringStep, elDeg: elevation, f, score: h.score});
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------------------------------
+// Tidy one pose at a fixed place with Nelder-Mead.
+// ---------------------------------------------------------------------------------------
+
+/**
+ * @param {object} pose  {azDeg, elDeg, rollDeg, f}
+ * @param {object} o     {tauPx, slidePx, below, freeRoll, freeFocal, fMin, fMax, maxEvaluations}
+ * @returns {object} the improved pose, with its cost
+ */
+function refineOrientation(S, P, pose, o) {
+    const tauDeg = Math.atan(o.tauPx / pose.f) / DEG;
+    // The heading starts as far out as the scan's step could have left it; the tilt was
+    // voted on, so it starts close.
+    const azStep = Math.max(2 * tauDeg, Math.atan((o.slidePx ?? 0) / pose.f) / DEG / 2);
+    const start = [pose.azDeg, pose.elDeg, pose.rollDeg, Math.log(pose.f)];
+    const step = [azStep, 2 * tauDeg, o.freeRoll ? 1 : 0, o.freeFocal ? 0.03 : 0];
+    const lnMin = Math.log(o.fMin), lnMax = Math.log(o.fMax);
+    const result = nelderMead((p) => {
+        if (p[3] < lnMin || p[3] > lnMax || Math.abs(p[1]) > 80 || Math.abs(p[2] - pose.rollDeg) > 25) return 1e9;
+        return scorePose(S, P, p[0], p[1], p[2], Math.exp(p[3]), o.tauPx, o.below);
+    }, start, step, {maxEvaluations: o.maxEvaluations ?? 160, tolerance: 0.02});
+    return {azDeg: result.x[0], elDeg: result.x[1], rollDeg: result.x[2], f: Math.exp(result.x[3]), cost: result.value};
+}
+
+// ---------------------------------------------------------------------------------------
+// One place.
+// ---------------------------------------------------------------------------------------
+
+/**
+ * The judge of a place: given a position, the best camera poses there and what they cost.
+ *
+ * It is made from a plain `setup` (typed arrays and numbers, plus the terrain), so that the
+ * same judge can be built on the page and in a worker. The first grid of a wide search is a
+ * quarter of a million places, each independent of the rest, and that is the work that is
+ * shared out. See SkylinePool.js.
+ *
+ * @param {object} setup  {terrain, samples, focals, ringStep, rollDeg, tauCoarse, slidePx,
+ *        headingCentre, headingHalf, heightAboveGround, refractionK, minDist, maxDist,
+ *        belowPenalty, verify, polish, freeFocal, fMin, fMax}
+ */
+export function createPlaceEvaluator(setup) {
+    const S = setup.samples;
+    const {focals, ringStep, heightAboveGround, belowPenalty, slidePx, freeFocal, fMin, fMax} = setup;
+    const refractionK = setup.refractionK ?? 0, maxDist = setup.maxDist ?? Infinity, minDist = setup.minDist;
+    let terrain = setup.terrain;
+    const ringCount = Math.round(360 / ringStep);
+    const ring = new Float32Array(ringCount * 3 + 1);
+    const scanOptions = {
+        focals, tables: createScanTables(S, focals, setup.rollDeg, ringStep, ringCount),
+        tauPx: setup.tauCoarse, slidePx, verify: setup.verify,
+        headingCentre: setup.headingCentre, headingHalf: setup.headingHalf,
+    };
+    const hfovOf = (f) => 2 * Math.atan(S.width / (2 * f)) / DEG;
+    let ringProfile = null, sectorProfile = null, sectorFor = null;
+    let evaluated = 0;
+
+    /**
+     * Every heading and every focal length at a place.
+     *
+     * The horizon all round is the cost here, so it is made as cheaply as the tolerance of
+     * the first grid allows: long steps along each ray, and the bearings no closer together
+     * than the picture can tell apart.
+     *
+     * `quick` is for a grid of thousands of places, nearly all of them hopeless. The poses
+     * the scan proposes are scored as they are, and only a place where one of them already
+     * explains part of the skyline has its best two tidied, briefly. The places that come
+     * out on top are judged again in full afterwards.
+     * @returns {{east, north, cost, poses}|null} null where there is no terrain
+     */
+    function scan(east, north, tauPx, quick = false) {
+        const cam = cameraOnGround(terrain, east, north, heightAboveGround);
+        if (!cam) return null;
+        evaluated++;
+        ringProfile = computeHorizon(terrain, cam, {
+            azStartDeg: 0, azStepDeg: ringStep, count: ringCount, minDist, maxDist, refractionK,
+            stepFactor: quick ? 2 : 1.5, rangeStep: quick ? 0.012 : 0.008,
+        }, ringProfile);
+        ring.set(ringProfile.el, 0);
+        ring.set(ringProfile.el, ringCount);
+        ring.set(ringProfile.el, 2 * ringCount);
+        ring[3 * ringCount] = ringProfile.el[0];
+        scanOptions.verify = quick ? Math.min(setup.verify, 12) : setup.verify;
+        let starts = scanOrientation(S, ring, ringCount, ringStep, scanOptions);
+        for (const s of starts) {
+            s.rollDeg = setup.rollDeg;
+            s.cost = scorePose(S, ringProfile, s.azDeg, s.elDeg, s.rollDeg, s.f, tauPx, belowPenalty);
+        }
+        starts.sort((a, b) => a.cost - b.cost);
+        let poses;
+        if (quick) {
+            // A cost of 1 explains nothing. Under 0.9, part of the skyline is on the terrain.
+            starts = starts.slice(0, 2);
+            poses = starts.length && starts[0].cost < 0.9
+                ? starts.map((s) => refineOrientation(S, ringProfile, s, {
+                    tauPx, slidePx, below: belowPenalty, freeRoll: false, freeFocal, fMin, fMax, maxEvaluations: 50,
+                }))
+                : starts.map((s) => ({azDeg: s.azDeg, elDeg: s.elDeg, rollDeg: s.rollDeg, f: s.f, cost: s.cost}));
+        } else {
+            starts = starts.slice(0, setup.polish);
+            poses = starts.map((s) => refineOrientation(S, ringProfile, s, {
+                tauPx, slidePx, below: belowPenalty, freeRoll: false, freeFocal, fMin, fMax, maxEvaluations: 120,
+            }));
+        }
+        poses.sort((a, b) => a.cost - b.cost);
+        return {east, north, cost: poses.length ? poses[0].cost : Infinity, poses};
+    }
+
+    /** The horizon over the bearings one pose can see, stepped for a tolerance. */
+    function sector(cam, pose, tauPx, options = {}) {
+        const half = Math.min(180, hfovOf(pose.f) / 2 + 8);
+        const step = Math.max(0.02, Math.min(0.25, Math.atan(tauPx / pose.f) / DEG / 2));
+        const full = half >= 180;
+        const count = full ? Math.round(360 / step) : Math.round(2 * half / step) + 1;
+        sectorProfile = computeHorizon(terrain, cam, {
+            azStartDeg: full ? 0 : pose.azDeg - half, azStepDeg: full ? 360 / count : step, count,
+            minDist, maxDist, refractionK, rangeStep: 0.004, ...options,
+        }, sectorProfile);
+        sectorFor = {azDeg: pose.azDeg, half, f: pose.f, tauPx, full};
+        return sectorProfile;
+    }
+
+    /**
+     * The best poses at a place, starting from poses found at a place next to it. No scan:
+     * each start is tidied on the horizon of the bearings it looks at.
+     */
+    function follow(east, north, tauPx, seeds) {
+        const cam = cameraOnGround(terrain, east, north, heightAboveGround);
+        if (!cam) return null;
+        evaluated++;
+        sectorFor = null;
+        const poses = [];
+        for (const seed of seeds) {
+            // The horizon made for the seed before serves this one too when both look the same way.
+            const covered = sectorFor && (sectorFor.full || (Math.abs(wrap180(seed.azDeg - sectorFor.azDeg)) < 4
+                && Math.abs(Math.log(seed.f / sectorFor.f)) < 0.15)) && sectorFor.tauPx === tauPx;
+            const P = covered ? sectorProfile : sector(cam, seed, tauPx);
+            poses.push(refineOrientation(S, P, seed, {
+                tauPx, slidePx: 0, below: belowPenalty, freeRoll: false, freeFocal, fMin, fMax, maxEvaluations: 60,
+            }));
+        }
+        poses.sort((a, b) => a.cost - b.cost);
+        return {east, north, cost: poses.length ? poses[0].cost : Infinity, poses};
+    }
+
+    /** The terrain horizon of a pose at a place, in picture pixels, for drawing. */
+    function draw(east, north, pose, count) {
+        const cam = cameraOnGround(terrain, east, north, heightAboveGround);
+        if (!cam) return null;
+        const half = Math.min(180, hfovOf(pose.f) / 2 + 3);
+        const profile = computeHorizon(terrain, cam, {
+            azStartDeg: pose.azDeg - half, azStepDeg: 2 * half / (count - 1), count, minDist, maxDist, refractionK,
+        });
+        const curve = projectHorizon(profile, {
+            azDeg: pose.azDeg, elDeg: pose.elDeg, rollDeg: pose.rollDeg, vfovDeg: vfovFromFocal(pose.f, S.height),
+        }, S.width, S.height);
+        let near = Infinity, far = 0;
+        for (let k = 0; k < profile.count; k++) {
+            if (profile.dist[k] < near) near = profile.dist[k];
+            if (profile.dist[k] > far) far = profile.dist[k];
+        }
+        return {x: curve.x, y: curve.y, range: {min: near, max: far}};
+    }
+
+    return {
+        scan, follow, draw,
+        setTerrain(next) { terrain = next; },
+        get evaluated() { return evaluated; },
+    };
+}
+
+// ---------------------------------------------------------------------------------------
+// The whole search.
+// ---------------------------------------------------------------------------------------
+
+const wrap360 = (a) => ((a % 360) + 360) % 360;
+function wrap180(a) { return ((a + 180) % 360 + 360) % 360 - 180; }
+
+/**
+ * @param {object}   spec
+ * @param {object}   spec.skyline     from extractSkyline
+ * @param {object}   spec.plan        from createTerrainPlan, centred on the middle of the search
+ * @param {number}   spec.radius      search radius round the centre, metres (0 with free.position off)
+ * @param {number}   spec.heightAboveGround  the camera's height over the terrain, metres
+ * @param {object}   spec.prior       {azDeg, elDeg, rollDeg, vfovDeg}: the camera as it is now
+ * @param {object}   [spec.free]      {position, fov, roll}: what the search may change
+ * @param {number}   [spec.fovRange]  with free.fov, search from prior.vfov / range to x range
+ * @param {number}   [spec.headingHalfDeg]  search headings this far each side of the prior (180 = all)
+ * @param {number}   [spec.refractionK]
+ * @param {number}   [spec.maxRange]  terrain further from the camera than this is not looked at, metres
+ * @param {number}   [spec.maxZoom]   finest elevation zoom level to ask for
+ * @param {AbortSignal} [spec.signal]
+ * @param {function} [spec.progress]  async (text, fraction 0-1) - awaited, so it can let the page draw
+ * @param {function} [spec.onBest]    ({east, north, cost, azDeg, vfovDeg, horizon: {x, y}}) each time
+ *        the search finds a better place: the terrain horizon of the best answer so far
+ * @param {function} [spec.gridRunner] async ({coords, tauPx, setup, terrain, signal, onBatch}) that
+ *        judges the places of the first grid somewhere else (a pool of workers), calling
+ *        onBatch(offset, results) as they come. Without it they are judged here, one by one.
+ * @param {object}   [spec.options]   overrides of SOLVE_DEFAULTS
+ * @returns {Promise<object>} {ok, reason} or the result described at the end
+ */
+export async function solveSkyline(spec) {
+    const o = {...SOLVE_DEFAULTS, ...(spec.options ?? {})};
+    const {skyline, plan, heightAboveGround, prior, signal} = spec;
+    const free = {position: true, fov: true, roll: false, ...(spec.free ?? {})};
+    const radius = free.position ? Math.max(0, spec.radius ?? 0) : 0;
+    const refractionK = spec.refractionK ?? 0;
+    const maxDist = spec.maxRange ?? Infinity;
+    const progress = spec.progress ?? (async () => {});
+    const W = skyline.width, H = skyline.height;
+    const started = Date.now();
+    const timing = {};
+    let mark = started;
+    const lap = (name) => { const now = Date.now(); timing[name] = (timing[name] ?? 0) + now - mark; mark = now; };
+
+    if (skyline.validColumns < 12) return {ok: false, reason: "No skyline was found in the picture"};
+
+    const scanS = pickSamples(skyline, o.scanSamples);
+    const fineS = pickSamples(skyline, o.fineSamples);
+    let links = 0;
+    for (let i = 0; i < scanS.n; i++) links += scanS.link[i];
+    if (links < 4) return {ok: false, reason: "The skyline in the picture is too broken to match"};
+
+    // The fields of view to search.
+    const fovRange = free.fov ? Math.max(1, spec.fovRange ?? 3) : 1;
+    const vfovMin = Math.max(0.2, prior.vfovDeg / fovRange), vfovMax = Math.min(150, prior.vfovDeg * fovRange);
+    const fMin = focalFromVFOV(vfovMax, H), fMax = focalFromVFOV(vfovMin, H);
+    const hfovOf = (f) => 2 * Math.atan(W / (2 * f)) / DEG;
+    // The tolerances, in picture pixels. See SOLVE_DEFAULTS.
+    const tauFine = Math.max(o.finePrecision * (skyline.precision ?? skyline.work.scale), o.fineTolerance * H);
+    const tauCoarse = Math.max(tauFine, Math.min(o.coarseTolerance * H, o.reliefTolerance * scanS.relief));
+    // How far the curve can slide sideways before a typical point misses by the tolerance.
+    const slidePx = Math.max(tauCoarse, Math.min(0.06 * W, tauCoarse / Math.max(0.02, scanS.slope)));
+    // A skyline with no stretch that rises and falls by more than the tolerance is a straight
+    // line as far as a match can tell, and a straight line fits any level horizon.
+    if (!scanS.runs.some((r) => r.relief > tauCoarse)) {
+        return {ok: false, reason: "The skyline in the picture has too little shape to match"};
+    }
+    const focals = focalCandidates(vfovMin, vfovMax, W, H, slidePx);
+    const headingHalf = Math.min(180, spec.headingHalfDeg ?? 180);
+    // The bearings of the horizon all round: close enough for the narrowest field of view in
+    // the search to have about fifty of them across the picture, and no closer than a tenth
+    // of a degree, which is finer than terrain a few kilometres away can show.
+    const ringStep = Math.max(0.1, Math.min(0.5, hfovOf(fMax) / 48));
+
+    // --- Terrain for the first grid. -----------------------------------------------------
+    // The angle of the tolerance at a focal length between the present one and the longest
+    // in the search. The longest alone would ask for the detail a telephoto needs over the
+    // whole circle, for every search.
+    const searchAngle = Math.atan(tauCoarse / Math.sqrt(focalFromVFOV(prior.vfovDeg, H) * fMax)) / 2;
+    const searchStage = {
+        heightAboveGround, anglePerPixel: searchAngle,
+        maxZoom: Math.min(spec.maxZoom ?? 14, 13),
+        // This stage finds the right neighbourhood; the last stage fetches the detail, and
+        // only where the answer looks.
+        heightAccuracy: o.searchHeightAccuracy, maxTiles: o.searchMaxTiles,
+        refractionK, signal,
+    };
+    // A WIDE search cannot judge the terrain from a few places: every part of the area is
+    // near ground for some place in it. It takes one level of tiles over the whole area, the
+    // finest that a set number of tiles can cover, and sharpens the terrain later, round the
+    // places that come out best.
+    const wide = radius > o.wideRadius;
+    await progress("Loading terrain", 0);
+    if (wide) {
+        await plan.prepare({
+            ...searchStage, cameras: [],
+            cover: {radius, pad: Math.min(maxDist, o.widePad), maxTiles: o.wideMaxTiles},
+            progress: (text) => progress(text, 0.02),
+        });
+    } else {
+        // Judged from the centre and from a ring of places on the edge of the search area.
+        const judges = [{east: 0, north: 0}];
+        if (radius > 0) {
+            for (let k = 0; k < 6; k++) {
+                judges.push({east: radius * Math.sin(k * Math.PI / 3), north: radius * Math.cos(k * Math.PI / 3)});
+            }
+        }
+        await plan.prepare({
+            ...searchStage, cameras: judges,
+            nearRadius: Math.max(150, radius / 3),
+            sector: headingHalf < 180
+                ? {azDeg: prior.azDeg, halfDeg: Math.min(180, headingHalf + hfovOf(fMin) / 2 + 5)} : null,
+            progress: (text) => progress(text, 0.02),
+        });
+    }
+    if (signal?.aborted) return {ok: false, reason: "Stopped"};
+    let terrain = plan.terrain;
+    if (!cameraOnGround(terrain, 0, 0, heightAboveGround)) {
+        return {ok: false, reason: "No elevation data at the camera position"};
+    }
+    lap("terrain");
+
+    // --- The judge of a place. ------------------------------------------------------------
+    // Everything in `setup` but the terrain is plain data, so a pool of workers can be given
+    // the same judge.
+    const setup = {
+        samples: scanS, focals, ringStep, rollDeg: prior.rollDeg, tauCoarse, slidePx,
+        headingCentre: prior.azDeg, headingHalf, heightAboveGround, refractionK,
+        minDist: o.minDist, maxDist, belowPenalty: o.belowPenalty, verify: o.verify, polish: o.polish,
+        freeFocal: free.fov, fMin, fMax,
+    };
+    const judge = createPlaceEvaluator({...setup, terrain});
+
+    // The best answer so far, drawn as it is found.
+    let leader = null, lastDrawn = 0;
+    const showLeader = (place, force = false) => {
+        if (!place || !place.poses.length || !spec.onBest) return;
+        if (leader && place.cost >= leader.cost && !force) return;
+        leader = place;
+        const now = Date.now();
+        if (!force && now - lastDrawn < 250) return;
+        lastDrawn = now;
+        const pose = place.poses[0];
+        const curve = judge.draw(place.east, place.north, pose, Math.min(1200, Math.max(200, skyline.x.length)));
+        if (!curve) return;
+        spec.onBest({
+            east: place.east, north: place.north, cost: place.cost,
+            azDeg: wrap360(pose.azDeg), vfovDeg: vfovFromFocal(pose.f, H), horizon: {x: curve.x, y: curve.y},
+        });
+    };
+
+    // --- 1. The first grid. ---------------------------------------------------------------
+    // Its spacing is set by the skyline, not by the size of the search: an answer shows only
+    // from within a few hundred metres of the place, however far the search reaches. So the
+    // number of places grows with the square of the radius.
+    let spacing = radius > 0 ? Math.min((2 * radius) / Math.max(2, o.gridAcross - 1), o.maxGridSpacing) : 0;
+    const list = [], cells = [];
+    const half = radius > 0 ? Math.floor(radius / spacing) : 0;
+    const side = 2 * half + 1;
+    const indexAt = new Int32Array(side * side).fill(-1);      // lattice cell -> index of its place
+    if (radius > 0) {
+        for (let j = -half; j <= half; j++) {
+            for (let i = -half; i <= half; i++) {
+                if (Math.hypot(i, j) * spacing > radius * 1.001) continue;
+                indexAt[(j + half) * side + i + half] = cells.length / 2;
+                cells.push(i, j);
+                list.push(i * spacing, j * spacing);
+            }
+        }
+    } else {
+        indexAt[0] = 0;
+        cells.push(0, 0);
+        list.push(0, 0);
+    }
+    const coords = Float64Array.from(list);
+    const count = coords.length / 2;
+    const gridCost = new Float32Array(count).fill(NaN);
+    // Only the best places are kept whole: a quarter of a million of them, each with its
+    // poses, would not fit.
+    const topLimit = Math.max(60, o.keep * 6);
+    let top = [];
+    let judged = 0, toJudge = count, anyTerrain = false;
+    /** Take in the results for the places `which[offset...]` (indices into the grid). */
+    const take = (which, offset, results) => {
+        for (let i = 0; i < results.length; i++) {
+            const r = results[i];
+            judged++;
+            if (!r) continue;
+            anyTerrain = true;
+            gridCost[which[offset + i]] = r.cost;
+            if (!r.poses.length) continue;
+            top.push(r);
+            showLeader(r);
+        }
+        if (top.length > 2 * topLimit) {
+            top.sort((a, b) => a.cost - b.cost);
+            top.length = topLimit;
+        }
+    };
+    const gridShare = wide ? 0.8 : 0.5;
+    // Progress through the grid. A grid in two passes does not know how many places the
+    // second will have until the first is done, so each pass has half of the bar: the bar
+    // must never go back.
+    let passBase = 0, passSpan = 1, passStart = 0, passCount = count;
+    const tell = () => progress(`Searching ${judged}/${toJudge} places`,
+        0.05 + gridShare * (passBase + passSpan * Math.min(1, (judged - passStart) / Math.max(1, passCount))));
+
+    let lastYield = Date.now();
+    const firstSpacing = spacing;
+    // A large grid is judged quickly; its best places are judged in full below.
+    const quick = count >= o.poolThreshold;
+    let pooled = false, workers = 0, firstPassBest = null;
+
+    /**
+     * Judge the places `which` (indices into the grid): on the workers if there are any and
+     * the places are many, and here otherwise. If the workers fail part of the way, the same
+     * places are judged here from the start.
+     */
+    const judgePlaces = async (which) => {
+        const part = new Float64Array(2 * which.length);
+        for (let k = 0; k < which.length; k++) { part[2 * k] = coords[2 * which[k]]; part[2 * k + 1] = coords[2 * which[k] + 1]; }
+        if (spec.gridRunner && which.length >= o.poolThreshold) {
+            const before = {top: top.slice(), judged};
+            let ran = false;
+            try {
+                ran = await spec.gridRunner({
+                    coords: part, tauPx: tauCoarse, quick, setup, terrain, signal,
+                    onBatch: async (offset, results) => { take(which, offset, results); await tell(); },
+                });
+            } catch {
+                ran = false;
+            }
+            if (ran) { pooled = true; workers = ran.workers ?? 0; return; }
+            top = before.top; judged = before.judged;
+            for (const k of which) gridCost[k] = NaN;
+        }
+        for (let k = 0; k < which.length && !signal?.aborted; k++) {
+            take(which, k, [judge.scan(part[2 * k], part[2 * k + 1], tauCoarse, quick)]);
+            if (Date.now() - lastYield > 40) {
+                await tell();
+                lastYield = Date.now();
+            }
+        }
+    };
+
+    if (wide && quick) {
+        // TWO PASSES over a wide grid. First every second place each way: a quarter of them.
+        // The cost of a place tells about the places next to it, because an answer shows
+        // from a few hundred metres round: so only the places next to the best of the first
+        // pass are judged in the second. Most of the area is ruled out at a quarter of the
+        // cost.
+        const first = [], rest = [];
+        for (let k = 0; k < count; k++) {
+            if (cells[2 * k] % 2 === 0 && cells[2 * k + 1] % 2 === 0) first.push(k); else rest.push(k);
+        }
+        toJudge = first.length;
+        passSpan = 0.5; passCount = first.length;
+        await judgePlaces(first);
+        if (!signal?.aborted) {
+            const costs = [];
+            for (const k of first) if (gridCost[k] === gridCost[k]) costs.push(gridCost[k]);
+            costs.sort((a, b) => a - b);
+            firstPassBest = costs.length ? costs[0] : Infinity;
+            // The short second pass is safe only with a strong lead. A skyline with little
+            // relief shows its answer from a few tens of metres round, not a few hundred:
+            // the first pass can go by it and see nothing. With no place that explains half
+            // of the skyline, every place is judged.
+            const strongLead = firstPassBest <= o.secondPassLead;
+            const cut = strongLead ? costs[Math.min(costs.length - 1, Math.floor(costs.length * o.secondPassShare))] : 0;
+            const second = strongLead ? [] : rest;
+            for (const k of strongLead ? rest : []) {
+                const i = cells[2 * k], j = cells[2 * k + 1];
+                // Its neighbours on the first lattice: two or four of them.
+                let near = false;
+                for (let dj = -1; dj <= 1 && !near; dj++) {
+                    for (let di = -1; di <= 1 && !near; di++) {
+                        const ii = i + di, jj = j + dj;
+                        if (ii % 2 !== 0 || jj % 2 !== 0 || Math.abs(ii) > half || Math.abs(jj) > half) continue;
+                        const n = indexAt[(jj + half) * side + ii + half];
+                        if (n >= 0 && gridCost[n] <= cut) near = true;
+                    }
+                }
+                if (near) second.push(k);
+            }
+            toJudge = first.length + second.length;
+            passBase = 0.5; passStart = judged; passCount = second.length;
+            await judgePlaces(second);
+        }
+    } else {
+        const all = new Array(count);
+        for (let k = 0; k < count; k++) all[k] = k;
+        await judgePlaces(all);
+    }
+    if (signal?.aborted) return {ok: false, reason: "Stopped"};
+    if (!anyTerrain) return {ok: false, reason: "No elevation data in the search area"};
+    top.sort((a, b) => a.cost - b.cost);
+    top.length = Math.min(top.length, topLimit);
+    let places = top;
+    const grid = {east: new Float32Array(count), north: new Float32Array(count), cost: gridCost};
+    for (let k = 0; k < count; k++) { grid.east[k] = coords[2 * k]; grid.north[k] = coords[2 * k + 1]; }
+    lap("grid");
+
+    const pickBest = (from, howMany, apart) => {
+        const sorted = [...from].sort((a, b) => a.cost - b.cost);
+        const out = [];
+        for (const p of sorted) {
+            if (out.length >= howMany) break;
+            if (out.every((q) => Math.hypot(q.east - p.east, q.north - p.north) >= apart)) out.push(p);
+        }
+        return out;
+    };
+
+    // A wide search judged every place on one coarse level of terrain. Now that the places
+    // worth a closer look are known, the terrain round THEM is brought to the detail that a
+    // small search has from the start, and they are judged again on it.
+    if ((wide || quick) && places.length) {
+        // (More leaders than the finer grids will take: the quick judgement ranks roughly.)
+        const leaders = pickBest(places, o.keep * 2, spacing * 0.9);
+        if (wide) {
+            await progress("Loading terrain detail", 0.05 + gridShare);
+            await plan.prepare({
+                ...searchStage, cameras: leaders.slice(0, o.keep).map((p) => ({east: p.east, north: p.north})),
+                nearRadius: Math.max(150, spacing),
+                progress: (text) => progress(text, 0.05 + gridShare),
+            });
+            if (signal?.aborted) return {ok: false, reason: "Stopped"};
+            terrain = plan.terrain;
+            judge.setTerrain(terrain);
+        }
+        for (const p of leaders) {
+            const again = judge.scan(p.east, p.north, tauCoarse);
+            if (again) { p.cost = again.cost; p.poses = again.poses; }
+        }
+        places = leaders;
+        lap("leaders");
+    }
+
+    // --- 2. Finer grids round the best places. --------------------------------------------
+    const refineFrom = 0.05 + gridShare + (wide ? 0.02 : 0);
+    const refineShare = wide ? 0.05 : 0.2;
+    let tau = tauCoarse;
+    for (let level = 0; level < o.refineLevels && spacing > 1.5; level++) {
+        const parents = pickBest(places, o.keep, spacing * 0.9);
+        spacing /= 2;
+        tau = Math.max(tauFine, tau * 0.7);
+        const next = [...parents];
+        for (const parent of parents) {
+            for (const [di, dj] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]]) {
+                const east = parent.east + di * spacing, north = parent.north + dj * spacing;
+                if (Math.hypot(east, north) > radius + spacing) continue;
+                if (next.some((q) => Math.abs(q.east - east) < 0.01 && Math.abs(q.north - north) < 0.01)) continue;
+                const place = judge.follow(east, north, tau, parent.poses.slice(0, 3));
+                if (place) next.push(place);
+            }
+            if (Date.now() - lastYield > 40) {
+                await progress(`Refining, ${spacing.toFixed(0)} m grid`, refineFrom + refineShare * (level + 1) / o.refineLevels);
+                if (signal?.aborted) return {ok: false, reason: "Stopped"};
+                lastYield = Date.now();
+            }
+        }
+        // The parents were scored at the looser tolerance; score them again to compare fairly.
+        for (const parent of parents) {
+            const again = judge.follow(parent.east, parent.north, tau, parent.poses.slice(0, 3));
+            if (again) { parent.cost = again.cost; parent.poses = again.poses; }
+        }
+        places = next;
+        // The leader is whoever is best at THIS tolerance: scores at two tolerances do not compare.
+        leader = null;
+        showLeader(pickBest(places, 1, 0)[0], true);
+    }
+    lap("refine");
+
+    // --- 3. Finer terrain where the finalists look, then Nelder-Mead. ---------------------
+    // The finalists are the best place of each DIFFERENT answer: a place whose best pose has
+    // the heading and lens of a finalist already chosen is the same answer again.
+    const samePose = (p, q) => Math.abs(wrap180(p.azDeg - q.azDeg)) < 3 && Math.abs(Math.log(p.f / q.f)) < 0.08;
+    const finalists = [];
+    for (const p of [...places].sort((a, b) => a.cost - b.cost)) {
+        if (finalists.length >= o.finalists) break;
+        if (!p.poses.length) continue;
+        if (finalists.every((q) => !samePose(q.poses[0], p.poses[0]))) finalists.push(p);
+    }
+    if (!finalists.length) return {ok: false, reason: "No camera in the search area matches the skyline"};
+    const candidates = pickBest(places, 8, Math.max(spacing * 2, radius / 20)).map((p) => ({
+        east: p.east, north: p.north, cost: p.cost,
+        azDeg: wrap360(p.poses[0].azDeg), elDeg: p.poses[0].elDeg, vfovDeg: vfovFromFocal(p.poses[0].f, H),
+    }));
+    const best0 = finalists[0].poses[0];
+    const fitFrom = refineFrom + refineShare;
+    const fitShare = 1 - fitFrom;
+    await progress("Loading terrain detail", fitFrom);
+    await plan.prepare({
+        cameras: finalists.map((p) => ({east: p.east, north: p.north})),
+        heightAboveGround,
+        // What the skyline is known to, at the focal length found.
+        anglePerPixel: Math.atan((skyline.precision ?? skyline.work.scale) / best0.f),
+        maxZoom: spec.maxZoom ?? 14,
+        nearRadius: Math.max(100, spacing * 2),
+        sector: finalists.length === 1 || finalists.every((p) => Math.abs(wrap180(p.poses[0].azDeg - best0.azDeg)) < 20)
+            ? {azDeg: best0.azDeg, halfDeg: Math.min(180, hfovOf(best0.f) / 2 + 12)} : null,
+        marginDeg: 0.75, heightAccuracy: o.fitHeightAccuracy, refractionK, signal,
+        progress: (text) => progress(text, fitFrom + 0.1 * fitShare),
+    });
+    if (signal?.aborted) return {ok: false, reason: "Stopped"};
+    terrain = plan.terrain;
+    judge.setTerrain(terrain);
+    lap("detail");
+
+    const solved = [];
+    const walk = [];        // the first finalist's walk along its line of sight, for diagnosis
+    let fineProfile = null;
+    // Ridges in front of the horizon are used only when the picture came with its edge map
+    // and the position is being searched for.
+    const useInterior = radius > 0 && o.interiorWeight > 0 && !!skyline.work?.edge;
+    const baseline = useInterior ? interiorBaseline(skyline, o.interiorReach) : 0;
+    for (let k = 0; k < finalists.length; k++) {
+        const place = finalists[k];
+        let pose = {...place.poses[0]};
+        const fineOptions = {
+            tauPx: tauFine, below: o.belowPenalty, freeRoll: free.roll, freeFocal: free.fov, fMin, fMax, maxEvaluations: 220,
+        };
+        // The horizon for a place: only the bearings the picture can see, finely stepped.
+        const horizonFor = (east, north, around) => {
+            const cam = cameraOnGround(terrain, east, north, heightAboveGround);
+            if (!cam) return null;
+            const half = Math.min(180, hfovOf(around.f) / 2 + 8);
+            const step = Math.max(0.01, Math.min(0.25, Math.atan(tauFine / around.f) / DEG / 2));
+            const full = half >= 180;
+            const count = full ? Math.round(360 / step) : Math.round(2 * half / step) + 1;
+            fineProfile = computeHorizon(terrain, cam, {
+                azStartDeg: full ? 0 : around.azDeg - half, azStepDeg: full ? 360 / count : step, count,
+                minDist: o.minDist, maxDist, refractionK, crests: useInterior,
+            }, fineProfile);
+            return fineProfile;
+        };
+        // The best pose at a place, with what it costs: the skyline cost, less a little for
+        // each ridge in front of the horizon that falls on an edge of the picture.
+        const fitAt = (east, north, from, tauPx) => {
+            const P = horizonFor(east, north, from);
+            if (!P) return null;
+            const fit = refineOrientation(fineS, P, from, {...fineOptions, tauPx});
+            fit.interior = useInterior
+                ? interiorSupport(skyline, P, fit.azDeg, fit.elDeg, fit.rollDeg, fit.f, baseline, o.interiorReach) : 0;
+            fit.total = fit.cost - o.interiorWeight * fit.interior;
+            return fit;
+        };
+
+        let east = place.east, north = place.north;
+        let walkSpread = null;
+        // Loosen, then tighten: the grid pose was fitted at a looser tolerance.
+        const first = fitAt(east, north, pose, Math.max(tauFine, tau));
+        if (first) pose = first;
+        if (useInterior) {
+            // The skyline leaves the camera free to slide along its own line of sight, so
+            // that line is walked from end to end of the search area before the fine search
+            // starts, and the fine search starts from the best place on it.
+            // (A few kilometres of it at most: the slide is a local matter, however wide
+            // the search was.)
+            const sa = Math.sin(pose.azDeg * DEG), ca = Math.cos(pose.azDeg * DEG);
+            const reach = Math.min(2 * radius, o.walkReach);
+            const stride = Math.max(spacing * 2, reach / 40);
+            let bestTotal = Infinity, bestAt = null, from = pose;
+            const steps = [];
+            for (let along = -reach; along <= reach; along += stride) {
+                const e = place.east + along * sa, n = place.north + along * ca;
+                if (Math.hypot(e, n) > radius) continue;
+                const fit = fitAt(e, n, pose, tauFine);
+                if (!fit) continue;
+                steps.push({along, cost: fit.cost});
+                if (k === 0) walk.push({along, cost: fit.cost, interior: fit.interior, vfovDeg: vfovFromFocal(fit.f, H)});
+                if (fit.total < bestTotal) { bestTotal = fit.total; bestAt = [e, n]; from = fit; }
+            }
+            if (bestAt) { east = bestAt[0]; north = bestAt[1]; pose = from; }
+            // How loose the position is: how far along the line the skyline cost stays
+            // within a quarter of its least. The same walk is made whatever the radius of
+            // the search, so this figure does not depend on it.
+            let least = 0;
+            for (let i = 1; i < steps.length; i++) if (steps[i].cost < steps[least].cost) least = i;
+            if (steps.length) {
+                const limit = steps[least].cost * 1.25 + 0.005;
+                let lo = least, hi = least;
+                while (lo > 0 && steps[lo - 1].cost <= limit) lo--;
+                while (hi < steps.length - 1 && steps[hi + 1].cost <= limit) hi++;
+                walkSpread = Math.max(steps[least].along - steps[lo].along, steps[hi].along - steps[least].along) + stride / 2;
+            }
+            if (k === 0) showLeader({east, north, cost: -1, poses: [pose]}, true);
+            await progress(`Fitting ${k + 1}/${finalists.length}`, fitFrom + fitShare * (0.1 + 0.9 * (k + 0.5) / finalists.length));
+            if (signal?.aborted) return {ok: false, reason: "Stopped"};
+        }
+        if (radius > 0) {
+            // Outer search over the place; the inner search runs afresh at each place tried.
+            const outer = nelderMead((p) => {
+                if (Math.hypot(p[0], p[1]) > radius + spacing) return 1e9;
+                const fit = fitAt(p[0], p[1], pose, tauFine);
+                return fit ? fit.total : 1e9;
+            }, [east, north], [Math.max(1, spacing), Math.max(1, spacing)],
+            {maxEvaluations: 70, tolerance: Math.min(0.2, 1 / Math.max(1, spacing))});
+            east = outer.x[0]; north = outer.x[1];
+        }
+        const last = fitAt(east, north, pose, tauFine);
+        if (!last) continue;
+        const stats = {cost: 0, inliers: 0, rms: 0};
+        scorePose(fineS, fineProfile, last.azDeg, last.elDeg, last.rollDeg, last.f, tauFine, o.belowPenalty, stats);
+        solved.push({east, north, ...last, inliers: stats.inliers, rms: stats.rms, walkSpread});
+        await progress(`Fitting ${k + 1}/${finalists.length}`, fitFrom + fitShare * (0.1 + 0.9 * (k + 1) / finalists.length));
+        if (signal?.aborted) return {ok: false, reason: "Stopped"};
+    }
+    if (!solved.length) return {ok: false, reason: "The fit did not find a camera"};
+    // Ranked on the skyline alone: the ridges choose a place for an answer, not the answer.
+    solved.sort((a, b) => a.cost - b.cost);
+
+    // Two finalists with the same heading and focal length are ONE answer found from two
+    // starts, a little apart: a far skyline says little about where along the view the
+    // camera stands. They are merged, and how far apart they ended is reported as the
+    // uncertainty of the position. Only an answer that looks another way, or through
+    // another lens, is offered as an alternative.
+    const sameAnswer = (p, q) => Math.abs(wrap180(p.azDeg - q.azDeg)) < 3 && Math.abs(Math.log(p.f / q.f)) < 0.08;
+    const distinct = [];
+    for (const s of solved) {
+        const twin = distinct.find((d) => sameAnswer(d, s));
+        if (!twin) { distinct.push({...s, spread: 0}); continue; }
+        twin.spread = Math.max(twin.spread, Math.hypot(s.east - twin.east, s.north - twin.north));
+    }
+    // Where the line of sight was walked, the walk says how loose the position is. Where it
+    // was not, the grid does: every place that scored nearly as well as the best with the
+    // same heading and lens.
+    for (const d of distinct) {
+        if (d.walkSpread !== null && d.walkSpread !== undefined) { d.spread = Math.max(d.spread, d.walkSpread); continue; }
+        const twins = places.filter((p) => p.poses.length && sameAnswer(p.poses[0], d));
+        if (!twins.length) continue;
+        const floor = Math.min(...twins.map((p) => p.cost));
+        for (const p of twins) {
+            if (p.cost <= floor * 1.05) d.spread = Math.max(d.spread, Math.hypot(p.east - d.east, p.north - d.north));
+        }
+    }
+    solved.length = 0;
+    solved.push(...distinct);
+
+    const describe = (s) => {
+        const cam = cameraOnGround(terrain, s.east, s.north, heightAboveGround);
+        const lla = plan.frame.toLLA(s.east, s.north, cam.groundUp);
+        return {
+            lat: cam.lat, lon: cam.lon,
+            groundHeight: lla[2], height: cam.height, heightAboveGround,
+            east: s.east, north: s.north,
+            azDeg: wrap360(s.azDeg), elDeg: s.elDeg, rollDeg: s.rollDeg, vfovDeg: vfovFromFocal(s.f, H),
+            cost: s.cost, inliers: s.inliers, rmsPx: s.rms,
+            // How far the ridges in front of the horizon fall on edges of the picture, above
+            // what chance gives: 0 is no support (or none to judge by), up to about 0.5.
+            interior: s.interior ?? 0,
+            // How far away a place scores about as well: the looseness of the position, metres.
+            positionSpread: s.spread ?? 0,
+        };
+    };
+    // The horizon as each answer sees it, in picture pixels, for drawing over the picture.
+    const drawHorizon = (s, into) => {
+        const cam = cameraOnGround(terrain, s.east, s.north, heightAboveGround);
+        const half = Math.min(180, hfovOf(s.f) / 2 + 3);
+        const count = Math.min(4000, Math.max(200, Math.round(2 * W / skyline.work.scale)));
+        const drawn = computeHorizon(terrain, cam, {
+            azStartDeg: s.azDeg - half, azStepDeg: 2 * half / (count - 1), count, minDist: o.minDist, maxDist, refractionK,
+        });
+        const curve = projectHorizon(drawn, into, W, H);
+        let near = Infinity, far = 0;
+        for (let k = 0; k < drawn.count; k++) {
+            if (drawn.dist[k] < near) near = drawn.dist[k];
+            if (drawn.dist[k] > far) far = drawn.dist[k];
+        }
+        into.horizon = {x: curve.x, y: curve.y};
+        into.horizonRange = {min: near, max: far};
+        return into;
+    };
+    const answers = solved.map((s) => drawHorizon(s, describe(s)));
+    const best = answers[0];
+
+    return {
+        ok: true,
+        /** The camera found: lat, lon, heights in metres above the ellipsoid, and the pose. */
+        ...best,
+        /** How far the answer is from the centre of the search, metres. */
+        moved: Math.hypot(best.east, best.north),
+        /** The other finalists, best first, each in the same form as the answer. A second
+         *  answer nearly as good as the first is a warning that the skyline is ambiguous. */
+        others: answers.slice(1),
+        /** Every place of the first grid and its score, for a picture of the search:
+         *  {east, north, cost} as arrays. The cost is NaN where there was no terrain. */
+        grid,
+        /** The best places after the finer grids, before the final fit. */
+        candidates,
+        /** The best answer's walk along its line of sight: [{along, cost, interior, vfovDeg}]. */
+        walk,
+        stats: {
+            places: judge.evaluated + (pooled ? judged : 0), firstGrid: count, firstGridJudged: judged, firstPassBest, gridSpacing: firstSpacing, workers,
+            wide, milliseconds: Date.now() - started, timing: (lap("fit"), timing),
+            focalCandidates: focals.length, ringStepDeg: ringStep, tiles: plan.tileCounts(),
+            tolerancePx: {coarse: tauCoarse, fine: tauFine, slide: slidePx},
+            skyline: {relief: scanS.relief, slope: scanS.slope, runs: scanS.runs.length},
+        },
+    };
+}

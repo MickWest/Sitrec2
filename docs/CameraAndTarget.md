@@ -366,6 +366,115 @@ the video that you match to places in the world. It needs a loaded video.
 
 To drive this tool from a script, see [Fit Points API](FitPointsAPI.md).
 
+### Camera → Match Skyline
+
+Finds the camera position, heading, tilt and field of view from the shape of the horizon in
+the video. It needs a loaded video or image that shows hills or mountains against the sky,
+and an elevation source (**Terrain → Elevation Type**, not **Flat**). It needs no landmarks.
+
+The line where the sky ends is the outline of the terrain, seen from one place in one
+direction through one lens. Sitrec finds that line in the current frame. It then searches the
+terrain around the camera for the place and the pose that give the same line.
+
+1. Put the camera near the place where the picture was taken: within **Search Radius (m)** of
+   it. Set the camera's height above the ground (**Location → Above Ground Level**). The
+   search keeps this height at each place that it tries.
+2. Set **VFOV (deg)** to an approximate value. The search covers from one third of it to
+   three times it. If you know the lens, set the correct value and tick **Lock FOV**.
+3. Stop on a frame that shows the skyline, and click **Match Now**. **Progress (%)** and
+   **Status** show the progress, and a bar shows along the bottom of the video. During the
+   search, the cyan line on the video is the best match found up to that time, so you can
+   see it move onto the ridge. The time depends on **Search Radius (m)**: see
+   [How long a search takes](#how-long-a-search-takes).
+4. Sitrec writes the best match into the Manual position, **Pan (Az)**, **Tilt (El)** and
+   **VFOV (deg)**, and sets **Position**, **Camera Heading** and **Camera FOV** to **Manual**.
+   Undo puts the camera back.
+5. Read the result, and compare the look view with the video. Two lines show on the video:
+   the yellow line is the skyline that Sitrec found in the picture, and the cyan line is the
+   horizon of the terrain as the matched camera sees it. Where the two lines are together,
+   the match explains the picture.
+
+![The main view on the left shows a camera in a valley town with its frustum toward the north-west. At the top right, the video view shows a picture of a mountain ridge behind a town and an airport, with a thin line along the top of the ridge. At the bottom right, the look view shows the same ridge, town and flat ground.](docimages/camera-match-skyline.jpg)
+*A match on a picture of terrain that Sitrec rendered, imported as a **Video Image**. Before the match, the camera was 637 m away, pointed north, with a field of view of 24.6°. The match put it at a heading of 327.5° with a field of view of 14.7°. In the video view (top right), the yellow and cyan lines are together along the ridge. The look view (bottom right) now shows the same ridge and town as the picture. **Result** was "100% of the skyline to 0.5 px, position within about 170 m".*
+
+**Result** gives three values. The percentage is the part of the picture's skyline that the
+matched camera explains. Where a roof, a tree or a mast is in front of the hills, the yellow
+line follows that object, and the match does not try to explain it: 46% is a good match for
+a street with buildings on each side. The pixel value is how near the two lines are along the
+part that is explained. The position value shows how far away another place gives almost the
+same match.
+
+A distant skyline fixes the heading and the field of view accurately, but not the position.
+If you move the camera along its line of sight and change the field of view a little, a
+skyline 10 km away looks almost the same. Hills near the camera fix the position much
+better. If you know the position, tick **Lock Position**.
+
+A skyline with little shape can match in more than one place. **Match** then shows more than
+one candidate, each with a different heading or field of view. Click **Next Match** to apply
+each one, and compare each with the video.
+
+| Control | Default | What it does |
+|---|---|---|
+| **Match Now** | — | Finds the skyline in the current frame, searches, and applies the best match to the camera. |
+| **Stop** | — | Stops a search. The camera does not change. |
+| **Preview Skyline** | — | Finds the skyline and draws it on the video in yellow, with no search. Use it to see what the match will use. |
+| **Search Radius (m)** | 1000 | How far from its current position the camera can be, up to 100,000 m (100 km). A larger radius takes longer: see [How long a search takes](#how-long-a-search-takes). |
+| **Lock Position** | Off | Keeps the camera position, and finds only the heading, the tilt and the field of view. |
+| **Lock FOV** | Off | Keeps the current field of view. The search is faster. |
+| **Lock Roll** | On | Keeps the current roll. Clear it only if the camera was tilted to one side. |
+| **FOV Search (x)** | 3 | With **Lock FOV** off, the field of view is searched from the current value divided by this, to the current value multiplied by this. |
+| **Heading Search (+/- deg)** | 180 | How far each side of the current heading to search. 180 searches all headings. A smaller value is faster. |
+| **Max Terrain Range (km)** | 100 | How far from the camera Sitrec looks for terrain. Increase it if the skyline is a distant mountain range. |
+| **Use Video Mask** | On | Ignores the parts of the frame that the video mask covers. Paint the mask over buildings, trees and captions that are in front of the skyline. See [Masking](Masking.md). Clear this if the mask covers the ground for a different tool. |
+| **Show Skyline** | On | Shows the yellow and cyan lines on the video. |
+| **Next Match** | — | Applies the next candidate of the last search. |
+| **Progress (%)** | 0 | How much of the search is done. |
+| **Status** | Ready | What the search does now, or how the last search ended. |
+| **Result** | - | See above. |
+| **Match** | - | The candidate that the camera has now, and the number of candidates. |
+
+#### How long a search takes
+
+The places that Sitrec tries are 350 m apart at most, for all values of **Search Radius
+(m)**. Thus the number of places increases with the square of the radius. These times are
+from a computer with 14 processor cores, for a skyline with clear shape:
+
+| Search Radius (m) | Places in the search area | Time |
+|---|---|---|
+| 2,000 | 400 | 4 s |
+| 10,000 | 2,600 | 5 to 7 s |
+| 50,000 | 64,000 | 16 s |
+| 100,000 | 256,000 | 1 minute |
+
+With a radius of more than 5 km, the search uses all the processor cores but one, to a
+maximum of 12. It first tries one place in four. If one of these places explains half of
+the skyline or more, it then tries only the places near the best of them. If none does, it
+tries all the places, and the search takes approximately twice as long.
+
+**Lock FOV** and a small **Heading Search (+/- deg)** each make a search faster. **Stop**
+stops a search at any time.
+
+A search with a large radius is reliable only for a skyline with clear shape. A ridge that
+is almost level, or a skyline that buildings hide for a large part, can match as well in
+more than one place in a large area. For such a picture, use a small radius, or set the
+field of view and tick **Lock FOV**.
+
+#### Elevation data
+
+Match Skyline fetches elevation data for the search. It starts with a small number of
+low-detail tiles for the full **Max Terrain Range (km)**. It then fetches more detail only
+for terrain that is on or near the skyline, and only where the more detailed tiles are
+different from the tiles that it has. A search usually fetches 40 to 100 tiles. With a
+radius of more than 5 km, it first fetches one level of tiles for the full search area, to
+a maximum of approximately 220 tiles, and then more detail near the best places. A second
+search near the same place fetches almost none.
+
+The match uses the bare terrain. Buildings and trees are not in the elevation data, so a
+skyline of city buildings cannot match. If terrain refraction is on
+(see [Refraction](Refraction.md)), the match uses it, as the look view does.
+
+To drive this tool from a script, see [Match Skyline API](MatchSkylineAPI.md).
+
 ### Other items in the Camera menu
 
 | Control | Default | What it does |

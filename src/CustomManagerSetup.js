@@ -68,6 +68,7 @@ import {CNodeBalloonLaunchFinder} from "./nodes/CNodeBalloonLaunchFinder";
 import {CNodeAnnotateOverlay} from "./nodes/CNodeAnnotateOverlay";
 import {CNodeMaskOverlay} from "./nodes/CNodeMaskOverlay";
 import {CNodeFitCameraPoints} from "./nodes/CNodeFitCameraPoints";
+import {CNodeMatchSkyline} from "./nodes/CNodeMatchSkyline";
 import {CNodeLensGhost} from "./nodes/CNodeLensGhost";
 import {CNodeCloudLayers} from "./nodes/CNodeCloudLayers";
 import {makeBespoke3DView} from "./BespokeView";
@@ -368,6 +369,19 @@ export const setupMethods = {
         if (Sit.isCustom && NodeMan.exists("video") && !NodeMan.exists("fitCameraPoints")) {
             new CNodeFitCameraPoints({
                 id: "fitCameraPoints",
+                overlayView: "video",
+            });
+        }
+
+        // "Match Skyline": find the camera from the shape of the horizon in the video. Made
+        // here, straight after the fit tool, for two reasons: its folder then follows "Fit
+        // Camera to Points" in the Camera menu, and its settings are in its own mod, which a
+        // node that does not exist when the mods are applied never receives. It is the small
+        // half only (a menu and two lines over the video); the search itself is loaded when a
+        // button is first pressed, so a sitch that never uses it pays for nothing more.
+        if (Sit.isCustom && NodeMan.exists("video") && guiMenus.camera && !NodeMan.exists("matchSkyline")) {
+            new CNodeMatchSkyline({
+                id: "matchSkyline",
                 overlayView: "video",
             });
         }
