@@ -17,25 +17,29 @@ This page is for AI agents and scripts that use the [MCP Bridge](MCPBridge.md)
 | Function | What it does |
 |---|---|
 | `matchSkylineStatus` | Tool state: settings, `running`, `progress` (percent), `status`, and the candidates of the last match. Read-only. |
-| `matchSkylineConfigure` | Set `searchRadius`, `lockPosition`, `lockFOV`, `lockRoll`, `fovSearch`, `headingSearch`, `maxRange`, `useMask`, `showOverlay`. |
-| `matchSkylinePreview` | Find the skyline in the current frame and draw it on the video, with no search. Returns `coverage`. |
-| `matchSkylineRun` | Run a match and apply the best candidate to the look camera. Accepts the same settings as `matchSkylineConfigure`, and `wait`. |
+| `matchSkylineConfigure` | Set `searchRadius`, `lockPosition`, `lockFOV`, `lockRoll`, `fovSearch`, `headingSearch`, `maxRange`, `useMask`, `showOverlay`, `showGrid`. |
+| `matchSkylineDetect` | Step 1. Detect the skyline in the current frame and draw it on the video, with no search. Returns `coverage`. A new detection removes the changes of `matchSkylineEdit`. |
+| `matchSkylineEdit` | Correct the skyline that was detected: make parts of it inactive, or redraw parts of it. See [Correcting the skyline](#correcting-the-skyline). |
+| `matchSkylineRun` | Step 2. Search with the skyline as it is on the video, and apply the best candidate to the look camera. Accepts the same settings as `matchSkylineConfigure`, and `wait`. |
 | `matchSkylineSelect` | Apply one candidate of the last match, by `index`. |
 | `matchSkylineStop` | Stop a match that is running. The camera does not change. |
+| `matchSkylineClear` | Remove the results of the last match: the search grid, the cyan horizon line and the candidates. The camera, the skyline and its edits do not change. |
 
 ## Settings
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `searchRadius` | 1000 | Metres, up to 100000. How far from its current position the camera can be. The time increases with the square of the radius: see [How long a match takes](#how-long-a-match-takes). |
+| `enabled` | false | The tool on or off: the checkbox in the folder title. Off hides its lines and its search grid, and stops a match. `matchSkylineDetect`, `matchSkylineEdit`, `matchSkylineRun` and `matchSkylineSelect` turn it on. |
+| `searchRadius` | 10000 | Metres, up to 100000. How far from its current position the camera can be. The API always uses metres. The menu shows the same value in the selected large units, and its slider starts at 1 km. The time increases with the square of the radius: see [How long a match takes](#how-long-a-match-takes). |
 | `lockPosition` | false | Keep the position. Find only heading, tilt and FOV. |
 | `lockFOV` | false | Keep the current vertical FOV. |
-| `lockRoll` | true | Keep the current roll. |
+| `lockRoll` | false | Keep the current roll. With `false`, the match finds the roll, to a maximum of 5° from the current roll. A camera in the hand is not level, and on a skyline with little rise and fall, 1° of roll with `lockRoll: true` gives an incorrect match. Use `true` only for a picture that is known to be level. |
 | `fovSearch` | 3 | With `lockFOV` false, search the vertical FOV from current ÷ this to current × this. 1.1 to 6. |
 | `headingSearch` | 180 | Degrees each side of the current heading. 180 searches all headings. |
 | `maxRange` | 100 | Kilometres of terrain around the camera to use. |
 | `useMask` | true | Ignore the parts of the frame that the video mask covers. |
 | `showOverlay` | true | Draw the picture's skyline (yellow) and the matched terrain horizon (cyan) on the video. |
+| `showGrid` | true | Draw the search on the terrain in the main view: the first grid colored by the result of each place, the smaller grids of each refinement, and a green ring at the answer. Take a screenshot of the main view to see where the search looked. |
 
 The search starts from the look camera as it is. Two values of the camera are used and not
 changed by the search:
@@ -44,6 +48,34 @@ changed by the search:
   height above the ground that it has now. Set it first: `gotoLLA {lat, lon, alt}` puts the
   camera `alt` metres above the ground and turns on Above Ground Level.
 - **Roll**, while `lockRoll` is true.
+
+## Correcting the skyline
+
+The match can only be as good as the line that it starts from. `matchSkylineEdit` makes the
+same changes as the [Skyline Editor](CameraAndTarget.md#the-skyline-editor) of the menu.
+`x` and `y` are pixels of the video frame, and `y` is down from the top.
+
+| Parameter | Meaning |
+|---|---|
+| `deactivate` | `[[x0, x1], ...]`. The columns in each range become inactive: the match does not use them. Their points move to the middle of the frame and show in red. Use it where the line follows a roof, a tree or a cloud and not terrain. |
+| `activate` | `[[x0, x1], ...]`. The columns in each range become active again, where they are (at the middle of the frame, if `deactivate` put them there). Then give their rows with `points`. |
+| `points` | `[[x, y], ...]`, two or more points. Each column from the first `x` to the last gets the row of this polyline, and becomes active. Use it where you can see the terrain and the line is not on it. |
+| `flatten` | `true` makes the whole line level, at half the height of the frame, and all of it active. Use it when no skyline can be detected, and give the real line with `points` in the same call or a later call. |
+| `clear` | `true` removes all the changes before the other parameters are applied. |
+
+The result has `movedColumns` (the active columns whose row was set by hand) and
+`inactiveColumns`. The skyline has 512 columns across
+the frame (one for each pixel, if the frame is less than 512 pixels wide). To see the line,
+take a screenshot of the video view: the inactive parts are red.
+
+The changes stay until `clear` or a new `matchSkylineDetect`. They are saved with the sitch.
+`matchSkylineStatus` gives them as `skylineEdit` (`null` before a skyline is found in the
+session), and the run data gives them in `last.skyline`.
+
+`matchSkylineRun` uses the skyline as it is on the video. It detects the skyline itself only
+if there is none, or if the frame changed and the skyline has no changes from
+`matchSkylineEdit`. A line that is drawn with `points` must be accurate: an error of more
+than about a fifth of the rise and fall of the skyline can give an incorrect match.
 
 ## Candidates
 
@@ -72,16 +104,19 @@ the positions is in its `positionSpreadMetres`.
 between the places of the first grid), `workers` (how many worker threads judged the first
 grid; 0 for a small search), `timing` (milliseconds for each stage), `tiles` (elevation
 tiles in use, by zoom level), `tilesLoaded`, and `skyline` (`columns` and `coverage` of the
-skyline that was found, and its `relief` in pixels).
+skyline that the match used, `movedColumns` and `inactiveColumns` from
+[`matchSkylineEdit`](#correcting-the-skyline) or the Skyline Editor, and its `relief` in
+pixels).
 
 ## The agent workflow
 
 1. Put the camera near the place: `gotoLLA {lat, lon, alt: 2}`. Set an approximate FOV with
    `setMenuValue {menu: 'camera', path: 'FOV (Zoom)/VFOV (deg)', value: 40}`.
 2. Go to a frame that shows the skyline: `setFrame {frame}`.
-3. `matchSkylinePreview`, then take a screenshot of the video view (`view: 'video'`). The
+3. `matchSkylineDetect`, then take a screenshot of the video view (`view: 'video'`). The
    yellow line must follow the hills for a large part of the frame. If it follows a
-   building or a caption, cover that with the video mask (see [Masking](Masking.md)).
+   building or a caption, cover that with the video mask (see [Masking](Masking.md)), or
+   make those columns inactive: `matchSkylineEdit {deactivate: [[x0, x1]]}`.
 4. `matchSkylineRun {searchRadius: 2000}`. A run of a few kilometres takes a few seconds.
    For a larger radius, or if the call times out, use `matchSkylineRun {wait: false}` and
    read `matchSkylineStatus` until `running` is false. `progress` and `status` show how far

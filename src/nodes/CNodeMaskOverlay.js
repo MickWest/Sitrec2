@@ -41,6 +41,31 @@ export const BRUSH_MAX_AT_720 = 100;
 // Brush radius of a new mask, in video pixels.
 export const DEFAULT_BRUSH_SIZE = 100;
 
+/**
+ * Largest brush radius for a video of this height, in VIDEO pixels. The mask editor and the
+ * Skyline Editor size their round cursor by the same two rules, this and brushSizeFromKeys.
+ * See CNodeMaskOverlay.maxBrushSize for why the limit follows the frame height.
+ */
+export function maxBrushSizeFor(videoHeight) {
+    const scale = videoHeight > 0 ? videoHeight / 720 : 1;
+    return Math.max(BRUSH_MAX_AT_720, Math.round(BRUSH_MAX_AT_720 * scale));
+}
+
+/**
+ * The brush radius after one tick of the [ and ] keys, or null when neither key is held.
+ * The step grows with the brush so the ends of the range are reachable in a similar number
+ * of presses - on a 4K frame the ceiling is thousands of pixels, and a linear step would need
+ * hundreds of them.
+ */
+export function brushSizeFromKeys(size, max) {
+    const smaller = isKeyCodeHeld('BracketLeft'), larger = isKeyCodeHeld('BracketRight');
+    if (!smaller && !larger) return null;
+    const step = 1 + (Math.sqrt(size) / 2);
+    if (smaller) size = Math.max(1, size - step);
+    if (larger) size = Math.min(max, size + step);
+    return size;
+}
+
 // Width the mask is encoded at for SAVING. The live canvas stays at the video's own size; only
 // the serialized copy is capped. See encodeMaskForSave for the measurements behind the number.
 export const SAVED_MASK_MAX_WIDTH = 1024;
@@ -647,9 +672,7 @@ export class CNodeMaskOverlay extends CNodeActiveOverlay {
      * the user is looking at the video scaled to fit a view either way.
      */
     maxBrushSize() {
-        const height = this.overlayView?.videoHeight;
-        const scale = height > 0 ? height / 720 : 1;
-        return Math.max(BRUSH_MAX_AT_720, Math.round(BRUSH_MAX_AT_720 * scale));
+        return maxBrushSizeFor(this.overlayView?.videoHeight);
     }
 
     handleBrushSizeKeys() {
@@ -657,24 +680,11 @@ export class CNodeMaskOverlay extends CNodeActiveOverlay {
         const delay = 50;
         if (now - this.lastBrushAdjustTime < delay) return;
 
-        // Step grows with the brush so the ends of the range are reachable in a similar number
-        // of presses - on a 4K frame the ceiling is thousands of pixels, and a linear step
-        // would need hundreds of them.
-        let step = 1+(Math.sqrt(this.brushSize)/2);
-
-        let changed = false;
-        if (isKeyCodeHeld('BracketLeft')) {
-            this.brushSize = Math.max(1, this.brushSize - step);
-            changed = true;
-        }
-        if (isKeyCodeHeld('BracketRight')) {
-            this.brushSize = Math.min(this.maxBrushSize(), this.brushSize + step);
-            changed = true;
-        }
-        if (changed) {
-            this.lastBrushAdjustTime = now;
-            setRenderOne(true);
-        }
+        const size = brushSizeFromKeys(this.brushSize, this.maxBrushSize());
+        if (size === null) return;
+        this.brushSize = size;
+        this.lastBrushAdjustTime = now;
+        setRenderOne(true);
     }
     
     renderCanvas(frame) {

@@ -195,17 +195,22 @@ ordinary camera nodes, and both are undoable.
   `fitPointsStatus`, `fitPointsConfigure`, `fitPointsAdd`, `fitPointsMove`, `fitPointsRemove`,
   `fitPointsSolve`, `pickWorldPoint`. See `docs/FitPointsAPI.md`.
 - **Match Skyline** — from the shape of the horizon, with no landmarks: `matchSkylineStatus`,
-  `matchSkylineConfigure`, `matchSkylinePreview`, `matchSkylineRun`, `matchSkylineSelect`,
-  `matchSkylineStop`. See `docs/MatchSkylineAPI.md`.
+  `matchSkylineConfigure`, `matchSkylineDetect`, `matchSkylineEdit`, `matchSkylineRun`,
+  `matchSkylineSelect`, `matchSkylineStop`, `matchSkylineClear`. See `docs/MatchSkylineAPI.md`.
 
 Match Skyline in four calls: put the camera near the place with `gotoLLA({lat, lon, alt: 2})`
-and give it an approximate field of view; `matchSkylinePreview()` and screenshot the video
-view to check that the yellow line follows the hills; `matchSkylineRun({searchRadius: 2000})`;
+and give it an approximate field of view; `matchSkylineDetect()` and screenshot the video
+view to check that the yellow line follows the hills (where it follows a roof or a tree, make
+those columns inactive with `matchSkylineEdit({deactivate: [[x0, x1]]})`, x in video pixels);
+`matchSkylineRun({searchRadius: 2000})`;
 then screenshot and compare the look view with the video. A run of a few kilometres takes a
 few seconds, 50 km about 20 seconds and 100 km about a minute: for a large radius pass
 `wait: false` and poll `matchSkylineStatus()` (`progress`, `status`) until `running` is false.
 `matches[0]` is the best camera. Read its `positionSpreadMetres`: a distant skyline fixes the
-heading and the field of view well and the position poorly.
+heading and the field of view well and the position poorly. Keep `lockRoll` false for a photo
+or a hand-held video (a camera in the hand is not level, and a locked roll then gives a wrong
+match). A screenshot of the main view shows the search grid: where the search looked, and how
+each place scored.
 
 ### Playback
 - `getFrame()`, `setFrame({frame})`, `play()`, `pause()`, `togglePlayPause()`

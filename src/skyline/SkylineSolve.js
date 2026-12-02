@@ -50,6 +50,12 @@ export const SOLVE_DEFAULTS = {
      *  or this part of the picture height when that is larger. */
     finePrecision: 1.5,
     fineTolerance: 0.0015,
+    /**
+     * With the roll free: how far the roll may be from the present roll, degrees each side.
+     * A camera held by hand is seldom level to better than a degree or two, and on a ridge
+     * with little relief one degree is several times the tolerance. See scanOrientation.
+     */
+    rollSearch: 5,
     /** Skyline points used while scanning headings, and in the final fit. */
     scanSamples: 48,
     fineSamples: 200,
@@ -446,7 +452,13 @@ function createScanTables(S, focals, rollDeg, ringStep, n) {
         if (table) return table;
         const f = focals[focalIndex];
         const st = Math.sin(tiltDeg * DEG), ct = Math.cos(tiltDeg * DEG);
-        table = {whole: new Int32Array(N), part: new Float32Array(N), elevation: new Float32Array(N)};
+        table = {
+            whole: new Int32Array(N), part: new Float32Array(N), elevation: new Float32Array(N),
+            // How much the elevation of each sample changes for each radian more of roll. A
+            // little more roll moves a sample up or down in proportion to how far it is to the
+            // side of the picture: this is what lets the scan solve the roll (see runFit).
+            lean: new Float32Array(N), leanStats: null,
+        };
         for (let i = 0; i < N; i++) {
             // The picture offsets with the roll taken out, then the ray in [east, north, up].
             const x = S.xc[i] * cr + S.yc[i] * sr, y = -S.xc[i] * sr + S.yc[i] * cr;
@@ -454,7 +466,11 @@ function createScanTables(S, focals, rollDeg, ringStep, n) {
             const steps = Math.atan2(e, north) / DEG / ringStep + n;
             table.whole[i] = Math.floor(steps);
             table.part[i] = steps - table.whole[i];
-            table.elevation[i] = Math.atan2(u, Math.hypot(e, north));
+            const flat = Math.hypot(e, north);
+            table.elevation[i] = Math.atan2(u, flat);
+            // d(elevation)/d(roll), from dx = y, dy = -x for a small turn of the picture.
+            const dFlat = (e * y + north * (-x * st)) / flat;
+            table.lean[i] = (flat * (x * ct) - u * dFlat) / (flat * flat + u * u);
         }
         cache.set(key, table);
         return table;
@@ -489,11 +505,22 @@ const MIN_TILT = -45, MAX_TILT = 60;
  *                            written three times over so that no index has to wrap
  * @param {number} n          entries in one turn of the ring
  * @param {number} ringStep   degrees
- * @param {object} o          {focals, tables, tauPx, slidePx, headingCentre, headingHalf, verify}
- * @returns {{azDeg, elDeg, f, score}[]} best first; at most o.verify of them
+ * THE ROLL. A camera that is not level turns the whole picture, so a run of skyline leans: one
+ * end is too high and the other too low, by an amount in proportion to the distance across the
+ * picture. On a ridge with little relief, one degree of roll is several times the tolerance,
+ * and with the roll left out the right place scores as badly as a wrong one. So when the roll
+ * is free (`rollHalf` > 0) each run is fitted with a lean as well as a mean: the roll is the
+ * slope of (terrain - run) against the table's `lean`, by least squares, and is kept within
+ * `rollHalf` of the roll that the tables were made for. It costs two more sums for each run.
+ *
+ * @param {object} o          {focals, tables, tauPx, slidePx, headingCentre, headingHalf, verify,
+ *                            rollHalf}; rollHalf in RADIANS, 0 for a roll that is known
+ * @returns {{azDeg, elDeg, rollOffsetDeg, f, score}[]} best first; at most o.verify of them.
+ *          rollOffsetDeg is from the roll of the tables (0 when the roll is known).
  */
 function scanOrientation(S, ring, n, ringStep, o) {
     const {focals, tables, tauPx, slidePx, headingCentre, headingHalf} = o;
+    const rollHalf = o.rollHalf ?? 0;
     const N = S.n;
     const diff = new Float64Array(N);
     // Only a run with more relief than the tolerance can tell one horizon from another.
@@ -512,6 +539,39 @@ function scanOrientation(S, ring, n, ringStep, o) {
             mean += d;
         }
         return mean / (last - first);
+    };
+
+    /** For each run of a table: the mean of `lean`, and the sum of squares about that mean. */
+    const leanStats = (table) => {
+        if (table.leanStats) return table.leanStats;
+        const stats = new Float64Array(2 * S.runs.length);
+        for (let r = 0; r < S.runs.length; r++) {
+            const first = S.runs[r].start, last = S.runs[r].end;
+            let mean = 0, ss = 0;
+            for (let i = first; i < last; i++) mean += table.lean[i];
+            mean /= last - first;
+            for (let i = first; i < last; i++) ss += (table.lean[i] - mean) * (table.lean[i] - mean);
+            stats[2 * r] = mean; stats[2 * r + 1] = ss;
+        }
+        return (table.leanStats = stats);
+    };
+    /** Where each of `runs` is in S.runs, which is how leanStats is laid out. */
+    const slot = runs.map((run) => S.runs.indexOf(run));
+    /**
+     * The roll that takes the lean out of run r of `runs`, in radians from the roll of the
+     * table, after compare() left the differences of that run in `diff`. More roll lowers
+     * (terrain - run) by roll x lean, so the roll that puts the run on the terrain is the
+     * slope of the differences against the lean (least squares).
+     */
+    const rollOf = (table, r, mean) => {
+        const stats = leanStats(table);
+        const leanMean = stats[2 * slot[r]], ss = stats[2 * slot[r] + 1];
+        if (!(ss > 1e-9)) return 0;
+        const lean = table.lean;
+        let sum = 0;
+        for (let i = runs[r].start; i < runs[r].end; i++) sum += (diff[i] - mean) * (lean[i] - leanMean);
+        const roll = sum / ss;
+        return roll > rollHalf ? rollHalf : roll < -rollHalf ? -rollHalf : roll;
     };
 
     for (let fi = 0; fi < focals.length; fi++) {
@@ -538,8 +598,21 @@ function scanOrientation(S, ring, n, ringStep, o) {
                 let mean = compare(level, a, first, last);
                 const tilt = Math.round(mean / DEG);
                 if (tilt < MIN_TILT || tilt > MAX_TILT) continue;
+                let table = level;
                 if (tilt !== 0 && Math.abs(mean) * bowPerRadian > 0.5 * tolerance) {
-                    mean = compare(tables(fi, tilt), a, first, last);
+                    table = tables(fi, tilt);
+                    mean = compare(table, a, first, last);
+                }
+                if (rollHalf > 0) {
+                    // With the lean taken out as well as the mean.
+                    const roll = rollOf(table, r, mean);
+                    const lean = table.lean, leanMean = leanStats(table)[2 * slot[r]];
+                    for (let i = first; i < last; i++) {
+                        const miss = diff[i] - mean - roll * (lean[i] - leanMean);
+                        const q = miss * miss * invTol2;
+                        if (q < 1) score += S.w[i] * (1 - q);
+                    }
+                    continue;
                 }
                 for (let i = first; i < last; i++) {
                     const q = (diff[i] - mean) * (diff[i] - mean) * invTol2;
@@ -568,28 +641,41 @@ function scanOrientation(S, ring, n, ringStep, o) {
         // for that tilt, because the first proposals assumed a level camera.
         const f = focals[h.fi];
         const tolerance = Math.atan(tauPx / f);
-        let tilt = 0, elevation = 0;
+        let tilt = 0, elevation = 0, roll = 0;
         for (let pass = 0; pass < 2; pass++) {
             const table = tables(h.fi, tilt);
-            for (let i = 0; i < N; i++) {
-                const k = h.a + table.whole[i];
-                proposal[i] = ring[k] + (ring[k + 1] - ring[k]) * table.part[i] - table.elevation[i];
+            // The roll first, when it is free. Each run proposes the roll that takes out its
+            // own lean; a run on a roof proposes something else. The proposal that the most
+            // samples then agree on the tilt for is taken, with "no roll" among the proposals.
+            const rolls = [0];
+            if (rollHalf > 0) {
+                for (let r = 0; r < runs.length; r++) {
+                    const mean = compare(table, h.a, runs[r].start, runs[r].end);
+                    rolls.push(rollOf(table, r, mean));
+                }
             }
             let best = 0, bestVotes = -1;
-            for (let i = 0; i < N; i++) {
-                let votes = 0;
-                for (let j = 0; j < N; j++) {
-                    const q = (proposal[j] - proposal[i]) / tolerance;
-                    if (q > -1 && q < 1) votes += S.w[j] * (1 - q * q);
+            for (const candidate of rolls) {
+                for (let i = 0; i < N; i++) {
+                    const k = h.a + table.whole[i];
+                    proposal[i] = ring[k] + (ring[k + 1] - ring[k]) * table.part[i] - table.elevation[i]
+                        - candidate * table.lean[i];
                 }
-                if (votes > bestVotes) { bestVotes = votes; best = proposal[i]; }
+                for (let i = 0; i < N; i++) {
+                    let votes = 0;
+                    for (let j = 0; j < N; j++) {
+                        const q = (proposal[j] - proposal[i]) / tolerance;
+                        if (q > -1 && q < 1) votes += S.w[j] * (1 - q * q);
+                    }
+                    if (votes > bestVotes) { bestVotes = votes; best = proposal[i]; roll = candidate; }
+                }
             }
             elevation = tilt + best / DEG;
             const next = Math.max(MIN_TILT, Math.min(MAX_TILT, Math.round(elevation)));
             if (next === tilt) break;
             tilt = next;
         }
-        out.push({azDeg: h.a * ringStep, elDeg: elevation, f, score: h.score});
+        out.push({azDeg: h.a * ringStep, elDeg: elevation, rollOffsetDeg: roll / DEG, f, score: h.score});
     }
     return out;
 }
@@ -600,7 +686,8 @@ function scanOrientation(S, ring, n, ringStep, o) {
 
 /**
  * @param {object} pose  {azDeg, elDeg, rollDeg, f}
- * @param {object} o     {tauPx, slidePx, below, freeRoll, freeFocal, fMin, fMax, maxEvaluations}
+ * @param {object} o     {tauPx, slidePx, below, freeRoll, rollCentre, rollHalf, freeFocal, fMin, fMax,
+ *                       maxEvaluations}; a free roll stays within rollHalf degrees of rollCentre
  * @returns {object} the improved pose, with its cost
  */
 function refineOrientation(S, P, pose, o) {
@@ -609,10 +696,13 @@ function refineOrientation(S, P, pose, o) {
     // voted on, so it starts close.
     const azStep = Math.max(2 * tauDeg, Math.atan((o.slidePx ?? 0) / pose.f) / DEG / 2);
     const start = [pose.azDeg, pose.elDeg, pose.rollDeg, Math.log(pose.f)];
-    const step = [azStep, 2 * tauDeg, o.freeRoll ? 1 : 0, o.freeFocal ? 0.03 : 0];
+    // The roll that moves the edge of the picture by about two tolerances.
+    const rollStep = Math.max(0.1, Math.min(1, 4 * Math.atan(o.tauPx / S.width) / DEG));
+    const step = [azStep, 2 * tauDeg, o.freeRoll ? rollStep : 0, o.freeFocal ? 0.03 : 0];
     const lnMin = Math.log(o.fMin), lnMax = Math.log(o.fMax);
+    const rollCentre = o.rollCentre ?? pose.rollDeg, rollHalf = o.rollHalf ?? 25;
     const result = nelderMead((p) => {
-        if (p[3] < lnMin || p[3] > lnMax || Math.abs(p[1]) > 80 || Math.abs(p[2] - pose.rollDeg) > 25) return 1e9;
+        if (p[3] < lnMin || p[3] > lnMax || Math.abs(p[1]) > 80 || Math.abs(p[2] - rollCentre) > rollHalf) return 1e9;
         return scorePose(S, P, p[0], p[1], p[2], Math.exp(p[3]), o.tauPx, o.below);
     }, start, step, {maxEvaluations: o.maxEvaluations ?? 160, tolerance: 0.02});
     return {azDeg: result.x[0], elDeg: result.x[1], rollDeg: result.x[2], f: Math.exp(result.x[3]), cost: result.value};
@@ -630,13 +720,16 @@ function refineOrientation(S, P, pose, o) {
  * quarter of a million places, each independent of the rest, and that is the work that is
  * shared out. See SkylinePool.js.
  *
- * @param {object} setup  {terrain, samples, focals, ringStep, rollDeg, tauCoarse, slidePx,
- *        headingCentre, headingHalf, heightAboveGround, refractionK, minDist, maxDist,
- *        belowPenalty, verify, polish, freeFocal, fMin, fMax}
+ * @param {object} setup  {terrain, samples, focals, ringStep, rollDeg, freeRoll, rollHalfDeg,
+ *        tauCoarse, slidePx, headingCentre, headingHalf, heightAboveGround, refractionK, minDist,
+ *        maxDist, belowPenalty, verify, polish, freeFocal, fMin, fMax}
  */
 export function createPlaceEvaluator(setup) {
     const S = setup.samples;
     const {focals, ringStep, heightAboveGround, belowPenalty, slidePx, freeFocal, fMin, fMax} = setup;
+    // The roll, for every tidy-up of a pose at a place.
+    const freeRoll = !!setup.freeRoll;
+    const roll = {freeRoll, rollCentre: setup.rollDeg, rollHalf: setup.rollHalfDeg ?? 0};
     const refractionK = setup.refractionK ?? 0, maxDist = setup.maxDist ?? Infinity, minDist = setup.minDist;
     let terrain = setup.terrain;
     const ringCount = Math.round(360 / ringStep);
@@ -645,6 +738,7 @@ export function createPlaceEvaluator(setup) {
         focals, tables: createScanTables(S, focals, setup.rollDeg, ringStep, ringCount),
         tauPx: setup.tauCoarse, slidePx, verify: setup.verify,
         headingCentre: setup.headingCentre, headingHalf: setup.headingHalf,
+        rollHalf: freeRoll ? (setup.rollHalfDeg ?? 0) * DEG : 0,
     };
     const hfovOf = (f) => 2 * Math.atan(S.width / (2 * f)) / DEG;
     let ringProfile = null, sectorProfile = null, sectorFor = null;
@@ -678,7 +772,7 @@ export function createPlaceEvaluator(setup) {
         scanOptions.verify = quick ? Math.min(setup.verify, 12) : setup.verify;
         let starts = scanOrientation(S, ring, ringCount, ringStep, scanOptions);
         for (const s of starts) {
-            s.rollDeg = setup.rollDeg;
+            s.rollDeg = setup.rollDeg + (s.rollOffsetDeg ?? 0);
             s.cost = scorePose(S, ringProfile, s.azDeg, s.elDeg, s.rollDeg, s.f, tauPx, belowPenalty);
         }
         starts.sort((a, b) => a.cost - b.cost);
@@ -688,13 +782,13 @@ export function createPlaceEvaluator(setup) {
             starts = starts.slice(0, 2);
             poses = starts.length && starts[0].cost < 0.9
                 ? starts.map((s) => refineOrientation(S, ringProfile, s, {
-                    tauPx, slidePx, below: belowPenalty, freeRoll: false, freeFocal, fMin, fMax, maxEvaluations: 50,
+                    tauPx, slidePx, below: belowPenalty, ...roll, freeFocal, fMin, fMax, maxEvaluations: 50,
                 }))
                 : starts.map((s) => ({azDeg: s.azDeg, elDeg: s.elDeg, rollDeg: s.rollDeg, f: s.f, cost: s.cost}));
         } else {
             starts = starts.slice(0, setup.polish);
             poses = starts.map((s) => refineOrientation(S, ringProfile, s, {
-                tauPx, slidePx, below: belowPenalty, freeRoll: false, freeFocal, fMin, fMax, maxEvaluations: 120,
+                tauPx, slidePx, below: belowPenalty, ...roll, freeFocal, fMin, fMax, maxEvaluations: freeRoll ? 160 : 120,
             }));
         }
         poses.sort((a, b) => a.cost - b.cost);
@@ -731,7 +825,7 @@ export function createPlaceEvaluator(setup) {
                 && Math.abs(Math.log(seed.f / sectorFor.f)) < 0.15)) && sectorFor.tauPx === tauPx;
             const P = covered ? sectorProfile : sector(cam, seed, tauPx);
             poses.push(refineOrientation(S, P, seed, {
-                tauPx, slidePx: 0, below: belowPenalty, freeRoll: false, freeFocal, fMin, fMax, maxEvaluations: 60,
+                tauPx, slidePx: 0, below: belowPenalty, ...roll, freeFocal, fMin, fMax, maxEvaluations: freeRoll ? 80 : 60,
             }));
         }
         poses.sort((a, b) => a.cost - b.cost);
@@ -791,6 +885,11 @@ function wrap180(a) { return ((a + 180) % 360 + 360) % 360 - 180; }
  * @param {function} [spec.gridRunner] async ({coords, tauPx, setup, terrain, signal, onBatch}) that
  *        judges the places of the first grid somewhere else (a pool of workers), calling
  *        onBatch(offset, results) as they come. Without it they are judged here, one by one.
+ * @param {function} [spec.onGrid]    told what the search does, for a picture of it on the map:
+ *        {stage: "first", radius, spacing, coords, cost, cells, half, indexAt} when the first grid
+ *        is laid out (`coords` and `cost` are the solver's own arrays: the costs fill in as the
+ *        places are judged); {stage: "progress"} as they do; {stage: "refine", level, spacing,
+ *        parents: [[east, north], ...]} for each finer grid; {stage: "done", east, north, spread}
  * @param {object}   [spec.options]   overrides of SOLVE_DEFAULTS
  * @returns {Promise<object>} {ok, reason} or the result described at the end
  */
@@ -891,6 +990,7 @@ export async function solveSkyline(spec) {
     // the same judge.
     const setup = {
         samples: scanS, focals, ringStep, rollDeg: prior.rollDeg, tauCoarse, slidePx,
+        freeRoll: free.roll, rollHalfDeg: o.rollSearch,
         headingCentre: prior.azDeg, headingHalf, heightAboveGround, refractionK,
         minDist: o.minDist, maxDist, belowPenalty: o.belowPenalty, verify: o.verify, polish: o.polish,
         freeFocal: free.fov, fMin, fMax,
@@ -963,13 +1063,17 @@ export async function solveSkyline(spec) {
             top.length = topLimit;
         }
     };
+    spec.onGrid?.({stage: "first", radius, spacing, coords, cost: gridCost, cells, half, indexAt});
     const gridShare = wide ? 0.8 : 0.5;
     // Progress through the grid. A grid in two passes does not know how many places the
     // second will have until the first is done, so each pass has half of the bar: the bar
     // must never go back.
     let passBase = 0, passSpan = 1, passStart = 0, passCount = count;
-    const tell = () => progress(`Searching ${judged}/${toJudge} places`,
-        0.05 + gridShare * (passBase + passSpan * Math.min(1, (judged - passStart) / Math.max(1, passCount))));
+    const tell = () => {
+        spec.onGrid?.({stage: "progress"});
+        return progress(`Searching ${judged}/${toJudge} places`,
+            0.05 + gridShare * (passBase + passSpan * Math.min(1, (judged - passStart) / Math.max(1, passCount))));
+    };
 
     let lastYield = Date.now();
     const firstSpacing = spacing;
@@ -1064,6 +1168,7 @@ export async function solveSkyline(spec) {
     let places = top;
     const grid = {east: new Float32Array(count), north: new Float32Array(count), cost: gridCost};
     for (let k = 0; k < count; k++) { grid.east[k] = coords[2 * k]; grid.north[k] = coords[2 * k + 1]; }
+    spec.onGrid?.({stage: "progress"});
     lap("grid");
 
     const pickBest = (from, howMany, apart) => {
@@ -1109,6 +1214,7 @@ export async function solveSkyline(spec) {
         const parents = pickBest(places, o.keep, spacing * 0.9);
         spacing /= 2;
         tau = Math.max(tauFine, tau * 0.7);
+        spec.onGrid?.({stage: "refine", level, spacing, parents: parents.map((q) => [q.east, q.north])});
         const next = [...parents];
         for (const parent of parents) {
             for (const [di, dj] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]]) {
@@ -1183,7 +1289,8 @@ export async function solveSkyline(spec) {
         const place = finalists[k];
         let pose = {...place.poses[0]};
         const fineOptions = {
-            tauPx: tauFine, below: o.belowPenalty, freeRoll: free.roll, freeFocal: free.fov, fMin, fMax, maxEvaluations: 220,
+            tauPx: tauFine, below: o.belowPenalty, freeRoll: free.roll, rollCentre: prior.rollDeg, rollHalf: o.rollSearch,
+            freeFocal: free.fov, fMin, fMax, maxEvaluations: 220,
         };
         // The horizon for a place: only the bearings the picture can see, finely stepped.
         const horizonFor = (east, north, around) => {
@@ -1338,6 +1445,7 @@ export async function solveSkyline(spec) {
     };
     const answers = solved.map((s) => drawHorizon(s, describe(s)));
     const best = answers[0];
+    spec.onGrid?.({stage: "done", east: best.east, north: best.north, spread: best.positionSpread});
 
     return {
         ok: true,

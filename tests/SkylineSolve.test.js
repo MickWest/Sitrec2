@@ -310,6 +310,50 @@ describe("solveSkyline", () => {
         expect(result.stats.workers).toBe(0);
     }, 120000);
 
+    test("finds a camera that was not level when the roll is free, and tells what it searched", async () => {
+        const truth = {east: 330, north: -260, heightAboveGround: 30, azDeg: 300, elDeg: 3, rollDeg: 1.5, vfovDeg: 32};
+        const {skyline} = await skylineOf(createFixturePlan(store), truth);
+        const told = [];
+        const result = await solveSkyline({
+            skyline, plan: createFixturePlan(store), radius: 600, heightAboveGround: 30, prior, fovRange: 2, options,
+            free: {roll: true},
+            onGrid: (event) => told.push(event),
+        });
+        expect(result.ok).toBe(true);
+        const e = errors(result, truth);
+        expect(e.az).toBeLessThan(0.15);
+        expect(e.vfov).toBeLessThan(0.4);
+        expect(e.position).toBeLessThan(60);
+        expect(Math.abs(result.rollDeg - truth.rollDeg)).toBeLessThan(0.15);
+        expect(result.inliers).toBeGreaterThan(0.9);
+        expect(result.rmsPx).toBeLessThan(1.5);
+
+        // The picture of the search: the first grid, its costs as they come, each finer grid
+        // at half the spacing of the one before, and the answer.
+        const first = told[0];
+        expect(first.stage).toBe("first");
+        expect(first.radius).toBe(600);
+        expect(first.coords.length).toBe(2 * first.cost.length);
+        expect(first.cells.length).toBe(first.coords.length);
+        expect(Array.from(first.cost).some((c) => c === c)).toBe(true);     // filled in by the end
+        expect(told.some((t) => t.stage === "progress")).toBe(true);
+        const levels = told.filter((t) => t.stage === "refine");
+        expect(levels.length).toBeGreaterThan(1);
+        expect(levels[0].spacing).toBeCloseTo(first.spacing / 2, 6);
+        expect(levels[1].spacing).toBeCloseTo(first.spacing / 4, 6);
+        expect(levels[0].parents.length).toBeGreaterThan(0);
+        const done = told[told.length - 1];
+        expect(done.stage).toBe("done");
+        expect([done.east, done.north]).toEqual([result.east, result.north]);
+
+        // With the roll held at zero, the same skyline is not explained as well: the lean of
+        // the picture cannot be matched by any level camera.
+        const level = await solveSkyline({
+            skyline, plan: createFixturePlan(store), radius: 600, heightAboveGround: 30, prior, fovRange: 2, options,
+        });
+        expect(!level.ok || level.cost > 2 * result.cost).toBe(true);
+    }, 240000);
+
     test("still finds it with a third of the skyline hidden behind buildings", async () => {
         const truth = {east: -250, north: 180, heightAboveGround: 30, azDeg: 75, elDeg: 4, rollDeg: 0, vfovDeg: 38};
         const {skyline} = await skylineOf(createFixturePlan(store), truth);

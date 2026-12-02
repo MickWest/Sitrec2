@@ -605,12 +605,14 @@ class CSitrecAPI {
                     searchRadius: "How far from its present position the camera may be, metres, up to 100000 (float, optional). The time goes up with the square of the radius: seconds for a few kilometres, minutes for 50 km or more",
                     lockPosition: "Keep the camera position and find only heading, tilt and field of view (bool, optional)",
                     lockFOV: "Keep the present field of view (bool, optional)",
-                    lockRoll: "Keep the present roll (bool, optional, default true)",
+                    lockRoll: "Keep the present roll (bool, optional, default false). With false the roll is found, within 5 degrees of the present roll: a camera in the hand is seldom level, and on a skyline with little relief one degree of roll with lockRoll true gives a wrong match",
                     fovSearch: "With lockFOV off, search the field of view from present/this to present*this (float 1.1-6, optional, default 3)",
                     headingSearch: "Degrees each side of the present heading to search; 180 is every heading (float, optional, default 180)",
                     maxRange: "Kilometres of terrain round the camera to consider (float, optional, default 100)",
                     useMask: "Leave out the parts of the frame covered by the video mask (bool, optional)",
                     showOverlay: "Draw the picture's skyline (yellow) and the matched terrain horizon (cyan) on the video (bool, optional)",
+                    showGrid: "Draw the search on the terrain in the main view: the first grid colored by the score of each place, the finer grids, and a green ring at the answer (bool, optional, default true)",
+                    enabled: "Turn the tool on or off, as the checkbox in its folder title (bool, optional, default false). Off hides its lines and grid and stops a match; matchSkylineDetect, matchSkylineEdit, matchSkylineRun and matchSkylineSelect turn it on",
                 },
                 fn: (v) => {
                     const node = this._skylineNode();
@@ -621,25 +623,65 @@ class CSitrecAPI {
                 }
             },
 
-            matchSkylinePreview: {
-                doc: "Find the skyline in the current video frame and draw it on the video (yellow),"
-                    + " without searching. 'coverage' is the part of the frame's columns that have a"
-                    + " skyline (0-1). Take a screenshot of the video view to see what the match"
-                    + " will work from.",
+            matchSkylineDetect: {
+                doc: "Detect the skyline in the current video frame and draw it on the video (yellow),"
+                    + " without searching: the first of the two steps. 'coverage' is the part of the"
+                    + " frame's columns that have a skyline (0-1). Take a screenshot of the video view"
+                    + " to see the line that matchSkylineRun will use, and correct it with"
+                    + " matchSkylineEdit if it is not on the terrain. A new detection removes the"
+                    + " changes that matchSkylineEdit made.",
                 fn: async () => {
                     const node = this._skylineNode();
                     if (!node) return {success: false, error: "no matchSkyline node (needs a custom sitch with a video or image)"};
-                    const result = await node.previewSkyline();
+                    if (!node.enabled) node.setEnabled(true);
+                    const result = await node.detectSkyline();
                     return result.ok ? {success: true, coverage: result.coverage, status: node.status}
                         : {success: false, error: result.reason};
                 }
             },
 
+            matchSkylineEdit: {
+                doc: "Correct the skyline that matchSkylineDetect found, as the Skyline Editor does by"
+                    + " hand (undoable). x and y are pixels of the video frame, y down from the top."
+                    + " 'deactivate' makes ranges of columns inactive: the match does not use them,"
+                    + " and their points go to the middle of the frame, in red"
+                    + " (use it where the line follows a roof, a tree or a cloud and not terrain)."
+                    + " 'points' redraws part of the line through a polyline. 'flatten' makes the"
+                    + " whole line level at half the frame height, as a start when no skyline can"
+                    + " be detected; then give the real line with 'points'. 'clear' removes all"
+                    + " the changes first. The changes stay until 'clear' or a new"
+                    + " matchSkylineDetect. Returns how many columns are moved and inactive;"
+                    + " take a screenshot of the video view to see the line (inactive parts are red).",
+                params: {
+                    clear: "Remove all the changes before the others are applied (bool, optional)",
+                    flatten: "Make the whole line level across the middle of the frame, all of it active, before points and ranges are applied (bool, optional)",
+                    points: "Polyline [[x, y], ...] of two or more points: every column from the first x to the last gets the row of the polyline, and becomes active (array, optional)",
+                    deactivate: "Ranges [[x0, x1], ...] of columns to make inactive (array, optional)",
+                    activate: "Ranges [[x0, x1], ...] of columns to make active again (array, optional)",
+                },
+                fn: async (v) => {
+                    const node = this._skylineNode();
+                    if (!node) return {success: false, error: "no matchSkyline node (needs a custom sitch with a video or image)"};
+                    const pairs = (list, least) => Array.isArray(list) && list.length >= least
+                        && list.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite));
+                    if (v?.points !== undefined && !pairs(v.points, 2)) return {success: false, error: "points must be two or more [x, y] pairs"};
+                    for (const key of ["deactivate", "activate"]) {
+                        if (v?.[key] !== undefined && !pairs(v[key], 1)) return {success: false, error: `${key} must be a list of [x0, x1] pairs`};
+                    }
+                    if (!v?.clear && !v?.flatten && !v?.points && !v?.deactivate && !v?.activate) return {success: false, error: "give clear, flatten, points, deactivate or activate"};
+                    if (!node.enabled) node.setEnabled(true);
+                    const result = await node.editSkyline(v);
+                    if (!result.ok) return {success: false, error: result.reason};
+                    return {success: true, movedColumns: result.moved, inactiveColumns: result.inactive, status: node.status};
+                }
+            },
+
             matchSkylineRun: {
-                doc: "Run 'Match Skyline' on the current video frame: find the skyline, search the"
-                    + " terrain round the camera, and apply the best match to the look camera"
-                    + " (undoable). Accepts the same settings as matchSkylineConfigure, applied"
-                    + " first. Returns when the match is done, with the candidates as"
+                doc: "Run the match: search the terrain round the camera for the camera that sees"
+                    + " the skyline as it is on the video (from matchSkylineDetect, with the changes"
+                    + " of matchSkylineEdit), and apply the best match to the look camera (undoable)."
+                    + " If no skyline was detected, it is detected first. Accepts the same settings"
+                    + " as matchSkylineConfigure, applied first. Returns when the match is done, with the candidates as"
                     + " matchSkylineStatus gives them; a search of a large radius can take tens of"
                     + " seconds. Pass wait false to return at once and poll matchSkylineStatus"
                     + " until 'running' is false. A skyline with little shape can match in more"
@@ -662,7 +704,8 @@ class CSitrecAPI {
                     if (node.running) return {success: false, error: "a match is already running; call matchSkylineStop or wait"};
                     const error = this._skylineConfigure(node, v);
                     if (error) return {success: false, error};
-                    const promise = node.matchNow();
+                    if (!node.enabled) node.setEnabled(true);
+                    const promise = node.matchSkyline();
                     if (v?.wait === false) return {success: true, started: true, ...this._skylineSummary(node)};
                     const result = await promise;
                     if (!result.ok) return {success: false, error: result.reason, ...this._skylineSummary(node)};
@@ -680,9 +723,22 @@ class CSitrecAPI {
                 fn: async (v) => {
                     const node = this._skylineNode();
                     if (!node) return {success: false, error: "no matchSkyline node (needs a custom sitch with a video or image)"};
+                    if (!node.enabled) node.setEnabled(true);
                     const result = await node.selectMatch(v?.index);
                     if (!result.ok) return {success: false, error: result.reason};
                     return {success: true, ...this._skylineSummary(node)};
+                }
+            },
+
+            matchSkylineClear: {
+                doc: "Remove the results of the last 'Match Skyline' run: the search grid in the main"
+                    + " view, the cyan horizon line on the video, and the candidates. The camera stays"
+                    + " where the match put it, and the detected skyline and its edits stay.",
+                fn: () => {
+                    const node = this._skylineNode();
+                    if (!node) return {success: false, error: "no matchSkyline node (needs a custom sitch with a video or image)"};
+                    const result = node.clearResults();
+                    return result.ok ? {success: true} : {success: false, error: result.reason};
                 }
             },
 
@@ -2784,9 +2840,11 @@ class CSitrecAPI {
             if (!Number.isFinite(v[key]) || v[key] < lo || v[key] > hi) return `${key} must be a number from ${lo} to ${hi}`;
             node[key] = v[key];
         }
-        for (const key of ["lockPosition", "lockFOV", "lockRoll", "useMask", "showOverlay"]) {
+        for (const key of ["lockPosition", "lockFOV", "lockRoll", "useMask", "showOverlay", "showGrid"]) {
             if (typeof v[key] === "boolean") node[key] = v[key];
         }
+        if (typeof v.enabled === "boolean" && v.enabled !== node.enabled) node.setEnabled(v.enabled);
+        node.syncGrid();
         node.syncVisible();
         return null;
     }

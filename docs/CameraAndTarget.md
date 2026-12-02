@@ -373,26 +373,45 @@ the video. It needs a loaded video or image that shows hills or mountains agains
 and an elevation source (**Terrain → Elevation Type**, not **Flat**). It needs no landmarks.
 
 The line where the sky ends is the outline of the terrain, seen from one place in one
-direction through one lens. Sitrec finds that line in the current frame. It then searches the
-terrain around the camera for the place and the pose that give the same line.
+direction through one lens. The work has two steps, each with its button. **Detect Skyline**
+finds that line in the current frame. **Match Skyline** searches the terrain around the
+camera for the place and the pose that give the same line. Between the two, you can correct
+the line by hand.
 
-1. Put the camera near the place where the picture was taken: within **Search Radius (m)** of
+The tool is off until you tick the checkbox in the title of the **Match Skyline** folder.
+When it is off, the rows of the folder do nothing, and its lines on the video and its grid in
+the main view are hidden. Clear the checkbox to remove all of them from the views; your line,
+your changes to it and the last results are kept, and show again when you tick it. If a
+search runs when you clear the checkbox, the search stops.
+
+1. Tick the checkbox in the title of the **Match Skyline** folder.
+2. Put the camera near the place where the picture was taken: within **Search Radius** of
    it. Set the camera's height above the ground (**Location → Above Ground Level**). The
    search keeps this height at each place that it tries.
-2. Set **VFOV (deg)** to an approximate value. The search covers from one third of it to
-   three times it. If you know the lens, set the correct value and tick **Lock FOV**.
-3. Stop on a frame that shows the skyline, and click **Match Now**. **Progress (%)** and
-   **Status** show the progress, and a bar shows along the bottom of the video. During the
-   search, the cyan line on the video is the best match found up to that time, so you can
-   see it move onto the ridge. The time depends on **Search Radius (m)**: see
+3. Set **VFOV (deg)** to an approximate value. The search covers from one third of it to
+   three times it. If you know the lens, set the correct value and tick **Lock FOV**. For a
+   photo or a video from a camera in the hand, keep **Lock Roll** clear (see
+   [A camera that is not level](#a-camera-that-is-not-level)).
+4. Stop on a frame that shows the skyline, and click **Detect Skyline**. A yellow line
+   shows on the video: the skyline that Sitrec found. Look at it. If it is not on the
+   terrain in some places, correct it with [the Skyline Editor](#the-skyline-editor).
+5. Click **Match Skyline**. The search uses the yellow line as it is on the video.
+   **Progress (%)** and **Status** show the progress, and a bar shows along the bottom of
+   the video. During the search, the cyan line on the video is the best match found up to
+   that time, so you can see it move onto the ridge. The main view shows where the search
+   looks: see [The search grid](#the-search-grid). The time depends on **Search Radius**: see
    [How long a search takes](#how-long-a-search-takes).
-4. Sitrec writes the best match into the Manual position, **Pan (Az)**, **Tilt (El)** and
+6. Sitrec writes the best match into the Manual position, **Pan (Az)**, **Tilt (El)** and
    **VFOV (deg)**, and sets **Position**, **Camera Heading** and **Camera FOV** to **Manual**.
    Undo puts the camera back.
-5. Read the result, and compare the look view with the video. Two lines show on the video:
-   the yellow line is the skyline that Sitrec found in the picture, and the cyan line is the
-   horizon of the terrain as the matched camera sees it. Where the two lines are together,
-   the match explains the picture.
+7. Read the result, and compare the look view with the video. The cyan line is the horizon
+   of the terrain as the matched camera sees it. Where the yellow line and the cyan line are
+   together, the match explains the picture. If they are not, correct the yellow line, or
+   change the settings, and click **Match Skyline** again.
+
+If you click **Match Skyline** when there is no yellow line, Sitrec detects the line first.
+It also detects the line again if you moved to a different frame and made no changes to the
+line by hand. In all other cases the line stays as it is until you click **Detect Skyline**.
 
 ![The main view on the left shows a camera in a valley town with its frustum toward the north-west. At the top right, the video view shows a picture of a mountain ridge behind a town and an airport, with a thin line along the top of the ridge. At the bottom right, the look view shows the same ridge, town and flat ground.](docimages/camera-match-skyline.jpg)
 *A match on a picture of terrain that Sitrec rendered, imported as a **Video Image**. Before the match, the camera was 637 m away, pointed north, with a field of view of 24.6°. The match put it at a heading of 327.5° with a field of view of 14.7°. In the video view (top right), the yellow and cyan lines are together along the ridge. The look view (bottom right) now shows the same ridge and town as the picture. **Result** was "100% of the skyline to 0.5 px, position within about 170 m".*
@@ -413,46 +432,150 @@ A skyline with little shape can match in more than one place. **Match** then sho
 one candidate, each with a different heading or field of view. Click **Next Match** to apply
 each one, and compare each with the video.
 
+#### The Skyline Editor
+
+The search can only be as good as the yellow line. Where the line is wrong, correct it by
+hand before you click **Match Skyline**. Tick **Skyline Editor**: the pointer on the video
+becomes a green circle, and the two mouse buttons become two tools.
+
+Each tool works on the columns under the circle: from the left edge of the circle to its
+right edge, at all heights.
+
+- **Left button: push up.** In those columns, all of the line that is in the circle or below
+  it moves up to the top edge of the circle. Thus the circle does not have to touch the line:
+  put the circle where the terrain is, with its top edge on the terrain, and the line comes
+  up to it. Drag the circle along the terrain to put a length of the line on it. Use this
+  where the line is on trees, or below the true skyline because of haze.
+- **Shift + left button: push down.** All of the line that is in the circle or above it
+  moves down to the bottom edge of the circle. Use this where the line is above the terrain,
+  for example on a cloud that is in front of the skyline but that you can see past.
+- **Right button: place.** All of the line in those columns, above or below the circle,
+  moves to the horizontal center line of the circle. Where Sitrec found no line, this makes
+  one. Drag the circle along the terrain to draw the line there.
+- **Shift + right button: make inactive.** Drag the circle across the columns where the line
+  is not on terrain and the terrain behind is hidden, such as a roof or a tree. All of the
+  line in those columns moves to the center line of the circle and becomes inactive. An
+  inactive part is red, and the search does not use it.
+- **A red part becomes active again** when a push up, a push down or a place (with no Shift)
+  moves it.
+
+**[** and **]** change **Brush Size**, as for the mask brush. Each drag is one step of Undo,
+and Escape during a drag cancels that drag. **Match Skyline** uses the line as you left it.
+
+![A drawn test picture in the video view: blue sky above brown hills, with a dark building that stands above the hills. A yellow line follows the top of the hills and goes through the bottom of a clump of trees. The yellow line stops at each side of the building. Between its two ends, a level red line crosses the building below its roof. A green circle is on the right end of the red line.](docimages/camera-skyline-editor.jpg)
+*The Skyline Editor on a drawn test picture. The line that Sitrec found went over the clump of trees and over the building. Left of center, the line was pushed down with Shift, off the trees and onto the ridge. A drag with Shift and the right button across the building made its columns inactive: that part of the line moved to the center line of the circle, and is red. The green circle is the cursor, at the end of that drag.*
+
+The changes stay until you click **Detect Skyline** again, which gives the line of the
+picture with no changes. Undo brings the changes back. The changes are saved with the sitch,
+and Sitrec puts them back on the line after a load. Thus, before you match a different view
+(a different frame of a camera that moves, or a different video), click **Detect Skyline**.
+
+If **Detect Skyline** cannot find the skyline (haze, or sky and ground of almost the same
+color), click **Flatten Skyline**. It replaces the line with a level line across the middle
+of the frame, all of it active. Then shape that line with the Skyline Editor: push it up and
+down onto the terrain, and make inactive the parts that you do not shape. Shape it with care,
+with the video zoomed in. In a test on a skyline that rose and fell by 12 pixels, a line that
+was wrong by 2 pixels gave the correct camera, and a line that was wrong by 4 pixels gave an
+incorrect one. A skyline with more rise and fall permits a larger error.
+
+The **Skyline Editor** switch is saved with the sitch, as **Edit Mask** is.
+
+The video mask and the Skyline Editor do different work. The mask hides a part of the
+picture before Sitrec finds the line. The editor corrects the line after Sitrec found it.
+Only one of the two brushes can be on: **Edit Mask** turns the Skyline Editor off.
+
 | Control | Default | What it does |
 |---|---|---|
-| **Match Now** | — | Finds the skyline in the current frame, searches, and applies the best match to the camera. |
+| Checkbox in the folder title | Off | Turns the tool on or off. When off, the rows do nothing, a search stops, the Skyline Editor goes off, and the lines and the search grid are hidden. Your line, your changes to it and the last results are kept. A sitch saved with the tool on opens with it on. |
+| **Detect Skyline** | — | Finds the skyline in the current frame and draws it on the video in yellow, with no search. It removes the changes made with the Skyline Editor. Undo brings them back. |
+| **Flatten Skyline** | — | Replaces the line with a level line across the middle of the frame, for you to shape with the Skyline Editor. Undo takes it back. |
+| **Skyline Editor** | Off | Lets you correct the yellow line on the video. See [The Skyline Editor](#the-skyline-editor). |
+| **Brush Size** | 4% of the video height | The radius of the Skyline Editor's cursor, in video pixels. The maximum increases with the resolution of the video. |
+| **Match Skyline** | — | Searches with the yellow line as it is on the video, and applies the best match to the camera. Detects the line first if there is none. |
 | **Stop** | — | Stops a search. The camera does not change. |
-| **Preview Skyline** | — | Finds the skyline and draws it on the video in yellow, with no search. Use it to see what the match will use. |
-| **Search Radius (m)** | 1000 | How far from its current position the camera can be, up to 100,000 m (100 km). A larger radius takes longer: see [How long a search takes](#how-long-a-search-takes). |
+| **Clear Search Results** | — | Removes the search grid, the cyan line and the **Result** and **Match** values of the last search. The camera stays where the search put it (Undo takes it back). The yellow line and your changes to it stay. |
+| **Search Radius** | 10 km | How far from its current position the camera can be, from 1 km to 100 km. It uses the selected large units (nautical miles, miles, kilometers, or feet), and the name of the row shows the unit. A larger radius takes longer: see [How long a search takes](#how-long-a-search-takes). |
 | **Lock Position** | Off | Keeps the camera position, and finds only the heading, the tilt and the field of view. |
 | **Lock FOV** | Off | Keeps the current field of view. The search is faster. |
-| **Lock Roll** | On | Keeps the current roll. Clear it only if the camera was tilted to one side. |
+| **Lock Roll** | Off | Keeps the current roll. With this clear, the search finds the roll, to a maximum of 5° from the current roll. Tick it only for a picture that you know is level. See [A camera that is not level](#a-camera-that-is-not-level). |
 | **FOV Search (x)** | 3 | With **Lock FOV** off, the field of view is searched from the current value divided by this, to the current value multiplied by this. |
 | **Heading Search (+/- deg)** | 180 | How far each side of the current heading to search. 180 searches all headings. A smaller value is faster. |
 | **Max Terrain Range (km)** | 100 | How far from the camera Sitrec looks for terrain. Increase it if the skyline is a distant mountain range. |
 | **Use Video Mask** | On | Ignores the parts of the frame that the video mask covers. Paint the mask over buildings, trees and captions that are in front of the skyline. See [Masking](Masking.md). Clear this if the mask covers the ground for a different tool. |
 | **Show Skyline** | On | Shows the yellow and cyan lines on the video. |
+| **Show Search Grid** | On | Draws the search on the terrain in the main view. See [The search grid](#the-search-grid). |
 | **Next Match** | — | Applies the next candidate of the last search. |
 | **Progress (%)** | 0 | How much of the search is done. |
-| **Status** | Ready | What the search does now, or how the last search ended. |
+| **Status** | Off | What the search does now, or how the last search ended. |
 | **Result** | - | See above. |
 | **Match** | - | The candidate that the camera has now, and the number of candidates. |
 
+#### A camera that is not level
+
+A camera in the hand is not level: one or two degrees of roll is usual. The roll turns the
+picture, so that one end of the skyline is too high and the other end is too low. If the
+skyline is a ridge with little rise and fall, that lean is larger than the shape of the
+ridge. In a test on a street photo, the camera had a roll of 1.0°. With **Lock Roll** on,
+the search put the camera 8 km from the correct place. With **Lock Roll** off, it put the
+camera 37 m from the place that was set by hand, and **Result** was "84% of the skyline to
+0.8 px".
+
+Thus **Lock Roll** is off by default. Tick it only when you know that the picture is level:
+for example, a picture that Sitrec rendered.
+
+#### The search grid
+
+With **Show Search Grid** on, Sitrec draws the search on the terrain in the main view while
+**Match Skyline** runs. Use it to see where the search looked, and what it found there.
+
+- The white circle is **Search Radius**.
+- The first grid is a net of lines. Each crossing of two lines is a place that the search
+  tries. A place that is not tried yet is gray. A place that was tried has a color for its
+  result: dark blue explains nothing of the skyline, then red, then yellow, and white is the
+  best place up to that time. With a radius of more than 5 km, the places that the second
+  pass does not try stay gray.
+- Each refinement is a small grid of three lines by three lines around each of the best
+  places, at half the spacing of the grid before it. The colors are orange, pink, cyan and
+  green, from the largest to the smallest.
+- The green ring is the answer. Its radius is the position value of **Result** (15 m at the
+  minimum).
+
+The lines show through the terrain. The grid stays until the next search, or until you click
+**Clear Search Results**. It is not saved.
+
+![At the left, the Match Skyline folder, with a tick in the checkbox in its title, Search Radius at 6.2 mi, and Lock Roll clear. At the right, the main view looks north over a city in a valley and the mountains around it. A white circle encloses a net of thin lines on the terrain. Most of the lines are gray or dark blue, and some are red. Small orange and pink grids are at about ten places in the circle. A cyan line crosses the circle from the center: the edge of the camera's view.](docimages/camera-skyline-search-grid.jpg)
+*The search grid after a match on a photo taken in a street in Cusco, with a Search Radius of 10 km (6.2 mi). The search first tried one place in four; the gray lines are places that it then did not need to try. The red lines are places that explained part of the skyline, and the dark blue lines are places that explained almost none of it. The small orange and pink grids are the first two refinements, round the best places. The answer is at the center, 37 m from the camera that was set by hand.*
+
+Use the grid to find why a search went wrong. If the answer is far from where you know the
+camera was, look at the grid near that place. If the lines there are dark blue, the correct
+place did not explain the skyline: the line is wrong in some places, or the camera is not
+level (see [A camera that is not level](#a-camera-that-is-not-level)). If the lines there are
+gray, the search did not try that place: with a **Search Radius** of 5 km or less, it tries
+every place. If the lines there are red or yellow but the answer is somewhere else, another
+place explained the skyline better: a smaller **Search Radius** or a narrower **Heading
+Search** removes it from the search.
+
 #### How long a search takes
 
-The places that Sitrec tries are 350 m apart at most, for all values of **Search Radius
-(m)**. Thus the number of places increases with the square of the radius. These times are
-from a computer with 14 processor cores, for a skyline with clear shape:
+The places that Sitrec tries are 350 m apart at most, for all values of **Search Radius**.
+Thus the number of places increases with the square of the radius. These times are from a
+computer with 14 processor cores, for a skyline with clear shape:
 
-| Search Radius (m) | Places in the search area | Time |
+| Search Radius | Places in the search area | Time |
 |---|---|---|
-| 2,000 | 400 | 4 s |
-| 10,000 | 2,600 | 5 to 7 s |
-| 50,000 | 64,000 | 16 s |
-| 100,000 | 256,000 | 1 minute |
+| 2 km | 400 | 4 s |
+| 10 km | 2,600 | 5 to 7 s |
+| 50 km | 64,000 | 16 s |
+| 100 km | 256,000 | 1 minute |
 
 With a radius of more than 5 km, the search uses all the processor cores but one, to a
 maximum of 12. It first tries one place in four. If one of these places explains half of
 the skyline or more, it then tries only the places near the best of them. If none does, it
 tries all the places, and the search takes approximately twice as long.
 
-**Lock FOV** and a small **Heading Search (+/- deg)** each make a search faster. **Stop**
-stops a search at any time.
+These times are with **Lock Roll** on. With **Lock Roll** off, a search takes 15 to 20%
+longer. **Lock FOV** and a small **Heading Search (+/- deg)** each make a search faster.
+**Stop** stops a search at any time.
 
 A search with a large radius is reliable only for a skyline with clear shape. A ridge that
 is almost level, or a skyline that buildings hide for a large part, can match as well in

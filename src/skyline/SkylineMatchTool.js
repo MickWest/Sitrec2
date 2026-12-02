@@ -4,9 +4,11 @@
 // lines drawn over the video. Everything that costs anything is here and in the modules this
 // imports, in a chunk of its own, so a sitch that never matches a skyline never downloads it.
 //
-// The flow of one match:
+// Two steps, each with its own button:
 //
-//   the video frame  ->  extractSkyline  ->  the row where the sky ends, in each column
+//   DETECT  the video frame  ->  extractSkyline  ->  the row where the sky ends, in each column
+//           (and then the user can correct that line by hand: the Skyline Editor)
+//   MATCH   the line as it is on the video, with those corrections
 //   the camera as it is now               ->  where to search, and the first guess
 //   the app's elevation source            ->  SkylineTerrainPlan, which fetches only useful tiles
 //   solveSkyline                          ->  place, heading, tilt, roll and field of view
@@ -29,20 +31,40 @@ import {extractSkyline} from "./SkylineExtract.js";
 import {solveSkyline} from "./SkylineSolve.js";
 import {appTileStore} from "./SkylineAppTerrain.js";
 import {createGridRunner} from "./SkylinePool.js";
+import {
+    applyEdit, createEdit, decodeEdit, editCounts, editFits, flattenEdit, setEditActive, setEditRows,
+} from "./SkylineEdit.js";
+import {setEdit, undoableEdit} from "./SkylineEditor.js";
+import {SkylineGridDisplay} from "./SkylineGridDisplay.js";
+
+// What the menu node needs of the editor, through this one module.
+export {encodeEdit, editCounts} from "./SkylineEdit.js";
+export {createSkylineEditor} from "./SkylineEditor.js";
 
 const wrap180 = (a) => ((a + 180) % 360 + 360) % 360 - 180;
 
 /**
- * The frame on the video view as pixels, and the parts of it to leave out.
- * @returns {{data, width, height, exclude}|{error: string}}
+ * The frame that the video view shows now: its number in the video, and its picture.
+ * @returns {{view, frame, image}|{error: string}}
  */
-function grabFrame(node) {
+function currentFrame(node) {
     const view = node.overlayView;
     const videoData = view?.videoData;
     if (!videoData) return {error: "No video or image is loaded"};
     const frame = view.lockToInFrame ? Math.max(0, Math.round(par.frame) - (Sit.aFrame ?? 0)) : Math.round(par.frame);
     const image = videoData.getImage(frame);
     if (!image || !image.width) return {error: "This video frame is not decoded yet; try again in a moment"};
+    return {view, frame, image};
+}
+
+/**
+ * The frame on the video view as pixels, and the parts of it to leave out.
+ * @returns {{data, width, height, exclude, frame}|{error: string}}
+ */
+function grabFrame(node) {
+    const now = currentFrame(node);
+    if (now.error) return now;
+    const {view, frame, image} = now;
     // With the Video Adjustments applied: the picture the user is looking at. Raising the
     // contrast of a hazy ridge there is a legitimate way to help the tool see it.
     const px = view.getFramePixels(image, frame, true);
@@ -56,7 +78,7 @@ function grabFrame(node) {
             exclude = detectionMaskFromAlpha(mask.maskImageData, px.W, px.H);
         }
     }
-    return {data: px.data, width: px.W, height: px.H, exclude};
+    return {data: px.data, width: px.W, height: px.H, exclude, frame};
 }
 
 /** A curve in picture pixels as fractions of the picture, which is how the node draws it. */
@@ -67,24 +89,103 @@ function asFractions(xs, ys, width, height) {
 }
 
 /**
- * Find the skyline in the current frame and hand it to the node to draw. Nothing else changes.
- * @returns {{ok, skyline}|{ok: false, reason}}
+ * DETECT: find the skyline in the current frame, and hand it to the node to draw.
+ *
+ * The changes made by hand (the Skyline Editor) are kept apart from the line that is found,
+ * as an overlay on it. What becomes of them here depends on who asks:
+ *
+ *   fresh   The Detect Skyline button. The user wants the line of the picture again, so the
+ *           changes go (as one undo step).
+ *   not     The line is wanted back as it was: after a load, or when a match or an edit needs
+ *           a line and there is none. The changes stay on it.
+ *
+ * @returns {{ok: true, coverage, columns}|{ok: false, reason}}  node.skyline is set also when
+ *          too little skyline was found (ok false): a level line can still be shaped by hand.
  */
-export function previewSkyline(node) {
+export function detectSkyline(node, {fresh = false} = {}) {
     const frame = grabFrame(node);
     if (frame.error) return {ok: false, reason: frame.error};
-    const skyline = extractSkyline(frame.data, frame.width, frame.height, {exclude: frame.exclude});
-    node.skylineCurve = asFractions(skyline.x, skyline.y, frame.width, frame.height);
-    setRenderOne(true);
-    if (skyline.validColumns < 12) {
+    const found = extractSkyline(frame.data, frame.width, frame.height, {exclude: frame.exclude});
+    // An edit that was loaded with the sitch waits for the first skyline that it fits.
+    const had = node.edit ?? decodeEdit(node.savedEdit);
+    const before = editFits(had, found) ? had : null;
+    node.skyline = found;
+    node.skylineFrame = frame.frame;
+    node.savedEdit = null;
+    if (fresh) {
+        const after = createEdit(found);
+        setEdit(node, after);
+        const lost = before ? editCounts(before) : null;
+        if (lost && (lost.moved || lost.inactive)) {
+            UndoManager?.add({
+                undo: () => setEdit(node, before),
+                redo: () => setEdit(node, after),
+                description: "Detect skyline",
+            });
+        }
+    } else {
+        setEdit(node, before ?? createEdit(found));
+    }
+    if (found.validColumns < 12) {
         return {
             ok: false,
             reason: frame.exclude
                 ? "No skyline found. The video mask may cover it; try with Use Video Mask off"
-                : "No skyline found in this frame",
+                : "No skyline found in this frame. Flatten Skyline gives a line to shape by hand",
         };
     }
-    return {ok: true, skyline};
+    return {ok: true, coverage: found.coverage, columns: found.validColumns};
+}
+
+/** A line to work on: the one the node has, or the one of this frame if it has none. */
+export function ensureSkyline(node) {
+    if (node.skyline && editFits(node.edit, node.skyline)) return {ok: true};
+    const detected = detectSkyline(node);
+    return node.skyline ? {ok: true} : detected;
+}
+
+/** The line for the solver: the one that was detected, with the changes made by hand in it. */
+export function skylineToMatch(node) {
+    const edited = editCounts(node.edit);
+    return {skyline: edited.moved || edited.inactive ? applyEdit(node.skyline, node.edit) : node.skyline, edited};
+}
+
+/**
+ * Must the line be found again before a match? The match uses the line that is on the video,
+ * so: only if there is none, or it is of another picture size (another video), or the frame
+ * changed and nothing was changed by hand. In that last case the line of another frame is of
+ * no use, and nothing of the user's is lost.
+ */
+function lineIsStale(node) {
+    if (!node.skyline || !editFits(node.edit, node.skyline)) return true;
+    const now = currentFrame(node);
+    if (now.error) return false;
+    if (now.image.width !== node.skyline.width || now.image.height !== node.skyline.height) return true;
+    const edited = editCounts(node.edit);
+    return now.frame !== node.skylineFrame && !edited.moved && !edited.inactive;
+}
+
+/**
+ * Change the skyline as the Skyline Editor does, as one undo step: for the menu's Flatten
+ * Skyline button and for scripts.
+ *
+ * @param {object} v  {clear: bool, flatten: bool, points: [[x, y], ...],
+ *                    deactivate: [[x0, x1], ...], activate: [[x0, x1], ...]},
+ *                    x and y in the pixels of the video frame
+ * @returns {{ok: true, moved, inactive}|{ok: false, reason}}
+ */
+export function editSkyline(node, v) {
+    const line = ensureSkyline(node);
+    if (!line.ok) return line;
+    const description = v.flatten ? "Flatten skyline" : v.clear ? "Clear skyline edits" : "Edit skyline";
+    undoableEdit(node, description, (edit) => {
+        if (v.clear) { edit.moved.fill(0); edit.inactive.fill(0); }
+        if (v.flatten) flattenEdit(node.skyline, edit);
+        if (v.points) setEditRows(node.skyline, edit, v.points);
+        if (v.deactivate) setEditActive(node.skyline, edit, v.deactivate, true);
+        if (v.activate) setEditActive(node.skyline, edit, v.activate, false);
+    });
+    return {ok: true, ...editCounts(node.edit)};
 }
 
 /**
@@ -173,7 +274,7 @@ export function applyMatch(node, index) {
 }
 
 /**
- * Run a whole match and apply the best answer.
+ * MATCH: search for the camera that sees the line on the video, and apply the best answer.
  *
  * @param {object} node  CNodeMatchSkyline
  * @param {object} run   {signal, progress(text)}
@@ -189,9 +290,25 @@ export async function matchSkyline(node, {signal, progress}) {
     const camera = cameraNow(terrainNode);
     if (!camera) return {ok: false, reason: "No look camera"};
 
-    const preview = previewSkyline(node);
-    if (!preview.ok) return preview;
-    const skyline = preview.skyline;
+    // MATCH uses the line that is on the video, with the changes made by hand in it.
+    if (lineIsStale(node)) {
+        const detected = detectSkyline(node);
+        if (!node.skyline) return detected;
+    }
+    const {skyline, edited} = skylineToMatch(node);
+    if (skyline.validColumns < 12) {
+        return {
+            ok: false,
+            reason: edited.inactive
+                ? "Too little of the skyline is active: make more of it active in the Skyline Editor"
+                : "No skyline to match: click Detect Skyline, or Flatten Skyline and shape the line by hand",
+        };
+    }
+
+    // The search drawn on the terrain in the main view, as it goes. The picture of the last
+    // search stays until the next one, or until Show Search Grid is cleared.
+    node.gridDisplay?.clear();
+    if (node.showGrid) node.gridDisplay ??= new SkylineGridDisplay();
 
     const loadsBefore = store.loads;
     // The locks are read once, here. The answers keep them (see applyMatch).
@@ -228,6 +345,7 @@ export async function matchSkyline(node, {signal, progress}) {
         signal, progress: report,
         // The first grid of a wide search goes to a pool of workers.
         gridRunner: createGridRunner(plan),
+        onGrid: node.showGrid ? (event) => node.gridDisplay.handle(event, plan.terrain) : undefined,
         // The best answer so far, drawn over the video as the search goes: the cyan line
         // settles onto the ridge as better places are found.
         onBest: (best) => {
@@ -263,7 +381,11 @@ export async function matchSkyline(node, {signal, progress}) {
         tiles: result.stats.tiles,
         tilesLoaded: store.loads - loadsBefore,
         terrainDetail: plan.detailByZoom(),
-        skyline: {columns: skyline.validColumns, coverage: skyline.coverage, ...result.stats.skyline},
+        skyline: {
+            columns: skyline.validColumns, coverage: skyline.coverage,
+            movedColumns: edited.moved, inactiveColumns: edited.inactive,
+            ...result.stats.skyline,
+        },
         tolerancePx: result.stats.tolerancePx,
     };
 }
