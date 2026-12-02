@@ -9,6 +9,14 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.212.0 (2026-12-02)
+
+### New Features
+- New Match Skyline tool in the Camera menu, after Fit Camera to Points. It extracts the skyline from the current frame, then searches the terrain around the camera with a coarse grid, finer grids and Nelder-Mead for position, heading, tilt, roll and focal length, using a robust cost so that roofs or trees above the terrain cost less than missing terrain. Elevation tiles are fetched by need, and radii above 5 km use a worker pool; the work code is the lazy `skyline-match` chunk and the `src/skyline` modules import nothing from the app. Scripts can drive it through new `CSitrecAPI` functions, documented in `docs/MatchSkylineAPI.md`; the user doc is in `docs/CameraAndTarget.md`. (5769d472; src/nodes/CNodeMatchSkyline.js, src/skyline/SkylineSolve.js, src/CSitrecAPI.js)
+- Match Skyline is split into Detect Skyline and Match Skyline, with a hand editor between them. The edit is an overlay on the detected line (row per moved column plus an inactive flag), saved with the sitch; inactive columns are NaN for the solver, which splits the line into separate runs. The editor shares the mask brush's size rules, now exported from `CNodeMaskOverlay.js`. New API functions `matchSkylineDetect` (replaces `matchSkylinePreview`), `matchSkylineEdit` and `matchSkylineClear`. (a24eed63; src/skyline/SkylineEdit.js, src/skyline/SkylineEditor.js, src/nodes/CNodeMatchSkyline.js, src/CSitrecAPI.js)
+- The solver reports each grid through an `onGrid` callback, and `SkylineGridDisplay.js` draws them as line segments over the terrain in the main view, with a ring at the result. A checkbox in the folder title turns the whole tool on or off and hides its lines. (a24eed63; src/skyline/SkylineGridDisplay.js, src/skyline/SkylineSolve.js)
+- The heading scan solves roll at every candidate place (least-squares lean within 5 degrees), so Lock Roll is off by default; this keeps a camera that is not level from being matched kilometres away. Search Radius shows in the sitch's large unit, 1 to 100 km, default 10 km. (a24eed63; src/skyline/SkylineSolve.js)
+
 ## Version 2.211.5 (2026-11-30)
 
 ### Improvements

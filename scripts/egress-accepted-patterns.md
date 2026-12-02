@@ -347,6 +347,42 @@ entry here: an id, what the code does, where the data goes, the release, and its
   from the page address or from a link, an external URL accepted from the chatbot or from
   WebMCP, or the same load for another kind of object is a finding.
 
+### `skyline-match-terrain-tiles` — accepted 2.212.0
+- **Code:** `src/skyline/SkylineAppTerrain.js` (`appTileStore`), used by
+  `src/skyline/SkylineMatchTool.js` (`matchSkyline`) and `src/skyline/SkylineTerrainPlan.js`.
+  A Match Skyline search gets elevation tiles for the ground around the look camera, offscreen
+  parts included, to make the terrain horizon at each place that it tries. It reads them through
+  `QuadTreeTile`, so the source, URL and decoding are those of the elevation source selected in
+  the Terrain menu. A tile that the terrain already holds is not fetched again. This also happens
+  when Google photorealistic 3D tiles hide the terrain.
+- **Trigger:** only a search that the user starts: the *Match Skyline* button in the Match
+  Skyline folder of the Camera menu, or the `matchSkylineRun` API function. *Detect Skyline*,
+  the Skyline Editor, and the load of a saved sitch fetch no tile.
+- **Data:** tile coordinates only, to the selected elevation source (by default the Terrarium
+  tiles, `s3.amazonaws.com`). One coarse zoom level covers the full area; finer levels, up to
+  the source's maximum zoom, are fetched only for ground on or near the skyline. Together they
+  show the area around the look camera, to the size of the finest tile. No other field.
+- **Limits:** the area is the search radius plus the Max Terrain Range around the look camera.
+  The search radius is at most 100 of the sitch's large unit in the menu and 100 km through the
+  API; it is 0 when Lock Position is on. The Max Terrain Range is 20 to 300 km in the menu and 5
+  to 500 km through the API. No fetch when the source is Flat. A fetch without a search that the
+  user started, a wider area, another destination than the selected elevation source, a
+  position finer than a tile, or any other data in the requests is a finding.
+
+### `api-call-console-log` — accepted 2.212.0
+- **Code:** `src/CSitrecAPI.js` (`handleAPICall`). The API dispatcher writes one console line
+  for each API call, `Handling API call:` with the call object: the function name and all its
+  parameters. This line is older than the review. In 2.212.0 the new Match Skyline functions
+  pass through it, and `matchSkylineEdit` takes pixel coordinates of a line on the video frame.
+- **Data:** the parameters of each API call, as the caller gave them. They can hold a position
+  (for example the latitude and longitude of `gotoLLA`), a menu value, or skyline pixel
+  coordinates. The line goes to the browser console, and the console goes into Help > Export
+  Debug Log. That export is a local file download that the user starts; nothing sends the log.
+- **Limits:** this one dispatcher line only, to the console and the debug log only. Another
+  console line that logs control values, positions or file contents (see "Refused"), a log that
+  is sent without the user's export, or the same parameters in a request to any host is a
+  finding.
+
 ## Refused — never covered by an entry
 
 - **A URL parameter that can name any host** for the application to load (2.172.0,

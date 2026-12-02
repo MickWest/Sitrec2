@@ -9,6 +9,13 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.212.0 (2026-12-02)
+
+### New Features
+- **Match Skyline** (Camera → Match Skyline): finds the camera position, heading, tilt, roll and field of view from the line where the sky ends in the video frame. It needs hills or mountains against the sky and an elevation source, but no landmarks. The search radius is 1 to 100 km (10 km by default), a progress bar shows during a search, and the result says how much of the skyline the match explains and how accurately the position is known.
+- **Skyline Editor** (Match Skyline): after **Detect Skyline**, correct the skyline by hand with a round cursor. A drag pushes the line up, a Shift drag pushes it down, a right drag puts it on the cursor's center line, and a Shift right drag also marks that part inactive (red) so the search ignores it. **Flatten Skyline** gives a level line to shape by hand. Edits are saved with the sitch.
+- **Search grid display** (Match Skyline): while a search runs, the main view shows the grids on the terrain, colored by how well each place explains the skyline, and a ring at the answer. **Clear Search Results** removes them.
+
 ## Version 2.211.5 (2026-11-30)
 
 ### Improvements
