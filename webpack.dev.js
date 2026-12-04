@@ -21,12 +21,6 @@ module.exports = merge(common({ includeIWER: true }), {
         open: false, // Don't auto-open browser
         host: '0.0.0.0', // Allow external connections
         port: process.env.SITREC_PORT || process.env.PORT || 3000,
-        // File watching for local development
-        watchFiles: {
-            options: {
-                aggregateTimeout: 300, // Wait 300ms after change before rebuilding
-            },
-        },
         historyApiFallback: {
             rewrites: [
                 // Don't rewrite API requests

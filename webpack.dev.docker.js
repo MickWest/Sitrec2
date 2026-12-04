@@ -18,13 +18,6 @@ module.exports = merge(common({ includeIWER: true }), {
         open: false, // Don't auto-open browser
         host: '0.0.0.0', // Allow external connections (needed for Docker)
         port: 8080,
-        // Optimize file watching for Docker/Windows/Mac
-        watchFiles: {
-            options: {
-                poll: 1000, // Check for changes every second (reduces CPU usage on slow Docker volumes)
-                aggregateTimeout: 300, // Wait 300ms after change before rebuilding
-            },
-        },
         // CRITICAL: Serve from memory instead of disk (huge performance boost on Windows/Mac Docker)
         devMiddleware: {
             writeToDisk: false, // Keep bundle in memory, don't write to slow volume mount
