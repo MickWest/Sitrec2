@@ -9,6 +9,18 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.213.0 (2026-12-04)
+
+### New Features
+- Lidar Check is stage 4 of `solveSkyline` (`spec.fineTerrain`), off by default. The browser fetches Environment Agency 1 m lidar from environment.data.gov.uk, reprojects it from the British National Grid with proj4, makes temporary store tiles, and removes them after the match. Answers are fitted again only when the lidar gives 95% of the tiles they need, and re-ranked only among themselves; others keep their elevation-tile score. On a 1960s Lake District photo the answer that the search chose fits the whole skyline to 1.2 px on lidar, while a twin valley does not. The new host has an egress allow-list entry. (7ac68bf4; src/skyline/SkylineLidar.js, src/skyline/SkylineFineTerrain.js, src/skyline/SkylineSolve.js, scripts/egress-allowlist.json)
+
+### Improvements
+- New Match Skyline settings Grid Spacing and Terrain Resolution, also exposed in the API as `gridSpacing`, `terrainResolution` and `lidarCheck`; defaults are unchanged. Documented in `docs/CameraAndTarget.md` ("A camera in a narrow valley", "Lidar Check") and `docs/MatchSkylineAPI.md`. (7ac68bf4; src/nodes/CNodeMatchSkyline.js, src/skyline/SkylineTerrainPlan.js, src/CSitrecAPI.js)
+- The final fit's tolerance now grows with range (`fitRangeHeight` 4 m, capped at `fitRangeCap` 4 times the base), so the explained-skyline share of a correct match is no longer too low and the fitted field of view is steadier. (7ac68bf4; src/skyline/SkylineSolve.js)
+
+### Bug Fixes
+- Browsers throttle timers in hidden tabs (about once a second, then once a minute after five minutes), so long jobs that yielded with `setTimeout(0)` nearly stopped in the background; a 400 m Match Skyline search went from about 26 s to 753 s. New `src/YieldToBrowser.js` provides `yieldToBrowser()` (a `MessageChannel` message, `setImmediate` in Node) and `pauseFor(ms)` (a timer when visible, a run of yields when hidden); the same search now takes 47 s hidden. It replaces six local yield helpers (including the deleted `starTrack/StarAnalysisYield.js`) and about 50 `setTimeout(0)` yields and the video decoders' `waitForFrame` polls; `scheduler.yield()` is no longer used, and the `requestAnimationFrame` waits that need the render loop are unchanged. The `AnalyzeTraverse` copy kept one pending resolver, so two overlapping yields lost one; this is fixed by the shared helper. (927688db; src/YieldToBrowser.js, src/CVideoWebCodecData.js, src/MediabunnyExporter.js, webpackCopyPatterns.js)
+
 ## Version 2.212.0 (2026-12-02)
 
 ### New Features

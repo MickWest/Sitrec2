@@ -347,9 +347,10 @@ entry here: an id, what the code does, where the data goes, the release, and its
   from the page address or from a link, an external URL accepted from the chatbot or from
   WebMCP, or the same load for another kind of object is a finding.
 
-### `skyline-match-terrain-tiles` — accepted 2.212.0
+### `skyline-match-terrain-tiles` — accepted 2.212.0, widened 2.213.0
 - **Code:** `src/skyline/SkylineAppTerrain.js` (`appTileStore`), used by
-  `src/skyline/SkylineMatchTool.js` (`matchSkyline`) and `src/skyline/SkylineTerrainPlan.js`.
+  `src/skyline/SkylineMatchTool.js` (`matchSkyline`), `src/skyline/SkylineSolve.js`
+  (`solveSkyline`) and `src/skyline/SkylineTerrainPlan.js` (`prepare`, `tilesOver`).
   A Match Skyline search gets elevation tiles for the ground around the look camera, offscreen
   parts included, to make the terrain horizon at each place that it tries. It reads them through
   `QuadTreeTile`, so the source, URL and decoding are those of the elevation source selected in
@@ -359,15 +360,45 @@ entry here: an id, what the code does, where the data goes, the release, and its
   Skyline folder of the Camera menu, or the `matchSkylineRun` API function. *Detect Skyline*,
   the Skyline Editor, and the load of a saved sitch fetch no tile.
 - **Data:** tile coordinates only, to the selected elevation source (by default the Terrarium
-  tiles, `s3.amazonaws.com`). One coarse zoom level covers the full area; finer levels, up to
-  the source's maximum zoom, are fetched only for ground on or near the skyline. Together they
-  show the area around the look camera, to the size of the finest tile. No other field.
-- **Limits:** the area is the search radius plus the Max Terrain Range around the look camera.
-  The search radius is at most 100 of the sitch's large unit in the menu and 100 km through the
-  API; it is 0 when Lock Position is on. The Max Terrain Range is 20 to 300 km in the menu and 5
-  to 500 km through the API. No fetch when the source is Flat. A fetch without a search that the
-  user started, a wider area, another destination than the selected elevation source, a
-  position finer than a tile, or any other data in the requests is a finding.
+  tiles, `s3.amazonaws.com`). One coarse zoom level covers the full area. A wide search also
+  takes one level over the search area and up to 25 km beyond it (about 220 tiles at most). When
+  *Terrain Resolution* is set (2.213.0: 0 to 100 of the sitch's small unit in the menu, 0 to
+  100 m through the API's `terrainResolution`; 0, the default, takes no such level), one level
+  whose posts are that close, up to the source's maximum zoom, covers the search area and up to
+  3 km beyond it (about 2,000 tiles at most; a coarser level when more would be needed). Other finer
+  levels, up to the source's maximum zoom, are fetched only for ground on or near the skyline.
+  Together they show the area around the look camera, to the size of the finest tile. No other
+  field.
+- **Limits:** each level covers a square of whole tiles centred on the look camera, not a
+  circle. The half-side of each square is at most the search radius plus the Max Terrain Range
+  (the 25 km and 3 km margins are each cut to the Max Terrain Range), so a corner of the area
+  can be up to about 1.42 times that distance from the camera, plus part of one tile; for
+  example, about 150 km for a 100 km search radius and a 5 km Max Terrain Range. The search
+  radius is at most 100 of the sitch's large unit in the menu and 100 km through the API; it is
+  0 when Lock Position is on. The Max Terrain Range is 20 to 300 km in the menu and 5 to 500 km
+  through the API. No fetch when the source is Flat. A fetch without a search that the user
+  started, an area larger than that square, another destination than the selected elevation
+  source, a position finer than a tile, or any other data in the requests is a finding.
+
+### `skyline-lidar-check` — accepted 2.213.0
+- **Code:** `src/skyline/SkylineLidar.js` (`createEnglandLidar`, `fetchPiece`), used by
+  `src/skyline/SkylineMatchTool.js` (`fineTerrain`) and stage 4 of `src/skyline/SkylineSolve.js`
+  (`solveSkyline`, `spec.fineTerrain`). After a Match Skyline search, it fits the answers that
+  compete with the best again on the Environment Agency's 1 m lidar terrain model of England.
+- **Trigger:** only when Lidar Check is on (off by default). The user ticks it in the Match
+  Skyline folder, sets `lidarCheck: true` in the `matchSkylineConfigure` or `matchSkylineRun`
+  API call, or loads a saved sitch that had it on. Then only when a match that the user starts
+  (the *Match Skyline* button or `matchSkylineRun`) finishes with answers inside a box round
+  England (latitude 49.85 to 55.85, longitude -6.5 to 1.8). The load of a saved sitch fetches
+  nothing by itself.
+- **Data:** to `environment.data.gov.uk` only, one WCS `GetCoverage` request for each piece: the
+  British National Grid easting and northing ranges of a square piece of the grid (`subset=E(…)`,
+  `subset=N(…)`), the fixed coverage name, the format and a scale factor. The pieces cover the
+  elevation tiles round the competing answers and the ridges that make their skylines, so
+  together they show those areas, to the size of a piece. No other field.
+- **Limits:** a request without Lidar Check on and a match that the user started, another
+  destination, a position finer than a piece of the grid, or any other data in the requests is
+  a finding.
 
 ### `api-call-console-log` — accepted 2.212.0
 - **Code:** `src/CSitrecAPI.js` (`handleAPICall`). The API dispatcher writes one console line

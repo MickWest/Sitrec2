@@ -9,6 +9,18 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.213.0 (2026-12-04)
+
+### New Features
+- **Lidar Check** (Match Skyline): a new last stage for England, off by default. It fits the best answers again on the Environment Agency's 1 m lidar and ranks them again, which can separate the true valley from a look-alike one. Answers the lidar does not cover keep their earlier score.
+
+### Improvements
+- **Grid Spacing** and **Terrain Resolution** (Match Skyline): new settings for the distance between places in the first search grid and the detail of the terrain they are judged on. A narrow valley needs finer values than the defaults, which do not change.
+- Match Skyline's final fit now allows a larger error on far ridges than on near ones, so a correct match explains more of the skyline and the field of view it finds is steadier.
+
+### Bug Fixes
+- Fixed long analyses and exports that became very slow or nearly stopped when their tab was in the background. Match Skyline, the Star Tracker adjustment, motion analysis, auto tracking, camera motion from video, video decoding, video, image and panorama export, long exposure, Doppler, the noise pattern tools, text extraction, the track browser and the inundation model now keep going in a hidden tab. Jobs that must draw the screen, such as screenshots or an image-set export, still wait until the tab is in front.
+
 ## Version 2.212.0 (2026-12-02)
 
 ### New Features
