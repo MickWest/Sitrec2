@@ -1,5 +1,6 @@
 import {showError} from "./showError";
 import {hideProgress, initProgress, updateProgress} from "./CProgressIndicator";
+import {yieldToBrowser} from "./YieldToBrowser";
 
 /**
  * Transport Stream (TS) Parser
@@ -166,7 +167,7 @@ export class TSParser {
                 if (offset >= nextYieldOffset) {
                     nextYieldOffset += YIELD_INTERVAL * packetSize;
                     updateProgress({status: 'Extracting streams...', loaded: offset, total: totalBytes});
-                    await new Promise(r => setTimeout(r, 0));
+                    await yieldToBrowser();
                 }
                 // Check for sync byte (0x47)
                 if (uint8Array[offset] !== 0x47) {

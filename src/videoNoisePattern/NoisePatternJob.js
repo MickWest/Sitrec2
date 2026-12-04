@@ -26,6 +26,7 @@ import {
 } from "./NoisePatternMath";
 import {sourceVideoOf} from "../videoQP/VideoQPAnalysis";
 import {offsetPairs, planOffsetFrames} from "./NoiseOffsetMath";
+import {yieldToBrowser} from "../YieldToBrowser";
 
 export const NOISE_PATTERN_STAGES = ["spawn", "ingest", "held", "prep", "coarse", "precise", "longRange", "refine", "offsetDecode", "offsetSearch", "offsetVerify"];
 const DECODE_CONCURRENCY = 8;
@@ -39,7 +40,7 @@ const NOTIFY_MS = 150;
 
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 const visibility = () => (typeof document !== "undefined" ? document.visibilityState : "n/a");
-const pause = () => new Promise(resolve => setTimeout(resolve, 0));
+const pause = () => yieldToBrowser();
 
 export function normalizeNoisePatternOptions(options = {}) {
     const lag = Math.round(Number(options.longestLag));

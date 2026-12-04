@@ -24,6 +24,7 @@ import {CNodeDisplayTrack} from "./nodes/CNodeDisplayTrack";
 import {altitudeHAE, getLocalUpVector} from "./SphericalMath";
 import {V3} from "./threeUtils";
 import {Color} from "three";
+import {yieldToBrowser} from "./YieldToBrowser";
 
 // The lookCamera's position comes from cameraTrackSwitch -> cameraTrackSwitchSmooth ->
 // trackPositionController. We add the recovered path as a selectable option on that switch,
@@ -565,7 +566,7 @@ async function _runCameraMotionAnalysis(opts = {}, resolutionSession) {
             // work is synchronous and, for already-decoded frames, waitForFrame() returns without
             // a macrotask yield — so without this the whole pass blocks the UI thread.
             if (performance.now() - lastYield > 40) {
-                await new Promise(r => setTimeout(r));
+                await yieldToBrowser();
                 lastYield = performance.now();
             }
             const img = await frameImage(vd, f);

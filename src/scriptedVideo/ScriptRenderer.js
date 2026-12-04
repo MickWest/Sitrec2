@@ -16,6 +16,7 @@ import {MediabunnyExporter} from "../MediabunnyExporter";
 import {getBestFormatForResolution, getVideoExtension} from "../VideoExporter";
 import {waitForExportFrameSettled} from "../ExportFrameSettler";
 import {ExportProgressWidget, getExportPrefix} from "../utils";
+import {yieldToBrowser} from "../YieldToBrowser";
 
 // Render the scene at scripted time t into the view's own canvas (no compositing).
 // superSample (>=1) renders at a multiple of the output resolution for SSAA.
@@ -256,7 +257,7 @@ export async function renderScriptedVideo(sv) {
             let stable = 0;
             while (performance.now() - start < cap) {
                 if (!netPending(viewId)) { if (++stable >= 2) break; } else stable = 0;
-                await new Promise((r) => setTimeout(r, 0));
+                await yieldToBrowser();
                 await render();
             }
             // advance THIS view's cross-fade by one output frame; this render is the capture
@@ -319,7 +320,7 @@ export async function renderScriptedVideo(sv) {
 
             await exporter.addFrame(out, i);
             sv._renderProgress.i = i + 1;
-            if (i % 5 === 0) { progress.update(i + 1); await new Promise(r => setTimeout(r, 0)); }
+            if (i % 5 === 0) { progress.update(i + 1); await yieldToBrowser(); }
         }
 
         progress.update(totalFrames);

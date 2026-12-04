@@ -13,6 +13,7 @@ import {EventManager} from './CEventManager';
 import {setSitFpsFromVideo, updateSitFrames} from './UpdateSitFrames';
 import {indexedDBManager} from './IndexedDBManager';
 import {fetchBufferWithStall} from './quickFetch';
+import {pauseFor} from "./YieldToBrowser";
 
 // Progressive remote playback, retaining the existing group-based decode/cache
 // machinery. Download completion and playback readiness have separate lifetimes.
@@ -368,7 +369,7 @@ export class CVideoStreamData extends CVideoWebCodecBase {
             // A stream failure can leave a usable downloaded prefix. Test its
             // frame readiness first; only missing bytes make this wait futile.
             if (this.streamError) return false;
-            await new Promise(resolve => setTimeout(resolve, 50));
+            await pauseFor(50);
         }
         return false;
     }

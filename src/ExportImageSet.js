@@ -18,6 +18,7 @@ import {
     getDesktopFileSystemBridge,
     isDesktopFileSystemAvailable,
 } from "./DesktopFileSystem";
+import {yieldToBrowser} from "./YieldToBrowser";
 
 // Max output width for the Fullscreen variant. Inputs wider than this are
 // downscaled (preserving aspect) before PNG encoding.
@@ -1283,7 +1284,7 @@ export class ImageSetExporter {
 
                 if (i % 4 === 0) {
                     progress.update(i + 1);
-                    await new Promise((r) => setTimeout(r, 0));
+                    await yieldToBrowser();
                 }
             }
 

@@ -40,6 +40,7 @@ import {captureStarTrackerResult, getStarTrackerTweaks, restoreStarTrackerResult
     scoreStarTrackerIdentification, setStarOptimizeMenuBuilder, setStarTrackerTweaks,
     starTrackerAppliesAdjustments, starTrackerAutoSigma, starTrackerDetectOptions,
     starTrackerVideoMask} from "./StarTrackerUI";
+import {yieldToBrowser} from "../YieldToBrowser";
 
 // The searched genes, in menu order. The bounds are the SEARCH space, not the sliders' range:
 // Brightness and Contrast go to 5 on the slider, but a night frame gained past ~3 is mostly clipped
@@ -590,7 +591,7 @@ async function runGeneration(state) {
         state.cache.set(key, {genome: {...member.genome}, result: member.result});
         setRenderOne(true);
         // Yield so the frame paints and the Enough / Abort buttons stay clickable.
-        await new Promise((r) => setTimeout(r, 0));
+        await yieldToBrowser();
     }
 
     state.population.sort((a, b) => b.result.score - a.result.score);

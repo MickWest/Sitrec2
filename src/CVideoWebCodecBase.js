@@ -8,6 +8,7 @@ import {showError, showErrorOnce} from "./showError";
 import {VideoDecodeWorkerManager} from "./CVideoDecodeWorker";
 import {getVideoDecodeResolution, registerVideoResolutionSource, unregisterVideoResolutionSource,
     videoResolutionDimensions} from "./VideoAnalysisResolution";
+import {pauseFor} from "./YieldToBrowser";
 
 /**
  * Base class for WebCodec-based video data handlers
@@ -1490,7 +1491,7 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
                 console.warn(`waitForFrame: timeout waiting for video initialization, frame ${frame}`);
                 return false;
             }
-            await new Promise(r => setTimeout(r, 50));
+            await pauseFor(50);
         }
         
         if (this.isFrameCached(frame)) {
@@ -1514,7 +1515,7 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
                 console.warn(`waitForFrame timeout waiting for group to load, frame ${frame}`);
                 return false;
             }
-            await new Promise(r => setTimeout(r, 10));
+            await pauseFor(10);
         }
         
         return this.isFrameCached(frame);

@@ -37,6 +37,7 @@
 import {GlobalDateTimeNode, Globals, setRenderOne, Sit} from "./Globals";
 import {par} from "./par";
 import {getExportPrefix} from "./utils";
+import {yieldToBrowser} from "./YieldToBrowser";
 
 const MAX_PANORAMA_DIM = 16384;
 const MAX_PANORAMA_AREA = 128 * 1024 * 1024;
@@ -550,7 +551,7 @@ async function runFeaturePano(o, mode) {
                 if (i % 8 === 0) {
                     setMenuLabel("status.analyzingPercent", {pct: Math.round(100 * (i + 1) / n)});
                     setStatus(t("status.detectingFeaturesPercent", {pct: Math.round(100 * (i + 1) / n)}));
-                    await new Promise(r => setTimeout(r, 0));
+                    await yieldToBrowser();
                 }
             }
             console.log(`Feature Panorama (motion tracklets): ${n} frames, ${weakLinks} weak link(s)`);
@@ -608,7 +609,7 @@ async function runFeaturePano(o, mode) {
                     setMenuLabel("status.analyzingPercent", {pct: Math.round(100 * (i + 1) / n)});
                     setStatus(t("status.detectingFeaturesPercent", {pct: Math.round(100 * (i + 1) / n)}));
                     drawFeaturePreview(previewCtx, previewCanvas, image, lastMatched, W, H);
-                    await new Promise(r => setTimeout(r, 0));
+                    await yieldToBrowser();
                 }
             }
             if (prevDes) { prevDes.delete(); prevDes = null; }
@@ -690,7 +691,7 @@ async function runFeaturePano(o, mode) {
             if (i % 4 === 0) {
                 showPreview(() => previewCtx.drawImage(panoCanvas, 0, 0, previewCanvas.width, previewCanvas.height));
                 setMenuLabel("status.renderingPercent", {pct: Math.round(100 * (i + 1) / n)});
-                await new Promise(r => setTimeout(r, 0));
+                await yieldToBrowser();
             }
         }
         previewCtx.drawImage(panoCanvas, 0, 0, previewCanvas.width, previewCanvas.height);
@@ -808,7 +809,7 @@ async function renderFeaturePanoVideo(c) {
             if (i % 3 === 0) {
                 showPreview(() => previewCtx.drawImage(compositeCanvas, 0, 0, previewCanvas.width, previewCanvas.height));
                 setMenuLabel("status.videoPercent", {pct: Math.round(100 * (i + 1) / n)});
-                await new Promise(r => setTimeout(r, 0));
+                await yieldToBrowser();
             }
         }
 
@@ -940,7 +941,7 @@ export async function optimizeFeatureTracking(o) {
                 if (!best || score > best.score) best = {detectScale: scale, fastThreshold: thr, score};
                 tested++;
                 setMenuLabel("status.optimizingPercent", {pct: Math.round(100 * tested / totalCombos)});
-                await new Promise(r => setTimeout(r, 0));
+                await yieldToBrowser();
             }
         }
 

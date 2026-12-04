@@ -1,5 +1,6 @@
 import {analyzeNoisePatternFile, checkNoisePatternAbort, isNoisePatternVideoName} from "./NoisePatternFile";
 import {LAG_MIN} from "./NoisePatternMath";
+import {yieldToBrowser} from "../YieldToBrowser";
 
 // Only summaries survive a file. Feature arrays, decoded pictures and encoded video
 // belong to that file's job and are released before the next video starts.
@@ -97,7 +98,7 @@ export function createNoisePatternFolderScan({analyze = analyzeNoisePatternFile,
                     delete row.progress;
                     state.completed++;
                     update();
-                    await new Promise(resolve => setTimeout(resolve, 0));
+                    await yieldToBrowser();
                 }
                 state.status = "done";
             } catch (error) {

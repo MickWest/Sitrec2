@@ -23,6 +23,7 @@
 
 import {createImageFromArrayBuffer} from "./FileUtils";
 import {buildAssetURL} from './release/assetURL';
+import {yieldToBrowser} from "./YieldToBrowser";
 
 let _openjpegWASM = null;
 let _openjpegJS = null;
@@ -584,7 +585,7 @@ export async function decodeJ2KTiledToCanvas(arrayBuffer, options) {
         if (count % 50 === 0) {
             const elapsed = ((performance.now() - startTime) / 1000).toFixed(1);
             console.log(`JPEG2000Utils: Sequential: ${count}/${numUniqueTiles} (${elapsed}s)`);
-            await new Promise(r => setTimeout(r, 0));
+            await yieldToBrowser();
         }
     }
     const totalTime = ((performance.now() - startTime) / 1000).toFixed(1);

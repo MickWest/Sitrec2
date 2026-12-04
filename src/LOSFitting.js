@@ -1,5 +1,6 @@
 import {angularSizeFitEnabled, angularSizeFrames, compileAngularSizeFit, remapAngularSize} from "./AngularSize";
 import {losFitCostFrames} from "./LOSFitSampling";
+import {yieldToBrowser} from "./YieldToBrowser";
 /**
  * LOSFitting.js — Global LOS Trajectory Fitting Algorithms
  *
@@ -169,25 +170,6 @@ function _solveLinearSystem(A, b) {
     }
     return x;
 }
-
-// Macrotask yield immune to background-tab timer throttling (see AnalyzeTraverse
-// makeYield). Used to keep the async DE fit responsive without setTimeout.
-const _macroYield = (() => {
-    // Node also exposes MessageChannel, but keeping one at module scope is
-    // reported as an open async handle by test runners. setImmediate provides
-    // the same macrotask boundary there without a persistent resource.
-    const isNode = typeof globalThis !== "undefined" && !!globalThis.process?.versions?.node;
-    if (isNode && typeof globalThis.setImmediate === "function") {
-        return () => new Promise((resolve) => globalThis.setImmediate(resolve));
-    }
-    if (typeof MessageChannel === "undefined") {
-        return () => new Promise((resolve) => setTimeout(resolve, 0));
-    }
-    const channel = new MessageChannel();
-    const pending = [];
-    channel.port1.onmessage = () => pending.shift()?.();
-    return () => new Promise((resolve) => { pending.push(resolve); channel.port2.postMessage(0); });
-})();
 
 // Perpendicular distance to the infinite line supporting the LOS ray. It does
 // not distinguish a point in front of the sensor from one behind it; signed
@@ -1677,7 +1659,7 @@ export async function fitPhysicsModel(dataset, excluded, model, options = {}) {
         if (options.shouldCancel && options.shouldCancel()) return false;
         const now = _clock();
         if (now - _lastYield <= 60) return true;
-        return _macroYield().then(() => {
+        return yieldToBrowser().then(() => {
             _lastYield = _clock();
             return !(options.shouldCancel && options.shouldCancel());
         });

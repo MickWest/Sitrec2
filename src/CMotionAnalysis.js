@@ -10,6 +10,7 @@ import {applyConvolution} from "./nodes/CNodeVideoView";
 import {getFlowAlignRotation} from "./FlowAlignment";
 import {detectRedactionRects} from "./RedactionDetect";
 import {t} from "./i18n";
+import {yieldToBrowser, pauseFor} from "./YieldToBrowser";
 
 let cv = null;
 let analyzeWithEffects = false;
@@ -374,7 +375,7 @@ export class MotionAnalyzer {
 
             if (progressCallback && ((f - startFrame) % 5 === 0 || f === endFrame)) {
                 progressCallback(f - startFrame + 1, total);
-                await new Promise(r => setTimeout(r, 0));
+                await yieldToBrowser();
             }
         }
 
@@ -483,7 +484,7 @@ export class MotionAnalyzer {
             await this.fillBadNonDuplicateMotionGap(f, beforeFrameCallback);
             if (progressCallback && ((f - startFrame) % 5 === 0 || f === endFrame)) {
                 progressCallback(f - startFrame + 1, total);
-                await new Promise(r => setTimeout(r, 0));
+                await yieldToBrowser();
             }
         }
 
@@ -2825,7 +2826,7 @@ export class MotionAnalyzer {
             this.drawOverlay(this.overlay.width, this.overlay.height, 
                 this.videoView.videoData?.getImage(0)?.width ?? 1920, 
                 this.videoView.videoData?.getImage(0)?.height ?? 1080);
-            await new Promise(r => setTimeout(r, 50));
+            await pauseFor(50);
         }
         
         this.optimizePopulation.sort((a, b) => b.fitness - a.fitness);

@@ -1,7 +1,8 @@
 import {toECEF} from "./DopplerModel";
+import {yieldToBrowser} from "../YieldToBrowser";
 
 const decoder=new TextDecoder();
-const pause=()=>new Promise(resolve=>setTimeout(resolve,0));
+const pause=()=>yieldToBrowser();
 
 // Read across split tar parts without materialising a multi-gigabyte archive.
 // Files stay in the browser; only a small read cache and the sparse flight index

@@ -1,5 +1,5 @@
 import {canUseSharedStarLabels} from "./StarChartPolicy";
-import {yieldStarAnalysis as yieldToBrowser} from "./StarAnalysisYield";
+import {yieldToBrowser} from "../YieldToBrowser";
 import {makeSkyPhotoPlate} from "./SkyPhotoPlate";
 import {activeSkyPhoto, disposeSkyPhoto} from "../SkyPhotoRegistration";
 import {findNightView} from "./StarNightView";

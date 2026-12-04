@@ -8,6 +8,7 @@ import {CVideoData} from "./CVideoData";
 import {setSitFpsFromVideo, updateSitFrames} from "./UpdateSitFrames";
 import {showError} from "./showError";
 import {buildAssetURL} from './release/assetURL';
+import {pauseFor} from "./YieldToBrowser";
 
 export class CVideoWebCodecData extends CVideoData {
 
@@ -496,7 +497,7 @@ export class CVideoWebCodecData extends CVideoData {
                 console.warn(`waitForFrame: timeout waiting for video initialization, frame ${frame}`);
                 return false;
             }
-            await new Promise(r => setTimeout(r, 50));
+            await pauseFor(50);
         }
         
         if (frame < 0) frame = 0;
@@ -524,7 +525,7 @@ export class CVideoWebCodecData extends CVideoData {
                     console.warn(`waitForFrame timeout waiting for pending group, frame ${frame}`);
                     return false;
                 }
-                await new Promise(r => setTimeout(r, 10));
+                await pauseFor(10);
             }
             return this.isFrameLoaded(frame * this.videoSpeed);
         }
@@ -536,7 +537,7 @@ export class CVideoWebCodecData extends CVideoData {
                 console.warn(`waitForFrame timeout waiting for decoder queue, frame ${frame}`);
                 return false;
             }
-            await new Promise(r => setTimeout(r, 10));
+            await pauseFor(10);
         }
         
         // Request our group
@@ -548,7 +549,7 @@ export class CVideoWebCodecData extends CVideoData {
                 console.warn(`waitForFrame timeout waiting for group to load, frame ${frame}`);
                 return false;
             }
-            await new Promise(r => setTimeout(r, 10));
+            await pauseFor(10);
         }
         
         return this.isFrameLoaded(frame * this.videoSpeed);

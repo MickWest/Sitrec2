@@ -121,6 +121,7 @@ import {
     groundContactViolation, datasetForSolvedModelWind, pinLabel, splitBoundPins,
     physicsBoundSubtitle, lanternHypothesis,
 } from "./TraverseHypotheses";
+import {yieldToBrowser} from "./YieldToBrowser";
 
 // Absolute clip time comes from the live scene, so these stay here rather than
 // in TraverseHypotheses.js — that module takes clipStartMs as an input so it
@@ -294,20 +295,6 @@ function fmtNum(v) {
     if (a >= 10) return String(+v.toFixed(1));
     if (a >= 1) return String(+v.toFixed(2));
     return String(+v.toPrecision(2));
-}
-
-// A macrotask yield that is NOT subject to background-tab timer throttling
-// (unlike setTimeout). Returns a function returning a Promise that resolves on
-// the next MessageChannel tick. Falls back to setTimeout if MessageChannel is
-// unavailable.
-function makeYield() {
-    if (typeof MessageChannel === "undefined") {
-        return () => new Promise((resolve) => setTimeout(resolve, 0));
-    }
-    const channel = new MessageChannel();
-    let pending = null;
-    channel.port1.onmessage = () => { const r = pending; pending = null; if (r) r(); };
-    return () => new Promise((resolve) => { pending = resolve; channel.port2.postMessage(0); });
 }
 
 function escapeHtml(s) {
@@ -2433,12 +2420,8 @@ async function runTraverseAnalysisWithCurrentAngles() {
 
     _analysisRunning = true;
     const overlay = createProgressOverlay("Analyzing Traverse Methods");
-    // Yield via MessageChannel, not setTimeout: a backgrounded tab clamps
-    // setTimeout to ~1/minute (Chrome intensive throttling), which would drag a
-    // multi-second analysis out to many minutes; MessageChannel macrotasks are
-    // not throttled, so the compute proceeds at full speed whether the tab is
-    // foreground or hidden (and still yields to repaint/cancel when visible).
-    const yieldToDOM = makeYield();
+    // Not setTimeout: a hidden tab holds timers back (see YieldToBrowser.js).
+    const yieldToDOM = yieldToBrowser;
     // progress callback for one phase occupying [base, base+span] of the bar
     const phase = (base, span, label) => async (frac) => {
         overlay.setStatus(label);

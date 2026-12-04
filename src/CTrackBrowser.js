@@ -41,6 +41,7 @@ import {putFileHandoff} from "./FileHandoff";
 import {VIZ} from "./TraverseHypotheses";
 import {openBotBenchWithEntries} from "./analysis/BotBenchUI";
 import {imageDirFor, imageNameFor, IMAGE_DIR} from "./analysis/BotBenchImageCapture";
+import {yieldToBrowser} from "./YieldToBrowser";
 
 // Track colors by resolved role. Truth is checked before role, so a BOT truth
 // sub-track (role "target", ground truth) reads as the answer key rather than as
@@ -371,7 +372,7 @@ export class CTrackBrowser {
                 this._setStatus(`Reading ${probed} / ${candidates.length}… `
                     + `${this.entries.length} multi-track file(s)`);
                 this._appendNewEntries();
-                await new Promise(resolve => setTimeout(resolve, 0));
+                await yieldToBrowser();
             }
         }
         if (token !== this._scanToken) return;

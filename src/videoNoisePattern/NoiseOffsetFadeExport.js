@@ -1,7 +1,7 @@
 import {createVideoExporter, checkCodecAtResolution} from "../VideoExporter";
 import {sourceVideoOf} from "../videoQP/VideoQPAnalysis";
 import {t} from "../i18n";
-import {yieldVideoExportTask} from "../MediabunnyExporter.js";
+import {yieldToBrowser} from "../YieldToBrowser.js";
 
 export const OFFSET_FADE_FPS = 30;
 export const OFFSET_FADE_FRAMES = 120;
@@ -72,7 +72,7 @@ export async function exportNoiseOffsetFade({videoData, match, width, height, on
             ctx.globalAlpha = 1;
             await exporter.addFrame(canvas, i);
             onProgress(i + 1, OFFSET_FADE_FRAMES);
-            if (i % 10 === 0) await yieldVideoExportTask();
+            if (i % 10 === 0) await yieldToBrowser();
         }
         checkCancelled();
         const blob = await exporter.finalize();

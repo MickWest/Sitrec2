@@ -278,6 +278,10 @@ patterns.push({
     from: './src/VideoFrameCanvas.js',
     to: './tools/src/VideoFrameCanvas.js'
 });
+patterns.push({
+    from: './src/YieldToBrowser.js',
+    to: './tools/src/YieldToBrowser.js'
+});
 
 // Copy mediabunny bundle for tools
 patterns.push({

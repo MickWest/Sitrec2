@@ -8,6 +8,7 @@ import {assert} from "./assert";
 import {intersectSurface} from "./threeExt";
 import * as LAYER from "./LayerMasks";
 import {t} from "./i18n";
+import {yieldToBrowser} from "./YieldToBrowser";
 
 // Browser 2D-canvas limits — see the matching note in CMotionAnalysisUI.js. An
 // over-limit canvas fails SILENTLY (drawImage paints nothing, reads back black), so we
@@ -145,7 +146,7 @@ export async function exportPanorama() {
 
             if (i % 10 === 0) {
                 progress.update(i + 1);
-                await new Promise(r => setTimeout(r, 0));
+                await yieldToBrowser();
             }
         }
 
@@ -241,7 +242,7 @@ export async function exportPanorama() {
 
             if (i % 10 === 0) {
                 progress.update(totalFrames + i + 1);
-                await new Promise(r => setTimeout(r, 0));
+                await yieldToBrowser();
             }
         }
 

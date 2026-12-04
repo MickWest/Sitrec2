@@ -20,6 +20,7 @@ import {LLAToECEF} from "../LLA-ECEF-ENU";
 import {raycastGroundElevationFast} from "../raycastGround";
 import {GlobalScene} from "../LocalFrame";
 import {withUnfilteredAnalysisAngles} from "../AnalysisAngleSmoothing";
+import {yieldToBrowser} from "../YieldToBrowser";
 
 const DEG = 180 / Math.PI;
 let active;
@@ -202,7 +203,7 @@ export async function record() {
             }
             if (f % 30 === 0) {
                 window._botBenchVideo.progress = f;
-                await new Promise(r => setTimeout(r, 0));
+                await yieldToBrowser();
             }
         }
         if (a.videoFilter && exporter.filterFailed) {

@@ -34,24 +34,9 @@ import {maxOf, minOf} from "./SafeArrays";
 import {undoManager} from "./UndoManager";
 import {PointTrackEdit} from "./PointTrackEdit";
 import {pointTracks} from './PointTrackRegistry';
+import {yieldToBrowser} from "./YieldToBrowser";
 
 let cv = null;
-
-function yieldTrackingTask() {
-    if (typeof MessageChannel === 'undefined') return new Promise(resolve => setTimeout(resolve, 0));
-    // Like the fitting tools, yield through a message task. Background tabs
-    // can throttle setTimeout to one callback a minute, effectively stalling
-    // a long analysis as soon as the user switches to another clip.
-    return new Promise(resolve => {
-        const channel = new MessageChannel();
-        channel.port1.onmessage = () => {
-            channel.port1.close();
-            channel.port2.close();
-            resolve();
-        };
-        channel.port2.postMessage(0);
-    });
-}
 
 // A user point resets the tracker's idea of where the object is: it becomes the
 // newest anchor, any pending candidate is dropped and the miss count goes back
@@ -718,7 +703,7 @@ export class ObjectTracker {
                 lastRenderTime = now;
 
                 // Only yield to browser when we render (keep UI responsive)
-                await yieldTrackingTask();
+                await yieldToBrowser();
             }
         }
 
@@ -3460,7 +3445,7 @@ async function runSAM2Tracking(objectTracker, runId) {
 
         // Upload video and start tracking job
         setRenderOne(true);
-        await new Promise(resolve => setTimeout(resolve, 0));
+        await yieldToBrowser();
         if (!isCurrentRun()) return;
 
         const formData = new FormData();
@@ -3827,7 +3812,7 @@ async function renderStabilizedVideo(expanded = false) {
 
             if (i % 10 === 0) {
                 progress.update(i + 1);
-                await new Promise(r => setTimeout(r, 0));
+                await yieldToBrowser();
             }
         }
 

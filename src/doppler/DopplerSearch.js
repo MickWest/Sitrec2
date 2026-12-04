@@ -1,5 +1,6 @@
 import {atArrival, closestApproaches, observerTrack, prepareTrack, toECEF} from "./DopplerModel";
 import {hasTaggedTrace,traceFamily,traceHarmonic,validTraceFamily,validTraceHarmonic} from "./DopplerTrace";
+import {yieldToBrowser} from "../YieldToBrowser";
 
 export const SEARCH_DEFAULTS={lat:37,lon:-122,radiusM:3000,spacingM:200,altitudeM:0,soundSpeed:343,
     maxGap:30,timeTolerance:3,timeStep:0.5,cpaTolerance:8,frequencySteps:9,traceSigma:1,traceLoss:"squared",
@@ -296,7 +297,7 @@ export async function searchLocations(input,{progress=()=>{},cancelled=()=>false
                 if(++evaluations>2000000) throw new Error("Over two million flight combinations. Tighten speed, range, time or geographic bounds.");
                 const scored=scoreCombination(pair,events,s,spectrogram,approaches);
                 if(scored && (!best || scored.score>best.score)) best=scored;
-                if(evaluations%256===0) {await new Promise(resolve=>setTimeout(resolve,0));}
+                if(evaluations%256===0) {await yieldToBrowser();}
                 return;
             }
             const n=pair.length;
@@ -318,7 +319,7 @@ export async function searchLocations(input,{progress=()=>{},cancelled=()=>false
         }
         if(index%16===0 || index===grid.length-1) {
             progress({done:index+1,total:grid.length,...stats});
-            await new Promise(resolve=>setTimeout(resolve,0));
+            await yieldToBrowser();
         }
     }
     return {results,heat,stats};

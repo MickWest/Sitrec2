@@ -26,6 +26,7 @@
 import {Globals, NodeMan, setRenderOne, Sit} from "./Globals";
 import {par} from "./par";
 import {getExportPrefix} from "./utils";
+import {yieldToBrowser} from "./YieldToBrowser";
 
 const CORR_SCALE = 0.25;    // resolution for motion + variance/mask
 const ACC_SCALE = 0.5;      // resolution for the accumulated mosaic
@@ -146,7 +147,7 @@ async function analyzeDefence({videoData, frames, n, first, cW, cH, aW, aH, bgBa
         const img = await loadFrame(videoData, frames[i]);
         if (img) { const s = grayOf(img, cW, cH, cCtx); grays[i] = s.gray; gapws[i] = s.gapw; }
         else { grays[i] = grays[i-1]; gapws[i] = gapws[i-1]; }
-        if (i % 6 === 0 && onPct) { onPct(Math.round(50*i/n)); await new Promise(r=>setTimeout(r,0)); }
+        if (i % 6 === 0 && onPct) { onPct(Math.round(50*i/n)); await yieldToBrowser(); }
     }
 
     // Fence motion (dominant): short keyframe baselines, whole-image correlation.
@@ -180,7 +181,7 @@ async function analyzeDefence({videoData, frames, n, first, cW, cH, aW, aH, bgBa
 
     // Background motion (slower): LONGER baselines so the parallax difference is
     // resolvable, weighted toward the lit gap / above-fence scene.
-    if (onPct) { onPct(70); await new Promise(r=>setTimeout(r,0)); }
+    if (onPct) { onPct(70); await yieldToBrowser(); }
     const {Vx: Vbx, Vy: Vby} = estimateMotion(grays, n, cW, cH, bgBaseline, gapws);
 
     const c2a = ACC_SCALE / CORR_SCALE;
@@ -295,7 +296,7 @@ export async function exportDefence(o) {
                 status.textContent = t("defence.building", {pct: Math.round(60 + 40*i/n)});
                 setMenuLabel("status.renderingPercent", {pct: Math.round(100*i/n)});
                 renderPreview(pctx, prev, sR, sG, sB, sW, mosW, mosH);
-                await new Promise(r=>setTimeout(r,0));
+                await yieldToBrowser();
             }
         }
 
@@ -476,7 +477,7 @@ export async function exportDefenceVideo(o) {
             if (i % 4 === 0) {
                 status.textContent = `${t("defence.video.phaseOriginal")} ${Math.round(100*i/n)}%`;
                 setMenuLabel("status.videoPercent", {pct: Math.round(33*i/n)});
-                showPreview(); await new Promise(r=>setTimeout(r,0));
+                showPreview(); await yieldToBrowser();
             }
         }
 
@@ -528,7 +529,7 @@ export async function exportDefenceVideo(o) {
             if (i % 3 === 0) {
                 status.textContent = `${t("defence.video.phaseRemoving")} ${Math.round(100*i/n)}%`;
                 setMenuLabel("status.videoPercent", {pct: Math.round(33 + 34*i/n)});
-                showPreview(); await new Promise(r=>setTimeout(r,0));
+                showPreview(); await yieldToBrowser();
             }
         }
 
@@ -545,7 +546,7 @@ export async function exportDefenceVideo(o) {
             await addOut();
             const pct = Math.round(100 * (h+1) / holdFrames);
             status.textContent = t("defence.video.encodingHold", {pct});
-            if (h % 5 === 0) { setMenuLabel("status.videoPercent", {pct: Math.round(67 + 33*h/holdFrames)}); showPreview(); await new Promise(r=>setTimeout(r,0)); }
+            if (h % 5 === 0) { setMenuLabel("status.videoPercent", {pct: Math.round(67 + 33*h/holdFrames)}); showPreview(); await yieldToBrowser(); }
         }
 
         status.textContent = t("defence.saving");

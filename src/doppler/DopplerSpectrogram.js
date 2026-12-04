@@ -1,4 +1,5 @@
 import {fftInPlace} from "../audio/AudioFFT";
+import {yieldToBrowser} from "../YieldToBrowser";
 
 export async function makeSpectrogram(samples,sampleRate,{windowSeconds=4,hop=1,maxHz=500,displayOnly=false,frequencyBaseline}={},progress=()=>{}) {
     if(![sampleRate,windowSeconds,hop,maxHz].every(Number.isFinite) || sampleRate<1000 || windowSeconds<0.25 || windowSeconds>16 || hop<(displayOnly ? 1/sampleRate : 0.1) || maxHz<=0 || maxHz>=sampleRate/2) throw new Error("Invalid spectrogram sample rate, window, hop or frequency limit.");
@@ -14,7 +15,7 @@ export async function makeSpectrogram(samples,sampleRate,{windowSeconds=4,hop=1,
         for(let i=0;i<n;i++) re[i]=samples[x*step+i]*window[i];
         im.fill(0);fftInPlace(re,im);
         for(let y=0;y<bins;y++) values[x*bins+y]=10*Math.log10(1e-20+re[y]**2+im[y]**2);
-        if(x%32===0) {progress({done:x+1,total:columns});await new Promise(resolve=>setTimeout(resolve,0));}
+        if(x%32===0) {progress({done:x+1,total:columns});await yieldToBrowser();}
     }
     // Remove persistent tones and per-time broadband level. Transient ridges
     // then contribute contrast rather than rewarding louder recordings.

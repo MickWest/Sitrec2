@@ -6,8 +6,9 @@ import {refineDopplerLocation} from "./DopplerOptimizer";
 import {ARCHIVE_DEFAULTS} from "./DopplerArchiveOptions";
 import {thinTrace,traceHarmonic,validTraceHarmonic} from "./DopplerTrace";
 import {bestPairScores,rankingVerdict,soundSpeedStats,verdictStats} from "./DopplerVerdict";
+import {yieldToBrowser} from "../YieldToBrowser";
 
-const pause=()=>new Promise(resolve=>setTimeout(resolve,0));
+const pause=()=>yieldToBrowser();
 let indexedArchive=null,indexedKey=null;
 
 async function datasetFor(input,progress) {

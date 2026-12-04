@@ -1,5 +1,6 @@
 import {ALL_FORMATS, BlobSource, BufferSource, EncodedPacketSink, Input} from "mediabunny";
 import {createNoisePatternWorkerSession, estimateFeatureBytes, NOISE_PATTERN_CACHE_LIMIT, startNoisePatternJob} from "./NoisePatternJob";
+import {yieldToBrowser} from "../YieldToBrowser";
 
 export const isNoisePatternVideoName = name => /\.(mp4|mov|m4v|webm|mkv|avi|ts|mts|m2ts|flv|ogv)$/i.test(name);
 
@@ -71,7 +72,7 @@ export async function readNoisePatternFile(file, options, {signal, onProgress} =
             encodedBytes += packet.byteLength;
             if (packets.length % 256 === 0) {
                 onProgress?.({stage: "reading", progress: {done: packets.length, total: 0}});
-                await new Promise(resolve => setTimeout(resolve, 0));
+                await yieldToBrowser();
             }
         }
         checkNoisePatternAbort(signal);

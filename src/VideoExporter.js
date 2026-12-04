@@ -6,6 +6,7 @@ import {t} from "./i18n";
 // the way; the heavy filter chain and its dialog are loaded on demand below.
 import {isVideoFilterActive, videoFilterFilenameSuffix} from "./videoFilters/VideoFilterSettings";
 import {appendAll} from "./SafeArrays";
+import {yieldToBrowser, pauseFor} from "./YieldToBrowser";
 
 const isFirefox = typeof navigator !== 'undefined' && navigator.userAgent.includes('Firefox');
 const defaultAccelerationOrder = isFirefox 
@@ -546,7 +547,7 @@ async function requestSourceFrameForExport(videoData, frame, timeout = 1500) {
     const start = performance.now();
     while (performance.now() - start < timeout) {
         if (videoData.isFrameCached?.(frame)) return true;
-        await new Promise(r => setTimeout(r, 10));
+        await pauseFor(10);
     }
     return videoData.isFrameCached?.(frame) ?? true;
 }
@@ -1045,7 +1046,7 @@ export class VideoExportManager {
 
                 if (i % 10 === 0 || i === plan.totalFrames - 1) {
                     progress.update(i + 1);
-                    await new Promise(r => setTimeout(r, 0));
+                    await yieldToBrowser();
                 }
             }
 
@@ -1506,7 +1507,7 @@ export class VideoExportManager {
 
                 if (i % 10 === 0) {
                     progress.update(i + 1);
-                    await new Promise(r => setTimeout(r, 0));
+                    await yieldToBrowser();
                 }
             }
 
@@ -1769,7 +1770,7 @@ export class VideoExportManager {
 
                 if (i % 10 === 0) {
                     document.title = getDocumentTitle(`Recording ${i + 1}/${plan.totalFrames} [Enter=save, Esc=abort]`);
-                    await new Promise(r => setTimeout(r, 0));
+                    await yieldToBrowser();
                 }
             }
 

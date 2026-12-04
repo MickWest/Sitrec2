@@ -126,6 +126,7 @@ import {
 import {CNodeCustomGraphView} from "../nodes/CNodeCustomGraphView";
 import {WindowedTableBody} from "./WindowedTableBody";
 import {appendAll} from "../SafeArrays";
+import {yieldToBrowser} from "../YieldToBrowser";
 
 let activeDialog = null;
 let botBenchController = null;
@@ -3456,9 +3457,6 @@ async function chooseSolvers(state, {fileCount = 0} = {}) {
     return ids;
 }
 
-// A macrotask yield that background-tab throttling does not clamp (unlike
-// setTimeout, which Chrome drops to ~1/minute in a hidden tab — that would drag
-// a 30-file run out to hours). Same reasoning as AnalyzeTraverse's makeYield.
 /**
  * The page's JavaScript heap against its limit, where the browser reports it
  * (Chromium's performance.memory). The analysis workers' heaps are not included.
@@ -3473,19 +3471,6 @@ function pageMemoryNote() {
     return `, page JS heap ${gb(m.usedJSHeapSize)} of ${gb(m.jsHeapSizeLimit)} GB (excludes workers and browser memory)`;
 }
 
-function makeYield() {
-    if (typeof MessageChannel === "undefined") {
-        return createBotBenchYield(() => new Promise((resolve) => setTimeout(resolve, 0)));
-    }
-    const channel = new MessageChannel();
-    const pending = [];
-    channel.port1.onmessage = () => pending.shift()?.();
-    const yieldTask = createBotBenchYield(() => new Promise((resolve) => {
-        pending.push(resolve); channel.port2.postMessage(0);
-    }));
-    yieldTask.dispose = () => { channel.port1.close(); channel.port2.close(); };
-    return yieldTask;
-}
 
 export async function analyzeEntries(state, found, {askSolvers = false} = {}) {
     if (state.running) return;
@@ -3546,7 +3531,8 @@ export async function analyzeEntries(state, found, {askSolvers = false} = {}) {
         },
     });
     state.shotQueue = shotQueue;
-    const yieldToDOM = makeYield();
+    // At most every 16 ms, and not with a timer: see YieldToBrowser.js.
+    const yieldToDOM = createBotBenchYield(yieldToBrowser);
 
     // Scheduling is separate from analysis options: lowering the memory pressure
     // must not invalidate any fit or remembered row in the cache.
@@ -3795,7 +3781,6 @@ export async function analyzeEntries(state, found, {askSolvers = false} = {}) {
         for (const rec of state.dirCaches ?? []) await releaseDirCache(rec);
         pool?.dispose();
         state.workerPool = null;
-        yieldToDOM.dispose?.();
         state.running = false;
         refreshControls(state);
     }

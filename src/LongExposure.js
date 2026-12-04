@@ -72,6 +72,7 @@ import {setupTimelapsePreviewMenu} from "./TimelapsePreview";
 import {GlobalScene} from "./LocalFrame";
 import {withDisplayedCamera} from "./ViewUtils";
 import {MeshBasicMaterial, WebGLRenderTarget, Color} from "three";
+import {yieldToBrowser} from "./YieldToBrowser";
 
 // ---------------------------------------------------------------------------
 // Parameters
@@ -1456,7 +1457,7 @@ async function renderLongExposure(mgr) {
             }
 
             progress.update(framesDone);
-            if (framesDone % 4 === 1) await new Promise((r) => setTimeout(r, 0));
+            if (framesDone % 4 === 1) await yieldToBrowser();
         }
 
         if (acc && elapsedSeconds > 0) {

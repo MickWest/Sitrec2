@@ -6,6 +6,7 @@ import {getTesseract, loadTesseract} from "./tesseractLoader";
 import {isLocal} from "./configUtils";
 import {t} from "./i18n";
 import {showConfirm, showPrompt} from "./showError";
+import {yieldToBrowser} from "./YieldToBrowser";
 
 let textExtractor = null;
 let textExtractionFolder = null;
@@ -518,7 +519,7 @@ export class TextExtractor {
             setRenderOne(true);
 
             if (frame % 5 === 0) {
-                await new Promise(r => setTimeout(r, 0));
+                await yieldToBrowser();
             }
         }
 

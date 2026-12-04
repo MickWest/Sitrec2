@@ -28,6 +28,7 @@ import {
     clampByte,
     noiseRatioToColor,
 } from "./CNodeVideoViewFilters";
+import {yieldToBrowser} from "../YieldToBrowser";
 
 export const analysisMethods = {
     invalidateELAResult() {
@@ -800,7 +801,7 @@ export const analysisMethods = {
                 this.buildFullABEchoResult(wantMin, wantMax, minPixels, maxPixels, sumPixels, frameCount, width, height);
                 this.renderCanvas(f);
                 lastRenderTime = performance.now();
-                await new Promise(resolve => setTimeout(resolve, 0));
+                await yieldToBrowser();
             }
         }
 
@@ -1087,7 +1088,7 @@ export const analysisMethods = {
                     this._fullABEchoResult = tmpCanvas;
                     this.renderCanvas(f);
                     lastRenderTime = performance.now();
-                    await new Promise(resolve => setTimeout(resolve, 0));
+                    await yieldToBrowser();
                 }
             }
 
@@ -1228,7 +1229,7 @@ export const analysisMethods = {
                 this.buildFullABBlendResult(sumPixels, frameCount, width, height);
                 this.renderCanvas(f);
                 lastRenderTime = performance.now();
-                await new Promise(resolve => setTimeout(resolve, 0));
+                await yieldToBrowser();
             }
         }
 
@@ -1347,7 +1348,7 @@ export const analysisMethods = {
                 this.buildFullABBlendResult(sumPixels, totalFrames, width, height);
                 this.renderCanvas(f);
                 lastRenderTime = performance.now();
-                await new Promise(resolve => setTimeout(resolve, 0));
+                await yieldToBrowser();
             }
         }
 

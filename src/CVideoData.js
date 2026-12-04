@@ -1,4 +1,5 @@
 import {assert} from "./assert";
+import {pauseFor} from "./YieldToBrowser";
 
 // Each stabilized frame is a full-size canvas (8 MB at 1080p), so keep only the
 // most recent few. Caching every frame played used gigabytes within a minute.
@@ -240,7 +241,7 @@ export class CVideoData {
                 console.warn(`waitForFrame timeout for frame ${frame}`);
                 return false;
             }
-            await new Promise(r => setTimeout(r, 10));
+            await pauseFor(10);
         }
         return true;
     }

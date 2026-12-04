@@ -2,6 +2,7 @@
 import {generateWobbleOffsets} from "./TrackingWobbleMath";
 import {mulberry32} from "./DifferentialEvolution";
 import {t} from "./i18n";
+import {yieldToBrowser} from "./YieldToBrowser";
 
 // Angles use the spherical log map, in degrees, in a local horizontal/vertical
 // tangent frame. The horizontal axis is local up × the reference direction, so a
@@ -562,7 +563,7 @@ export async function fitOperatorErrorModel(samples, geometry = null, {onProgres
         }
         if (candidateIndex % 6 === 0) {
             onProgress(candidateIndex + 1, candidates.length);
-            await new Promise(resolve => setTimeout(resolve, 0));
+            await yieldToBrowser();
         }
     }
     return {model: validateErrorModel(best.model), score: best.score / 2, delay, candidates: candidates.length};

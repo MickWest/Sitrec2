@@ -1,6 +1,7 @@
 import {meanSeaLevelOffset} from "../EGM96Geoid";
 import {sampleElevationTile} from "../ElevationSampling";
 import {latitudeAtMercatorY} from "./InundationGrid";
+import {yieldToBrowser} from "../YieldToBrowser";
 
 // Load uniform detail across the whole flow region, including off-screen
 // barriers. Camera-dependent LOD and the terrain query's missing-data fallback
@@ -59,7 +60,7 @@ export async function loadInundationTerrain(map, rect, size, signal, progress = 
                 else heights[y * size + x] = hae * map.options.zScale - meanSeaLevelOffset(lat[y], lon[x]);
             }
             if (y % 32 === 31) {
-                await new Promise(resolve => setTimeout(resolve, 0));
+                await yieldToBrowser();
                 if (signal.aborted) return null;
             }
         }

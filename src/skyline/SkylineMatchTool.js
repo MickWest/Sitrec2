@@ -36,6 +36,7 @@ import {
 } from "./SkylineEdit.js";
 import {setEdit, undoableEdit} from "./SkylineEditor.js";
 import {SkylineGridDisplay} from "./SkylineGridDisplay.js";
+import {yieldToBrowser} from "../YieldToBrowser";
 
 // What the menu node needs of the editor, through this one module.
 export {encodeEdit, editCounts} from "./SkylineEdit.js";
@@ -322,15 +323,15 @@ export async function matchSkyline(node, {signal, progress}) {
     });
     // Let the page draw between pieces of work: a status line that never changes during a
     // ten-second search reads as a hang. But not after every piece: a wide search reports
-    // thousands of times, a pause costs four or five milliseconds, and the search would wait
-    // on its own progress bar.
+    // thousands of times. The pause is a message, not a timer, so that the search keeps going
+    // in a hidden tab (see YieldToBrowser.js).
     let lastPause = 0;
     const report = async (text, fraction) => {
         progress?.(text, fraction);
         const now = performance.now();
         if (now - lastPause < 50) return;
         lastPause = now;
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await yieldToBrowser();
     };
 
     const result = await solveSkyline({

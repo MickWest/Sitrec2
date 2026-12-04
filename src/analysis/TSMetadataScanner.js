@@ -1,3 +1,4 @@
+import {yieldToBrowser} from "../YieldToBrowser";
 const TS_PACKET_SIZE = 188;
 const TS_SYNC_BYTE = 0x47;
 const DEFAULT_CHUNK_SIZE = 8 * 1024 * 1024;
@@ -149,7 +150,7 @@ async function scanTransportPackets(fileLike, layout, onPacket, {
         if (onProgress) {
             onProgress({phase, loaded: Math.min(readOffset, size), total: size});
         }
-        await new Promise(resolve => setTimeout(resolve, 0));
+        await yieldToBrowser();
     }
     return packetCount;
 }

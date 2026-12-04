@@ -5,6 +5,7 @@ import {Globals} from "../Globals";
 import {mercatorX, mercatorY} from "../WaterMaskGeo";
 import {InundationRasterCache} from "./InundationRaster";
 import {createInundationWorker} from "./InundationWorkerClient";
+import {yieldToBrowser} from "../YieldToBrowser";
 export {inundationCoverageAtLevel} from "./InundationRaster";
 
 function displayed(object) {
@@ -117,7 +118,7 @@ function same(a, b) {
         && a.start === b.start && a.count === b.count && a.matrix.equals(b.matrix);
 }
 
-const yieldToUI = () => new Promise(resolve => setTimeout(resolve, 0));
+const yieldToUI = () => yieldToBrowser();
 let nextDomain = 0;
 
 export class InundationBuildings {

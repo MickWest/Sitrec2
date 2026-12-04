@@ -54,6 +54,7 @@ import {
     setCv,
     setMenuItemLabel,
 } from "./CMotionAnalysis";
+import {yieldToBrowser} from "./YieldToBrowser";
 
 // Panorama constants (shared with the class's export flow below).
 // Browser 2D-canvas size limits. A panorama from a large 2D camera sweep can grow
@@ -1241,7 +1242,7 @@ async function analyzeAllFrames(progressCallback) {
                         total: totalFrames,
                         pct: Math.round(100 * complete / totalFrames),
                     });
-                    await new Promise(r => setTimeout(r, 0));
+                    await yieldToBrowser();
                 }
             }
             const complete = countCompleteInRange();
@@ -1620,7 +1621,7 @@ async function exportMotionPanorama() {
                     total: totalFrames,
                 });
             setMenuItemLabel(exportPanoMenuItem, "status.renderingPercent", {pct});
-            await new Promise(r => setTimeout(r, 0));
+            await yieldToBrowser();
         }
     }
 
@@ -1939,7 +1940,7 @@ async function exportPanoVideo() {
         if (i % 20 === 0) {
             const pct = Math.round(100 * i / totalFrames);
             setMenuItemLabel(exportPanoVideoMenuItem, "status.panoPercent", {pct});
-            await new Promise(r => setTimeout(r, 0));
+            await yieldToBrowser();
         }
     }
 
@@ -2107,7 +2108,7 @@ async function exportPanoVideo() {
                 progress.update(i + 1);
                 const pct = Math.round(100 * i / totalFrames);
                 setMenuItemLabel(exportPanoVideoMenuItem, "status.videoPercent", {pct});
-                await new Promise(r => setTimeout(r, 0));
+                await yieldToBrowser();
             }
         }
 

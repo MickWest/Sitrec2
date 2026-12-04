@@ -105,6 +105,7 @@ import {installStableShadowReceivers, setStableShadowReceiverLight} from "../Sta
 import {getLocalUpVector} from "../SphericalMath";
 import {viewMenuKey} from "../ViewUIBarMenus";
 import {createSceneRenderTarget, resizeRenderTargetsToDrawingBuffer} from "../ViewRenderTargets";
+import {yieldToBrowser} from "../YieldToBrowser";
 
 
 function linearToSrgb(color) {
@@ -629,7 +630,7 @@ export class CNodeView3D extends CNodeViewCanvas {
                 
                 if (i % 10 === 0) {
                     progress.update(i + 1);
-                    await new Promise(r => setTimeout(r, 0));
+                    await yieldToBrowser();
                 }
             }
             
