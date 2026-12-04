@@ -153,6 +153,27 @@ export class SkylineTileStore {
         return tile;
     }
 
+    /**
+     * Take one tile out of the store, as if it had never been loaded. The coarser tiles over
+     * it keep their `finerInside` mark: that only stops a shortcut in find, so a stale mark
+     * costs a little time and never gives a wrong height.
+     */
+    remove(z, x, y) {
+        const key = SkylineTileStore.key(z, x, y);
+        if (!this.byKey.has(key)) return false;
+        this.byKey.delete(key);
+        const level = this.byZoom.get(z);
+        if (level) {
+            level.delete(x + y * 2 ** z);
+            if (!level.size) {
+                this.byZoom.delete(z);
+                this.zooms = [...this.byZoom.keys()].sort((a, b) => b - a);
+            }
+        }
+        this.last = null;
+        return true;
+    }
+
     /** The finest tile over a place, with the place as a fraction of it; null if none. */
     find(latDeg, lonDeg) {
         const X = this.projection.lon2Tile(lonDeg, REF_ZOOM);

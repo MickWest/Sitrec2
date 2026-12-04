@@ -176,6 +176,7 @@ export function createTerrainPlan({store, geodesy, lat, lon, extent}) {
     const lla = [0, 0, 0];
     const enu = [0, 0, 0];
     let terrain = createTerrain([], frame, radius);
+    let detailCover = null;         // what a stage's `detail` used: {zoom, metres, tiles, limited}
 
     /** Ground metres across one pixel of a tile at a zoom level, at this latitude. */
     const pixelSize = (z) => metresPerDegLon * 360 / (2 ** z * TILE_PIXELS);
@@ -284,20 +285,28 @@ export function createTerrainPlan({store, geodesy, lat, lon, extent}) {
         }
     }
 
-    /** Make patches for new tiles, and bring the patches they touch up to date. */
-    function addPatches(tiles) {
+    /**
+     * Make patches for new tiles, and bring the patches they touch up to date.
+     *
+     * `survey` true: the tiles are not the source's (a finer survey). They teach nothing about
+     * the source, and a patch they make stale is read again into a NEW patch, so that a
+     * terrain made before them (which shares the patch objects) is left as it was.
+     */
+    function addPatches(tiles, survey = false) {
         if (!tiles.length) return;
         const heightAt = (la, lo) => store.heightAt(la, lo);
         const boxes = tiles.map((tile) => ({tile, box: tileBox(tile)}));
-        for (const tile of tiles) measureDetail(tile);
+        if (!survey) for (const tile of tiles) measureDetail(tile);
         // A patch is a rectangle a little larger than its tile, and the margin holds whatever
         // was the finest data there when it was filled. A new tile over that margin makes it
         // stale, so every patch of the same or a finer level that a new tile touches is read
         // again. (A coarser patch is never read where a finer one covers the ground.)
-        for (const patch of patches.values()) {
+        for (const [key, patch] of patches) {
             const stale = boxes.some(({tile, box}) => tile.z <= patch.tag.z
                 && box.e0 < patch.eMax && box.e1 > patch.e0 && box.n0 < patch.nMax && box.n1 > patch.n0);
-            if (stale) fillPatch(patch, frame, radius, heightAt);
+            if (!stale) continue;
+            if (survey) patches.set(key, fillPatch({...patch, up: new Float32Array(patch.up.length)}, frame, radius, heightAt));
+            else fillPatch(patch, frame, radius, heightAt);
         }
         for (const {tile, box} of boxes) {
             const cell = pixelSize(tile.z);
@@ -369,6 +378,11 @@ export function createTerrainPlan({store, geodesy, lat, lon, extent}) {
      *        radius, and `pad` metres beyond it, with ONE level of tiles: the finest (up to
      *        maxZoom) that takes no more than this many tiles. For a wide search, where the
      *        ground near every place matters and no few cameras can judge it.
+     * @param {{radius, pad, metres, maxTiles}} [stage.detail]  also cover the circle of this
+     *        radius, and `pad` metres beyond it, with the coarsest level whose posts are no
+     *        more than `metres` apart (up to the finest level of the source, not limited by
+     *        maxZoom: the user asked for it). If that takes more than maxTiles tiles, the
+     *        finest level that does not. What was used is kept as `detailCover`.
      * @param {AbortSignal} [stage.signal]
      * @param {function} [stage.progress]       (text)
      * @returns {Promise<object>} the terrain, as createTerrain makes it
@@ -377,7 +391,8 @@ export function createTerrainPlan({store, geodesy, lat, lon, extent}) {
         const {
             cameras, heightAboveGround, anglePerPixel,
             quality = 1, maxZoom = 14, sector = null, marginDeg = 1, nearRadius = 300,
-            heightAccuracy = 5, refractionK = 0, maxRounds = 10, maxTiles = 120, cover = null, signal, progress,
+            heightAccuracy = 5, refractionK = 0, maxRounds = 10, maxTiles = 120, cover = null, detail = null,
+            signal, progress,
         } = stage;
         const marginTan = Math.tan(marginDeg * DEG);
         let asked = 0;
@@ -418,6 +433,22 @@ export function createTerrainPlan({store, geodesy, lat, lon, extent}) {
             const all = new Map();
             tilesOver(0, 0, half, z, all);
             await load(all, "Terrain");
+            if (signal?.aborted) return terrain;
+        }
+
+        if (detail) {
+            const half = detail.radius + detail.pad;
+            const tilesAt = (z) => (2 * half / (pixelSize(z) * TILE_PIXELS) + 1) ** 2;
+            // The coarsest level that is fine enough...
+            let z = baseZoom;
+            while (z < store.maxZoom && pixelSize(z) > detail.metres) z++;
+            // ...or the finest that the tile limit allows.
+            const wanted = z;
+            while (z > baseZoom && tilesAt(z) > detail.maxTiles) z--;
+            const all = new Map();
+            tilesOver(0, 0, half, z, all);
+            detailCover = {zoom: z, metres: pixelSize(z), tiles: all.size, limited: z < wanted};
+            await load(all, "Terrain detail");
             if (signal?.aborted) return terrain;
         }
 
@@ -525,6 +556,34 @@ export function createTerrainPlan({store, geodesy, lat, lon, extent}) {
     return {
         frame, radius, geodesy, lat, lon, pixelSize, zoomForRange, prepare,
         get terrain() { return terrain; },
+        /**
+         * The tiles of one zoom level that touch a box of `half` metres each way round a
+         * place of the frame, as [{z, x, y}]. Any level: not limited to the store's own.
+         */
+        tilesNear(east, north, half, z) {
+            const into = new Map();
+            tilesOver(east, north, half, z, into);
+            return [...into.values()];
+        },
+        /**
+         * Use tiles that were put in the store from somewhere else (a finer survey): a patch
+         * for each one the store holds. A survey tile can replace a tile of the same level
+         * that already has a patch, so that patch is made again from the new heights. The
+         * terrain from before (`terrain` read before this) does not change: see addPatches.
+         * @returns {number} how many were used
+         */
+        useTiles(ids) {
+            const fresh = new Map();
+            for (const id of ids) {
+                const tile = store.get(id.z, id.x, id.y);
+                if (tile) fresh.set(`${tile.z}/${tile.x}/${tile.y}`, tile);
+            }
+            for (const key of fresh.keys()) patches.delete(key);
+            addPatches([...fresh.values()], true);
+            return fresh.size;
+        },
+        /** The level that a stage's `detail` covered the search area with, or null. */
+        get detailCover() { return detailCover; },
         /** Tiles held, counted by zoom level: {zoom: count}. */
         tileCounts() {
             const counts = {};

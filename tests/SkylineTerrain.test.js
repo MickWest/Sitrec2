@@ -383,6 +383,39 @@ describe("the tile plan", () => {
         expect(groundUp(terrain, -60000, 0)).toBeGreaterThan(-400);
     });
 
+    test("Terrain Resolution: the coarsest level fine enough over the search area, or a coarser one past the tile limit", async () => {
+        const flatStore = (asked) => new SkylineTileStore({
+            projection: mercator, minZoom: 0, maxZoom: 15,
+            loadTile: async (z, x, y) => { asked.push({z, x, y}); return {width: 256, height: 256, data: new Float32Array(65536).fill(50)}; },
+        });
+        const stage = {cameras: [], heightAboveGround: 2, anglePerPixel: 0.001, maxRounds: 0};
+
+        const asked = [];
+        const plan = createTerrainPlan({store: flatStore(asked), geodesy, lat: CENTRE.lat, lon: CENTRE.lon, extent: 30000});
+        await plan.prepare({...stage, detail: {radius: 3000, pad: 1000, metres: 25, maxTiles: 2000}});
+        const got = plan.detailCover;
+        // At 37 degrees a zoom-12 post is about 30 m apart and a zoom-13 post about 15 m.
+        expect(got.zoom).toBe(13);
+        expect(got.metres).toBeLessThanOrEqual(25);
+        expect(plan.pixelSize(got.zoom - 1)).toBeGreaterThan(25);
+        expect(got.limited).toBe(false);
+        // The tiles of that level cover the circle and the pad, and no more than a box of it.
+        const level = asked.filter((t) => t.z === 13);
+        expect(level.length).toBe(got.tiles);
+        expect(level.length).toBeLessThanOrEqual((8000 / (got.metres * 256) + 2) ** 2);
+
+        // A limit of four tiles cannot hold zoom 13 over 8 km: a coarser level, and it says so.
+        const few = createTerrainPlan({store: flatStore([]), geodesy, lat: CENTRE.lat, lon: CENTRE.lon, extent: 30000});
+        await few.prepare({...stage, detail: {radius: 3000, pad: 1000, metres: 25, maxTiles: 4}});
+        expect(few.detailCover.zoom).toBeLessThan(13);
+        expect(few.detailCover.limited).toBe(true);
+
+        // No detail asked for: nothing recorded.
+        const none = createTerrainPlan({store: flatStore([]), geodesy, lat: CENTRE.lat, lon: CENTRE.lon, extent: 30000});
+        await none.prepare(stage);
+        expect(none.detailCover).toBe(null);
+    });
+
     test("stops when asked", async () => {
         const store = createFixtureStore();
         const abort = new AbortController();

@@ -419,9 +419,11 @@ line by hand. In all other cases the line stays as it is until you click **Detec
 **Result** gives three values. The percentage is the part of the picture's skyline that the
 matched camera explains. Where a roof, a tree or a mast is in front of the hills, the yellow
 line follows that object, and the match does not try to explain it: 46% is a good match for
-a street with buildings on each side. The pixel value is how near the two lines are along the
-part that is explained. The position value shows how far away another place gives almost the
-same match.
+a street with buildings on each side. A part counts as explained when the two lines are within
+a few pixels of each other. That tolerance is larger for hills near the camera: the elevation
+data has errors of a few meters, and a near hill makes those errors larger in the picture. The
+pixel value is how near the two lines are along the part that is explained. The position value
+shows how far away another place gives almost the same match.
 
 A distant skyline fixes the heading and the field of view accurately, but not the position.
 If you move the camera along its line of sight and change the field of view a little, a
@@ -495,12 +497,15 @@ Only one of the two brushes can be on: **Edit Mask** turns the Skyline Editor of
 | **Stop** | — | Stops a search. The camera does not change. |
 | **Clear Search Results** | — | Removes the search grid, the cyan line and the **Result** and **Match** values of the last search. The camera stays where the search put it (Undo takes it back). The yellow line and your changes to it stay. |
 | **Search Radius** | 10 km | How far from its current position the camera can be, from 1 km to 100 km. It uses the selected large units (nautical miles, miles, kilometers, or feet), and the name of the row shows the unit. A larger radius takes longer: see [How long a search takes](#how-long-a-search-takes). |
+| **Grid Spacing** | 350 m | The largest distance between two places of the first search grid, from 10 m to 1,000 m. It uses the selected small units (meters or feet). Use 100 m or less for a camera in a narrow valley: see [A camera in a narrow valley](#a-camera-in-a-narrow-valley). Half the spacing makes a search take approximately four times as long. |
+| **Terrain Resolution** | 0 | The largest distance between elevation points over the search area, from 0 to 100 m, in the selected small units. 0 lets the search choose. See [Elevation data](#elevation-data). |
 | **Lock Position** | Off | Keeps the camera position, and finds only the heading, the tilt and the field of view. |
 | **Lock FOV** | Off | Keeps the current field of view. The search is faster. |
 | **Lock Roll** | Off | Keeps the current roll. With this clear, the search finds the roll, to a maximum of 5° from the current roll. Tick it only for a picture that you know is level. See [A camera that is not level](#a-camera-that-is-not-level). |
 | **FOV Search (x)** | 3 | With **Lock FOV** off, the field of view is searched from the current value divided by this, to the current value multiplied by this. |
 | **Heading Search (+/- deg)** | 180 | How far each side of the current heading to search. 180 searches all headings. A smaller value is faster. |
 | **Max Terrain Range (km)** | 100 | How far from the camera Sitrec looks for terrain. Increase it if the skyline is a distant mountain range. |
+| **Lidar Check** | Off | After the search, fits the best answers again on a lidar survey of the ground, where one covers them. England only. See [Lidar Check](#lidar-check). |
 | **Use Video Mask** | On | Ignores the parts of the frame that the video mask covers. Paint the mask over buildings, trees and captions that are in front of the skyline. See [Masking](Masking.md). Clear this if the mask covers the ground for a different tool. |
 | **Show Skyline** | On | Shows the yellow and cyan lines on the video. |
 | **Show Search Grid** | On | Draws the search on the terrain in the main view. See [The search grid](#the-search-grid). |
@@ -557,9 +562,10 @@ Search** removes it from the search.
 
 #### How long a search takes
 
-The places that Sitrec tries are 350 m apart at most, for all values of **Search Radius**.
-Thus the number of places increases with the square of the radius. These times are from a
-computer with 14 processor cores, for a skyline with clear shape:
+The places that Sitrec tries are **Grid Spacing** apart at most (350 m by default), for all
+values of **Search Radius**. Thus the number of places increases with the square of the
+radius, and with the square of one divided by the spacing. These times are from a computer
+with 14 processor cores, for a skyline with clear shape, with the default settings:
 
 | Search Radius | Places in the search area | Time |
 |---|---|---|
@@ -582,6 +588,82 @@ is almost level, or a skyline that buildings hide for a large part, can match as
 more than one place in a large area. For such a picture, use a small radius, or set the
 field of view and tick **Lock FOV**.
 
+#### A camera in a narrow valley
+
+When the hills that make the skyline are near the camera, the skyline changes quickly as
+the camera moves. With ridges 1 km away, a place 150 m from the camera can look like a
+different valley, and a place in another valley can look more like the picture. The default
+search can then miss the correct place:
+
+- Set **Grid Spacing** to 100 m or less, so that some place of the search is near the
+  camera.
+- For a **Search Radius** of more than about 10 km, also set **Terrain Resolution** to 25 m
+  or less. With 0, a large search uses elevation points about 40 m to 80 m apart, which round off
+  the near ridges.
+
+An example: a photo taken in a valley in the English Lake District, with ridges 1.1 km to
+3.7 km away, and a search of 30 km round the middle of the Lake District:
+
+| Grid Spacing | Terrain Resolution | Answer | Time |
+|---|---|---|---|
+| 350 m | 0 (44 m) | A different valley, 14 km away | 12 s |
+| 100 m | 0 (44 m) | A different valley, 18 km away | 46 s |
+| 100 m | 25 m (22 m) | The correct valley, heading and field of view | 63 s |
+
+A search of 10 km round a point 4 km from the camera needed only the smaller spacing. With
+350 m, 115 other places scored better than the place nearest to the camera, and the answer
+was 12 km away. With 100 m, the answer was 74 m from the camera.
+
+A different valley of a similar shape can match almost as well through a different lens. In
+the example, a valley 6 km away explained the skyline almost as well as the correct valley,
+with a vertical field of view of 43.7° in place of 26.4°. If you know the lens of the camera,
+set the field of view and tick **Lock FOV**. Compare the cyan line with the yellow line on the
+video, and compare the candidates, before you decide.
+
+In England, tick **Lidar Check** as well. On lidar, the small crags of a near ridge tell the
+two valleys apart: see [Lidar Check](#lidar-check).
+
+#### Lidar Check
+
+Elevation tiles have a height every 5 m to 30 m, and the heights are correct to a few
+meters. That rounds off the small crags of a ridge 1 km or 2 km from the camera, so two
+valleys of a similar shape can get almost the same score. A lidar survey has a height every
+meter, correct to approximately 15 cm, and shows those crags. On the survey, the correct
+valley matches the skyline closely and the wrong valley does not.
+
+With **Lidar Check** ticked, after the search Sitrec:
+
+1. Takes each answer that scores nearly as well as the best (a cost up to 1.5 times the best).
+2. Gets lidar for the ground near the camera and for the ridges that make the skyline, to
+   8 km from the camera.
+3. Fits each of these answers again on the lidar, if the lidar covers almost all (95%) of the
+   ground that the answer needs.
+4. Puts the answers that it fitted on lidar in order among themselves, in the places that they
+   had in the list. An answer that it did not fit on lidar keeps its place.
+
+The lidar is the Environment Agency's LIDAR Composite DTM 2022 (Open Government Licence),
+which covers almost all of England. Sitrec gets it from the Environment Agency's server. The
+server limits how fast it answers, so the check can add up to a minute to a match. When
+Sitrec cannot get the lidar (for example, the computer is offline), the match keeps the
+answers from the elevation tiles. Sitrec does not keep the lidar after the match.
+
+After the check, **Status** shows how many answers were checked on lidar, or "lidar not
+used". **Result** ends with "on lidar" for an answer that was fitted on lidar. An answer
+outside England, or with too little of its ground on the lidar, keeps its score, its position
+and its drawn skyline from the elevation tiles. A score on lidar is lower than a score on tiles for the same match, so
+Sitrec does not compare the two kinds, and you should not either.
+
+In the Lake District example, a search of 400 m round each of the two valleys gave these
+costs (lower is better):
+
+| | Correct valley | Valley 6 km away |
+|---|---|---|
+| Elevation tiles | 0.476 | 0.449 |
+| Lidar | 0.049 (all of the skyline within 1 px) | 0.498 |
+
+On the elevation tiles the wrong valley scored better. On lidar the correct valley scored
+much better.
+
 #### Elevation data
 
 Match Skyline fetches elevation data for the search. It starts with a small number of
@@ -591,6 +673,19 @@ different from the tiles that it has. A search usually fetches 40 to 100 tiles. 
 radius of more than 5 km, it first fetches one level of tiles for the full search area, to
 a maximum of approximately 220 tiles, and then more detail near the best places. A second
 search near the same place fetches almost none.
+
+**Terrain Resolution** sets the largest distance between elevation points over the search
+area and 3 km past its edge. The search then also fetches the level of tiles that has points
+that close, in addition to the tiles that it fetches for itself. Each halving of the
+distance fetches approximately four times as many tiles, and uses four times as much memory.
+Past 2,000 tiles, the search uses a coarser level, and **Status** says "terrain limited to"
+the distance that it used. With 0, the search chooses as described above.
+
+An elevation source cannot give more detail than the survey behind it. Its tiles at higher
+zoom levels can be the lower level enlarged. In the English Lake District, for example, the
+tiles of the default Terrarium source with points 3 m apart are the tiles with points 6 m
+apart, enlarged. A **Terrain Resolution** of less than 6 m there fetches four times the
+tiles and adds nothing.
 
 The match uses the bare terrain. Buildings and trees are not in the elevation data, so a
 skyline of city buildings cannot match. If terrain refraction is on

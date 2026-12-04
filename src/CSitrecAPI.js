@@ -603,6 +603,8 @@ class CSitrecAPI {
                     + " (gotoLLA) and give it a field of view of about the right size.",
                 params: {
                     searchRadius: "How far from its present position the camera may be, metres, up to 100000 (float, optional). The time goes up with the square of the radius: seconds for a few kilometres, minutes for 50 km or more",
+                    gridSpacing: "The largest distance between places of the first search grid, metres, 10-1000 (float, optional, default 350). Use 100 or less for a camera in a narrow valley with ridges about 1 km away. Half the spacing is about four times the time; a grid of more than a million places is made wider",
+                    terrainResolution: "The largest distance between elevation posts over the search area and 3 km beyond, metres, 0-100 (float, optional, default 0 = the search chooses: 20-80 m for a large radius). Smaller is sharper terrain for the first grid and about four times the tiles for each halving; past 2000 tiles a coarser level is used (last.searchTerrain.limited)",
                     lockPosition: "Keep the camera position and find only heading, tilt and field of view (bool, optional)",
                     lockFOV: "Keep the present field of view (bool, optional)",
                     lockRoll: "Keep the present roll (bool, optional, default false). With false the roll is found, within 5 degrees of the present roll: a camera in the hand is seldom level, and on a skyline with little relief one degree of roll with lockRoll true gives a wrong match",
@@ -610,6 +612,7 @@ class CSitrecAPI {
                     headingSearch: "Degrees each side of the present heading to search; 180 is every heading (float, optional, default 180)",
                     maxRange: "Kilometres of terrain round the camera to consider (float, optional, default 100)",
                     useMask: "Leave out the parts of the frame covered by the video mask (bool, optional)",
+                    lidarCheck: "After the search, fit the answers that compete with the best again on a 1 m lidar survey where one covers them: England only, the Environment Agency's 2022 survey, fetched from its server (bool, optional, default false). It separates two valleys of the same shape that score alike on elevation tiles. A candidate is fitted again only if the survey covers 95% of the ground it needs; those fitted again are put in order among themselves, in the places they had, and the others keep theirs. Each candidate then has 'lidar' {costBefore, inliersBefore, tiles} or null, and last.lidar says what was checked and, in 'reason', why the check did less. A cost on lidar is lower than one on tiles for the same fit quality: do not compare the two kinds. Can add a minute: the server limits how fast it is asked",
                     showOverlay: "Draw the picture's skyline (yellow) and the matched terrain horizon (cyan) on the video (bool, optional)",
                     showGrid: "Draw the search on the terrain in the main view: the first grid colored by the score of each place, the finer grids, and a green ring at the answer (bool, optional, default true)",
                     enabled: "Turn the tool on or off, as the checkbox in its folder title (bool, optional, default false). Off hides its lines and grid and stops a match; matchSkylineDetect, matchSkylineEdit, matchSkylineRun and matchSkylineSelect turn it on",
@@ -689,6 +692,8 @@ class CSitrecAPI {
                     + " against the video with matchSkylineSelect and a screenshot.",
                 params: {
                     searchRadius: "Metres (float, optional)",
+                    gridSpacing: "Metres, 10-1000 (float, optional)",
+                    terrainResolution: "Metres, 0-100; 0 = automatic (float, optional)",
                     lockPosition: "(bool, optional)",
                     lockFOV: "(bool, optional)",
                     lockRoll: "(bool, optional)",
@@ -696,6 +701,7 @@ class CSitrecAPI {
                     headingSearch: "Degrees each side of the present heading (float, optional)",
                     maxRange: "Kilometres (float, optional)",
                     useMask: "(bool, optional)",
+                    lidarCheck: "(bool, optional)",
                     wait: "Wait for the match to finish before returning (bool, optional, default true)",
                 },
                 fn: async (v) => {
@@ -2834,13 +2840,16 @@ class CSitrecAPI {
     /** Apply the settings among API args. Returns an error string, or null when all were valid. */
     _skylineConfigure(node, v) {
         if (!v) return null;
-        const numbers = {searchRadius: [0, 100000], fovSearch: [1.1, 6], headingSearch: [1, 180], maxRange: [5, 500]};
+        const numbers = {
+            searchRadius: [0, 100000], gridSpacing: [10, 1000], terrainResolution: [0, 100],
+            fovSearch: [1.1, 6], headingSearch: [1, 180], maxRange: [5, 500],
+        };
         for (const [key, [lo, hi]] of Object.entries(numbers)) {
             if (v[key] === undefined) continue;
             if (!Number.isFinite(v[key]) || v[key] < lo || v[key] > hi) return `${key} must be a number from ${lo} to ${hi}`;
             node[key] = v[key];
         }
-        for (const key of ["lockPosition", "lockFOV", "lockRoll", "useMask", "showOverlay", "showGrid"]) {
+        for (const key of ["lockPosition", "lockFOV", "lockRoll", "useMask", "showOverlay", "showGrid", "lidarCheck"]) {
             if (typeof v[key] === "boolean") node[key] = v[key];
         }
         if (typeof v.enabled === "boolean" && v.enabled !== node.enabled) node.setEnabled(v.enabled);
@@ -2865,6 +2874,9 @@ class CSitrecAPI {
                     movedMetres: m.moved,
                     positionSpreadMetres: m.positionSpread,
                     skylineRangeMetres: m.horizonRange,
+                    // Lidar Check: {costBefore, inliersBefore, tiles} when this candidate was
+                    // fitted again on the lidar survey, null when it was not.
+                    lidar: m.fineCheck ?? null,
                 };
             }),
         };

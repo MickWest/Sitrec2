@@ -148,6 +148,12 @@
       "mayReceive": ["coarse-area"]
     },
     {
+      "host": "environment.data.gov.uk",
+      "purpose": "Environment Agency 1 m lidar terrain model of England (WCS GetCoverage): pieces of the British National Grid, 1 to 4 km square, round the answers of a Match Skyline search and the ridges that make their skylines",
+      "trigger": "only when the user has ticked Lidar Check in Match Skyline (off by default) and a match finishes with an answer in England",
+      "mayReceive": ["coarse-area"]
+    },
+    {
       "host": "geoint.nrlssc.org",
       "purpose": "NRL WMS/WMTS imagery tiles",
       "trigger": "automatic while a layer from this provider is shown",

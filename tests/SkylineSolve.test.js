@@ -224,6 +224,26 @@ describe("the score", () => {
         expect(scorePose(samples, profile, truth.azDeg, truth.elDeg, 3, f, 2, 2)).toBeGreaterThan(0.2);
     });
 
+    test("a tolerance from the range forgives a near miss, within its limits", () => {
+        const f = focalFromVFOV(truth.vfovDeg, H);
+        // Tilt up by 4 pixels: every point of the terrain horizon misses by about 4 px, more
+        // than twice the plain tolerance of 1.5 px.
+        const el = truth.elDeg + Math.atan(4 / f) / DEG;
+        const plain = {}, wide = {}, capped = {}, small = {};
+        const without = scorePose(samples, profile, truth.azDeg, el, 0, f, 1.5, 2, plain);
+        // 1,000 m of height error makes the tolerance of every point 6 px, the cap.
+        const loose = scorePose(samples, profile, truth.azDeg, el, 0, f, 1.5, 2, wide, {metres: 1000, maxPx: 6});
+        expect(loose).toBeLessThan(0.3 * without);
+        expect(wide.inliers).toBeGreaterThan(0.99);
+        expect(plain.inliers).toBeLessThan(0.5);
+        // The cap holds: a cap of the plain tolerance gives the plain score.
+        expect(scorePose(samples, profile, truth.azDeg, el, 0, f, 1.5, 2, capped, {metres: 1000, maxPx: 1.5})).toBeCloseTo(without, 10);
+        // And so does the floor: a millimetre of height error makes no point stricter.
+        expect(scorePose(samples, profile, truth.azDeg, el, 0, f, 1.5, 2, small, {metres: 0.001, maxPx: 6})).toBeCloseTo(without, 10);
+        // A profile without ranges is scored as before.
+        expect(scorePose(samples, {...profile, dist: undefined}, truth.azDeg, el, 0, f, 1.5, 2, null, {metres: 1000, maxPx: 6})).toBeCloseTo(without, 10);
+    });
+
     test("charges terrain above the picture's sky more than terrain below it", () => {
         const f = focalFromVFOV(truth.vfovDeg, H);
         // Tilt the camera DOWN: every picture point then looks lower than it did, so the terrain

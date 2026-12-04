@@ -17,7 +17,7 @@ This page is for AI agents and scripts that use the [MCP Bridge](MCPBridge.md)
 | Function | What it does |
 |---|---|
 | `matchSkylineStatus` | Tool state: settings, `running`, `progress` (percent), `status`, and the candidates of the last match. Read-only. |
-| `matchSkylineConfigure` | Set `searchRadius`, `lockPosition`, `lockFOV`, `lockRoll`, `fovSearch`, `headingSearch`, `maxRange`, `useMask`, `showOverlay`, `showGrid`. |
+| `matchSkylineConfigure` | Set `searchRadius`, `gridSpacing`, `terrainResolution`, `lockPosition`, `lockFOV`, `lockRoll`, `fovSearch`, `headingSearch`, `maxRange`, `useMask`, `lidarCheck`, `showOverlay`, `showGrid`. |
 | `matchSkylineDetect` | Step 1. Detect the skyline in the current frame and draw it on the video, with no search. Returns `coverage`. A new detection removes the changes of `matchSkylineEdit`. |
 | `matchSkylineEdit` | Correct the skyline that was detected: make parts of it inactive, or redraw parts of it. See [Correcting the skyline](#correcting-the-skyline). |
 | `matchSkylineRun` | Step 2. Search with the skyline as it is on the video, and apply the best candidate to the look camera. Accepts the same settings as `matchSkylineConfigure`, and `wait`. |
@@ -31,6 +31,8 @@ This page is for AI agents and scripts that use the [MCP Bridge](MCPBridge.md)
 |---|---|---|
 | `enabled` | false | The tool on or off: the checkbox in the folder title. Off hides its lines and its search grid, and stops a match. `matchSkylineDetect`, `matchSkylineEdit`, `matchSkylineRun` and `matchSkylineSelect` turn it on. |
 | `searchRadius` | 10000 | Metres, up to 100000. How far from its current position the camera can be. The API always uses metres. The menu shows the same value in the selected large units, and its slider starts at 1 km. The time increases with the square of the radius: see [How long a match takes](#how-long-a-match-takes). |
+| `gridSpacing` | 350 | Metres, 10 to 1000. The largest distance between the places of the first grid. Use 100 or less for a camera in a narrow valley, with ridges about 1 km away. Half the spacing is about four times the time. A grid of more than a million places is made wider, and `last.gridSpacing` gives the spacing that was used. |
+| `terrainResolution` | 0 | Metres, 0 to 100. The largest distance between elevation points over the search area and 3 km beyond it. 0 lets the search choose (20 m to 80 m for a radius of more than 5 km). Each halving fetches about four times the tiles. Past 2,000 tiles, a coarser level is used. `last.searchTerrain` gives `{zoom, metres, tiles, limited}`. |
 | `lockPosition` | false | Keep the position. Find only heading, tilt and FOV. |
 | `lockFOV` | false | Keep the current vertical FOV. |
 | `lockRoll` | false | Keep the current roll. With `false`, the match finds the roll, to a maximum of 5° from the current roll. A camera in the hand is not level, and on a skyline with little rise and fall, 1° of roll with `lockRoll: true` gives an incorrect match. Use `true` only for a picture that is known to be level. |
@@ -38,6 +40,7 @@ This page is for AI agents and scripts that use the [MCP Bridge](MCPBridge.md)
 | `headingSearch` | 180 | Degrees each side of the current heading. 180 searches all headings. |
 | `maxRange` | 100 | Kilometres of terrain around the camera to use. |
 | `useMask` | true | Ignore the parts of the frame that the video mask covers. |
+| `lidarCheck` | false | After the search, fit the candidates with a `cost` up to 1.5 times the best again on a 1 m lidar survey, where it covers at least 95% of the ground that each needs. The candidates fitted on lidar are then put in order among themselves, in the places that they had; the others keep their places. England only: the Environment Agency's LIDAR Composite DTM 2022, fetched from its server for the ground near each camera and the ridges of its skyline to 8 km. It tells apart two valleys of a similar shape that score almost the same on elevation tiles. The server limits how fast it answers, so it can add up to a minute. See `lidar` below. |
 | `showOverlay` | true | Draw the picture's skyline (yellow) and the matched terrain horizon (cyan) on the video. |
 | `showGrid` | true | Draw the search on the terrain in the main view: the first grid colored by the result of each place, the smaller grids of each refinement, and a green ring at the answer. Take a screenshot of the main view to see where the search looked. |
 
@@ -89,12 +92,13 @@ than about a fifth of the rise and fall of the skyline can give an incorrect mat
 | `groundAltHAE`, `heightAboveGround` | The ground under the camera, and the camera's height above it, in metres. |
 | `azDeg`, `elDeg`, `rollDeg` | Heading (0 to 360, clockwise from north), tilt (up is positive) and roll, in degrees. |
 | `vfovDeg` | Vertical FOV in degrees. |
-| `inliers` | 0 to 1. The part of the picture's skyline that this camera explains. A skyline that is partly roofs or trees gives a value less than 1 for a correct match. |
+| `inliers` | 0 to 1. The part of the picture's skyline that this camera explains, to within twice the tolerance of the final fit. The tolerance is 1.5 px or more, and larger for terrain near the camera (see `last.tolerancePx`). A skyline that is partly roofs or trees gives a value less than 1 for a correct match. |
 | `rmsPx` | How near the terrain horizon is to the picture's skyline along the part that is explained, in video pixels. |
 | `cost` | The value that the search made as small as possible. 0 is a perfect match and 1 explains nothing. Use it to compare candidates. |
 | `movedMetres` | Distance from the camera position before the match. |
 | `positionSpreadMetres` | How far away another position gives almost the same `cost`. A large value means that the skyline does not fix the position well. |
 | `skylineRangeMetres` | `{min, max}`: the distance from the camera to the terrain that makes the skyline. |
+| `lidar` | With `lidarCheck`: `{costBefore, inliersBefore, tiles}` when this candidate was fitted again on lidar (`cost` and `inliers` are then the values on lidar), and `null` when it was not. A `cost` on lidar is lower than a `cost` on elevation tiles for the same match: the order of `matches` compares a lidar `cost` only with another lidar `cost`, and you should do the same. |
 
 `matchIndex` is the candidate that the camera has now. Candidates differ in heading or in
 FOV. The same heading and FOV at two positions is one candidate, and the distance between
@@ -106,7 +110,15 @@ grid; 0 for a small search), `timing` (milliseconds for each stage), `tiles` (el
 tiles in use, by zoom level), `tilesLoaded`, and `skyline` (`columns` and `coverage` of the
 skyline that the match used, `movedColumns` and `inactiveColumns` from
 [`matchSkylineEdit`](#correcting-the-skyline) or the Skyline Editor, and its `relief` in
-pixels).
+pixels). With `lidarCheck`, `last.lidar` is `{source, answers, checked,
+refitted, partial, far, tiles, reason, requests, pieces, megabytes, waitedSeconds, seconds}`:
+how many candidates there were, how many were in England and near enough to the best, how
+many were fitted again, how many got less than 95% of the lidar they needed (`partial`, none
+included), and how many have no skyline within 8 km (`far`). A candidate that was not fitted
+again keeps its `cost`, its position and its drawn horizon from the elevation tiles. `reason`
+is `null`, or says why the check did less than that (no candidate where the survey is, the
+server could not be reached, the server limited the requests, or only part of the lidar
+arrived). It is `null` when `lidarCheck` is false.
 
 ## The agent workflow
 
@@ -128,9 +140,10 @@ pixels).
 
 ## How long a match takes
 
-The first grid of places has a spacing of 350 m at most, so the number of places increases
-with the square of `searchRadius`. Measured on a computer with 14 processor cores, for a
-skyline with clear shape:
+The first grid of places has a spacing of `gridSpacing` at most (350 m by default), so the
+number of places increases with the square of `searchRadius` and with the square of one
+divided by `gridSpacing`. Measured on a computer with 14 processor cores, for a skyline with
+clear shape, with the default settings:
 
 | `searchRadius` | Time | `last.workers` |
 |---|---|---|
@@ -148,6 +161,18 @@ judged, and the match takes approximately twice as long. `lockFOV: true` and a s
 With a large `searchRadius`, a skyline with little shape can match as well in more than one
 place. Compare `cost` and `inliers` of `matches[0]` with a run on a smaller radius before
 you accept a position that is far from the start.
+
+**A camera in a narrow valley**, with ridges about 1 km away, needs `gridSpacing: 100` or
+less, and for a radius of more than about 10 km also `terrainResolution: 25` or less. A
+30 km search for such a photo found the correct valley only with both: 118,000 places,
+63 s, `last.workers` 10. With the defaults it gave a different valley in 12 s. See
+[A camera in a narrow valley](CameraAndTarget.md#a-camera-in-a-narrow-valley). A different
+valley of a similar shape can match almost as well through a different lens: in that test, a
+valley 6 km away scored 0.535 with `vfovDeg` 43.7, against 0.518 for the correct valley with
+26.4. If you know the lens, set the FOV and pass `lockFOV: true`. In England, also pass
+`lidarCheck: true`: in a 400 m search round each valley, the wrong valley scored 0.449 and the
+correct valley 0.476 on elevation tiles, and 0.498 against 0.049 on lidar. Judge the match on
+a screenshot.
 
 ## What decides the accuracy
 

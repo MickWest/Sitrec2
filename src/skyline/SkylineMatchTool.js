@@ -30,6 +30,7 @@ import {createTerrainPlan} from "./SkylineTerrainPlan.js";
 import {extractSkyline} from "./SkylineExtract.js";
 import {solveSkyline} from "./SkylineSolve.js";
 import {appTileStore} from "./SkylineAppTerrain.js";
+import {createEnglandLidar} from "./SkylineLidar.js";
 import {createGridRunner} from "./SkylinePool.js";
 import {
     applyEdit, createEdit, decodeEdit, editCounts, editFits, flattenEdit, setEditActive, setEditRows,
@@ -343,7 +344,13 @@ export async function matchSkyline(node, {signal, progress}) {
         headingHalfDeg: node.headingSearch,
         refractionK: refractionFor(camera.height),
         maxRange: node.maxRange * 1000,
+        // The two resolutions of the search that the menu sets: the first grid, and the
+        // terrain it is judged on (0: the search chooses).
+        options: {maxGridSpacing: node.gridSpacing, searchTerrainMetres: node.terrainResolution},
         signal, progress: report,
+        // Lidar Check: the best answers fitted again on a 1 m survey, where one covers them.
+        fineTerrain: node.lidarCheck
+            ? createEnglandLidar({store, zScale: terrainNode.elevationMap.options.zScale ?? 1}) : undefined,
         // The first grid of a wide search goes to a pool of workers.
         gridRunner: createGridRunner(plan),
         onGrid: node.showGrid ? (event) => node.gridDisplay.handle(event, plan.terrain) : undefined,
@@ -366,6 +373,7 @@ export async function matchSkyline(node, {signal, progress}) {
         moved: Math.hypot(m.east, m.north),
         positionSpread: m.positionSpread,
         horizonRange: m.horizonRange,
+        fineCheck: m.fineCheck,
         curve: asFractions(m.horizon.x, m.horizon.y, skyline.width, skyline.height),
         free,
     }));
@@ -380,6 +388,8 @@ export async function matchSkyline(node, {signal, progress}) {
         workers: result.stats.workers,
         timing: result.stats.timing,
         tiles: result.stats.tiles,
+        // The level Terrain Resolution asked for: {zoom, metres, tiles, limited}, or null.
+        searchTerrain: result.stats.searchDetail,
         tilesLoaded: store.loads - loadsBefore,
         terrainDetail: plan.detailByZoom(),
         skyline: {
@@ -388,5 +398,8 @@ export async function matchSkyline(node, {signal, progress}) {
             ...result.stats.skyline,
         },
         tolerancePx: result.stats.tolerancePx,
+        // Lidar Check: {source, answers, checked, refitted, tiles, reason, requests, pieces,
+        // megabytes, waitedSeconds, seconds}, or null when it was off.
+        lidar: result.stats.fine,
     };
 }

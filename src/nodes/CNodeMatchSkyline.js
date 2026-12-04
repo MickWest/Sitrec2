@@ -65,12 +65,15 @@ const INACTIVE_COLOR = "#ff3030";
 const SETTINGS = {
     enabled: false,         // the checkbox in the folder title: the whole tool on or off
     searchRadius: 10000,    // metres round the camera's present position (the menu shows the large unit)
+    gridSpacing: 350,       // metres between the places of the first grid, at most (the menu shows the small unit)
+    terrainResolution: 0,   // metres between elevation posts over the search area; 0 = the search chooses
     lockPosition: false,
     lockFOV: false,
     lockRoll: false,        // a camera in the hand is seldom level: see the Lock Roll tooltip
     fovSearch: 3,           // the field of view is searched from 1/3 to 3 times its present value
     headingSearch: 180,     // degrees each side of the present heading; 180 is every heading
     maxRange: 100,          // kilometres of terrain modelled round the camera
+    lidarCheck: false,      // fit the competing answers again on a 1 m lidar survey, where there is one
     useMask: true,
     showOverlay: true,
     showGrid: true,         // draw the search on the terrain in the main view
@@ -263,11 +266,42 @@ export class CNodeMatchSkyline extends CNodeViewUI {
         });
         this.radiusController = this.gui.add(shown, "searchRadius", 1, 100, 0.1).listen()
             .tooltip("How far from its present position the camera may be: 1 to 100 km, shown in " +
-                "the distance unit of the sitch. The places tried are never more than 350 m " +
-                "apart, so the time goes up with the square of the radius: seconds for 10 km, " +
-                "a minute for 100 km. A distant skyline changes little as the camera moves, so " +
-                "it fixes the heading and field of view well and the position poorly; nearer " +
-                "hills fix the position.");
+                "the distance unit of the sitch. The places tried are never more than Grid " +
+                "Spacing apart, so the time goes up with the square of the radius: with the " +
+                "default 350 m, seconds for 10 km and a minute for 100 km. A distant skyline " +
+                "changes little as the camera moves, so it fixes the heading and field of view " +
+                "well and the position poorly; nearer hills fix the position.");
+
+        // The two resolutions of the search, in the small unit of the sitch (metres or feet).
+        Object.defineProperty(shown, "gridSpacing", {
+            get: () => this.gridSpacing / Units.small.toM,
+            set: value => { this.gridSpacing = value * Units.small.toM; },
+        });
+        this.gridSpacingController = this.gui.add(shown, "gridSpacing", 10, 1000, 5).listen()
+            .tooltip("The largest distance between two places of the first search grid. The " +
+                "answer shows only near the place where the picture was taken, and how near " +
+                "depends on how far away the hills are. The default of 350 m is right for " +
+                "hills a few kilometres away. For a camera in a narrow valley, with the near " +
+                "ridges about a kilometre away, use 100 m or less: with 350 m the right place " +
+                "can be missed. Half the spacing is four times the places and about four times " +
+                "the time. A grid of more than a million places is made wider to keep it at a " +
+                "million; the result gives the spacing that was used.");
+
+        Object.defineProperty(shown, "terrainResolution", {
+            get: () => this.terrainResolution / Units.small.toM,
+            set: value => { this.terrainResolution = value * Units.small.toM; },
+        });
+        this.terrainResolutionController = this.gui.add(shown, "terrainResolution", 0, 100, 1).listen()
+            .tooltip("The largest distance between elevation posts over the whole search area, " +
+                "and 3 km beyond its edge. 0 lets the search choose: for a large Search Radius " +
+                "that is the finest level that about 220 tiles cover, which is 20 to 80 m. A " +
+                "smaller value gives sharper ridges to the first grid, which helps when the " +
+                "near hills are close. Each halving of the spacing fetches about four times " +
+                "the tiles and uses four times the memory; past 2,000 tiles a coarser level is " +
+                "used, and the result says so. The final fit always fetches the detail it " +
+                "needs round the answer, whatever this is. Elevation sources have a limit of " +
+                "their own: a level finer than the survey behind it is the coarser level " +
+                "drawn larger, and adds nothing.");
         this.changeUnits();
 
         this.gui.add(this, "lockPosition").name("Lock Position").listen()
@@ -298,6 +332,17 @@ export class CNodeMatchSkyline extends CNodeViewUI {
             .tooltip("How far from the camera terrain is considered. Raise it when the skyline is " +
                 "a distant mountain range. Only the terrain that can form the skyline is fetched " +
                 "in detail, so a large range costs little in a valley.");
+
+        this.gui.add(this, "lidarCheck").name("Lidar Check").listen()
+            .tooltip("After the search, fit the best answers again on a lidar survey of the " +
+                "ground, with a height every metre, where one covers them (England only for " +
+                "now: the Environment Agency's 2022 survey). Elevation tiles smooth away the " +
+                "small crags of a near ridge, so two valleys of the same shape can score alike " +
+                "on them; on the survey the right one fits and the wrong one does not. The " +
+                "survey is fetched from the Environment Agency's server for the ground round " +
+                "each answer, and its server limits how fast it is asked, so this can add a " +
+                "minute to a match. An answer the survey does not cover keeps its score from " +
+                "the tiles.");
 
         this.gui.add(this, "useMask").name("Use Video Mask").listen()
             .tooltip("Leave out the parts of the frame covered by the video mask (Video > Mask). " +
@@ -350,6 +395,19 @@ export class CNodeMatchSkyline extends CNodeViewUI {
         for (const control of [main, ...(main._mirrorControllers ?? [])]) {
             control.name(`Search Radius (${unit.abbrev})`)
                 .min(perKm).max(100 * perKm).step(tenths ? 0.1 : 100).decimals(tenths ? 1 : 0);
+        }
+        // Grid Spacing: 10 to 1000 m. Terrain Resolution: 0 (automatic) to 100 m.
+        const small = Units.small;
+        const perM = 1 / small.toM;
+        const rows = [
+            [this.gridSpacingController, "Grid Spacing", 10, 1000],
+            [this.terrainResolutionController, "Terrain Resolution", 0, 100],
+        ];
+        for (const [row, name, lo, hi] of rows) {
+            if (!row) continue;
+            for (const control of [row, ...(row._mirrorControllers ?? [])]) {
+                control.name(`${name} (${small.abbrev})`).min(lo * perM).max(hi * perM).step(1).decimals(0);
+            }
         }
     }
 
@@ -520,7 +578,7 @@ export class CNodeMatchSkyline extends CNodeViewUI {
             this.running = null;
             this.lastSummary = result;
             this.progress = result.ok ? 100 : 0;
-            if (result.ok) this.describeMatch(`Matched in ${result.seconds.toFixed(1)} s`);
+            if (result.ok) this.describeMatch(this.matchedLead(result));
             else {
                 // A line that was only "best so far" is not an answer.
                 this.horizonCurve = null;
@@ -599,6 +657,23 @@ export class CNodeMatchSkyline extends CNodeViewUI {
         return {ok: true, index};
     }
 
+    /**
+     * The start of the Status line after a match. It says when the search could not use the
+     * resolution that was asked for: a grid made wider to stay at a million places, or
+     * terrain made coarser to stay within the tile limit.
+     */
+    matchedLead(result) {
+        const notes = [`Matched in ${result.seconds.toFixed(1)} s`];
+        const small = (m) => `${Math.round(m / Units.small.toM)} ${Units.small.abbrev}`;
+        if (result.gridSpacing > this.gridSpacing + 0.5) notes.push(`grid widened to ${small(result.gridSpacing)}`);
+        if (result.searchTerrain?.limited) notes.push(`terrain limited to ${small(result.searchTerrain.metres)}`);
+        // The lidar check: how many answers it fitted again, or that it could not.
+        const lidar = result.lidar;
+        if (lidar?.refitted) notes.push(`${lidar.refitted} checked on lidar`);
+        else if (lidar) notes.push("lidar not used");
+        return notes.join(", ");
+    }
+
     /** Fill the readouts for the candidate the camera now has. */
     describeMatch(lead) {
         const m = this.matches[this.matchIndex];
@@ -610,6 +685,7 @@ export class CNodeMatchSkyline extends CNodeViewUI {
         notes.push(`heading ${m.azDeg.toFixed(1)}`, `FOV ${m.vfovDeg.toFixed(1)}`);
         this.updateStatus(notes.join(", "));
         this.resultText = `${Math.round(m.inliers * 100)}% of the skyline to ${m.rmsPx.toFixed(1)} px`;
+        if (m.fineCheck) this.resultText += " on lidar";
         // A far skyline fixes the heading and the lens and says little about where along the
         // view the camera stands. Say how loose the position is, so that it is not taken for
         // more than it is.
