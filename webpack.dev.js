@@ -3,11 +3,17 @@ const common = require('./webpack.common.js');
 const InstallPaths = require('./config/config-install');
 const CircularDependencyPlugin = require('circular-dependency-plugin');
 const { createProxyMiddleware } = require('http-proxy-middleware');
+const { refusePhpSource, isLoopbackHost } = require('./devServerPhpGuard');
 
 // Port for the backend server (nginx/Apache with PHP)
 // Default 8081 for compatibility with Docker dev setup
 const BACKEND_PORT = process.env.SITREC_BACKEND_PORT || 8081;
 const BACKEND_TARGET = `http://localhost:${BACKEND_PORT}`;
+
+// The PHP proxy below makes every request reach PHP from this machine, and the default config
+// treats such a caller as the local admin. Listen on loopback unless told otherwise, as
+// standalone-server.js does. SITREC_HOST=0.0.0.0 opens it to the network.
+const HOST = process.env.SITREC_HOST || '127.0.0.1';
 
 module.exports = merge(common({ includeIWER: true }), {
     mode: 'development',
@@ -19,7 +25,7 @@ module.exports = merge(common({ includeIWER: true }), {
         },
         hot: true, // Hot reload enabled - "Reload site" dialog is handled in index.js via HMR detection
         open: false, // Don't auto-open browser
-        host: '0.0.0.0', // Allow external connections
+        host: HOST,
         port: process.env.SITREC_PORT || process.env.PORT || 3000,
         historyApiFallback: {
             rewrites: [
@@ -34,21 +40,29 @@ module.exports = merge(common({ includeIWER: true }), {
         allowedHosts: 'all',
         // Insert PHP proxy BEFORE static file serving to prevent raw PHP being served
         setupMiddlewares: (middlewares, devServer) => {
+            if (!isLoopbackHost(HOST)) {
+                console.warn(`\nWARNING: the dev server listens on ${HOST}, not just this machine. PHP sees`
+                    + ' every proxied request coming from this machine, so on a network you do not trust,'
+                    + ' unset SITREC_HOST.\n');
+            }
+
             // Create proxy middleware for PHP paths
             const phpProxy = createProxyMiddleware({
                 target: BACKEND_TARGET,
                 changeOrigin: true,
                 secure: false,
             });
+            const phpSourceGuard = refusePhpSource();
 
-            // Insert at the very beginning - before static middleware
+            // Insert at the very beginning - before static middleware. Every other .php path
+            // (shared.env.php, the copied sitrecServer folder) gets a 404, never its source.
             middlewares.unshift({
                 name: 'php-proxy',
                 middleware: (req, res, next) => {
                     if (req.url.startsWith('/sitrecServer')) {
                         return phpProxy(req, res, next);
                     }
-                    next();
+                    return phpSourceGuard(req, res, next);
                 }
             });
             return middlewares;

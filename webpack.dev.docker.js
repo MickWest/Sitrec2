@@ -2,6 +2,7 @@ const { merge } = require('webpack-merge');
 const common = require('./webpack.common.js');
 const InstallPaths = require('./config/config-install');
 const CircularDependencyPlugin = require('circular-dependency-plugin');
+const { refusePhpSource } = require('./devServerPhpGuard');
 
 // This config is specifically for Docker development with optimizations for Windows/Mac Docker volumes
 // For local development, use webpack.dev.js instead (which has cache disabled)
@@ -43,6 +44,15 @@ module.exports = merge(common({ includeIWER: true }), {
             ]
         },
         allowedHosts: 'all', // Allow connections from any host
+        // Before the static files: a 404 for every .php path (shared.env.php, the copied
+        // sitrecServer folder), never its source. /sitrecServer goes on to the Apache proxy below.
+        setupMiddlewares: (middlewares) => {
+            middlewares.unshift({
+                name: 'refuse-php-source',
+                middleware: refusePhpSource({ except: ['/sitrecServer'] }),
+            });
+            return middlewares;
+        },
         proxy: [
             {
                 context: ['/sitrecServer/**'], // paths to proxy - use ** to match all subpaths

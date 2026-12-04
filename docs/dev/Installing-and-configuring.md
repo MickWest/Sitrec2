@@ -1179,7 +1179,7 @@ After building, verify with these URL tests (adjust the path if not at `/sitrec/
 | Command | Description |
 |---------|-------------|
 | `npm run build` | Dev build to `dev_path` — static files served by your web server (default `dist/<branch>`) |
-| `npm run start` | Webpack dev server with hot reload (port 3000). It listens on all network interfaces, so use it only on a network you trust. PHP requests need a backend on `SITREC_BACKEND_PORT` (default 8081), which this command does not start. |
+| `npm run start` | Webpack dev server with hot reload (port 3000). It listens on `127.0.0.1` only; set `SITREC_HOST=0.0.0.0` to open it to your network, and only on a network you trust: PHP sees every proxied request coming from this machine. It answers 404 for every `.php` path outside `/sitrecServer`, so it never sends PHP source or `shared.env.php`. PHP requests need a backend on `SITREC_BACKEND_PORT` (default 8081), which this command does not start. |
 | `npm run copy` | Copy data/PHP files only (no JS rebuild) |
 
 ### Standalone
@@ -1213,7 +1213,7 @@ After building, verify with these URL tests (adjust the path if not at `/sitrec/
 | Standalone / Serverless HTTP | 3000 | `SITREC_PORT` |
 | Dev backend proxy | 8081 | `SITREC_BACKEND_PORT` |
 | Standalone PHP | 8000 | `SITREC_PHP_PORT` |
-| Standalone listen address | 127.0.0.1 | `SITREC_HOST` |
+| Standalone and dev server listen address | 127.0.0.1 | `SITREC_HOST` |
 | Docker / Docker Image | 8080 host → **8080 container** | `SITREC_DOCKER_INTERNAL_PORT` (container port) |
 
 The Docker image's Apache listens on **container port 8080**, not 80. Port 80 is
