@@ -32,6 +32,9 @@ sitch = {
     startDistanceMin: 0.01,
 
     startTime: "2025-09-19T20:50:26.970Z",
+    // The start time above is a placeholder, not a time that anyone chose. While the sitch
+    // still has it, Match Skyline sets the time to noon at the camera (CNodeDateTime.isDefaultTime).
+    placeholderStartTime: "2025-09-19T20:50:26.970Z",
     // default terrain covers some of the local area
     TerrainModel: {kind: "Terrain", lat: 34, lon: -118.3, zoom: 7, nTiles: 3, fullUI: true, dynamic: true},
     // terrainUI: {kind: "TerrainUI", terrain: "TerrainModel"},

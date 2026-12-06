@@ -395,7 +395,11 @@ search runs when you clear the checkbox, the search stops.
 4. Stop on a frame that shows the skyline, and click **Detect Skyline**. A yellow line
    shows on the video: the skyline that Sitrec found. Look at it. If it is not on the
    terrain in some places, correct it with [the Skyline Editor](#the-skyline-editor).
-5. Click **Match Skyline**. The search uses the yellow line as it is on the video.
+5. Click **Match Skyline**. The search uses the yellow line as it is on the video. If no
+   time was set in the sitch (with the time controls, or from a photo or video with a
+   creation time, a track or a saved sitch), the search first sets the time to 12:00 at the
+   camera's place, so that the look view shows the terrain in daylight. **Status** then
+   says so.
    **Progress (%)** and **Status** show the progress, and a bar shows along the bottom of
    the video. During the search, the cyan line on the video is the best match found up to
    that time, so you can see it move onto the ridge. The main view shows where the search

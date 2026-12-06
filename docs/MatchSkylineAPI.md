@@ -52,6 +52,13 @@ changed by the search:
   camera `alt` metres above the ground and turns on Above Ground Level.
 - **Roll**, while `lockRoll` is true.
 
+**The time of day.** If no time was set in the sitch (by the time controls, `setDateTime`, a
+photo or video with a creation time, a track, a saved sitch or the address), the search first
+sets the Now Time to 12:00 in the time zone at the look camera, on the date that the sitch
+shows there, so that the look view shows the terrain in daylight. Live Mode counts as a time
+that was set. The result then has `last.timeSetToNoon` (`{time, zone}`), and the status says
+"time set to 12:00" and the zone. A time that was set is not changed.
+
 ## Correcting the skyline
 
 The match can only be as good as the line that it starts from. `matchSkylineEdit` makes the

@@ -215,6 +215,12 @@ export class CNodeDateTime extends CNode {
         }
 
         let startTime = Sit.startTime;
+        // A start time that no one chose is a placeholder (see isDefaultTime): none at all,
+        // "current", or the one the sitch names as its placeholder (the custom sitch's fixed
+        // default, Sit.placeholderStartTime).
+        const placeholderTime = startTime === undefined || startTime === "current"
+            || (Sit.placeholderStartTime !== undefined
+                && new Date(startTime).getTime() === new Date(Sit.placeholderStartTime).getTime());
         //use the current time if the start time is not set
         // of if the start time is "current" (e.g. SitStarlink.js)
         if (startTime === undefined || startTime === "current") {
@@ -226,6 +232,9 @@ export class CNodeDateTime extends CNode {
 
         this.populateStartTimeFromUTCString(startTime);
         this.dateNow = startToNowDateTime(this.dateStart);
+        // Every later time set bumps timeSetSerial, so the placeholder is still the time
+        // while the serial has this value.
+        this.placeholderTimeSerial = placeholderTime ? this.timeSetSerial : null;
 
 
         this.liveMode = (Sit.startLive === true);
@@ -1362,6 +1371,56 @@ export class CNodeDateTime extends CNode {
         this.updateDateTime()
     }
 
+    // The look camera's latitude and longitude in degrees; the sitch's own before it has a position.
+    lookCameraLatLon() {
+        const position = NodeMan.get("lookCamera", false)?.camera?.position;
+        if (position && position.lengthSq() > 0) {
+            const lla = ECEFToLLAVD_radii(position);
+            return {lat: lla.x, lon: lla.y};
+        }
+        return {lat: Sit.lat, lon: Sit.lon};
+    }
+
+    // True while the start time is still the placeholder of a sitch that named none: since
+    // the sitch started, no time control, API call, file with a creation time, track, saved
+    // sitch or URL has set a time, and Live Mode is off.
+    isDefaultTime() {
+        return this.placeholderTimeSerial != null && this.timeSetSerial === this.placeholderTimeSerial
+            && !this.liveMode;
+    }
+
+    // Match Skyline calls this when a search starts, so that the look view shows the matched
+    // terrain in daylight. If the time is still the placeholder (isDefaultTime), set the Now
+    // Time to 12:00 in the time zone at the look camera, on the date the sitch shows there,
+    // and show the time in that zone. With no zone, use the mean solar noon of the camera's
+    // longitude. Returns {time, zone}, or null when a time was set, which it leaves alone.
+    async setDefaultTimeToLocalNoon() {
+        if (!this.isDefaultTime()) return null;
+        const {lat, lon} = this.lookCameraLatLon();
+        const zone = await this.setTimeZoneFromLocation(lat, lon, this.dateNow);
+        // A time set while the zone loaded wins.
+        if (!this.isDefaultTime()) return null;
+        let offsetHours = lon / 15;
+        if (zone) {
+            this.useTimeZone = true;
+            this.adjustGUIForTimezone();
+            offsetHours = this.getTimeZoneOffset();
+        }
+        const local = new Date(this.dateNow.getTime() + offsetHours * 3600000);
+        // To the second: a solar offset is a fraction of an hour.
+        const noon = new Date(Math.round((Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), 12)
+            - offsetHours * 3600000) / 1000) * 1000);
+        this.setNowDateTime(noon);
+        this.establishDateTimeDefaults();
+        this.recalculateCascade();
+        markSitchDirty();
+        forceUpdateUIText();
+        setRenderOne(true);
+        const zoneText = zone ? this.timeZoneName : `mean solar time at ${lon.toFixed(2)} deg`;
+        console.log(`No time was set, so the time is now 12:00 ${zoneText} (${noon.toISOString()})`);
+        return {time: noon.toISOString(), zone: zoneText};
+    }
+
     populate(skipLiveModeReset = false) {
 
         // if we are populating the time, then clear the live mode, as they are manually setting the time,
@@ -1423,9 +1482,15 @@ export class CNodeDateTime extends CNode {
             console.warn("CNodeDateTime - ignoring invalid start time: " + utcString);
             return false;
         }
+        // Startup (index.js) applies Sit.startTime again, and for a sitch with no start time
+        // that is the placeholder itself: the time is still not one that anyone set.
+        const samePlaceholder = this.placeholderTimeSerial != null
+            && this.timeSetSerial === this.placeholderTimeSerial
+            && new Date(utcString).getTime() === this.dateStart?.getTime();
         // make a copy of the the original start time, so we can reset to it later with a UI button
         this.originalPopulatedStartTime = new Date(utcString);
         this.setStartDateTime(new Date(utcString), skipLiveModeReset);
+        if (samePlaceholder) this.placeholderTimeSerial = this.timeSetSerial;
         // Loading a sitch (fresh, serialized, or URL override all reach here)
         // establishes the loaded date as the slider reset target.
         this.establishDateTimeDefaults();

@@ -52,7 +52,7 @@
 // not saved.
 
 import {CNodeViewUI} from "./CNodeViewUI";
-import {guiMenus, NodeMan, setRenderOne, Units} from "../Globals";
+import {GlobalDateTimeNode, guiMenus, NodeMan, setRenderOne, Units} from "../Globals";
 import {BRUSH_MAX_AT_720, maxBrushSizeFor} from "./CNodeMaskOverlay";
 
 /** The extracted skyline and the matched terrain horizon: two hues that read apart on any footage. */
@@ -561,7 +561,12 @@ export class CNodeMatchSkyline extends CNodeViewUI {
             this.matchIndex = -1;
             this.horizonCurve = null;
             let result;
+            let noon = null;
             try {
+                // If no one set a time (no time control, API call, photo or video with a
+                // creation time, track or save), use noon at the camera, so that the look
+                // view shows the matched terrain in daylight.
+                noon = await GlobalDateTimeNode?.setDefaultTimeToLocalNoon?.() ?? null;
                 const tool = await this.loadTool();
                 result = await tool.matchSkyline(this, {
                     signal: abort.signal,
@@ -576,6 +581,7 @@ export class CNodeMatchSkyline extends CNodeViewUI {
                 result = {ok: false, reason: `Failed: ${error.message}`};
             }
             this.running = null;
+            if (noon) result.timeSetToNoon = noon;
             this.lastSummary = result;
             this.progress = result.ok ? 100 : 0;
             if (result.ok) this.describeMatch(this.matchedLead(result));
@@ -671,6 +677,7 @@ export class CNodeMatchSkyline extends CNodeViewUI {
         const lidar = result.lidar;
         if (lidar?.refitted) notes.push(`${lidar.refitted} checked on lidar`);
         else if (lidar) notes.push("lidar not used");
+        if (result.timeSetToNoon) notes.push(`time set to 12:00 ${result.timeSetToNoon.zone}`);
         return notes.join(", ");
     }
 
