@@ -1,6 +1,7 @@
-import {AdditiveBlending, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, ShaderLib, ShaderMaterial, UniformsUtils, Vector4} from "three";
+import {AdditiveBlending, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, ShaderLib, ShaderMaterial, UniformsUtils, Vector3, Vector4} from "three";
 import {atmosphereProjectionUniforms, setAtmosphereProjection} from "../src/atmosphere/AtmosphereProjection";
-import {installMaterialAtmosphere, materialAtmosphereUniforms, withMaterialAtmosphere} from "../src/atmosphere/MaterialAtmosphere";
+import {installMaterialAtmosphere, materialAtmosphereUniforms, setAtmosphereEllipsoid, withMaterialAtmosphere} from "../src/atmosphere/MaterialAtmosphere";
+import {llaToECEF, WGS84_A, WGS84_B} from "../src/clouds/CloudMath";
 import {patchFisheyeVertexShader} from "../src/FisheyeProjection";
 
 test("atmosphere captures the displayed projection including asymmetric compression", () => {
@@ -20,20 +21,37 @@ test("atmosphere captures the displayed projection including asymmetric compress
     expect(camera.isPerspectiveCamera).toBe(true);
 });
 
+test.each([WGS84_B, WGS84_A])("an orbital haze camera places sea level on both continents (polar radius %f)", polarRadius => {
+    const camera = new PerspectiveCamera();
+    camera.position.set(21696738, -25059105, 20815108);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    const u = UniformsUtils.clone(materialAtmosphereUniforms);
+    setAtmosphereEllipsoid(u, camera, WGS84_A, polarRadius);
+    const {x: a, y: b} = u.atmoRadii.value;
+    for (const [lat, lon] of [[-3.12, -60.02], [49, -84], [90, 0]]) {
+        const ground = new Vector3(...llaToECEF(lat, lon, 0, WGS84_A, polarRadius));
+        const radial = camera.worldToLocal(ground).sub(u.atmoEarthCenter.value);
+        const polar = radial.dot(u.atmoPole.value);
+        const equatorialSq = radial.lengthSq() - polar * polar;
+        expect(equatorialSq / (a * a) + polar * polar / (b * b)).toBeCloseTo(1, 12);
+    }
+});
+
 test("nested camera draws and exceptions restore every atmosphere uniform", () => {
     const original = Object.fromEntries(Object.entries(materialAtmosphereUniforms).map(([k, u]) => [k, u.value]));
     const first = UniformsUtils.clone(materialAtmosphereUniforms);
     const second = UniformsUtils.clone(materialAtmosphereUniforms);
     first.atmoEnabled.value = second.atmoEnabled.value = true;
-    first.atmoAltitude.value = 12;
-    second.atmoAltitude.value = 5000;
+    first.atmoEarthCenter.value.y = -6378149;
+    second.atmoEarthCenter.value.y = -6383137;
     const scene = new Scene();
     expect(() => withMaterialAtmosphere(scene, first, () => {
-        expect(materialAtmosphereUniforms.atmoAltitude.value).toBe(12);
-        withMaterialAtmosphere(scene, second, () => expect(materialAtmosphereUniforms.atmoAltitude.value).toBe(5000));
+        expect(materialAtmosphereUniforms.atmoEarthCenter.value).toBe(first.atmoEarthCenter.value);
+        withMaterialAtmosphere(scene, second, () => expect(materialAtmosphereUniforms.atmoEarthCenter.value).toBe(second.atmoEarthCenter.value));
         withMaterialAtmosphere(scene, null, () => expect(materialAtmosphereUniforms.atmoEnabled.value).toBe(false));
         expect(materialAtmosphereUniforms.atmoEnabled.value).toBe(true);
-        expect(materialAtmosphereUniforms.atmoAltitude.value).toBe(12);
+        expect(materialAtmosphereUniforms.atmoEarthCenter.value).toBe(first.atmoEarthCenter.value);
         throw new Error("draw failed");
     })).toThrow("draw failed");
     for (const [key, value] of Object.entries(original)) expect(materialAtmosphereUniforms[key].value).toBe(value);

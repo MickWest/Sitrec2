@@ -31,7 +31,7 @@ import {
 import {Synth3DManager} from "../Globals";
 import {spotlightUniforms} from "./SpotlightField";
 import {atmosphereProjectionUniforms, setAtmosphereProjection} from "../atmosphere/AtmosphereProjection";
-import {materialAtmosphereUniforms} from "../atmosphere/MaterialAtmosphere";
+import {atmosphereHazeUniforms} from "../atmosphere/MaterialAtmosphere";
 import {terrestrialRefractionUniforms} from "../atmosphere/terrestrialRefraction";
 import {rayGeometryUniforms} from "../refraction/RayGeometryProjection";
 import {
@@ -53,9 +53,6 @@ import {
     WGS84_A,
     WGS84_B,
 } from "./CloudMath";
-
-const HAZE_KEYS = ["atmoEnabled", "atmoBeta", "atmoAltitude", "atmoRadius", "atmoUp", "atmoSun",
-    "atmoCool", "atmoWarm", "atmoWarmStrength", "atmoStartPlane"];
 
 // Energy of the multiple scattering that three octaves leave out. Tuned once so
 // a sunlit cumulus top is about as bright as a white surface in the same sun.
@@ -89,6 +86,7 @@ function vec4Array() {
 function createUniforms() {
     const uniforms = {
         ...atmosphereProjectionUniforms(),
+        ...atmosphereHazeUniforms,
         ...spotlightUniforms(),
         cloudViewToWorld: {value: new Matrix3()},
         cloudUp: {value: new Vector3(0, 0, 1)},
@@ -138,8 +136,6 @@ function createUniforms() {
         cloudDetailA: {value: vec4Array()},
         cloudLayerExtra: {value: vec4Array()},
     };
-    // Shared by reference: the values are the current draw's haze.
-    for (const key of HAZE_KEYS) uniforms[key] = materialAtmosphereUniforms[key];
     return uniforms;
 }
 

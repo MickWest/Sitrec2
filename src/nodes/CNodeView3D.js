@@ -39,7 +39,7 @@ import {
 import {GlobalDaySkyScene, GlobalNightSkyScene, GlobalScene, GlobalSunSkyScene} from "../LocalFrame";
 import {withVisibleMeasurements} from "./CNodeDisplaySkyOverlay";
 import {ATMOSPHERE_PROJECTION_GLSL, atmosphereProjectionUniforms, setAtmosphereProjection} from "../atmosphere/AtmosphereProjection";
-import {materialAtmosphereUniforms, withMaterialAtmosphere} from "../atmosphere/MaterialAtmosphere";
+import {materialAtmosphereUniforms, setAtmosphereEllipsoid, withMaterialAtmosphere} from "../atmosphere/MaterialAtmosphere";
 import {renderFisheyeMask, isFisheyeCamera, atmosphereFisheyeLens} from "../FisheyeProjection";
 import {getPanoramaFrame, isPanoramicCamera, PanoramicRenderer} from "../PanoramicCamera";
 import {worldUnitsPerPixel, offsetWorldPointPixels} from "../ViewUtils";
@@ -1319,8 +1319,7 @@ export class CNodeView3D extends CNodeViewCanvas {
         // Visibility is the range at which a black target retains 2% contrast
         // in uniform sea-level air (Koschmieder's convention).
         uniforms.atmoBeta.value = -Math.log(0.02) / Math.max(1000, this.atmosphereVisibilityKm * 1000);
-        uniforms.atmoAltitude.value = rays.cameraAltitudeM.value;
-        uniforms.atmoRadius.value = wgs84.RADIUS;
+        setAtmosphereEllipsoid(uniforms, camera, Globals.equatorRadius, Globals.polarRadius);
         uniforms.atmoUp.value.copy(rays.upCamera.value);
         const sun = rays.sunDirHoriz.value;
         uniforms.atmoSun.value.set(sun.dot(rays.cameraWorldX.value), sun.dot(rays.cameraWorldY.value), sun.dot(rays.cameraWorldZ.value));
@@ -1392,9 +1391,6 @@ export class CNodeView3D extends CNodeViewCanvas {
         const cameraAltM = Math.max(cameraLLA.z, 0);
         uniforms.horizonDip.value = Math.min(Math.sqrt(2 * cameraAltM / wgs84.RADIUS), 0.08);
         uniforms.horizonHazeBand.value = 0.015 + 0.04 * visT;
-        if (uniforms.cameraAltitudeM) {
-            uniforms.cameraAltitudeM.value = cameraLLA.z;
-        }
 
         const sunPos = Globals.sunLight?.position;
         if (sunPos) {
@@ -2913,7 +2909,6 @@ export class CNodeView3D extends CNodeViewCanvas {
                 upWorld: {value: new Vector3(0, 1, 0)},
                 sunDirHoriz: {value: new Vector3(1, 0, 0)},
                 ...atmosphereProjectionUniforms(),
-                cameraAltitudeM: {value: 0},
                 horizonDip: {value: 0.0},
                 horizonHazeBand: {value: 0.03},
                 horizonElevationScale: {value: 12.0},

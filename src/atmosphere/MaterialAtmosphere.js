@@ -1,13 +1,13 @@
-import {AdditiveBlending, Color, Material, Vector3, Vector4} from "three";
+import {AdditiveBlending, Color, Material, Vector2, Vector3, Vector4} from "three";
 import {atmosphereProjectionUniforms, ATMOSPHERE_PROJECTION_GLSL} from "./AtmosphereProjection";
 import {installShaderFeatureVariants} from "../ShaderFeatureVariants";
 
-export const materialAtmosphereUniforms = {
-    ...atmosphereProjectionUniforms(),
+export const atmosphereHazeUniforms = {
     atmoEnabled: {value: false},
     atmoBeta: {value: 0},
-    atmoAltitude: {value: 0},
-    atmoRadius: {value: 6378137},
+    atmoRadii: {value: new Vector2(6378137, 6378137)},
+    atmoEarthCenter: {value: new Vector3(0, -6378137, 0)},
+    atmoPole: {value: new Vector3(0, 0, 1)},
     atmoUp: {value: new Vector3(0, 1, 0)},
     atmoSun: {value: new Vector3(1, 0, 0)},
     atmoCool: {value: new Color()},
@@ -16,14 +16,25 @@ export const materialAtmosphereUniforms = {
     atmoStartPlane: {value: new Vector4()},
 };
 
+export const materialAtmosphereUniforms = {...atmosphereProjectionUniforms(), ...atmosphereHazeUniforms};
+
+// All haze rays are in view space, including those from a reflection camera.
+// The ECEF origin and +Z axis locate the active ellipsoid in that same space.
+export function setAtmosphereEllipsoid(uniforms, camera, equatorRadius, polarRadius) {
+    uniforms.atmoRadii.value.set(equatorRadius, polarRadius);
+    uniforms.atmoEarthCenter.value.setFromMatrixPosition(camera.matrixWorldInverse);
+    uniforms.atmoPole.value.set(0, 0, 1).transformDirection(camera.matrixWorldInverse);
+}
+
 // The haze uniforms, without the two projection flags (atmoOrthographic,
 // atmoFishOn) that ATMOSPHERE_PROJECTION_GLSL also declares. A shader that
 // includes the projection GLSL (the volumetric clouds) uses this block.
 export const MATERIAL_ATMOSPHERE_UNIFORMS_GLSL = /* glsl */`
     uniform bool atmoEnabled;
     uniform float atmoBeta;
-    uniform float atmoAltitude;
-    uniform float atmoRadius;
+    uniform vec2 atmoRadii;
+    uniform vec3 atmoEarthCenter;
+    uniform vec3 atmoPole;
     uniform vec3 atmoUp;
     uniform vec3 atmoSun;
     uniform vec3 atmoCool;
@@ -44,14 +55,21 @@ export const ATMOSPHERE_HAZE_GLSL = /* glsl */`
         float distanceM = length(path);
         if (distanceM < 0.001) return radiance;
         vec3 direction = path / distanceM;
-        vec3 radialOrigin = atmoUp * (atmoRadius + atmoAltitude) + origin;
-        float b = dot(radialOrigin, direction);
-        float outerRadius = atmoRadius + 100000.0;
-        float discriminant = b * b - dot(radialOrigin, radialOrigin) + outerRadius * outerRadius;
-        if (discriminant <= 0.0) return radiance;
-        float root = sqrt(discriminant);
-        float startM = max(0.0, -b - root);
-        float endM = min(distanceM, -b + root);
+        vec3 radialOrigin = origin - atmoEarthCenter;
+        // Stretch only the polar axis to intersect the 100 km outer ellipsoid
+        // as a sphere. Convert its chord distances back to metres along the ray.
+        float outerRadius = atmoRadii.x + 100000.0;
+        float polarStretch = outerRadius / (atmoRadii.y + 100000.0) - 1.0;
+        vec3 scaledOrigin = radialOrigin + atmoPole * (polarStretch * dot(atmoPole, radialOrigin));
+        vec3 scaledRay = direction + atmoPole * (polarStretch * dot(atmoPole, direction));
+        float rayScale = length(scaledRay);
+        vec3 scaledDirection = scaledRay / rayScale;
+        float closestM = -dot(scaledOrigin, scaledDirection) / rayScale;
+        float missDistance = length(cross(scaledOrigin, scaledDirection));
+        if (missDistance >= outerRadius) return radiance;
+        float halfChordM = sqrt((outerRadius - missDistance) * (outerRadius + missDistance)) / rayScale;
+        float startM = max(0.0, closestM - halfChordM);
+        float endM = min(distanceM, closestM + halfChordM);
         // Mirror captures shade only the water-to-object leg. The water
         // material applies the eye-to-water leg during the normal view draw.
         float planeSlope = dot(atmoStartPlane.xyz, direction);
@@ -59,7 +77,9 @@ export const ATMOSPHERE_HAZE_GLSL = /* glsl */`
             startM = max(startM, -(dot(atmoStartPlane.xyz, origin) + atmoStartPlane.w) / planeSlope);
         }
         if (endM <= startM) return radiance;
-        bool descending = b + 0.5 * (startM + endM) < 0.0;
+        bool descending = 0.5 * (startM + endM) < closestM;
+        float axisRatio = atmoRadii.x / atmoRadii.y;
+        float eccentricityTerm = axisRatio * axisRatio - 1.0;
         float opticalMeters = 0.0;
         for (int i = 0; i < 12; i++) {
             float q0 = float(i) / 12.0;
@@ -67,11 +87,13 @@ export const ATMOSPHERE_HAZE_GLSL = /* glsl */`
             float t0 = descending ? 1.0 - (1.0 - q0) * (1.0 - q0) : q0 * q0;
             float t1 = descending ? 1.0 - (1.0 - q1) * (1.0 - q1) : q1 * q1;
             float s = mix(startM, endM, 0.5 * (t0 + t1));
-            // Rationalized height avoids subtracting two Earth-sized lengths.
-            vec3 displacement = atmoUp * atmoAltitude + origin + direction * s;
-            vec3 p = atmoUp * atmoRadius + displacement;
-            float h = max(0.0, (2.0 * atmoRadius * dot(atmoUp, displacement) + dot(displacement, displacement))
-                / (length(p) + atmoRadius));
+            // Same radial surface radius as ellipsoidRadiusUnder. This gives
+            // zero height on the ellipsoid at every latitude, from any camera.
+            vec3 p = radialOrigin + direction * s;
+            float r = length(p);
+            float sinLat = dot(p, atmoPole) / max(r, 1.0);
+            float surfaceRadius = atmoRadii.x * inversesqrt(1.0 + eccentricityTerm * sinLat * sinLat);
+            float h = max(0.0, r - surfaceRadius);
             float density = mix(exp(-h / 8000.0), exp(-h / 1500.0), 0.45);
             density *= 1.0 - smoothstep(75000.0, 100000.0, h);
             opticalMeters += density * (endM - startM) * (t1 - t0);
