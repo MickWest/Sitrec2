@@ -448,6 +448,8 @@ class CSitrecAPI {
                     lon: "Longitude of the real-world feature (float, optional)",
                     alt: "Altitude of the feature in metres above the ellipsoid (float, optional)",
                     altMSL: "Altitude of the feature in metres above sea level (float, optional)",
+                    sigma: "How well the feature's world position is known, in metres (float, optional, default 0). The solve weighs the pair by this error as seen from the camera, so a near landmark from a map or mesh counts less than a far one. Use it for any landmark within a few hundred metres",
+                    pixelSigma: "How well the pixel is placed, in video pixels (float, optional, default 1)",
                 },
                 fn: (v) => {
                     const fit = this._fitNode();
@@ -477,6 +479,7 @@ class CSitrecAPI {
                         // position, and they must describe the caller's landmark, not a surface
                         // guess that was about to be discarded.
                         point = fit.addPointAtVideo(vx, vy, world);
+                        if (point) this._fitApplySigmas(point, v);
                         if (point) fit.requestFit();
                     });
                     if (!point) return {success: false, error: "could not add the point (no video or no look camera)"};
@@ -497,6 +500,8 @@ class CSitrecAPI {
                     lon: "New longitude (float, optional, needs lat)",
                     alt: "New altitude in metres above the ellipsoid (float, optional)",
                     altMSL: "New altitude in metres above sea level (float, optional)",
+                    sigma: "New world-position error in metres, as in fitPointsAdd; 0 removes it (float, optional)",
+                    pixelSigma: "New pixel error in video pixels, as in fitPointsAdd; 0 restores the default 1 px (float, optional)",
                 },
                 fn: (v) => {
                     const fit = this._fitNode();
@@ -512,7 +517,9 @@ class CSitrecAPI {
                             ? v.alt : v.altMSL + meanSeaLevelOffset(p.lat, p.lon)};
                     }
                     const movedPixel = Number.isFinite(v?.vx) || Number.isFinite(v?.vy);
+                    const newSigma = Number.isFinite(v?.sigma) || Number.isFinite(v?.pixelSigma);
                     fit.withUndo("Move camera fit point", () => {
+                        if (newSigma) this._fitApplySigmas(p, v);
                         if (Number.isFinite(v?.vx)) p.vx = v.vx;
                         if (Number.isFinite(v?.vy)) p.vy = v.vy;
                         // The caller has stated where this landmark is on this frame, exactly
@@ -522,8 +529,8 @@ class CSitrecAPI {
                         // Same lifecycle as the UI edits: a pixel edit stales this keyframe's
                         // solution, a world edit stales every keyframe's, and the refits that
                         // follow re-earn what they can.
-                        if (movedPixel || world) {
-                            fit.invalidateKeyframes(world ? "all" : "active");
+                        if (movedPixel || world || newSigma) {
+                            fit.invalidateKeyframes(world || newSigma ? "all" : "active");
                         }
                         fit.requestFit();
                         if (world && fit.autoFit) fit.refitOtherKeyframes();
@@ -2785,10 +2792,31 @@ class CSitrecAPI {
     }
 
     /** One control point as the API reports it. Point altitude is stored as HAE (see CNodeFitCameraPoints). */
-    _fitPointOut(p) {
+    _fitPointOut(p, per = null) {
         const geoid = meanSeaLevelOffset(p.lat, p.lon);
-        return {id: p.id, vx: p.vx, vy: p.vy, lat: p.lat, lon: p.lon,
+        const out = {id: p.id, vx: p.vx, vy: p.vy, lat: p.lat, lon: p.lon,
             altHAE: p.alt, altMSL: p.alt - geoid, color: p.color};
+        if (p.sigma > 0) out.sigma = p.sigma;
+        if (p.pixelSigma > 0) out.pixelSigma = p.pixelSigma;
+        if (p.seeded) out.seeded = true;
+        // The miss of this pair at the camera as it now stands. A residual in pixels means
+        // little without the range: 30 px is 0.3 m on a landmark 60 m away and 5 m at 10 km.
+        const r = per?.get(p.id);
+        if (r) {
+            out.residual = {dx: r.dx, dy: r.dy, px: r.distance, rangeM: r.range,
+                sigmaPx: r.sigmaPx, inSigma: r.distance / r.sigmaPx};
+        }
+        return out;
+    }
+
+    /** Set a fit point's sigma (metres) and pixelSigma (px) from API args; 0 clears either. */
+    _fitApplySigmas(p, v) {
+        if (Number.isFinite(v?.sigma)) {
+            if (v.sigma > 0) p.sigma = v.sigma; else delete p.sigma;
+        }
+        if (Number.isFinite(v?.pixelSigma)) {
+            if (v.pixelSigma > 0) p.pixelSigma = v.pixelSigma; else delete p.pixelSigma;
+        }
     }
 
     /**
@@ -2826,7 +2854,10 @@ class CSitrecAPI {
             fitFrame: fit.fitFrame, currentFrame: par.frame,
             status: fit.status, residual: fit.residual, observability: fit.observability,
             videoSize: fit.videoSize,
-            points: fit.points.map((p) => this._fitPointOut(p)),
+            points: (() => {
+                const per = fit.currentPerPoint?.() ?? null;
+                return fit.points.map((p) => this._fitPointOut(p, per));
+            })(),
             camera,
         };
     }

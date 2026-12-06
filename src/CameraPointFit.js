@@ -558,20 +558,63 @@ function stateFromParams(p, base, localFrame, liftFactory) {
  */
 function residualsFor(state, points, lens, imageSize) {
     const out = new Float64Array(points.length * 2);
+    const raw = new Float64Array(points.length * 2);
+    const sigma = new Float64Array(points.length);
     let behind = 0;
     const BEHIND_PENALTY = 1e4;
     for (let i = 0; i < points.length; i++) {
         const px = projectWorldPoint(state, points[i].world, lens, imageSize);
         if (px === null || !Number.isFinite(px[0]) || !Number.isFinite(px[1])) {
             behind++;
-            out[i * 2] = BEHIND_PENALTY;
-            out[i * 2 + 1] = BEHIND_PENALTY;
+            out[i * 2] = raw[i * 2] = BEHIND_PENALTY;
+            out[i * 2 + 1] = raw[i * 2 + 1] = BEHIND_PENALTY;
+            sigma[i] = 1;
             continue;
         }
-        out[i * 2] = px[0] - points[i].px[0];
-        out[i * 2 + 1] = px[1] - points[i].px[1];
+        const s = pointSigmaPx(state, points[i], px, lens, imageSize);
+        sigma[i] = s;
+        raw[i * 2] = px[0] - points[i].px[0];
+        raw[i * 2 + 1] = px[1] - points[i].px[1];
+        out[i * 2] = raw[i * 2] / s;
+        out[i * 2 + 1] = raw[i * 2 + 1] / s;
     }
-    return {r: out, behind};
+    return {r: out, raw, sigma, behind};
+}
+
+/**
+ * How many pixels of miss one standard error of this pair is worth, seen from this camera.
+ *
+ * Two things make a pair uncertain, and they scale differently:
+ *
+ *   - pixelSigma: how well the pixel was placed on the video (default 1 px). Fixed in pixels.
+ *   - worldSigma: how well the LANDMARK's position is known, in metres (default 0). A map
+ *     footprint, a mesh corner or a picked tile point is good to a few tenths of a metre at
+ *     best. Seen from the camera that error is worldSigma * focal / range pixels, so the SAME
+ *     0.3 m is 2 px on a landmark 1 km away and 30 px on one 60 m away.
+ *
+ * Without worldSigma every pair weighs the same in pixels, and a near landmark then rules the
+ * fit: its reference error is many pixels, yet it is trusted as much as a far landmark's 1 px.
+ * Measured on a rooftop photo (Berlin, Metabunk 13384 exercise 1): a building corner 60 m away,
+ * taken from a map footprint 2.5 m off the 3D mesh, moved the solved camera 3 m sideways and
+ * 4.6 m in height at a residual of only 1.7 px.
+ *
+ * The two add in quadrature. The world part is measured, not modelled: shift the landmark
+ * sideways by worldSigma, perpendicular to the camera's axis, and see how far its image moves.
+ * That holds for any lens. It changes with range and focal length, so the optimiser sees it
+ * change as the camera moves, which is correct: a nearer landmark really is worth less.
+ *
+ * Both default to the unweighted fit: no sigma fields means a divisor of exactly 1.
+ */
+function pointSigmaPx(state, point, px, lens, imageSize) {
+    const pix = point.pixelSigma > 0 ? point.pixelSigma : 1;
+    const ws = Number.isFinite(point.worldSigma) ? Math.max(point.worldSigma, 0) : 0;
+    if (!(ws > 0)) return pix;
+    const r = state.basis.right;
+    const moved = [point.world[0] + ws * r[0], point.world[1] + ws * r[1], point.world[2] + ws * r[2]];
+    const px2 = projectWorldPoint(state, moved, lens, imageSize);
+    const wpx = px2 && Number.isFinite(px2[0]) && Number.isFinite(px2[1])
+        ? Math.hypot(px2[0] - px[0], px2[1] - px[1]) : 0;
+    return Math.hypot(pix, wpx);
 }
 
 /**
@@ -791,13 +834,20 @@ function runLM(seedParams, base, ctx, maxIterations = ctx.options.maxIterations)
         if (!improved) break;   // 12 attempts and nothing helped: this is as far as LM gets
     }
 
-    const {behind} = residualsFor(state, points, lens, imageSize);
+    const {behind, raw, sigma} = residualsFor(state, points, lens, imageSize);
     return {
         params: Array.from(p),
         state,
+        // Weighted residuals (each pair divided by its sigma), which is what was minimised.
         residuals: r,
+        // The same misses in plain pixels, for display.
+        rawResiduals: raw,
+        sigmaPx: sigma,
         cost,
-        rms: rmsOf(r, nPts),
+        // Plain-pixel RMS: what the Residual readout shows.
+        rms: rmsOf(raw, nPts),
+        // RMS in units of each pair's sigma. Equal to rms when no pair has a sigma.
+        wrms: rmsOf(r, nPts),
         behind,
         svd: lastSVD,
         colScale: lastColScale,
@@ -978,7 +1028,10 @@ function buildDiagnostics(fit, options, nPts) {
     // The residual scale is floored so a fit that passes exactly through four hand-placed points
     // cannot report zero uncertainty.
     const dof = Math.max(1, 2 * nPts - nFree);
-    const s2 = Math.max(fit.rms * fit.rms, options.pixelNoiseFloor * options.pixelNoiseFloor);
+    // The Jacobian is built from the WEIGHTED residuals, so the scale must be the weighted RMS
+    // too. Without per-pair sigmas the two are the same number.
+    const wrms = Number.isFinite(fit.wrms) ? fit.wrms : fit.rms;
+    const s2 = Math.max(wrms * wrms, options.pixelNoiseFloor * options.pixelNoiseFloor);
     const scaleResidual = Math.sqrt((s2 * nPts) / dof);
     for (let j = 0; j < nFree; j++) {
         let acc = 0;
@@ -1033,7 +1086,8 @@ function pixelSpread(points) {
  *
  * @param {object} spec {points, imageSize, state: {position, azDeg, elDeg, rollDeg, vfovDeg},
  *                       localFrame, lens?, liftFactory?}
- * @returns {{rms: number, behind: number, perPoint: object[]}}
+ * @returns {{rms: number, wrms: number, robust: number, behind: number, perPoint: object[]}}
+ *          rms is in raw pixels; wrms and robust use the per-point sigmas.
  */
 export function evaluateCamera(spec) {
     const {points, imageSize, state, localFrame} = spec;
@@ -1047,13 +1101,22 @@ export function evaluateCamera(spec) {
         // comparison would be scoring two cameras with two different physics.
         lift: spec.liftFactory ? spec.liftFactory(state.position) : null,
     };
-    const {r, behind} = residualsFor(st, points, lens, imageSize);
+    const {r, raw, sigma, behind} = residualsFor(st, points, lens, imageSize);
     const perPoint = points.map((p, i) => ({
-        dx: r[i * 2], dy: r[i * 2 + 1],
-        distance: Math.hypot(r[i * 2], r[i * 2 + 1]),
+        dx: raw[i * 2], dy: raw[i * 2 + 1],
+        distance: Math.hypot(raw[i * 2], raw[i * 2 + 1]),
         range: norm(sub(p.world, state.position)),
+        sigmaPx: sigma[i],
     }));
-    return {rms: rmsOf(r, points.length), behind, perPoint};
+    return {
+        rms: rmsOf(raw, points.length),
+        wrms: rmsOf(r, points.length),
+        // The Huber cost the solver minimises (at its final transition), so a caller can ask
+        // "did the solve improve on this camera?" by the solver's own measure. RMS alone can
+        // rise when a solve stops chasing a pair that misses by more than the transition.
+        robust: robustCost(r, points.length, spec.huberDelta ?? CAMERA_FIT_DEFAULTS.huberDelta),
+        behind, perPoint,
+    };
 }
 
 /**
@@ -1068,7 +1131,10 @@ export function evaluateCamera(spec) {
  *   5. Sanity-check the result, and report it along with what the data could not determine.
  *
  * @param {object}   spec
- * @param {Array}    spec.points      [{px: [x, y] in ORIGINAL video pixels, world: [X, Y, Z] ECEF}]
+ * @param {Array}    spec.points      [{px: [x, y] in ORIGINAL video pixels, world: [X, Y, Z] ECEF,
+ *                                    worldSigma?: metres, pixelSigma?: px}]. Each residual is
+ *                                    divided by hypot(pixelSigma, worldSigma projected at the
+ *                                    point's range); with neither set the sigma is 1 px.
  * @param {number[]} spec.imageSize   [originalVideoWidth, originalVideoHeight]
  * @param {object}   spec.initial     {position: [X,Y,Z], azDeg, elDeg, rollDeg, vfovDeg}
  * @param {object}   spec.free        which slots may move: {position, az, el, roll, fov}
@@ -1335,11 +1401,12 @@ export function fitCameraToPoints(spec) {
 
     const perPoint = [];
     for (let i = 0; i < nPts; i++) {
+        const dx = best.rawResiduals[i * 2], dy = best.rawResiduals[i * 2 + 1];
         perPoint.push({
-            dx: best.residuals[i * 2],
-            dy: best.residuals[i * 2 + 1],
-            distance: Math.hypot(best.residuals[i * 2], best.residuals[i * 2 + 1]),
+            dx, dy,
+            distance: Math.hypot(dx, dy),
             range: norm(sub(points[i].world, st.position)),
+            sigmaPx: best.sigmaPx[i],
         });
     }
 
@@ -1352,6 +1419,8 @@ export function fitCameraToPoints(spec) {
         rollDeg: st.rollDeg,
         vfovDeg,
         rms: best.rms,
+        wrms: best.wrms,
+        robust: robustCost(best.residuals, nPts, options.huberDelta),
         perPoint,
         spread: pixelSpread(points),
         medianRange,

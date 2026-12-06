@@ -485,3 +485,69 @@ describe("regressions found by testing against the running app", () => {
         }
     });
 });
+
+// A rooftop photo: far landmarks ~1-3.5 km away, plus a building corner and a sign on the next
+// tower only 60 m away whose map positions are 2.5 m off (a footprint against the real facade).
+// Seen from the camera that 2.5 m is about 2.4 deg, hundreds of pixels at a 9 deg field. The
+// unweighted fit trusts those pixels like any other and moves the camera to suit them; giving the
+// near pairs their world error (worldSigma, metres) is what lets the far landmarks decide.
+// Found on Metabunk 13384 exercise 1 (Berlin, the Kollhoff Tower and the Bahntower).
+describe("per-pair sigma", () => {
+    const VF = 9;
+    const truth = makeState(CAM_POS, 0, -3, 0, VF);
+    const far = [
+        landmark(900, -2, 380), landmark(1000, 2, 390), landmark(1100, 0.5, 400),
+        landmark(1500, -1.5, 360), landmark(2500, 1.5, 300), landmark(3500, -0.8, 350),
+    ];
+    const near = [landmark(60, -1, 419), landmark(62, 3, 418), landmark(58, -5, 421)];
+    const exact = synthesise(truth, [...far, ...near], VF);
+    // The map error: the near landmarks' world positions are 2.5 m east of where they are.
+    const eastStep = (w) => {
+        const fr = localFrame(w);
+        const east = cross(fr.north, fr.up);
+        return [w[0] + 2.5 * east[0], w[1] + 2.5 * east[1], w[2] + 2.5 * east[2]];
+    };
+    const mapped = exact.map((p, i) => (i < far.length ? p : {px: p.px, world: eastStep(p.world)}));
+    const start = {position: llaToEcef(CAM_LLA[0] - 0.0002, CAM_LLA[1] + 0.0001, 430),
+        azDeg: 1, elDeg: -2.5, rollDeg: 0, vfovDeg: 10};
+    const free = {position: true, az: true, el: true, roll: false, fov: true};
+
+    test("with no sigma the result is the unweighted fit, and every pair's sigma is 1 px", () => {
+        const res = fitCameraToPoints({points: exact, imageSize: SIZE, localFrame, initial: start, free});
+        expect(res.ok).toBe(true);
+        expect(res.wrms).toBeCloseTo(res.rms, 12);
+        for (const pp of res.perPoint) expect(pp.sigmaPx).toBe(1);
+        expect(nrm(sub(res.position, CAM_POS))).toBeLessThan(0.5);
+    });
+
+    test("a near landmark's world sigma is its metres seen from the camera, in pixels", () => {
+        const pts = exact.map((p, i) => (i < far.length ? p : {...p, worldSigma: 0.3}));
+        const ev = evaluateCamera({points: pts, imageSize: SIZE, localFrame,
+            state: {position: CAM_POS, azDeg: 0, elDeg: -3, rollDeg: 0, vfovDeg: VF}});
+        const fpx = (SIZE[1] / 2) / Math.tan((VF / 2) * DEG);
+        for (let i = far.length; i < pts.length; i++) {
+            const expected = Math.hypot(1, 0.3 * fpx / ev.perPoint[i].range);
+            expect(ev.perPoint[i].sigmaPx).toBeCloseTo(expected, 0);
+        }
+        expect(ev.perPoint[0].sigmaPx).toBe(1);
+    });
+
+    test("weighting the near pairs by their map error keeps them from moving the camera", () => {
+        const plain = fitCameraToPoints({points: mapped, imageSize: SIZE, localFrame, initial: start, free});
+        const weighted = fitCameraToPoints({
+            points: mapped.map((p, i) => (i < far.length ? p : {...p, worldSigma: 2.5})),
+            imageSize: SIZE, localFrame, initial: start, free,
+        });
+        expect(plain.ok).toBe(true);
+        expect(weighted.ok).toBe(true);
+        const ePlain = nrm(sub(plain.position, CAM_POS));
+        const eWeighted = nrm(sub(weighted.position, CAM_POS));
+        // eslint-disable-next-line no-console
+        console.log(`per-pair sigma: camera error ${ePlain.toFixed(2)} m unweighted, ` +
+            `${eWeighted.toFixed(2)} m weighted; rms ${plain.rms.toFixed(1)} / ${weighted.rms.toFixed(1)} px`);
+        expect(ePlain).toBeGreaterThan(1);
+        expect(eWeighted).toBeLessThan(ePlain / 3);
+        // The far pairs carry the weighted fit, and the near pairs show their map error.
+        for (let i = 0; i < far.length; i++) expect(weighted.perPoint[i].distance).toBeLessThan(2);
+    });
+});

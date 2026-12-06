@@ -43,8 +43,8 @@ import {FitPointHandles3D, surfaceAlongRay} from "../FitPointHandles3D";
 import {FitPointSightLines3D} from "../FitPointSightLines3D";
 import {drawFitHandle, GRAB_RADIUS, OFF_FRAME_ALPHA, POINT_COLORS} from "../FitHandleDraw";
 import {
-    azElRollFromBasis, basisFromAzElRoll, clampStartElevation, evaluateCamera, fitCameraToPoints,
-    MAX_ABS_EL, projectWorldPoint,
+    azElRollFromBasis, basisFromAzElRoll, CAMERA_FIT_DEFAULTS, clampStartElevation, evaluateCamera,
+    fitCameraToPoints, MAX_ABS_EL, projectWorldPoint,
 } from "../CameraPointFit";
 import {fitCameraByPlaneHomography} from "../CameraPlaneHomography";
 import {liftCameraRelative, liftWorldPoint} from "../atmosphere/terrestrialRefraction";
@@ -86,6 +86,31 @@ const FALLBACK_RANGE = 5000;
 const SOLVE_PASSES = 6;
 /** Below this improvement in RMS pixels, a re-solve has found nothing worth moving the camera for. */
 const RESOLVE_EPS = 0.01;
+
+/** RMS in units of each pair's sigma; plain RMS for a result made before sigmas existed. */
+function weightedRms(r) {
+    return Number.isFinite(r?.wrms) ? r.wrms : r?.rms;
+}
+
+/**
+ * The acceptance gate: is a solve worse than the camera it would replace?
+ *
+ * The direct solver minimises a Huber cost of the weighted residuals, so it is judged first by
+ * the weighted RMS (equal to the plain RMS when no pair has a sigma) and, when that rose, by the
+ * Huber cost itself. Judging by RMS alone rejected solves that the solver had improved by its own
+ * measure: with a near landmark 30 px out, Huber stops chasing it, the RMS rises and the camera
+ * was left where it was, with "(unchanged)" in the readout (seen on a camera scan with the
+ * position held, Metabunk 13384 exercise 1). A run into a bad basin raises both, so it is still
+ * refused. The homography solver does not minimise either, so it keeps its runaway threshold.
+ */
+function solveIsWorse(current, result, method) {
+    if (!Number.isFinite(current?.rms) || current.behind !== 0) return false;
+    if (method === "homography") return result.rms > current.rms * 4 + 20;
+    if (!(weightedRms(result) > weightedRms(current) + 0.01)) return false;
+    if (Number.isFinite(result.robust) && Number.isFinite(current.robust)
+        && result.robust < current.robust * (1 - 1e-9)) return false;
+    return true;
+}
 /**
  * How far the applied camera's residual may exceed the solved one before it is called out —
  * absolute and relative, both required, so a sub-pixel fit cannot trip it on rounding.
@@ -264,6 +289,9 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
             useObjects: this.useObjects,
             points: this.points.map((p) => ({
                 vx: p.vx, vy: p.vy, lat: p.lat, lon: p.lon, alt: p.alt, color: p.color,
+                // Only when set, so a save without weights is byte-for-byte what it was.
+                ...(p.sigma > 0 ? {sigma: p.sigma} : {}),
+                ...(p.pixelSigma > 0 ? {pixelSigma: p.pixelSigma} : {}),
             })),
             // points/fitFrame above keep their pre-keyframe meaning (the active keyframe's 2D
             // coordinates), so an older build loading this save still gets a working
@@ -349,6 +377,8 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
                 vx: p.vx, vy: p.vy,
                 lat: p.lat, lon: p.lon, alt: p.alt,
                 color: p.color ?? POINT_COLORS[i % POINT_COLORS.length],
+                ...(p.sigma > 0 ? {sigma: p.sigma} : {}),
+                ...(p.pixelSigma > 0 ? {pixelSigma: p.pixelSigma} : {}),
             }));
         }
         if (Number.isFinite(v.fitFrame)) this.fitFrame = v.fitFrame;
@@ -791,6 +821,42 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
     }
 
     /**
+     * One pair in the solver's form. `sigma` is how well the landmark's position is known, in
+     * metres; `pixelSigma` how well its pixel was placed (default 1 px). See pointSigmaPx in
+     * CameraPointFit.js for why a near landmark needs the first.
+     */
+    solverPoint(p, px = [p.vx, p.vy]) {
+        const w = this.pointECEF(p);
+        const sp = {px, world: [w.x, w.y, w.z]};
+        if (p.sigma > 0) sp.worldSigma = p.sigma;
+        if (p.pixelSigma > 0) sp.pixelSigma = p.pixelSigma;
+        return sp;
+    }
+
+    /**
+     * Residual of each real (not seeded) pair at the camera as it now stands, keyed by point id:
+     * {dx, dy, distance, range, sigmaPx}. Null when there is nothing to score.
+     */
+    currentPerPoint() {
+        if (this.rayGeometryActive()) return null;
+        const size = this.videoSize;
+        const state = this.currentCameraState();
+        const kept = this.points.filter((p) => !p.seeded);
+        if (!size || !state || kept.length === 0) return null;
+        const r = evaluateCamera({
+            points: kept.map((p) => this.solverPoint(p)),
+            imageSize: size, state,
+            localFrame: (pos) => this.localFrameAt(pos),
+            liftFactory: this.liftFactory(),
+        });
+        const out = new Map();
+        kept.forEach((p, i) => {
+            out.set(p.id, r.perPoint[i]);
+        });
+        return out;
+    }
+
+    /**
      * RMS reprojection error of the camera as it now stands, in original video pixels.
      * @returns {number|null} null when there is nothing to score.
      */
@@ -804,10 +870,7 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
         const kept = this.points.filter((p) => !p.seeded);
         if (!size || !state || kept.length === 0) return null;
         const r = evaluateCamera({
-            points: kept.map((p) => {
-                const w = this.pointECEF(p);
-                return {px: [p.vx, p.vy], world: [w.x, w.y, w.z]};
-            }),
+            points: kept.map((p) => this.solverPoint(p)),
             imageSize: size,
             state,
             localFrame: (pos) => this.localFrameAt(pos),
@@ -1364,10 +1427,7 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
             demote();
             return false;
         }
-        const solverPoints = realIdx.map((i) => {
-            const w = this.pointECEF(this.points[i]);
-            return {px: [uv[i][0], uv[i][1]], world: [w.x, w.y, w.z]};
-        });
+        const solverPoints = realIdx.map((i) => this.solverPoint(this.points[i], [uv[i][0], uv[i][1]]));
         const initial = kf.solved
             ? this.stateFromSolved(kf.solved)
             : this.currentCameraState(kf.frame);
@@ -1412,10 +1472,7 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
                 points: solverPoints, imageSize: size,
                 state: this.stateFromSolved(kf.solved), localFrame, liftFactory,
             });
-            const ruinous = this.fitMethod === "homography"
-                ? current.rms * 4 + 20
-                : current.rms + 0.01;
-            if (Number.isFinite(current.rms) && current.behind === 0 && result.rms > ruinous) {
+            if (solveIsWorse(current, result, this.fitMethod)) {
                 demote();
                 return false;
             }
@@ -1806,10 +1863,7 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
             setRenderOne(true);
             return false;
         }
-        const solverPoints = kept.map((p) => {
-            const w = this.pointECEF(p);
-            return {px: [p.vx, p.vy], world: [w.x, w.y, w.z]};
-        });
+        const solverPoints = kept.map((p) => this.solverPoint(p));
         const localFrame = (pos) => this.localFrameAt(pos);
         const liftFactory = this.liftFactory();
 
@@ -1844,10 +1898,11 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
                 position: result.position, azDeg: result.azDeg, elDeg: result.elDeg,
                 rollDeg: result.rollDeg, vfovDeg: result.vfovDeg,
             });
-            // Judged on RMS, the same metric the acceptance gate below and the Residual
-            // readout use, so a pass is kept exactly when it is an improvement the user
-            // would be shown.
-            if (!again.ok || !(again.rms < result.rms - RESOLVE_EPS)) break;
+            // Judged on the weighted RMS (the plain RMS when no pair has a sigma), the first
+            // measure of the acceptance gate below and the "sigma" part of the Residual
+            // readout, so a pass is kept exactly when it is an improvement the user would be
+            // shown.
+            if (!again.ok || !(weightedRms(again) < weightedRms(result) - RESOLVE_EPS)) break;
             result = again;
         }
 
@@ -1875,20 +1930,28 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
         // rejected every homography fit made after a direct one — which is precisely the
         // comparison the second method exists to support — so it gets a threshold that only
         // catches an actual runaway.
-        const ruinous = this.fitMethod === "homography"
-            ? current.rms * 4 + 20
-            : current.rms + 0.01;
-        if (Number.isFinite(current.rms) && current.behind === 0 && result.rms > ruinous) {
+        const weighted = solverPoints.some((sp) => sp.worldSigma > 0 || sp.pixelSigma > 0);
+        if (solveIsWorse(current, result, this.fitMethod)) {
             this.lastResult = null;
             this.residual = `${current.rms.toFixed(2)} px (unchanged)`;
             this.observability = "-";
-            this.updateStatus(`Rejected: fit ${result.rms.toFixed(1)} px is worse than the ` +
-                `current ${current.rms.toFixed(1)} px — camera left alone`);
+            this.updateStatus(weighted
+                ? `Rejected: fit ${weightedRms(result).toFixed(2)} sigma is worse than the ` +
+                  `current ${weightedRms(current).toFixed(2)} sigma — camera left alone`
+                : `Rejected: fit ${result.rms.toFixed(1)} px is worse than the ` +
+                  `current ${current.rms.toFixed(1)} px — camera left alone`);
             setRenderOne(true);
             return true;
         }
 
         const notes = this.applyResult(result);
+        // Accepted on the solver's own measure while the RMS went up: say so, or the readout
+        // looks like a fit that made things worse.
+        if (this.fitMethod !== "homography" && Number.isFinite(current.rms)
+            && weightedRms(result) > weightedRms(current) + 0.01) {
+            notes.push(`RMS rose from ${current.rms.toFixed(1)} px: the Huber cost fell ` +
+                `(pairs that miss by more than ${CAMERA_FIT_DEFAULTS.huberDelta} sigma count less)`);
+        }
         // A fit exists to be checked against the footage, so put the look view's controls on the
         // video. Only the change is announced, so a refit does not go on repeating it. (This was
         // written as a deliberate RE-ASSERT when the sync also forced Match Video Aspect, to
@@ -1923,7 +1986,9 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
         // disagreement with a landmark nobody measured.
         result.pointIds = kept.map((p) => p.id);
         this.lastResult = result;
-        this.residual = `${result.rms.toFixed(2)} px`;
+        this.residual = weighted
+            ? `${result.rms.toFixed(2)} px (${weightedRms(result).toFixed(2)} sigma)`
+            : `${result.rms.toFixed(2)} px`;
         // The homography solver reports its own observability, because what limits it is the
         // control points' spread in RANGE rather than the parameter conditioning the direct
         // solver measures.
@@ -1969,7 +2034,7 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
             const lifted = spec.points.map((sp) => {
                 const w = liftWorldPoint(ctx,
                     new Vector3(sp.world[0], sp.world[1], sp.world[2]), new Vector3());
-                return {px: sp.px, world: [w.x, w.y, w.z]};
+                return {...sp, world: [w.x, w.y, w.z]};
             });
             const r = fitCameraByPlaneHomography({...spec, points: lifted});
             // A failure on the first pass is the answer; on the second, keep the first pass's
@@ -2017,7 +2082,8 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
                 rollDeg: result.rollDeg, vfovDeg: result.vfovDeg,
             },
         });
-        return {...result, rms: scored.rms, perPoint: scored.perPoint};
+        return {...result, rms: scored.rms, wrms: scored.wrms, robust: scored.robust,
+            perPoint: scored.perPoint};
     }
 
     /**
