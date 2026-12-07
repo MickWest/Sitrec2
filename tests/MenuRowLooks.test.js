@@ -98,3 +98,51 @@ test("the copy of a folder in a panel has the two looks, and follows the source"
     link.hide();
     expect(linkTwin._hidden).toBe(true);
 });
+
+test("an action button is tinted for its kind, and the tint follows a Start button that becomes Stop", () => {
+    const source = makeGUI().addFolder("Tool");
+    const run = source.add({run: () => {}}, "run").name("Start").asAction("start");
+    const clear = source.add({clear: () => {}}, "clear").name("Clear Results").asAction("reset");
+    const kinds = (c) => ["start", "stop", "reset"].filter(k => c.domElement.classList.contains(`lil-action-${k}`));
+
+    expect(kinds(run)).toEqual(["start"]);
+    expect(run._actionKind).toBe("start");
+    expect(kinds(clear)).toEqual(["reset"]);
+    // an unknown kind, or null, takes the tint away
+    expect(kinds(makeGUI().add({go: () => {}}, "go").asAction("other"))).toEqual([]);
+
+    // the copy in a panel has the tint, and follows a change of it at once
+    const panel = makeGUI("Tool panel");
+    panel.mirrorFolderFrom(source);
+    const runTwin = panel.controllers.find(c => c.property === "run");
+    expect(kinds(runTwin)).toEqual(["start"]);
+    expect(kinds(panel.controllers.find(c => c.property === "clear"))).toEqual(["reset"]);
+    run.name("Stop").asAction("stop");
+    expect(kinds(run)).toEqual(["stop"]);
+    expect(kinds(runTwin)).toEqual(["stop"]);
+    expect(runTwin._name).toBe("Stop");
+    run.asAction(null);
+    expect(kinds(runTwin)).toEqual([]);
+});
+
+test("a button that is Start and Stop by turns takes its tint from its name, wherever the name is set", () => {
+    const source = makeGUI().addFolder("Tracking");
+    const toggle = source.add({go: () => {}}, "go")
+        .asAction(name => name === "Stop Tracking" ? "stop" : "start").name("Start Tracking");
+    const panel = makeGUI("Tracking panel");
+    panel.mirrorFolderFrom(source);
+    const twin = panel.controllers.find(c => c.property === "go");
+    const kind = (c) => c._actionKind;
+
+    expect(kind(toggle)).toBe("start");
+    expect(kind(twin)).toBe("start");
+    toggle.name("Stop Tracking");
+    expect(kind(toggle)).toBe("stop");
+    expect(kind(twin)).toBe("stop");
+    expect(twin._name).toBe("Stop Tracking");
+    toggle.name("Start Tracking");
+    expect(kind(twin)).toBe("start");
+    // a plain kind given later ends the following
+    toggle.asAction("reset").name("Stop Tracking");
+    expect(kind(toggle)).toBe("reset");
+});

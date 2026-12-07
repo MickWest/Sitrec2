@@ -123,6 +123,7 @@ function buildTwin(source, targetGui, opts = {}) {
     // The two row looks of MenuRowLooks.js: a label with a button, and a display-only text.
     if (source._linkRowLabel !== undefined) twin.asLinkRow?.(source._linkRowLabel, source._signatureName);
     if (source._displayOnly) twin.asDisplayRow?.();
+    if (source._actionKind) twin.asAction?.(source._actionKind);
     twin.show(!source._hidden);
 
     // Unit metadata is COPIED rather than re-applied through setUnitType(): the name already
@@ -245,7 +246,7 @@ function linkTwin(source, twin, opts) {
             }
         };
         for (const method of ["_callOnChange", "updateDisplay", "name", "tooltip", "show", "disable",
-            "options", "min", "max", "step", "decimals", "elasticFloor"]) {
+            "options", "min", "max", "step", "decimals", "elasticFloor", "asAction"]) {
             if (typeof source[method] !== "function") continue;
             const inherited = source[method];
             source[method] = function (...args) {
@@ -302,6 +303,8 @@ function syncTwin(source, twin, opts) {
     if (twin._tooltip !== tip) twin.tooltip?.(tip);
     if (twin._hidden !== source._hidden) twin.show(!source._hidden);
     if (twin._disabled !== source._disabled) twin.disable(source._disabled);
+    // A Start button that is now Stop (MenuRowLooks.js asAction).
+    if ((twin._actionKind ?? null) !== (source._actionKind ?? null)) twin.asAction?.(source._actionKind ?? null);
     twin.domElement.inert = source.domElement.inert;
     // Projection-specific camera controls use inert without changing their own
     // show/disable state. Keep that independent restriction in every presentation.

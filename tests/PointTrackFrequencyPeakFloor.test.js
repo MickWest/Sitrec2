@@ -29,7 +29,7 @@ import {getObjectTracker} from "../src/CObjectTracking";
 
 function menuCalls() {
     const calls = [], controller = {};
-    for (const method of ['name', 'tooltip', 'listen', 'perm', 'noSlider']) controller[method] = () => controller;
+    for (const method of ['name', 'tooltip', 'listen', 'perm', 'noSlider', 'asAction']) controller[method] = () => controller;
     const folder = {
         add(object, key, min, max, step) { calls.push({object, key, min, max, step}); return controller; },
         addFolder() { return folder; },

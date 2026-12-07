@@ -276,6 +276,6 @@ export async function exportPanorama() {
 }
 
 export function setupPanoramaExport(folder) {
-    folder.add({exportPanorama}, "exportPanorama").name(t("panoramaExport.exportLookPanorama.label"))
+    folder.add({exportPanorama}, "exportPanorama").asAction("start").name(t("panoramaExport.exportLookPanorama.label"))
         .tooltip(t("panoramaExport.exportLookPanorama.tooltip"));
 }

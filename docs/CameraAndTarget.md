@@ -524,7 +524,7 @@ Only one of the two brushes can be on: **Edit Mask** turns the Skyline Editor of
 | **Brush Size** | 4% of the video height | The radius of the Skyline Editor's cursor, in video pixels. The maximum increases with the resolution of the video. |
 | **Match Skyline** | — | Searches with the yellow line as it is on the video, and applies the best match to the camera. Detects the line first if there is none. |
 | **Stop** | — | Stops a search. The camera does not change. |
-| **Clear Search Results** | — | Removes the search grid, the cyan line and the **Result** and **Match** values of the last search. The camera stays where the search put it (Undo takes it back). The yellow line and your changes to it stay. |
+| **Clear Search Results** | — | Removes the search grid (the preview shows again), the cyan line and the **Result** and **Match** values of the last search. The camera stays where the search put it (Undo takes it back). The yellow line and your changes to it stay. |
 | **Search Radius** | 10 km | How far from its current position the camera can be, from 1 km to 100 km. It uses the selected large units (nautical miles, miles, kilometers, or feet), and the name of the row shows the unit. A larger radius takes longer: see [How long a search takes](#how-long-a-search-takes). |
 | **Grid Spacing** | 350 m | The largest distance between two places of the first search grid, from 10 m to 1,000 m. It uses the selected small units (meters or feet). Use 100 m or less for a camera in a narrow valley: see [A camera in a narrow valley](#a-camera-in-a-narrow-valley). Half the spacing makes a search take approximately four times as long. |
 | **Terrain Resolution** | 0 | The largest distance between elevation points over the search area, from 0 to 100 m, in the selected small units. 0 lets the search choose. See [Elevation data](#elevation-data). |
@@ -537,7 +537,7 @@ Only one of the two brushes can be on: **Edit Mask** turns the Skyline Editor of
 | **Lidar Check** | Off | After the search, fits the best answers again on a lidar survey of the ground, where one covers them. England only. See [Lidar Check](#lidar-check). |
 | **Use Video Mask** | On | Ignores the parts of the frame that the video mask covers. Paint the mask over buildings, trees and captions that are in front of the skyline. See [Masking](Masking.md). Clear this if the mask covers the ground for a different tool. |
 | **Show Skyline** | On | Shows the yellow and cyan lines on the video. |
-| **Show Search Grid** | On | Draws the search on the terrain in the main view. See [The search grid](#the-search-grid). |
+| **Show Search Grid** | On | Draws the search on the terrain in the main view, and before a search a preview of the circle and the grid. See [The search grid](#the-search-grid). |
 | **Next Match** | — | Applies the next candidate of the last search. |
 | **Progress (%)** | 0 | How much of the search is done. |
 | **Status** | Off | What the search does now, or how the last search ended. |
@@ -600,6 +600,13 @@ through their own projections.
 With **Show Search Grid** on, Sitrec draws the search on the terrain in the main view while
 **Match Skyline** runs. Use it to see where the search looked, and what it found there.
 
+Before a search, and whenever the tool is on, the main view shows a preview: the white circle
+of **Search Radius** round the camera, and the first grid that a search would try there, in
+gray. Use it to set **Search Radius** and **Grid Spacing**: it changes as you change them, and
+it moves with the camera. The spacing of the lines is the spacing that a search uses, which can
+be wider than **Grid Spacing** for a small radius or a very large grid. With **Lock Position**
+on, there is no grid, because the search tries only the camera's own place.
+
 - The white circle is **Search Radius**.
 - The first grid is a net of lines. Each crossing of two lines is a place that the search
   tries. A place that is not tried yet is gray. A place that was tried has a color for its
@@ -612,8 +619,9 @@ With **Show Search Grid** on, Sitrec draws the search on the terrain in the main
 - The green ring is the answer. Its radius is the position value of **Result** (15 m at the
   minimum).
 
-The lines show through the terrain. The grid stays until the next search, or until you click
-**Clear Search Results**. It is not saved.
+The lines show through the terrain. The grid of a search stays until the next search, until
+you change **Search Radius**, **Grid Spacing** or **Lock Position**, or until you click
+**Clear Search Results**. Then the preview shows again. It is not saved.
 
 ![At the left, the Match Skyline folder, with a tick in the checkbox in its title, Search Radius at 6.2 mi, and Lock Roll clear. At the right, the main view looks north over a city in a valley and the mountains around it. A white circle encloses a net of thin lines on the terrain. Most of the lines are gray or dark blue, and some are red. Small orange and pink grids are at about ten places in the circle. A cyan line crosses the circle from the center: the edge of the camera's view.](docimages/camera-skyline-search-grid.jpg)
 *The search grid after a match on a photo taken in a street in Cusco, with a Search Radius of 10 km (6.2 mi). The search first tried one place in four; the gray lines are places that it then did not need to try. The red lines are places that explained part of the skyline, and the dark blue lines are places that explained almost none of it. The small orange and pink grids are the first two refinements, round the best places. The answer is at the center, 37 m from the camera that was set by hand.*

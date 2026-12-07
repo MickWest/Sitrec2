@@ -2234,6 +2234,7 @@ export function addMotionAnalysisMenu() {
     };
 
     analyzeMenuItem = motionFolder.add(menuActions, 'analyzeMotion')
+        .asAction(name => [mt("status.stopAnalysis"), "Stop Analysis"].includes(name) ? "stop" : "start")
         .name(mt("menu.analyzeMotion.label"))
         .tooltip(mt("menu.analyzeMotion.tooltip"))
         .perm();
@@ -2258,12 +2259,12 @@ export function addMotionAnalysisMenu() {
         .disable()
         .perm();
 
-    createTrackMenuItem = motionFolder.add(menuActions, 'createTrack')
+    createTrackMenuItem = motionFolder.add(menuActions, 'createTrack').asAction("start")
         .name(mt("menu.createTrack.label"))
         .tooltip(mt("menu.createTrack.tooltip"))
         .perm();
 
-    exportMotionMenuItem = motionFolder.add(menuActions, 'exportMotion')
+    exportMotionMenuItem = motionFolder.add(menuActions, 'exportMotion').asAction("start")
         .name(mt("menu.exportMotion.label"))
         .tooltip(mt("menu.exportMotion.tooltip"))
         .perm();
@@ -2282,6 +2283,7 @@ export function addMotionAnalysisMenu() {
 
     // Stabilize Video lives at the Motion Analysis level (not under Panorama).
     stabilizeMenuItem = motionFolder.add(menuActions, 'stabilizeVideo')
+        .asAction(name => name === mt("menu.panorama.stabilize.disableLabel") ? null : "start")
         .name(mt("menu.panorama.stabilize.label"))
         .tooltip(mt("menu.panorama.stabilize.tooltip"))
         .perm();
@@ -2298,11 +2300,11 @@ export function addMotionAnalysisMenu() {
     defenceTechOptions[mt("menu.defenceOptions.technique.variance")] = "variance";
     const defenceFolder = motionFolder.addFolder(mt("menu.defenceOptions.title")).close().perm()
         .tooltip(mt("menu.defenceOptions.tooltip"));
-    defenceMenuItem = defenceFolder.add(menuActions, 'defence')
+    defenceMenuItem = defenceFolder.add(menuActions, 'defence').asAction("start")
         .name(mt("menu.defence.label"))
         .tooltip(mt("menu.defence.tooltip"))
         .perm();
-    defenceVideoMenuItem = defenceFolder.add(menuActions, 'defenceVideo')
+    defenceVideoMenuItem = defenceFolder.add(menuActions, 'defenceVideo').asAction("start")
         .name(mt("menu.defenceVideo.label"))
         .tooltip(mt("menu.defenceVideo.tooltip"))
         .perm();
@@ -2323,12 +2325,12 @@ export function addMotionAnalysisMenu() {
         .tooltip(mt("menu.panorama.tooltip"));
 
     // --- Motion pano (optical-flow translation) ---
-    exportPanoMenuItem = panoFolder.add(menuActions, 'exportPanorama')
+    exportPanoMenuItem = panoFolder.add(menuActions, 'exportPanorama').asAction("start")
         .name(mt("menu.panorama.exportImage.label"))
         .tooltip(mt("menu.panorama.exportImage.tooltip"))
         .perm();
 
-    exportPanoVideoMenuItem = panoFolder.add(menuActions, 'exportPanoVideo')
+    exportPanoVideoMenuItem = panoFolder.add(menuActions, 'exportPanoVideo').asAction("start")
         .name(mt("menu.panorama.exportVideo.label"))
         .tooltip(mt("menu.panorama.exportVideo.tooltip"))
         .perm();
@@ -2380,12 +2382,12 @@ export function addMotionAnalysisMenu() {
         .tooltip(mt("menu.panorama.removeOuterBlack.tooltip")).perm();
 
     // --- Feature pano (feature matching + warping) ---
-    exportFeaturePanoMenuItem = panoFolder.add(menuActions, 'exportFeaturePano')
+    exportFeaturePanoMenuItem = panoFolder.add(menuActions, 'exportFeaturePano').asAction("start")
         .name(mt("menu.panorama.exportFeature.label"))
         .tooltip(mt("menu.panorama.exportFeature.tooltip"))
         .perm();
 
-    exportFeaturePanoVideoMenuItem = panoFolder.add(menuActions, 'exportFeaturePanoVideo')
+    exportFeaturePanoVideoMenuItem = panoFolder.add(menuActions, 'exportFeaturePanoVideo').asAction("start")
         .name(mt("menu.panorama.exportFeatureVideo.label"))
         .tooltip(mt("menu.panorama.exportFeatureVideo.tooltip"))
         .perm();
@@ -2427,7 +2429,7 @@ export function addMotionAnalysisMenu() {
     featureCountController = featureOptions.add(featurePanoParams, 'featureCount', 500, 8000, 100)
         .name(mt("menu.panorama.featureCount.label"))
         .tooltip(mt("menu.panorama.featureCount.tooltip")).perm();
-    optimizeFeatureMenuItem = featureOptions.add(menuActions, 'optimizeFeatureTracking')
+    optimizeFeatureMenuItem = featureOptions.add(menuActions, 'optimizeFeatureTracking').asAction("start")
         .name(mt("menu.panorama.optimizeFeature.label"))
         .tooltip(mt("menu.panorama.optimizeFeature.tooltip")).perm();
 
@@ -2675,7 +2677,7 @@ function createMaskingFolder(parentFolder) {
         // Experimental, and admin-only because each press spends money on a provider API.
         // The gate that enforces that is in sitrecServer/aimask.php; this only hides the
         // button from everyone it would fail for.
-        aiMaskController = autoFolder.add(maskParams, 'maskGroundAI').name(AI_MASK_BUTTON_NAME).perm()
+        aiMaskController = autoFolder.add(maskParams, 'maskGroundAI').asAction("start").name(AI_MASK_BUTTON_NAME).perm()
             .tooltip("EXPERIMENTAL. Sends the current frame to the AI model chosen in Settings > AI Settings > "
                 + "AI Model, and asks it to outline the sky. The other side of the outline is "
                 + "masked. Sitrec then adds dark areas joined to it, such as a treetop, measured "
@@ -3010,17 +3012,17 @@ function createParamSliders() {
         abort: abortOptimization,
     };
     
-    optimizeBtn = trackingFolder.add(optimizeControls, 'optimize').name("Optimize")
+    optimizeBtn = trackingFolder.add(optimizeControls, 'optimize').asAction("start").name("Optimize")
         .tooltip("Search for the Tracklet Length, Blur Size, Max Features and Min Quality that work best on the current frame. "
             + "It uses a genetic algorithm, and stops after 5 generations with no gain.\nStatus shows the progress.");
     paramControllers.push(optimizeBtn);
     
-    enoughBtn = trackingFolder.add(optimizeControls, 'enough').name("Enough (Accept)")
+    enoughBtn = trackingFolder.add(optimizeControls, 'enough').asAction("stop").name("Enough (Accept)")
         .tooltip("Accept current best parameters and stop optimization");
     paramControllers.push(enoughBtn);
     enoughBtn.show(false);
     
-    abortBtn = trackingFolder.add(optimizeControls, 'abort').name("Abort (Reset)")
+    abortBtn = trackingFolder.add(optimizeControls, 'abort').asAction("reset").name("Abort (Reset)")
         .tooltip("Cancel optimization and restore original parameters");
     paramControllers.push(abortBtn);
     abortBtn.show(false);

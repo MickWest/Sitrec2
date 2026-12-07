@@ -1462,7 +1462,7 @@ class CScriptedVideoManager {
         folder.add({ open: () => this.toggleWindow() }, "open").name("Scripting Window…").perm()
             .tooltip("Open or close the Scripting editor. Write camera scripts in JavaScript or as one-line shortcut commands, on several tabs.\n"
                 + "The ⧉ icon in its header moves it to a separate window.");
-        folder.add({ render: () => this.renderVideo() }, "render").name("Render Video (1080P60)").perm()
+        folder.add({ render: () => this.renderVideo() }, "render").asAction("start").name("Render Video (1080P60)").perm()
             .tooltip("Render the script frame by frame to a 1920 x 1080 video at 60 frames per second, and download it. "
                 + "The file is MP4, or WebM when the browser cannot encode MP4.\n"
                 + "Uses the Render Quality settings. Slow.");

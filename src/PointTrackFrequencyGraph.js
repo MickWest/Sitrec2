@@ -214,7 +214,7 @@ export function addPointTrackFrequencyMenu(folder) {
     controls.add(proxy, 'pingPong').name(t('pointFrequency.widening.pingPong'))
         .tooltip(t('pointFrequency.widening.pingPongTooltip')).listen().perm();
     proxy.renderWidening = renderWidening;
-    controls.add(proxy, 'renderWidening').name(t('pointFrequency.widening.render')).tooltip(t('pointFrequency.widening.renderTooltip')).perm();
+    controls.add(proxy, 'renderWidening').asAction("start").name(t('pointFrequency.widening.render')).tooltip(t('pointFrequency.widening.renderTooltip')).perm();
 }
 
 function windowState(view) {

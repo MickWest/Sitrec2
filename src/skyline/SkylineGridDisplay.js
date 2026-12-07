@@ -16,6 +16,9 @@
 // solver's own elevation data, which is not the mesh that the view draws at that moment, so
 // lines that were tested against the mesh would go in and out of it.
 //
+// Before a run, `preview` draws the circle and the first grid that a run would try, in grey,
+// on the app's elevation map: Search Radius and Grid Spacing can then be set by eye.
+//
 // This is in the lazy chunk, and it is plain scene objects, not a node: nothing here is saved.
 
 import {BufferAttribute, BufferGeometry, Color, Group, Vector3} from "three";
@@ -27,6 +30,7 @@ import {LLAToECEFInto} from "../LLA-ECEF-ENU";
 import {setRenderOne} from "../Globals";
 import * as LAYER from "../LayerMasks";
 import {groundUp} from "./SkylineTerrain.js";
+import {firstGridPlaces} from "./SkylineSolve.js";
 
 /** The lines are this far over the solver's ground, metres. */
 const LIFT = 3;
@@ -40,6 +44,36 @@ const RAMP = [[0.10, 0.14, 0.45], [0.75, 0.10, 0.10], [1.0, 0.85, 0.10], [1.0, 1
 const LEVEL_COLORS = ["#ff8a00", "#ff3df2", "#00e5ff", "#7dff5a"];
 const CIRCLE_COLOR = "#ffffff";
 const ANSWER_COLOR = "#30ff30";
+
+// A "ground" is a function (east, north, lift, out) for a place of the search: it puts the
+// latitude, longitude and the height `lift` metres over the ground into out, and gives false
+// when the height of the ground there is not known (out then has the height `lift` over 0).
+
+/** The solver's ground: its own elevation data, in its own frame. */
+function solverGround(terrain) {
+    return (east, north, lift, out) => {
+        const up = groundUp(terrain, east, north);
+        const known = Number.isFinite(up);
+        terrain.frame.toLLA(east, north, (known ? up : 0) + lift, out);
+        return known;
+    };
+}
+
+/**
+ * The app's ground, for a preview before any terrain of the search is loaded: the elevation
+ * map that the app draws from (no raycast of the mesh).
+ * @param {object} frame  a frame of SkylineGeodesy, at the centre of the search
+ * @param {object} elevationMap  the terrain's elevation map (getElevationInterpolated)
+ */
+export function appGround(frame, elevationMap) {
+    return (east, north, lift, out) => {
+        frame.toLLA(east, north, 0, out);
+        const h = elevationMap?.getElevationInterpolated(out[0], out[1]);
+        const known = Number.isFinite(h);
+        out[2] = (known ? h : 0) + lift;
+        return known;
+    };
+}
 
 function rampColor(t, out, at) {
     const s = Math.max(0, Math.min(1, t)) * (RAMP.length - 1);
@@ -57,7 +91,8 @@ export class SkylineGridDisplay {
         GlobalScene.add(this.group);
         this.parts = [];            // every line object, for clear()
         this.first = null;          // {lines, colors, ends: Int32Array of place indices, cost}
-        this.terrain = null;
+        this.ground = null;         // see solverGround and appGround
+        this.isPreview = false;     // what is drawn is a preview, not a run
         this.origin = new Vector3();
         this.scratch = new Vector3();
         this.lla = [0, 0, 0];
@@ -90,9 +125,7 @@ export class SkylineGridDisplay {
 
     /** A place of the solver (metres east and north of the search centre) in the group's frame. */
     place(east, north, out, at) {
-        const up = groundUp(this.terrain, east, north);
-        if (!Number.isFinite(up)) return false;
-        this.terrain.frame.toLLA(east, north, up + LIFT, this.lla);
+        if (!this.ground(east, north, LIFT, this.lla)) return false;
         LLAToECEFInto(this.lla[0], this.lla[1], this.lla[2], this.scratch);
         out[at] = this.scratch.x - this.origin.x;
         out[at + 1] = this.scratch.y - this.origin.y;
@@ -134,7 +167,8 @@ export class SkylineGridDisplay {
      * @param {object} terrain  the solver's terrain now: plan.terrain
      */
     handle(event, terrain) {
-        this.terrain = terrain;
+        this.ground = solverGround(terrain);
+        this.isPreview = false;
         if (event.stage === "first") this.beginFirst(event);
         else if (event.stage === "progress") this.colorFirst();
         else if (event.stage === "refine") this.addLevel(event);
@@ -146,8 +180,7 @@ export class SkylineGridDisplay {
     beginFirst({radius, spacing, coords, cost, cells, half, indexAt}) {
         this.clear();
         // The centre of the search, on the ground.
-        const up = groundUp(this.terrain, 0, 0);
-        this.terrain.frame.toLLA(0, 0, Number.isFinite(up) ? up : 0, this.lla);
+        this.ground(0, 0, 0, this.lla);
         LLAToECEFInto(this.lla[0], this.lla[1], this.lla[2], this.origin);
         this.group.position.copy(this.origin);
         this.group.updateMatrix();
@@ -158,11 +191,16 @@ export class SkylineGridDisplay {
         const side = 2 * half + 1;
         // Every `stride`-th line, so that the pieces stay under the limit.
         const stride = Math.max(1, Math.ceil(2 * count / MAX_SEGMENTS));
-        const world = new Float32Array(count * 3), known = new Uint8Array(count);
-        for (let k = 0; k < count; k++) known[k] = this.place(coords[2 * k], coords[2 * k + 1], world, 3 * k) ? 1 : 0;
+        // A place is put on the ground only when a line that is drawn uses it: past the limit,
+        // most places are on no line.
+        const world = new Float32Array(count * 3), known = new Uint8Array(count);   // 0 not yet, 1 placed, 2 no ground
+        const placed = (k) => {
+            if (!known[k]) known[k] = this.place(coords[2 * k], coords[2 * k + 1], world, 3 * k) ? 1 : 2;
+            return known[k] === 1;
+        };
         const positions = [], ends = [];
         const link = (a, b) => {
-            if (b < 0 || !known[a] || !known[b]) return;
+            if (b < 0 || !placed(a) || !placed(b)) return;
             positions.push(world[3 * a], world[3 * a + 1], world[3 * a + 2], world[3 * b], world[3 * b + 1], world[3 * b + 2]);
             ends.push(a, b);
         };
@@ -177,6 +215,26 @@ export class SkylineGridDisplay {
         this.first = {lines, colors, ends: Int32Array.from(ends), cost};
         this.colorFirst();
         this.addCircle(0, 0, radius, {color: CIRCLE_COLOR, width: 1.5, opacity: 0.8});
+    }
+
+    /**
+     * Before a run: the circle of the search radius and the first grid that a run would try,
+     * in grey (nothing is judged yet), on the app's ground. A run draws over it.
+     * @param {object} p
+     * @param {function} p.ground   appGround(frame, elevationMap)
+     * @param {number} p.radius     metres
+     * @param {number} p.spacing    metres between places (firstGridSpacing)
+     */
+    preview({ground, radius, spacing}) {
+        this.ground = ground;
+        this.isPreview = true;
+        if (!(radius > 0)) {
+            this.clear();
+            return;
+        }
+        const grid = firstGridPlaces(radius, spacing);
+        this.beginFirst({radius, spacing, ...grid, cost: new Float32Array(grid.coords.length / 2).fill(NaN)});
+        setRenderOne(true);
     }
 
     /** Color the first grid from the costs that are known now. */

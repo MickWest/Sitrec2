@@ -1427,7 +1427,7 @@ export function addAnalyzeButton(folder) {
             });
         },
     };
-    const controller = folder.add(proxy, "analyze")
+    const controller = folder.add(proxy, "analyze").asAction("start")
         .name(t("traverseAnalysis.analyzeButton", {defaultValue: "Analyze Traverse Methods..."}));
     if (controller.tooltip) {
         controller.tooltip("Fit many traverse methods and object models to the LOS (lines of sight) " +

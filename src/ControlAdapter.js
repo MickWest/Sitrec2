@@ -25,6 +25,8 @@ export class ControlAdapter {
             name, tooltip: opts.tooltip ?? c._tooltip ?? "",
             disabled: removed || !!c._disabled || !!c.domElement?.inert || !!c.domElement?.closest("[inert]"),
             hidden: removed || !!c._hidden, labelColor: c._labelColor,
+            // The tint of a button: "start", "stop", "reset" or null (MenuRowLooks.js asAction).
+            action: c._actionKind ?? null,
             min: c._min, max: c._max, step: c._step, decimals: c._decimals,
             slider: !!c.$slider, logarithmic: !!c._isLog,
             options: (c._names ?? []).map((label, index) => ({label, value: c._values[index]})),

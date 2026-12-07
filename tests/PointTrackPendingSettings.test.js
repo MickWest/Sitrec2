@@ -48,7 +48,7 @@ function fakeFolder(controls) {
 
 function controller(controls, object, property) {
     const c = {object, property};
-    for (const m of ['name', 'tooltip', 'listen', 'perm', 'disable']) c[m] = () => c;
+    for (const m of ['name', 'tooltip', 'listen', 'perm', 'disable', 'asAction']) c[m] = () => c;
     c.onChange = fn => { c.changed = fn; return c; };
     c.onFinishChange = () => c;
     controls[property] = c;

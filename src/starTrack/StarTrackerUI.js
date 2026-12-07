@@ -5419,7 +5419,7 @@ export function setupStarTrackerMenu() {
             + "and finds objects that move against the stars.");
     // The first row of the folder: it is the one-click path, and the row most people open the
     // folder for.
-    folder.add({all: () => { runFullStarTracker(); }}, "all")
+    folder.add({all: () => { runFullStarTracker(); }}, "all").asAction("start")
         .name("Star Tracker Analysis")
         .tooltip("Run every step: Detect Star Size on the current frame, Find Candidate Stars from the In frame "
             + "to the Out frame, then Identify Stars (catalog).\n"
@@ -5455,18 +5455,18 @@ export function setupStarTrackerMenu() {
     // The separate steps of Star Tracker Analysis, and the chart export, in the main folder so they
     // are next to the button that runs them all. Detect Star Size stays in Tweaks with the sliders
     // it sets.
-    folder.add({run: async () => { await runStarTracker(); setRenderOne(); }}, "run")
+    folder.add({run: async () => { await runStarTracker(); setRenderOne(); }}, "run").asAction("start")
         .name("Find Candidate Stars")
         .tooltip("Detect blobs on every frame from the In frame to the Out frame, link them into tracks, "
             + "and sort the tracks into stars, moving objects, light clusters and rejects. "
             + "It does not identify the stars.");
-    folder.add({identify: () => { identifyStars(); }}, "identify")
+    folder.add({identify: () => { identifyStars(); }}, "identify").asAction("start")
         .name("Identify Stars (catalog)")
         .tooltip("Match the stars from Find Candidate Stars to a star catalog, and label them. Stars "
             + "you clicked off are left out. With no analysis of this video yet, it runs Find Candidate "
             + "Stars first. The first use downloads a 2.5 MB catalog.\n"
             + "With Sync Camera to Star Field on, a success also points the look camera.");
-    folder.add({triples: () => { identifyByBrightTriples(); }}, "triples")
+    folder.add({triples: () => { identifyByBrightTriples(); }}, "triples").asAction("start")
         .name("Identify Bright Triples")
         .tooltip("Name a few bright dots from their triangles, for a clip with too few stars for Identify "
             + "Stars, which runs this by itself when it fails. It uses the planets and the stars brighter "
@@ -5704,7 +5704,7 @@ export function setupStarTrackerMenu() {
             + "which is faster and gives fewer triples that fit by chance.");
 
 
-    folder.add({clear: () => { resetStarTracker(); setRenderOne(); }}, "clear").name("Clear")
+    folder.add({clear: () => { resetStarTracker(); setRenderOne(); }}, "clear").asAction("reset").name("Clear")
         .tooltip("Discard the analysis, its overlay and the Camera > Lens values, and remove the Star "
             + "Track choices from the camera heading and FOV. Your settings are kept.");
 }

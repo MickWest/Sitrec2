@@ -788,12 +788,13 @@ export function addTextExtractionMenu() {
         .tooltip(tt("menu.removeRegion.tooltip"))
         .perm();
 
-    textExtractionFolder.add(menuActions, 'clearRegions')
+    textExtractionFolder.add(menuActions, 'clearRegions').asAction("reset")
         .name(tt("menu.clearRegions.label"))
         .tooltip(tt("menu.clearRegions.tooltip"))
         .perm();
 
     startExtractMenuItem = textExtractionFolder.add(menuActions, 'startExtract')
+        .asAction(name => name === tt("menu.startExtract.stopLabel") ? "stop" : "start")
         .name(tt("menu.startExtract.label"))
         .tooltip(tt("menu.startExtract.tooltip"))
         .perm();
@@ -837,7 +838,7 @@ export function addTextExtractionMenu() {
         .tooltip(tt("menu.learnTemplates.tooltip"))
         .perm();
 
-    textExtractionFolder.add(templateActions, 'clearTemplates')
+    textExtractionFolder.add(templateActions, 'clearTemplates').asAction("reset")
         .name(tt("menu.clearTemplates.label"))
         .tooltip(tt("menu.clearTemplates.tooltip"))
         .perm();

@@ -14,7 +14,8 @@
 //
 // Every file in src/nodes is bundled into the main script, so what is here is paid for by every
 // visitor: the menu, the saved settings, and the two lines drawn over the video. The work is in
-// src/skyline, and it is loaded with import() the first time a button here is pressed. See
+// src/skyline, and it is loaded with import() the first time a button here is pressed, or the
+// first time the tool is on with Show Search Grid on (for the preview below). See
 // SkylineMatchTool.js for the flow of a match.
 //
 //
@@ -50,6 +51,12 @@
 // the first grid, colored by the score of each place, and then the smaller grids of each
 // refinement. See src/skyline/SkylineGridDisplay.js. It is a picture of the last search and is
 // not saved.
+//
+// Before a match, and whenever the tool is on, the same place shows a PREVIEW: the circle of
+// Search Radius round the camera and the first grid that a match would try, in grey, so that
+// the two can be set by eye. It follows the camera, and it is drawn again when finer terrain
+// loads. A match draws over it. The picture of the match stays until Search Radius, Grid
+// Spacing or Lock Position changes (then the preview is back), or until Clear Search Results.
 
 import {CNodeViewUI} from "./CNodeViewUI";
 import {GlobalDateTimeNode, guiMenus, NodeMan, setRenderOne, Units} from "../Globals";
@@ -111,6 +118,13 @@ export class CNodeMatchSkyline extends CNodeViewUI {
         this.editor = null;         // the pointer half of the editor, once it is made
         this.restoring = null;      // a timer, while a saved "editor on" waits for the video
         this.gridDisplay = null;    // the search drawn in the main view (SkylineGridDisplay.js)
+        // The preview of the search (see THE SEARCH GRID above).
+        this.previewWanted = true;  // false while the picture of a match is shown
+        this.previewSettings = null;    // searchKey() when the preview or the match was drawn
+        this.previewTimer = null;
+        this.previewAt = null;      // the look camera's position at the last preview
+        this.previewEpoch = -1;     // the elevation map's tile epoch at the last preview
+        this.previewTime = 0;
 
         this._setupGUI();
     }
@@ -166,6 +180,7 @@ export class CNodeMatchSkyline extends CNodeViewUI {
     dispose() {
         this.running?.abort.abort();
         this.stopRestoring();
+        if (this.previewTimer) clearTimeout(this.previewTimer);
         this.editor?.stop();
         this.gridDisplay?.dispose();
         super.dispose();
@@ -241,7 +256,7 @@ export class CNodeMatchSkyline extends CNodeViewUI {
                 "increases with the resolution of the video, as for the mask brush. [ and ] " +
                 "change it while you edit.");
 
-        this.gui.add(this, "matchSkyline").name("Match Skyline")
+        this.gui.add(this, "matchSkyline").asAction("start").name("Match Skyline")
             .tooltip("Search for the camera that sees the yellow line as it is on the video, with " +
                 "the changes made in the Skyline Editor. If there is no line, it is detected " +
                 "first. The search starts from the camera as it is now: put the camera roughly " +
@@ -253,10 +268,11 @@ export class CNodeMatchSkyline extends CNodeViewUI {
                 "center first; the field of view found goes to its own FOV setting. " +
                 "The best match is applied to the camera. Undo takes it back.");
 
-        this.gui.add(this, "stop").name("Stop")
+        // On only while a match runs (matchSkyline below).
+        this.stopController = this.gui.add(this, "stop").name("Stop").asAction("stop").disable()
             .tooltip("Stop a match that is running. The camera is not changed.");
 
-        this.gui.add(this, "clearResults").name("Clear Search Results")
+        this.gui.add(this, "clearResults").asAction("reset").name("Clear Search Results")
             .tooltip("Remove the results of the last match: the search grid in the main view, the " +
                 "cyan horizon line on the video, and the Result and Match rows. The camera stays " +
                 "where the match put it (Undo takes it back), and the yellow skyline and your " +
@@ -363,7 +379,10 @@ export class CNodeMatchSkyline extends CNodeViewUI {
 
         this.gui.add(this, "showGrid").name("Show Search Grid").listen()
             .onChange(() => this.syncGrid())
-            .tooltip("Draw the search on the terrain in the main view, as it goes. The first " +
+            .tooltip("Draw the search on the terrain in the main view, as it goes. Before a " +
+                "search, and whenever the tool is on, it shows a preview in gray: the circle of " +
+                "Search Radius round the camera and the first grid that a search would try, " +
+                "so that you can set Search Radius and Grid Spacing by eye. The first " +
                 "grid is a net of lines through the places that are tried: grey before a place " +
                 "is judged, then dark blue for a place that explains nothing, through red and " +
                 "yellow, to white for the best place so far. Each refinement is a small grid " +
@@ -434,6 +453,63 @@ export class CNodeMatchSkyline extends CNodeViewUI {
     /** The search grid in the main view: shown when the tool is on and Show Search Grid is on. */
     syncGrid() {
         this.gridDisplay?.setVisible(this.enabled && this.showGrid);
+        this.checkPreview();
+    }
+
+    /** The settings that decide where a match searches, and how finely. */
+    searchKey() {
+        return `${this.searchRadius}|${this.gridSpacing}|${this.lockPosition}`;
+    }
+
+    update() {
+        this.checkPreview();
+    }
+
+    /**
+     * Draw the preview of the search again when it no longer shows what a match would do: Search
+     * Radius, Grid Spacing or Lock Position changed (from the menu, the API or a load), the
+     * camera moved, or finer terrain loaded. See THE SEARCH GRID at the top of this file.
+     */
+    checkPreview() {
+        if (!this.enabled || !this.showGrid || this.running) return;
+        const key = this.searchKey();
+        if (key !== this.previewSettings) {
+            // The picture of the last match shows another search now.
+            this.previewSettings = key;
+            this.previewWanted = true;
+            this.schedulePreview();
+            return;
+        }
+        if (!this.previewWanted) return;
+        if (!this.gridDisplay?.isPreview) {
+            this.schedulePreview();
+            return;
+        }
+        const camera = NodeMan.get("lookCamera", false)?.camera;
+        if (camera && this.previewAt && camera.position.distanceTo(this.previewAt) > 1) {
+            this.schedulePreview();
+            return;
+        }
+        const epoch = NodeMan.get("terrainUI", false)?.terrainNode?.elevationMap?._tileEpoch ?? 0;
+        if (epoch !== this.previewEpoch && performance.now() - this.previewTime > 1500) this.schedulePreview();
+    }
+
+    /** Draw the preview soon: one at a time, and not more often than the timer allows. */
+    schedulePreview() {
+        if (this.previewTimer) return;
+        this.previewTimer = setTimeout(async () => {
+            this.previewTimer = null;
+            if (!this.previewWanted || !this.enabled || !this.showGrid || this.running) return;
+            const tool = this.tool ?? await this.loadTool();
+            // A match may have begun while the working half loaded.
+            if (!this.previewWanted || this.running) return;
+            const camera = NodeMan.get("lookCamera", false)?.camera;
+            this.previewAt = camera ? camera.position.clone() : null;
+            this.previewEpoch = NodeMan.get("terrainUI", false)?.terrainNode?.elevationMap?._tileEpoch ?? 0;
+            this.previewTime = performance.now();
+            tool.previewSearch(this);
+            this.previewSettings = this.searchKey();
+        }, 150);
     }
 
     /** The checkbox in the folder title. See "ON AND OFF" at the top of this file. */
@@ -587,6 +663,7 @@ export class CNodeMatchSkyline extends CNodeViewUI {
                 result = {ok: false, reason: `Failed: ${error.message}`};
             }
             this.running = null;
+            this.stopController?.disable(true);
             if (noon) result.timeSetToNoon = noon;
             this.lastSummary = result;
             this.progress = result.ok ? 100 : 0;
@@ -600,6 +677,7 @@ export class CNodeMatchSkyline extends CNodeViewUI {
             return result;
         })();
         this.running = {abort, promise};
+        this.stopController?.disable(false);
         this.syncVisible();
         return promise;
     }
@@ -611,6 +689,8 @@ export class CNodeMatchSkyline extends CNodeViewUI {
             return {ok: false, reason: "A match is running"};
         }
         this.gridDisplay?.clear();
+        this.previewWanted = true;
+        this.checkPreview();
         this.horizonCurve = null;
         this.matches = [];
         this.matchIndex = -1;

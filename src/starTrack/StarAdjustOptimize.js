@@ -1025,7 +1025,7 @@ export function addStarOptimizeControls(folder, name = "Optimize For Star Tracki
         abort: abortNow,
     };
 
-    const optimizeBtn = folder.add(controls, "optimize").name(name)
+    const optimizeBtn = folder.add(controls, "optimize").asAction("start").name(name)
         .tooltip("Search the Video Adjustments for the settings that let the Star Tracker identify the "
             + "most stars on the current frame. Your current settings are tried first.\n"
             + "Stage 1 tries mixes of Brightness, Contrast, Shadows, Highlights, Dehaze and Blur Amount. "
@@ -1036,12 +1036,12 @@ export function addStarOptimizeControls(folder, name = "Optimize For Star Tracki
             + "If new settings are kept, a one-frame analysis is left on screen: run Star Tracker Analysis again for the whole clip.\n"
             + "Needs Enable Video Effects and Star Tracker > Apply adjustments on. Slow.");
 
-    const enoughBtn = folder.add(controls, "enough").name("Enough (Accept)")
+    const enoughBtn = folder.add(controls, "enough").asAction("stop").name("Enough (Accept)")
         .tooltip("Stop the search now. The best settings found so far are still checked against the star "
             + "catalog, and are kept only if they identify more stars than your settings.");
     enoughBtn.show(false);
 
-    const abortBtn = folder.add(controls, "abort").name("Abort (Reset)")
+    const abortBtn = folder.add(controls, "abort").asAction("reset").name("Abort (Reset)")
         .tooltip("Stop searching and restore the settings you started with");
     abortBtn.show(false);
 

@@ -19,6 +19,12 @@ const style = `
 .native-control-boolean .native-control-fields { flex: 0 0 auto; }
 .native-control input[type=checkbox] { width: 15px; height: 15px; min-height: 15px; margin: 0; accent-color: var(--panel-accent, #80bcea); }
 .native-control-function button { width: 100%; padding: 2px 5px; cursor: pointer; }
+.native-control-function[data-action="start"] button:not(:disabled) { background: var(--sitrec-action-start); }
+.native-control-function[data-action="stop"] button:not(:disabled) { background: var(--sitrec-action-stop); }
+.native-control-function[data-action="reset"] button:not(:disabled) { background: var(--sitrec-action-reset); }
+.native-control-function[data-action="start"] button:not(:disabled):hover { background: var(--sitrec-action-start-hover); }
+.native-control-function[data-action="stop"] button:not(:disabled):hover { background: var(--sitrec-action-stop-hover); }
+.native-control-function[data-action="reset"] button:not(:disabled):hover { background: var(--sitrec-action-reset-hover); }
 .native-control-function .native-control-label { display: none; }
 .native-control :disabled { opacity: .45; cursor: default; }
 .native-control :focus-visible { outline: 2px solid var(--panel-accent, #80bcea); outline-offset: 1px; }
@@ -125,7 +131,11 @@ export function bindControl(adapter, group, options = {}) {
             }
             const input = this.$input;
             if (state.kind === "boolean") input.checked = !!state.value;
-            else if (state.kind === "function") input.textContent = state.name;
+            else if (state.kind === "function") {
+                input.textContent = state.name;
+                if (state.action) this.domElement.dataset.action = state.action;
+                else delete this.domElement.dataset.action;
+            }
             else if (state.kind === "option") {
                 if (!this.optionList || this.optionList.length !== state.options.length
                     || state.options.some((option, i) => option.label !== this.optionList[i].label || option.value !== this.optionList[i].value)) {

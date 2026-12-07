@@ -721,7 +721,7 @@ export class VideoExportManager {
 
             this.renderVideoFolder.add({
                 exportVideo: () => this.renderSingleViewVideo(),
-            }, "exportVideo").name(t("videoExport.renderSingleVideo.label"))
+            }, "exportVideo").asAction("start").name(t("videoExport.renderSingleVideo.label"))
                 .tooltip(t("videoExport.renderSingleVideo.tooltip"));
         }
 
@@ -740,7 +740,7 @@ export class VideoExportManager {
                 const videoFilter = await this.promptExportSettings(t("videoExport.renderSource.label"), {viewId: "video"});
                 if (videoFilter) this.exportSourceVideo(videoFilter);
             }
-        }, "exportSourceVideo").name(t("videoExport.renderSource.label"))
+        }, "exportSourceVideo").asAction("start").name(t("videoExport.renderSource.label"))
             .tooltip(t("videoExport.renderSource.tooltip"));
 
         this.renderVideoFolder.add({
@@ -748,7 +748,7 @@ export class VideoExportManager {
                 const videoFilter = await this.promptExportSettings(t("videoExport.renderViewport.label"));
                 if (videoFilter) this.exportViewportVideo({videoFilter});
             }
-        }, "exportViewport").name(t("videoExport.renderViewport.label"))
+        }, "exportViewport").asAction("start").name(t("videoExport.renderViewport.label"))
             .tooltip(t("videoExport.renderViewport.tooltip"));
 
         this.renderVideoFolder.add({
@@ -756,7 +756,7 @@ export class VideoExportManager {
                 const videoFilter = await this.promptExportSettings(t("videoExport.renderFullscreen.label"));
                 if (videoFilter) this.exportFullscreenViewportVideo(videoFilter);
             }
-        }, "exportFullscreenViewport").name(t("videoExport.renderFullscreen.label"))
+        }, "exportFullscreenViewport").asAction("start").name(t("videoExport.renderFullscreen.label"))
             .tooltip(t("videoExport.renderFullscreen.tooltip"));
 
         this.renderVideoFolder.add({
@@ -764,7 +764,7 @@ export class VideoExportManager {
                 const videoFilter = await this.promptExportSettings(t("videoExport.recordWindow.label"));
                 if (videoFilter) this.exportWindowVideo(videoFilter);
             }
-        }, "exportWindow").name(t("videoExport.recordWindow.label"))
+        }, "exportWindow").asAction("start").name(t("videoExport.recordWindow.label"))
             .tooltip(t("videoExport.recordWindow.tooltip"));
 
         this.renderVideoFolder.add(this, "retinaExport")
@@ -847,7 +847,7 @@ export class VideoExportManager {
                 const videoFilter = await this.promptExportSettings(t("videoExport.fade.render.label"));
                 if (videoFilter) this.exportFadeVideo(videoFilter);
             }
-        }, "renderFade").name(t("videoExport.fade.render.label"))
+        }, "renderFade").asAction("start").name(t("videoExport.fade.render.label"))
             .tooltip(t("videoExport.fade.render.tooltip"));
 
         return fadeFolder;

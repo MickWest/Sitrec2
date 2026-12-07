@@ -33,7 +33,7 @@ import {atmosphericDensityFactor, terrestrialOptsFrom} from "../atmosphere/terre
 import {createGeodesy} from "./SkylineGeodesy.js";
 import {createTerrainPlan} from "./SkylineTerrainPlan.js";
 import {extractSkyline} from "./SkylineExtract.js";
-import {solveSkyline} from "./SkylineSolve.js";
+import {firstGridSpacing, solveSkyline} from "./SkylineSolve.js";
 import {appTileStore} from "./SkylineAppTerrain.js";
 import {createEnglandLidar} from "./SkylineLidar.js";
 import {createGridRunner} from "./SkylinePool.js";
@@ -43,7 +43,7 @@ import {
     applyEdit, createEdit, decodeEdit, editCounts, editFits, flattenEdit, setEditActive, setEditRows,
 } from "./SkylineEdit.js";
 import {setEdit, undoableEdit} from "./SkylineEditor.js";
-import {SkylineGridDisplay} from "./SkylineGridDisplay.js";
+import {appGround, SkylineGridDisplay} from "./SkylineGridDisplay.js";
 import {getLensFov, lensFovFromFocal, lensFovName, lensKey, lookViewLens, setLensFov} from "./SkylineLookLens.js";
 import {yieldToBrowser} from "../YieldToBrowser";
 
@@ -326,6 +326,33 @@ export function applyMatch(node, index) {
  * @param {object} run   {signal, progress(text)}
  * @returns {Promise<{ok: true, ...}|{ok: false, reason}>}
  */
+/**
+ * The preview of the search in the main view: the circle of Search Radius round the camera, and
+ * the first grid that a run would try there (see SkylineGridDisplay.preview). Nothing with Lock
+ * Position, where a run tries the camera's own place only.
+ * @returns {object|null} the camera position (ECEF) that the preview is round, or null
+ */
+export function previewSearch(node) {
+    const terrainNode = NodeMan.get("terrainUI", false)?.terrainNode;
+    const fit = NodeMan.get("fitCameraPoints", false);
+    const state = fit?.currentCameraState(Math.round(par.frame));
+    if (!state || !terrainNode?.elevationMap) {
+        node.gridDisplay?.clear();
+        return null;
+    }
+    const lla = ECEFToLLAVD_radii(new Vector3(state.position[0], state.position[1], state.position[2]));
+    const radius = node.lockPosition ? 0 : node.searchRadius;
+    const frame = createGeodesy(Globals.equatorRadius, Globals.polarRadius).createFrame(lla.x, lla.y, 0);
+    node.gridDisplay ??= new SkylineGridDisplay();
+    node.gridDisplay.preview({
+        ground: appGround(frame, terrainNode.elevationMap),
+        radius,
+        spacing: firstGridSpacing(radius, {maxGridSpacing: node.gridSpacing}),
+    });
+    node.gridDisplay.setVisible(node.enabled && node.showGrid);
+    return state.position;
+}
+
 export async function matchSkyline(node, {signal, progress}) {
     const terrainNode = NodeMan.get("terrainUI", false)?.terrainNode;
     const store = appTileStore(terrainNode);
@@ -362,9 +389,12 @@ export async function matchSkyline(node, {signal, progress}) {
         return {ok: false, reason: "The look camera is orthographic, which has no skyline to match; clear Look View Orthographic first"};
     }
 
-    // The search drawn on the terrain in the main view, as it goes. The picture of the last
-    // search stays until the next one, or until Show Search Grid is cleared.
+    // The search drawn on the terrain in the main view, as it goes. It takes the place of the
+    // preview, and the picture of the search stays until the next one, until Search Radius or
+    // Grid Spacing changes, or until Clear Search Results.
     node.gridDisplay?.clear();
+    node.previewWanted = false;
+    node.previewSettings = node.searchKey?.() ?? null;
     if (node.showGrid) node.gridDisplay ??= new SkylineGridDisplay();
 
     const loadsBefore = store.loads;

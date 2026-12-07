@@ -3890,6 +3890,7 @@ export function addObjectTrackingMenu() {
         .perm();
 
     startMenuItem = trackingFolder.add(menuActions, 'startTracking')
+        .asAction(name => name === t("tracking.start.stopLabel") ? "stop" : "start")
         .name(t("tracking.start.label"))
         .tooltip(t("tracking.start.tooltip"))
         .perm();
@@ -3899,7 +3900,7 @@ export function addObjectTrackingMenu() {
         .tooltip(t("tracking.goToNextUntracked.tooltip"))
         .perm();
 
-    trackingFolder.add(menuActions, 'clearFromHere')
+    trackingFolder.add(menuActions, 'clearFromHere').asAction("reset")
         .name(t("tracking.clearFromHere.label"))
         .tooltip(t("tracking.clearFromHere.tooltip"))
         .perm();
@@ -3925,12 +3926,12 @@ export function addObjectTrackingMenu() {
         },
     };
 
-    trackingFolder.add(clearActions, 'clearUserPoints')
+    trackingFolder.add(clearActions, 'clearUserPoints').asAction("reset")
         .name(t("tracking.clearUserPoints.label"))
         .tooltip(t("tracking.clearUserPoints.tooltip"))
         .perm();
 
-    trackingFolder.add(clearActions, 'clearAutoPoints')
+    trackingFolder.add(clearActions, 'clearAutoPoints').asAction("reset")
         .name(t("tracking.clearAutoPoints.label"))
         .tooltip(t("tracking.clearAutoPoints.tooltip"))
         .perm();
@@ -3966,12 +3967,12 @@ export function addObjectTrackingMenu() {
         .listen()
         .perm();
 
-    trackingFolder.add(menuActions, 'renderStabilized')
+    trackingFolder.add(menuActions, 'renderStabilized').asAction("start")
         .name(t("tracking.renderStabilized.label"))
         .tooltip(t("tracking.renderStabilized.tooltip"))
         .perm();
 
-    trackingFolder.add(menuActions, 'renderStabilizedExpanded')
+    trackingFolder.add(menuActions, 'renderStabilizedExpanded').asAction("start")
         .name(t("tracking.renderStabilizedExpanded.label"))
         .tooltip(t("tracking.renderStabilizedExpanded.tooltip"))
         .perm();
@@ -4158,7 +4159,7 @@ export function addObjectTrackingMenu() {
             }
         }
     };
-    analyseMenuItem = trackingFolder.add(analyseAction, 'analyseObject')
+    analyseMenuItem = trackingFolder.add(analyseAction, 'analyseObject').asAction("start")
         .name(t("tracking.analyseObject.label"))
         .tooltip(t("tracking.analyseObject.tooltip"))
         .perm();

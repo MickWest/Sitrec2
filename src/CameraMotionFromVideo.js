@@ -950,7 +950,7 @@ export function setupCameraMotionMenu() {
             }
         },
     };
-    analyzeItem = folder.add(actions, "analyze").name("Analyze & Build Path")
+    analyzeItem = folder.add(actions, "analyze").asAction("start").name("Analyze & Build Path")
         .tooltip("Track background features through every frame of the video, fit the camera motion from them, "
             + "and draw the recovered path in orange from the camera's start position. Slow.\n"
             + "Areas that stay dark (for example redaction blocks) and a box at the frame center (the reticle) are ignored.\n"
@@ -980,7 +980,7 @@ export function setupCameraMotionMenu() {
     folder.add(rebuild, "rebuild").name("Rebuild Path (no re-analyze)")
         .tooltip("Build the path again from the stored motion, with the current scale, sign, swap and altitude settings. "
             + "It does not read the video again.\nDoes nothing when there is no stored motion for this video.");
-    folder.add(rebuild, "clear").name("Clear Path")
+    folder.add(rebuild, "clear").asAction("reset").name("Clear Path")
         .tooltip("Remove the recovered path and its Camera Motion Path choice. "
             + "The stored motion stays, so Rebuild Path can bring the path back.");
 

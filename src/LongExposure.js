@@ -149,7 +149,7 @@ class CLongExposureManager {
         this.folder = folder;
         const dirty = () => { markSitchDirty(); setRenderOne(true); };
 
-        folder.add({render: () => this.render()}, "render").name("Render Long Exposure/Stacking").perm()
+        folder.add({render: () => this.render()}, "render").asAction("start").name("Render Long Exposure/Stacking").perm()
             .tooltip("Render a still using the selected capture mode: Duration minutes of real time\n" +
                 "from the start of the sitch (the timeline is extended temporarily if the\n" +
                 "exposure is longer than the sitch). Shown in a window with an EV\n" +

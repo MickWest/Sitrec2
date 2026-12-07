@@ -36,7 +36,7 @@ import "./MenuMirror";      // installs Controller.shareAs/mirrorTo + GUI.addMir
 import "./FolderToggle";    // installs Controller.asFolderToggle (a folder's title-bar checkbox)
 import "./CheckboxPair";    // installs GUI.addCheckboxPair (independent Main/Look boxes on one row)
 import "./CheckboxDragPaint"; // press a checkbox and drag over others to set them the same way
-import "./MenuRowLooks";    // installs Controller.asLinkRow and asDisplayRow
+import "./MenuRowLooks";    // installs Controller.asLinkRow, asDisplayRow and asAction
 import "./FolderTitleNote"; // installs GUI.setTitleNote (a tag at the right of a folder's title)
 
 // Issue with lil-gui, the OptionController options() method adds a

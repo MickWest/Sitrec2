@@ -197,3 +197,15 @@ test("active groups stop polling when hidden or destroyed and keep native keyboa
     native.destroy(); expect(guiRootCount()).toBe(count - 1);
     expect(jest.getTimerCount()).toBe(0);
 });
+
+test("a native button shows the tint of its source, and follows a change of it", () => {
+    const controller = source.add({run() {}}, "run").name("Match").asAction("start");
+    const row = mirrorControl(controller, native);
+    expect(row.domElement.dataset.action).toBe("start");
+    controller.name("Stop").asAction("stop");
+    jest.advanceTimersByTime(250);
+    expect(row.domElement.dataset.action).toBe("stop");
+    controller.asAction(null);
+    jest.advanceTimersByTime(250);
+    expect(row.domElement.dataset.action).toBeUndefined();
+});

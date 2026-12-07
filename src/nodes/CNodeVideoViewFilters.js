@@ -215,10 +215,10 @@ export function addFiltersToVideoNode(videoNode) {
             .keepLiveWhenFolderOff();
         guiVideoEffectsFolder.add({
             exportSourceVideo: () => CustomManager?.videoExportManager?.exportSourceVideo(),
-        }, "exportSourceVideo")
+        }, "exportSourceVideo").asAction("start")
             .name(t("videoExport.renderSource.label")).tooltip(t("videoExport.renderSource.tooltip"))
             .setLabelColor("#90EE90").keepLiveWhenFolderOff();
-        guiVideoProcessingFolder.add({makeVideo: () => videoNode.makeProcessedVideo()}, "makeVideo")
+        guiVideoProcessingFolder.add({makeVideo: () => videoNode.makeProcessedVideo()}, "makeVideo").asAction("start")
             .name(t("videoView.makeVideo.label")).tooltip(t("videoView.makeVideo.tooltip"));
     }
 

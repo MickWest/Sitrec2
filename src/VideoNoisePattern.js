@@ -22,6 +22,17 @@ function currentView() {
     return NodeMan.get(VIEW_ID, false);
 }
 
+// The Stop row of the menu is on only while a job runs. The results window says when, each
+// time it redraws. There is one menu at a time: the video's menu is built again for a new sitch.
+let stopController = null;
+let jobRunning = false;
+
+/** Called by the results window each time it redraws: true while a job runs. */
+export function setNoisePatternRunning(running) {
+    jobRunning = !!running;
+    stopController?.disable(!jobRunning);
+}
+
 // Settings from a saved sitch, limited to the values the menu offers.
 export function clampNoisePatternOptions(saved) {
     const o = {...NOISE_PATTERN_DEFAULTS, ...(saved ?? {})};
@@ -128,10 +139,11 @@ export function addVideoNoisePatternMenu(folder) {
         .name(s("frames")).tooltip(s("framesTooltip")).listen().perm();
     controls.add(proxy, "searchOn", {[s("searchFastest")]: "fastest", [s("searchGPU")]: "gpu", [s("searchCPU")]: "cpu"})
         .name(s("searchOn")).tooltip(s("searchOnTooltip")).listen().perm();
-    controls.add(proxy, "run").name(s("run")).tooltip(s("runTooltip")).perm();
-    controls.add(proxy, "stop").name(s("stop")).tooltip(s("stopTooltip")).perm();
+    controls.add(proxy, "run").asAction("start").name(s("run")).tooltip(s("runTooltip")).perm();
+    stopController = controls.add(proxy, "stop").name(s("stop")).tooltip(s("stopTooltip")).perm()
+        .asAction("stop").disable(!jobRunning);
     controls.add(proxy, "exportCSV").name(s("exportCSV")).tooltip(s("exportTooltip")).perm();
-    controls.add(proxy, "benchmark").name(s("benchmark")).tooltip(s("benchmarkTooltip")).perm();
+    controls.add(proxy, "benchmark").asAction("start").name(s("benchmark")).tooltip(s("benchmarkTooltip")).perm();
     controls.add(proxy, "folderScan").name(t("videoNoisePattern.folderScan.title"))
         .tooltip(t("videoNoisePattern.folderScan.tooltip")).perm().keepLiveWhenFolderOff();
 }

@@ -23,7 +23,7 @@ This page is for AI agents and scripts that use the [MCP Bridge](MCPBridge.md)
 | `matchSkylineRun` | Step 2. Search with the skyline as it is on the video, and apply the best candidate to the look camera. Accepts the same settings as `matchSkylineConfigure`, and `wait`. |
 | `matchSkylineSelect` | Apply one candidate of the last match, by `index`. |
 | `matchSkylineStop` | Stop a match that is running. The camera does not change. |
-| `matchSkylineClear` | Remove the results of the last match: the search grid, the cyan horizon line and the candidates. The camera, the skyline and its edits do not change. |
+| `matchSkylineClear` | Remove the results of the last match: the search grid (the preview of the next search shows again), the cyan horizon line and the candidates. The camera, the skyline and its edits do not change. |
 
 ## Settings
 

@@ -37,6 +37,18 @@ export const extraCSS = `
     --sitrec-link: #0080ff;
     --sitrec-drag-highlight: rgba(100, 150, 255, 0.6);
 
+    /* Action buttons (MenuRowLooks.js asAction): start a process that takes time, stop it,
+       reset its results. Fill, hover fill, pressed fill. */
+    --sitrec-action-start: #2e5e34;
+    --sitrec-action-start-hover: #3a7341;
+    --sitrec-action-start-active: #4a8a52;
+    --sitrec-action-stop: #6b2626;
+    --sitrec-action-stop-hover: #832f2f;
+    --sitrec-action-stop-active: #9a3a3a;
+    --sitrec-action-reset: #6a5a1a;
+    --sitrec-action-reset-hover: #806d22;
+    --sitrec-action-reset-active: #96802a;
+
     /* Metrics */
     --sitrec-header-h: 26px;             /* NEW: Blender header height — Phase 3 */
     --sitrec-font-size: 11px;            /* mirrors lil-gui --font-size */
@@ -69,6 +81,15 @@ html[data-theme="light"] {
     --sitrec-border-area: rgba(0, 0, 0, 0.18);
     --sitrec-accent: #0077a8;
     --sitrec-link: #0060c0;
+    --sitrec-action-start: #a8dbad;
+    --sitrec-action-start-hover: #93d199;
+    --sitrec-action-start-active: #7fc786;
+    --sitrec-action-stop: #f0b0b0;
+    --sitrec-action-stop-hover: #e99999;
+    --sitrec-action-stop-active: #e28383;
+    --sitrec-action-reset: #f0dc8c;
+    --sitrec-action-reset-hover: #ead173;
+    --sitrec-action-reset-active: #e3c65a;
 }
 
 html[data-theme="light"] .lil-gui {

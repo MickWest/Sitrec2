@@ -538,7 +538,7 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
             .tooltip("Re-solve the camera every time a control point moves. Off by default: " +
                 "place the whole set first, then fit once with the button below.");
 
-        this.gui.add(this, "fitNow").name("Fit Now")
+        this.gui.add(this, "fitNow").asAction("start").name("Fit Now")
             .tooltip("Solve the camera from the current control points.");
 
         this.gui.add(this, "fitMethod", FIT_METHODS).name("Method").listen()
@@ -631,7 +631,7 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
                 "Like Place on 3D Buildings, this changes where new points drop and where dragged " +
                 "handles land, not points already placed.");
 
-        this.gui.add(this, "clearAllPoints").name("Clear All Points")
+        this.gui.add(this, "clearAllPoints").asAction("reset").name("Clear All Points")
             .tooltip("Delete every control point and fit keyframe, after you confirm. Undo brings them back.");
         this.syncMethodControls();
     }

@@ -40,7 +40,7 @@ afterEach(() => { pointTracks.length = 0; resetPointTrackFrequencyGraph(); });
 function frequencyControls() {
     const calls = {};
     const controller = {};
-    for (const name of ['name', 'tooltip', 'listen', 'perm', 'noSlider']) controller[name] = () => controller;
+    for (const name of ['name', 'tooltip', 'listen', 'perm', 'noSlider', 'asAction']) controller[name] = () => controller;
     const folder = {add(object, key) { calls[key] = object; return controller; }};
     for (const name of ['addFolder', 'close', 'perm', 'tooltip']) folder[name] = () => folder;
     addPointTrackFrequencyMenu(folder);

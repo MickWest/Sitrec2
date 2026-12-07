@@ -1271,6 +1271,53 @@ const wrap360 = (a) => ((a % 360) + 360) % 360;
 function wrap180(a) { return ((a + 180) % 360 + 360) % 360 - 180; }
 
 /**
+ * The spacing of the first grid of a search of `radius` metres: `gridAcross` places across
+ * the circle, but never more than `maxGridSpacing` apart, and never so close that the circle
+ * holds more than `maxGridPlaces`. The preview of the search (SkylineGridDisplay) uses it too,
+ * so that it shows the grid that a run would try.
+ * @param {number} radius  metres; 0 for a search at one place
+ * @param {object} [options]  as SOLVE_DEFAULTS
+ * @returns {number} metres, 0 when the radius is 0
+ */
+export function firstGridSpacing(radius, options = {}) {
+    if (!(radius > 0)) return 0;
+    const o = {...SOLVE_DEFAULTS, ...options};
+    const spacing = Math.min((2 * radius) / Math.max(2, o.gridAcross - 1), o.maxGridSpacing);
+    // A circle of radius r holds about pi r^2 / s^2 places at spacing s.
+    return Math.max(spacing, radius * Math.sqrt(Math.PI / o.maxGridPlaces));
+}
+
+/**
+ * The places of the first grid: the corners of a square lattice at `spacing` that are inside
+ * the circle of `radius`, round 0, 0 (metres east and north). With radius 0, the centre only.
+ * @returns {{coords: Float64Array, cells: number[], half: number, indexAt: Int32Array}}
+ *   coords: east, north of each place; cells: its lattice column and row (i, j), from -half to
+ *   half; indexAt: lattice cell ((j + half) * (2 half + 1) + i + half) to the index of its
+ *   place, -1 outside the circle
+ */
+export function firstGridPlaces(radius, spacing) {
+    const list = [], cells = [];
+    const half = radius > 0 ? Math.floor(radius / spacing) : 0;
+    const side = 2 * half + 1;
+    const indexAt = new Int32Array(side * side).fill(-1);
+    if (radius > 0) {
+        for (let j = -half; j <= half; j++) {
+            for (let i = -half; i <= half; i++) {
+                if (Math.hypot(i, j) * spacing > radius * 1.001) continue;
+                indexAt[(j + half) * side + i + half] = cells.length / 2;
+                cells.push(i, j);
+                list.push(i * spacing, j * spacing);
+            }
+        }
+    } else {
+        indexAt[0] = 0;
+        cells.push(0, 0);
+        list.push(0, 0);
+    }
+    return {coords: Float64Array.from(list), cells, half, indexAt};
+}
+
+/**
  * @param {object}   spec
  * @param {object}   spec.skyline     from extractSkyline
  * @param {object}   spec.plan        from createTerrainPlan, centred on the middle of the search
@@ -1485,28 +1532,9 @@ export async function solveSkyline(spec) {
     // Its spacing is set by the skyline, not by the size of the search: an answer shows only
     // from within a few hundred metres of the place, however far the search reaches. So the
     // number of places grows with the square of the radius.
-    let spacing = radius > 0 ? Math.min((2 * radius) / Math.max(2, o.gridAcross - 1), o.maxGridSpacing) : 0;
-    // A circle of radius r holds about pi r^2 / s^2 places at spacing s.
-    if (radius > 0) spacing = Math.max(spacing, radius * Math.sqrt(Math.PI / o.maxGridPlaces));
-    const list = [], cells = [];
-    const half = radius > 0 ? Math.floor(radius / spacing) : 0;
+    let spacing = firstGridSpacing(radius, o);
+    const {coords, cells, half, indexAt} = firstGridPlaces(radius, spacing);
     const side = 2 * half + 1;
-    const indexAt = new Int32Array(side * side).fill(-1);      // lattice cell -> index of its place
-    if (radius > 0) {
-        for (let j = -half; j <= half; j++) {
-            for (let i = -half; i <= half; i++) {
-                if (Math.hypot(i, j) * spacing > radius * 1.001) continue;
-                indexAt[(j + half) * side + i + half] = cells.length / 2;
-                cells.push(i, j);
-                list.push(i * spacing, j * spacing);
-            }
-        }
-    } else {
-        indexAt[0] = 0;
-        cells.push(0, 0);
-        list.push(0, 0);
-    }
-    const coords = Float64Array.from(list);
     const count = coords.length / 2;
     const gridCost = new Float32Array(count).fill(NaN);
     // Only the best places are kept whole: a quarter of a million of them, each with its

@@ -14,7 +14,7 @@ jest.mock("../src/configUtils", () => ({isLocal: false}));
 jest.mock("../src/CVideoLoadingManager", () => ({VideoLoadingManager: {isLoading: () => false}}));
 jest.mock("../src/TimelineMenu", () => ({goToTimelineFrame: jest.fn()}));
 jest.mock("../src/showError", () => ({showChoice: jest.fn()}));
-jest.mock("../src/VideoNoisePattern", () => ({clampNoisePatternOptions: () => ({}), setVideoNoisePatternTeardown: jest.fn()}));
+jest.mock("../src/VideoNoisePattern", () => ({setNoisePatternRunning: jest.fn(), clampNoisePatternOptions: () => ({}), setVideoNoisePatternTeardown: jest.fn()}));
 jest.mock("../src/videoNoisePattern/NoisePatternJob", () => ({terminateNoisePatternWorkers: jest.fn()}));
 jest.mock("../src/videoNoisePattern/NoisePatternCharts", () => ({
     ...jest.requireActual("../src/videoNoisePattern/NoisePatternCharts"),

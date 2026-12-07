@@ -17,7 +17,7 @@ import {goToTimelineFrame} from "../TimelineMenu";
 import {showChoice} from "../showError";
 import {getInteractionRouter, INTERACTION, INTERACTION_PRIORITY} from "../InteractionRouter";
 import {registerSurfaceInteraction} from "../SurfaceInteraction";
-import {clampNoisePatternOptions, setVideoNoisePatternTeardown} from "../VideoNoisePattern";
+import {clampNoisePatternOptions, setNoisePatternRunning, setVideoNoisePatternTeardown} from "../VideoNoisePattern";
 import {estimateFeatureBytes, NOISE_PATTERN_CACHE_LIMIT, startNoisePatternJob, terminateNoisePatternWorkers} from "./NoisePatternJob";
 import {drawLagChart, drawPairImages, drawWhereStrip, residualCanvas, sizeCanvas, stripHue} from "./NoisePatternCharts";
 import {CURVES, LAG_MIN, PLANES} from "./NoisePatternMath";
@@ -626,6 +626,8 @@ export class CNodeVideoNoisePatternView extends CNodeViewText {
     }
 
     refreshDisplay() {
+        // The Stop row of the menu (VideoNoisePattern.js), as the Stop button below.
+        setNoisePatternRunning(!!this.job && !this.job.result.complete);
         if (!this.detailsEl) return;
         const r = this.job?.result;
         this.setVerdict(r);

@@ -419,11 +419,11 @@ export class ImageSetExporter {
 
         folder.add({
             run: () => this.exportImageSet(),
-        }, "run").name("Export Image Set")
+        }, "run").asAction("start").name("Export Image Set")
             .tooltip("Ask for an output folder, then render the look view at every (time, el, az) and save each image into that folder");
         folder.add({
             runFs: () => this.exportImageSetFullscreen(),
-        }, "runFs").name("Export Image Set (Fullscreen)")
+        }, "runFs").asAction("start").name("Export Image Set (Fullscreen)")
             .tooltip(`Like Export Image Set, but enter fullscreen, hide UI/clock/compass/attribution, and render at native effect resolution (capped at ${FULLSCREEN_MAX_WIDTH}px wide)`);
 
         // Track which key-set is currently in the dropdown so we only rebuild

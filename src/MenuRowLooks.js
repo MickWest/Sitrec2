@@ -18,6 +18,17 @@
 //   it does not change, so a rename does not make the panel build itself again while the user
 //   types in its Name field.
 //
+// ACTION BUTTON: controller.asAction("start" | "stop" | "reset" | null)
+//
+//   A button with a tinted fill that says what kind of action it is: green starts a process
+//   that takes time (a search, a fit, an analysis, a render), red stops one, and yellow resets
+//   or clears its results. The colors are design tokens (--sitrec-action-*, extra.css.js), with
+//   a set for each theme. MenuMirror's syncTwin and the native controls follow the tint.
+//
+//   A button that is Start and Stop by turns gives a function of its name instead:
+//   asAction(name => name === stopLabel ? "stop" : "start"). The tint then follows every later
+//   name(), wherever in the code the name is set.
+//
 // DISPLAY ROW: controller.asDisplayRow()
 //
 //   A text row that only shows something: "Used For   Camera position, FOV". The text can be
@@ -63,6 +74,20 @@ function injectStyles() {
     padding: 0 6px 1px 4px;
     opacity: 0.7;
 }
+/* Action buttons. More classes than the modern panels' button rule (ModernControlStyle.js,
+   three classes and an element), so the tint shows there too. A disabled button has no tint:
+   a Stop that is red only while its process runs is gray, as other disabled rows, after it. */
+.lil-gui .controller.function.lil-action-start:not(.disabled) button { background: var(--sitrec-action-start); }
+.lil-gui .controller.function.lil-action-stop:not(.disabled) button { background: var(--sitrec-action-stop); }
+.lil-gui .controller.function.lil-action-reset:not(.disabled) button { background: var(--sitrec-action-reset); }
+@media (hover: hover) {
+    .lil-gui .controller.function.lil-action-start:not(.disabled) button:hover { background: var(--sitrec-action-start-hover); }
+    .lil-gui .controller.function.lil-action-stop:not(.disabled) button:hover { background: var(--sitrec-action-stop-hover); }
+    .lil-gui .controller.function.lil-action-reset:not(.disabled) button:hover { background: var(--sitrec-action-reset-hover); }
+}
+.lil-gui .controller.function.lil-action-start:not(.disabled) button:active { background: var(--sitrec-action-start-active); }
+.lil-gui .controller.function.lil-action-stop:not(.disabled) button:active { background: var(--sitrec-action-stop-active); }
+.lil-gui .controller.function.lil-action-reset:not(.disabled) button:active { background: var(--sitrec-action-reset-active); }
 .lil-gui .controller.string.lil-display-row input {
     background: transparent;
     color: inherit;
@@ -86,6 +111,46 @@ Controller.prototype.asLinkRow = function (label, signatureName) {
     this._signatureName = signatureName ?? this._signatureName ?? `link:${this._linkRowLabel}`;
     this.domElement.classList.add("lil-link-row");
     this.domElement.dataset.linkLabel = this._linkRowLabel;
+    return this;
+};
+
+const ACTION_KINDS = ["start", "stop", "reset"];
+
+function setActionKind(controller, kind) {
+    const next = ACTION_KINDS.includes(kind) ? kind : null;
+    for (const k of ACTION_KINDS) controller.domElement.classList.toggle(`lil-action-${k}`, k === next);
+    controller._actionKind = next;
+}
+
+/**
+ * Tint this button for the kind of action it is: "start" (green) for one that starts a process
+ * that takes time, "stop" (red) for one that stops it, "reset" (yellow) for one that resets or
+ * clears its results. null takes the tint away.
+ *
+ * A function of the button's name gives the kind for each name, now and after every later
+ * name(): for a button that is Start and Stop by turns.
+ * @param {"start"|"stop"|"reset"|null|function(string): ("start"|"stop"|"reset"|null)} kind
+ * @returns {Controller} this
+ */
+Controller.prototype.asAction = function (kind) {
+    injectStyles();
+    if (typeof kind !== "function") {
+        this._actionOf = null;
+        setActionKind(this, kind);
+        return this;
+    }
+    this._actionOf = kind;
+    if (!this._actionFollowsName) {
+        this._actionFollowsName = true;
+        const name = this.name;
+        this.name = function (...args) {
+            // The tint first: a copy that the name change brings up to date (MenuMirror) then
+            // gets the new tint with the new name.
+            if (this._actionOf) setActionKind(this, this._actionOf(String(args[0])));
+            return name.apply(this, args);
+        };
+    }
+    setActionKind(this, kind(String(this._name ?? "")));
     return this;
 };
 
