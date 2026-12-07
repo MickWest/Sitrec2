@@ -9,7 +9,7 @@ import {extractSkyline} from "../src/skyline/SkylineExtract";
 import {nelderMead} from "../src/skyline/NelderMead";
 import {cameraOnGround, computeHorizon, horizonAt} from "../src/skyline/SkylineTerrain";
 import {
-    cameraBasis, createPlaceEvaluator, focalCandidates, focalFromVFOV, interiorSupport, pickSamples, pixelToAzEl,
+    cameraBasis, createPlaceEvaluator, focalCandidates, focalFromVFOV, interiorSupport, obscuredShare, pickSamples, pixelToAzEl,
     projectHorizon, scorePose, solveSkyline, vfovFromFocal,
 } from "../src/skyline/SkylineSolve";
 import {basisFromAzElRoll} from "../src/CameraPointFit";
@@ -307,6 +307,58 @@ describe("the score", () => {
         expect(interiorSupport({...picture, work: {...picture.work, edge: null}}, P, 0, 0, 0, f, 0.05, 2)).toBe(0);
         expect(interiorSupport(picture, P, 180, 0, 0, f, 0.05, 2)).toBe(0);
     });
+
+    test("the ground near the camera hides the view just below the skyline where it rises into it", () => {
+        // A level camera, and a skyline at row 100 of a 800 x 400 picture. The band below it is
+        // 0.15 of the height: rows 100 to 160.
+        const width = 800, height = 400, f = focalFromVFOV(30, height), columns = 200;
+        const x = Float32Array.from({length: columns}, (_, i) => (i + 0.5) * width / columns);
+        const S = pickSamples({width, height, x, y: new Float32Array(columns).fill(100), weight: new Float32Array(columns).fill(1)}, 100);
+        // Near ground at one elevation on every bearing in view.
+        const ground = (elDeg) => ({azStartDeg: -60, azStepDeg: 0.1, count: 1201, el: new Float32Array(1201).fill(elDeg * DEG)});
+        const share = (elDeg, tiltDeg = 0) => obscuredShare(S, ground(elDeg), 0, tiltDeg, 0, f, height, 0.15);
+        // None near the camera (a ray that finds none is -90 degrees), or none that reaches the band:
+        // level ground ends on the middle row, 40 rows under the band. It is in the picture, and
+        // costs nothing: a picture may show the ground in front of the camera.
+        expect(share(-90)).toBe(0);
+        expect(share(0)).toBe(0);
+        // Ground whose top is at row 130 in the middle of the picture: half of the band there,
+        // and more to the sides, where the same elevation falls higher in a flat picture.
+        const half = Math.atan(70 / f) / DEG;
+        expect(share(half)).toBeGreaterThan(0.5);
+        expect(share(half)).toBeLessThan(0.7);
+        // Above the skyline, it hides all of it.
+        expect(share(15)).toBe(1);
+        // The same ground through a camera tilted up falls lower in the picture, and through one
+        // tilted down higher. (The skyline samples are the picture's own: they stay where they are.)
+        expect(share(half, 5)).toBe(0);
+        expect(share(half, -5)).toBe(1);
+        // The band ends at the bottom of the picture: a skyline at row 390 has a band of 10 rows,
+        // and ground to row 395 hides half of it (in the middle columns, which alone count here).
+        const middle = Float32Array.from({length: columns}, (_, i) => (i >= 95 && i < 105 ? 1 : 0));
+        const low = pickSamples({width, height, x, y: new Float32Array(columns).fill(390), weight: middle}, 100);
+        const lowShare = obscuredShare(low, ground(Math.atan(-195 / f) / DEG), 0, 0, 0, f, height, 0.15);
+        expect(lowShare).toBeGreaterThan(0.45);
+        expect(lowShare).toBeLessThan(0.55);
+    });
+
+    test("a camera behind the top of a hill sees the top hide most of the view that one on the top has", async () => {
+        // The top of a small hill, looking at a far hill 5 km off across lower ground.
+        const top = {east: -2090, north: -3040, heightAboveGround: 3, azDeg: 150, elDeg: 5, rollDeg: 0, vfovDeg: 30};
+        const local = createFixturePlan(createFixtureStore());
+        const {skyline} = await skylineOf(local, top);
+        const S = pickSamples(skyline, 120), f = focalFromVFOV(top.vfovDeg, H);
+        const share = (east, north) => {
+            const cam = cameraOnGround(local.terrain, east, north, top.heightAboveGround);
+            const near = computeHorizon(local.terrain, cam, {azStartDeg: 100, azStepDeg: 0.05, count: 2001, minDist: 10, maxDist: 300});
+            return obscuredShare(S, near, top.azDeg, top.elDeg, top.rollDeg, f, H, 0.15);
+        };
+        const onTop = share(top.east, top.north);
+        // 150 m back along the line of sight the ground is 16 m lower: the top stands in front.
+        const back = share(top.east - 150 * Math.sin(top.azDeg * DEG), top.north - 150 * Math.cos(top.azDeg * DEG));
+        expect(onTop).toBeLessThan(0.05);
+        expect(back).toBeGreaterThan(0.5);
+    }, 60000);
 
     test("samples know which of them are neighbours on one unbroken stretch", () => {
         const broken = {...skyline, y: Float32Array.from(skyline.y), weight: Float32Array.from(skyline.weight)};

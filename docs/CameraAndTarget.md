@@ -437,6 +437,15 @@ If you move the camera along its line of sight and change the field of view a li
 skyline 10 km away looks almost the same. Hills near the camera fix the position much
 better. If you know the position, tick **Lock Position**.
 
+Among places along the line of sight that match equally well, the search takes the one with
+an open view. The match does not use ground less than 100 m from the camera for the skyline,
+because the elevation data is not accurate enough at that distance. A camera just behind the
+top of its own hill thus sees the same distant skyline as a camera on the top. But the top
+hides the slopes below the skyline that the picture shows. Only the view just under the
+skyline counts: ground lower in the picture is often in a photograph, and it costs nothing.
+When the ground near the camera hides 5% or more of the view under the skyline, **Result**
+says so, for example "near ground hides 30% of the view under the skyline".
+
 A skyline with little shape can match in more than one place. **Match** then shows more than
 one candidate, each with a different heading or field of view. Click **Next Match** to apply
 each one, and compare each with the video.

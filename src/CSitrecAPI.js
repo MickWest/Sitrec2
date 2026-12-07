@@ -594,7 +594,9 @@ class CSitrecAPI {
                     + " number the search minimised (0 is perfect, 1 explains nothing)."
                     + " 'positionSpreadMetres' is how far away a place scores about as well: a"
                     + " distant skyline fixes the heading and the lens much better than the"
-                    + " position. Candidates differ in heading or lens; 'matchIndex' is the one"
+                    + " position. 'obscured' (0-1) is how much of the view just below the skyline"
+                    + " the ground near the camera would hide: among places that the skyline"
+                    + " cannot tell apart, the search takes the one with the open view. Candidates differ in heading or lens; 'matchIndex' is the one"
                     + " the camera now has.",
                 fn: () => {
                     const node = this._skylineNode();
@@ -2911,6 +2913,9 @@ class CSitrecAPI {
                     movedMetres: m.moved,
                     positionSpreadMetres: m.positionSpread,
                     skylineRangeMetres: m.horizonRange,
+                    // The part of the view just below the skyline that ground near the camera
+                    // (10 m to 300 m) would hide, 0 to 1.
+                    obscured: m.obscured ?? 0,
                     // Lidar Check: {costBefore, inliersBefore, tiles} when this candidate was
                     // fitted again on the lidar survey, null when it was not.
                     lidar: m.fineCheck ?? null,

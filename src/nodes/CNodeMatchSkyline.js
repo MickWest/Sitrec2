@@ -711,6 +711,9 @@ export class CNodeMatchSkyline extends CNodeViewUI {
         if (m.free.position && m.positionSpread >= 20) {
             this.resultText += `, position within about ${Math.round(m.positionSpread / 10) * 10} m`;
         }
+        // Ground near the camera in front of the view: the search prefers an open view, but
+        // says so when the answer has none.
+        if (m.obscured >= 0.05) this.resultText += `, near ground hides ${Math.round(m.obscured * 100)}% of the view under the skyline`;
         this.matchText = `${this.matchIndex + 1} of ${this.matches.length}`;
         // Every candidate is a different answer: another heading or another lens. One that
         // explains nearly as much of the skyline is the thing to tell the user about.
