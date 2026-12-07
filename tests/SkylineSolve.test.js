@@ -486,6 +486,62 @@ describe("solveSkyline", () => {
         expect(errors(result, truth).position).toBeLessThan(80);
     }, 180000);
 
+    test("horizons from a card give the same search, also when it hands places back and when it fails", async () => {
+        const truth = {east: 420, north: 310, heightAboveGround: 30, azDeg: 250, elDeg: 3, rollDeg: 0, vfovDeg: 34};
+        const {skyline} = await skylineOf(createFixturePlan(store), truth);
+        const wideOptions = {wideRadius: 300, widePad: 12000, maxGridSpacing: 110, poolThreshold: 40, finalists: 1, secondPassLead: -1};
+        const search = (extra) => solveSkyline({
+            skyline, plan: createFixturePlan(store), radius: 900, heightAboveGround: 30, prior, fovRange: 2, options: wideOptions, ...extra,
+        });
+        const plain = await search({});
+
+        // A stand-in card: computeHorizon for each camera it is given. It hands back every
+        // seventh place (as the card does a place whose rays cross too many patches), and it
+        // fails on its second call (the second pass), after which the places are judged without it.
+        let calls = 0, given = 0, without = 0;
+        const card = async (terrain) => ({
+            bytes: 0, destroy() {},
+            async rings(cams, n, o, cameras) {
+                if (++calls === 2) throw new Error("device lost");
+                const el = new Float32Array(n * o.count), overflow = new Uint32Array(n);
+                for (let k = 0; k < n; k++) {
+                    if (k % 7 === 3) { overflow[k] = 1; continue; }
+                    if (cameras[k]) el.set(computeHorizon(terrain, cameras[k], o).el, k * o.count);
+                }
+                return {el, overflow, ms: 2000};
+            },
+        });
+        // The pool, as a worker judges: with the horizons of the batch when there are some.
+        const gridRunner = async ({coords, tauPx, quick, setup, terrain, onBatch, rings, ringCount}) => {
+            const judge = createPlaceEvaluator({...structuredClone(setup), terrain});
+            for (let offset = 0; offset < coords.length / 2; offset += 16) {
+                const size = Math.min(16, coords.length / 2 - offset);
+                const horizons = rings ? await rings(offset, size) : null;
+                if (horizons) given += size; else without += size;
+                const results = [];
+                for (let k = 0; k < size; k++) {
+                    const i = offset + k;
+                    const place = judge.scan(coords[2 * i], coords[2 * i + 1], tauPx, quick,
+                        horizons ? horizons.subarray(k * ringCount, (k + 1) * ringCount) : null);
+                    results.push(place ? {east: place.east, north: place.north, cost: place.cost, poses: place.poses.slice(0, 3)} : null);
+                }
+                await onBatch(offset, results);
+            }
+            return {workers: 2};
+        };
+        const viaCard = await search({gpuHorizon: card, gridRunner});
+
+        expect(viaCard.ok).toBe(true);
+        expect(given).toBeGreaterThan(40);
+        expect(without).toBeGreaterThan(0);
+        expect(viaCard.stats.gpu).toMatchObject({used: true, failed: "device lost"});
+        expect(viaCard.stats.gpu.overflow).toBeGreaterThan(3);
+        // Every place of the first grid scored exactly as without the card, and so did the answer.
+        expect(Array.from(viaCard.grid.cost)).toEqual(Array.from(plain.grid.cost));
+        expect([viaCard.east, viaCard.north, viaCard.azDeg, viaCard.cost]).toEqual([plain.east, plain.north, plain.azDeg, plain.cost]);
+        expect(plain.stats.gpu).toBeNull();
+    }, 240000);
+
     test("a pool that cannot run leaves the search to judge the places itself", async () => {
         const truth = {east: -200, north: 250, heightAboveGround: 30, azDeg: 120, elDeg: 3, rollDeg: 0, vfovDeg: 36};
         const {skyline} = await skylineOf(createFixturePlan(store), truth);

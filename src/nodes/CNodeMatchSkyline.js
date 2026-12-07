@@ -104,6 +104,9 @@ export class CNodeMatchSkyline extends CNodeViewUI {
         this.skyline = null;        // the skyline that was found last, as the working half made it
         this.edit = null;           // the changes made to it by hand (SkylineEdit.js)
         this.savedEdit = null;      // changes loaded with the sitch, until a skyline is found for them
+        // Make the first grid's horizons on the graphics card where there is one. Not saved with
+        // the sitch: it is a property of the machine, not of the sitch. The API can turn it off.
+        this.useGpu = true;
         this.editing = false;       // the Skyline Editor switch
         this.editor = null;         // the pointer half of the editor, once it is made
         this.restoring = null;      // a timer, while a saved "editor on" waits for the video
@@ -724,6 +727,7 @@ export class CNodeMatchSkyline extends CNodeViewUI {
         const counts = this.edit ? this.tool.editCounts(this.edit) : null;
         return {
             ...settings,
+            useGpu: this.useGpu,
             running: !!this.running,
             editing: this.editing,
             // What the Skyline Editor changed, once a skyline was found in this session.

@@ -17,7 +17,7 @@ This page is for AI agents and scripts that use the [MCP Bridge](MCPBridge.md)
 | Function | What it does |
 |---|---|
 | `matchSkylineStatus` | Tool state: settings, `running`, `progress` (percent), `status`, and the candidates of the last match. Read-only. |
-| `matchSkylineConfigure` | Set `searchRadius`, `gridSpacing`, `terrainResolution`, `lockPosition`, `lockFOV`, `lockRoll`, `fovSearch`, `headingSearch`, `maxRange`, `useMask`, `lidarCheck`, `showOverlay`, `showGrid`. |
+| `matchSkylineConfigure` | Set `searchRadius`, `gridSpacing`, `terrainResolution`, `lockPosition`, `lockFOV`, `lockRoll`, `fovSearch`, `headingSearch`, `maxRange`, `useMask`, `lidarCheck`, `useGpu`, `showOverlay`, `showGrid`. |
 | `matchSkylineDetect` | Step 1. Detect the skyline in the current frame and draw it on the video, with no search. Returns `coverage`. A new detection removes the changes of `matchSkylineEdit`. |
 | `matchSkylineEdit` | Correct the skyline that was detected: make parts of it inactive, or redraw parts of it. See [Correcting the skyline](#correcting-the-skyline). |
 | `matchSkylineRun` | Step 2. Search with the skyline as it is on the video, and apply the best candidate to the look camera. Accepts the same settings as `matchSkylineConfigure`, and `wait`. |
@@ -41,6 +41,7 @@ This page is for AI agents and scripts that use the [MCP Bridge](MCPBridge.md)
 | `maxRange` | 100 | Kilometres of terrain around the camera to use. |
 | `useMask` | true | Ignore the parts of the frame that the video mask covers. |
 | `lidarCheck` | false | After the search, fit the candidates with a `cost` up to 1.5 times the lowest again on a 1 m lidar survey, where it covers at least 95% of the ground that each needs. The candidates fitted on lidar are then put in order among themselves, in the places that they had; the others keep their places. England only: the Environment Agency's LIDAR Composite DTM 2022, fetched from its server for the ground near each camera and the ridges of its skyline to 8 km. It tells apart two valleys of a similar shape that score almost the same on elevation tiles. The server limits how fast it answers, so it can add up to a minute. See `lidar` below. |
+| `useGpu` | true | Make the terrain horizons of the first grid on the graphics card, where the browser has WebGPU. The result is the same as on the processor. With `lockFOV: true` the first grid takes about half the time; with a free field of view the gain is small, because the scan of headings and lenses then takes most of the time. Not saved with the sitch. See `last.gpu` below. |
 | `showOverlay` | true | Draw the picture's skyline (yellow) and the matched terrain horizon (cyan) on the video. |
 | `showGrid` | true | Draw the search on the terrain in the main view: the first grid colored by the result of each place, the smaller grids of each refinement, and a green ring at the answer. Take a screenshot of the main view to see where the search looked. |
 
@@ -129,6 +130,13 @@ again keeps its `cost`, its position and its drawn horizon from the elevation ti
 is `null`, or says why the check did less than that (no candidate where the survey is, the
 server could not be reached, the server limited the requests, or only part of the lidar
 arrived). It is `null` when `lidarCheck` is false.
+
+`last.gpu` is `{used, calls, places, ms, overflow, failed, megabytes}` when `useGpu` is
+true: whether the graphics card made horizons, in how many calls, for how many places, the
+milliseconds of those calls, how many places the processor made instead (a place whose rays
+cross too many elevation tiles), why the card was not used or stopped (`failed`, for example
+no WebGPU, or the device was lost; the processor then does the rest), and the megabytes of
+elevation data on the card. It is `null` when `useGpu` is false.
 
 ## The agent workflow
 

@@ -24,8 +24,11 @@ self.onmessage = (event) => {
     } else if (m.type === "scan") {
         const count = m.coords.length / 2;
         const results = new Array(count);
+        // With `rings`, the horizon of each place was made on the graphics card.
+        const n = m.ringCount;
         for (let k = 0; k < count; k++) {
-            const place = judge.scan(m.coords[2 * k], m.coords[2 * k + 1], m.tauPx, m.quick);
+            const ring = m.rings ? m.rings.subarray(k * n, (k + 1) * n) : null;
+            const place = judge.scan(m.coords[2 * k], m.coords[2 * k + 1], m.tauPx, m.quick, ring);
             // Three poses are all that the later stages start from.
             results[k] = place ? {east: place.east, north: place.north, cost: place.cost, poses: place.poses.slice(0, 3)} : null;
         }

@@ -39,6 +39,7 @@
 // Pure module: typed arrays and plain objects, no imports from the app.
 
 import {cameraOnGround, computeHorizon} from "./SkylineTerrain.js";
+import {createRingSource} from "./SkylineGpuHorizon.js";
 import {nelderMead} from "./NelderMead.js";
 import {fromCameraPlane, halfSpanDeg, latitudeScale, makeProjection, pictureBorder, planeToRay, rayToPlane, toCameraPlane} from "./SkylineProjection.js";
 
@@ -992,6 +993,13 @@ export function createPlaceEvaluator(setup) {
     const drawSpan = (pose) => S.proj ? poseHalfSpanDeg(S.proj, pose.f, pose, border.u, border.v) : hfovOf(pose.f) / 2;
     let ringProfile = null, sectorProfile = null, sectorFor = null;
     let evaluated = 0;
+    /** The horizon all round a place, as scan makes it: coarser where the grid is quick. */
+    const ringOptions = (quick) => ({
+        azStartDeg: 0, azStepDeg: ringStep, count: ringCount, minDist, maxDist, refractionK,
+        stepFactor: quick ? 2 : 1.5, rangeStep: quick ? 0.012 : 0.008,
+    });
+    /** A horizon that was made elsewhere, in the form scan reads. */
+    const given = {azStartDeg: 0, azStepDeg: ringStep, count: ringCount, el: null, dist: null};
 
     /**
      * Every heading and every focal length at a place.
@@ -1006,23 +1014,28 @@ export function createPlaceEvaluator(setup) {
      * out on top are judged again in full afterwards.
      * @returns {{east, north, cost, poses}|null} null where there is no terrain
      */
-    function scan(east, north, tauPx, quick = false) {
+    function scan(east, north, tauPx, quick = false, ringEl = null) {
         const cam = cameraOnGround(terrain, east, north, heightAboveGround);
         if (!cam) return null;
         evaluated++;
-        ringProfile = computeHorizon(terrain, cam, {
-            azStartDeg: 0, azStepDeg: ringStep, count: ringCount, minDist, maxDist, refractionK,
-            stepFactor: quick ? 2 : 1.5, rangeStep: quick ? 0.012 : 0.008,
-        }, ringProfile);
-        ring.set(ringProfile.el, 0);
-        ring.set(ringProfile.el, ringCount);
-        ring.set(ringProfile.el, 2 * ringCount);
-        ring[3 * ringCount] = ringProfile.el[0];
+        // The horizon all round: made here, or given (made on the graphics card for many
+        // places at once, with the same options: see ringOptions).
+        let P;
+        if (ringEl) {
+            given.el = ringEl;
+            P = given;
+        } else {
+            P = ringProfile = computeHorizon(terrain, cam, ringOptions(quick), ringProfile);
+        }
+        ring.set(P.el, 0);
+        ring.set(P.el, ringCount);
+        ring.set(P.el, 2 * ringCount);
+        ring[3 * ringCount] = P.el[0];
         scanOptions.verify = quick ? Math.min(setup.verify, 12) : setup.verify;
         let starts = scanOrientation(S, ring, ringCount, ringStep, scanOptions);
         for (const s of starts) {
             s.rollDeg = setup.rollDeg + (s.rollOffsetDeg ?? 0);
-            s.cost = scorePose(S, ringProfile, s.azDeg, s.elDeg, s.rollDeg, s.f, tauPx, belowPenalty);
+            s.cost = scorePose(S, P, s.azDeg, s.elDeg, s.rollDeg, s.f, tauPx, belowPenalty);
         }
         starts.sort((a, b) => a.cost - b.cost);
         let poses;
@@ -1030,13 +1043,13 @@ export function createPlaceEvaluator(setup) {
             // A cost of 1 explains nothing. Under 0.9, part of the skyline is on the terrain.
             starts = starts.slice(0, 2);
             poses = starts.length && starts[0].cost < 0.9
-                ? starts.map((s) => refineOrientation(S, ringProfile, s, {
+                ? starts.map((s) => refineOrientation(S, P, s, {
                     tauPx, slidePx, below: belowPenalty, ...roll, freeFocal, fMin, fMax, maxEvaluations: 50,
                 }))
                 : starts.map((s) => ({azDeg: s.azDeg, elDeg: s.elDeg, rollDeg: s.rollDeg, f: s.f, cost: s.cost}));
         } else {
             starts = starts.slice(0, setup.polish);
-            poses = starts.map((s) => refineOrientation(S, ringProfile, s, {
+            poses = starts.map((s) => refineOrientation(S, P, s, {
                 tauPx, slidePx, below: belowPenalty, ...roll, freeFocal, fMin, fMax, maxEvaluations: freeRoll ? 160 : 120,
             }));
         }
@@ -1101,7 +1114,7 @@ export function createPlaceEvaluator(setup) {
     }
 
     return {
-        scan, follow, draw,
+        scan, follow, draw, ringOptions,
         setTerrain(next) { terrain = next; },
         get evaluated() { return evaluated; },
     };
@@ -1155,9 +1168,15 @@ function wrap180(a) { return ((a + 180) % 360 + 360) % 360 - 180; }
  * @param {function} [spec.progress]  async (text, fraction 0-1) - awaited, so it can let the page draw
  * @param {function} [spec.onBest]    ({east, north, cost, azDeg, vfovDeg, horizon: {x, y}}) each time
  *        the search finds a better place: the terrain horizon of the best answer so far
- * @param {function} [spec.gridRunner] async ({coords, tauPx, setup, terrain, signal, onBatch}) that
- *        judges the places of the first grid somewhere else (a pool of workers), calling
- *        onBatch(offset, results) as they come. Without it they are judged here, one by one.
+ * @param {function} [spec.gridRunner] async ({coords, tauPx, setup, terrain, signal, onBatch,
+ *        rings, ringCount}) that judges the places of the first grid somewhere else (a pool of
+ *        workers), calling onBatch(offset, results) as they come. Without it they are judged
+ *        here, one by one. `rings`, when not null, is async (offset, n) => the horizons of those
+ *        places from the graphics card (ringCount values each), or null to make them there.
+ * @param {function} [spec.gpuHorizon] async (terrain) => the first grid's horizons on the
+ *        graphics card (createGpuHorizon in SkylineGpuHorizon.js), or null for none. Called
+ *        once, when a grid is large enough; a failure is reported in stats.gpu, and the
+ *        processors make the horizons.
  * @param {function} [spec.onGrid]    told what the search does, for a picture of it on the map:
  *        {stage: "first", radius, spacing, coords, cost, cells, half, indexAt} when the first grid
  *        is laid out (`coords` and `cost` are the solver's own arrays: the costs fill in as the
@@ -1404,6 +1423,32 @@ export async function solveSkyline(spec) {
     const quick = count >= o.poolThreshold;
     let pooled = false, workers = 0, firstPassBest = null;
 
+    // The horizons of a large grid on the graphics card, when the caller offers one: made in
+    // large calls, then given to the judge of each place (here or on the workers), which then
+    // only has to try the headings and lenses against them. If the card cannot take the
+    // terrain, or fails, the places are judged as before.
+    let gpu = null, gpuTried = false;
+    const gpuStats = {used: false, calls: 0, places: 0, ms: 0, overflow: 0, failed: null, megabytes: 0};
+    const gpuSources = [];
+    const ringSource = async (part) => {
+        if (!spec.gpuHorizon || gpuStats.failed || gpuSources.some((s) => s.stats.failed)) return null;
+        if (!gpuTried) {
+            gpuTried = true;
+            try {
+                gpu = await spec.gpuHorizon(terrain);
+            } catch (error) {
+                gpuStats.failed = String(error?.message ?? error);
+            }
+            if (gpu) gpuStats.megabytes = (gpu.bytes ?? 0) / 1e6;
+            else gpuStats.failed ??= "no WebGPU device";
+        }
+        if (!gpu) return null;
+        const source = createRingSource({gpu, terrain, coords: part, heightAboveGround, options: judge.ringOptions(quick), signal});
+        gpuStats.used = true;
+        gpuSources.push(source);
+        return source;
+    };
+
     /**
      * Judge the places `which` (indices into the grid): on the workers if there are any and
      * the places are many, and here otherwise. If the workers fail part of the way, the same
@@ -1412,12 +1457,15 @@ export async function solveSkyline(spec) {
     const judgePlaces = async (which) => {
         const part = new Float64Array(2 * which.length);
         for (let k = 0; k < which.length; k++) { part[2 * k] = coords[2 * which[k]]; part[2 * k + 1] = coords[2 * which[k] + 1]; }
-        if (spec.gridRunner && which.length >= o.poolThreshold) {
+        const many = which.length >= o.poolThreshold;
+        if (spec.gridRunner && many) {
             const before = {top: top.slice(), judged};
+            const rings = await ringSource(part);
             let ran = false;
             try {
                 ran = await spec.gridRunner({
                     coords: part, tauPx: tauCoarse, quick, setup, terrain, signal,
+                    rings: rings ? rings.take : null, ringCount: judge.ringOptions(quick).count,
                     onBatch: async (offset, results) => { take(which, offset, results); await tell(); },
                 });
             } catch {
@@ -1427,8 +1475,11 @@ export async function solveSkyline(spec) {
             top = before.top; judged = before.judged;
             for (const k of which) gridCost[k] = NaN;
         }
+        // A new source: the workers may have taken part of the last one.
+        const rings = many ? await ringSource(part) : null;
         for (let k = 0; k < which.length && !signal?.aborted; k++) {
-            take(which, k, [judge.scan(part[2 * k], part[2 * k + 1], tauCoarse, quick)]);
+            const ringEl = rings ? await rings.take(k, 1) : null;
+            take(which, k, [judge.scan(part[2 * k], part[2 * k + 1], tauCoarse, quick, ringEl)]);
             if (Date.now() - lastYield > 40) {
                 await tell();
                 lastYield = Date.now();
@@ -1484,8 +1535,14 @@ export async function solveSkyline(spec) {
         for (let k = 0; k < count; k++) all[k] = k;
         await judgePlaces(all);
     }
+    // The card's copy of the terrain is not needed after the first grid.
+    gpu?.destroy();
     if (signal?.aborted) return {ok: false, reason: "Stopped"};
     if (!anyTerrain) return {ok: false, reason: "No elevation data in the search area"};
+    for (const s of gpuSources) {
+        gpuStats.calls += s.stats.calls; gpuStats.places += s.stats.places; gpuStats.ms += s.stats.ms;
+        gpuStats.overflow += s.stats.overflow; gpuStats.failed ??= s.stats.failed;
+    }
     top.sort((a, b) => a.cost - b.cost);
     top.length = Math.min(top.length, topLimit);
     let places = top;
@@ -1984,6 +2041,10 @@ export async function solveSkyline(spec) {
         stats: {
             places: judge.evaluated + (pooled ? judged : 0), firstGrid: count, firstGridJudged: judged, firstPassBest, gridSpacing: firstSpacing, workers,
             wide, milliseconds: Date.now() - started, timing: (lap("fit"), timing),
+            // The first grid's horizons on the graphics card: {used, calls, places, ms,
+            // overflow (places made on the processor instead), failed, megabytes}, or null
+            // when no card was offered.
+            gpu: spec.gpuHorizon ? gpuStats : null,
             // Stage 4: {source, answers, checked, refitted, partial, far, tiles, reason, ...the
             // source's own figures}, or null when no survey was offered.
             fine,

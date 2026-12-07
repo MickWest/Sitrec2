@@ -20,7 +20,7 @@ function workerCount(terrainBytes) {
  * @returns {function} a gridRunner for solveSkyline
  */
 export function createGridRunner(plan) {
-    return async function gridRunner({coords, tauPx, quick, setup, terrain, signal, onBatch}) {
+    return async function gridRunner({coords, tauPx, quick, setup, terrain, signal, onBatch, rings = null, ringCount = 0}) {
         if (typeof Worker === "undefined") return false;
         // Only the numbers of each patch go to a worker.
         const patches = terrain.patches.map((p) => ({e0: p.e0, n0: p.n0, nx: p.nx, ny: p.ny, cell: p.cell, up: p.up, maxUp: p.maxUp}));
@@ -48,7 +48,7 @@ export function createGridRunner(plan) {
             await new Promise((resolve, reject) => {
                 const onAbort = () => resolve();
                 signal?.addEventListener("abort", onAbort, {once: true});
-                const give = (worker) => {
+                const give = async (worker) => {
                     if (signal?.aborted) return;
                     if (next >= total) {
                         if (finished >= total) reporting.then(resolve, reject);
@@ -58,7 +58,12 @@ export function createGridRunner(plan) {
                     const size = Math.min(BATCH, total - offset);
                     next += size;
                     const part = coords.slice(2 * offset, 2 * (offset + size));
-                    worker.postMessage({type: "scan", id: offset, coords: part, tauPx, quick}, [part.buffer]);
+                    // The horizons of these places from the graphics card, when it makes them:
+                    // the worker then only tries the headings and lenses.
+                    const horizons = rings ? await rings(offset, size) : null;
+                    if (signal?.aborted) return;
+                    const transfer = horizons ? [part.buffer, horizons.buffer] : [part.buffer];
+                    worker.postMessage({type: "scan", id: offset, coords: part, tauPx, quick, rings: horizons, ringCount}, transfer);
                 };
                 for (const worker of workers) {
                     worker.onerror = (event) => reject(new Error(event.message || "A skyline worker failed"));
@@ -68,7 +73,7 @@ export function createGridRunner(plan) {
                             finished += m.results.length;
                             reporting = reporting.then(() => onBatch(m.id, m.results));
                         }
-                        give(worker);       // "ready" or "done": either way it is free now
+                        give(worker).catch(reject);     // "ready" or "done": either way it is free now
                     };
                     worker.postMessage({
                         type: "setup", a: plan.geodesy.a, b: plan.geodesy.b, lat: plan.lat, lon: plan.lon,

@@ -37,6 +37,8 @@ import {solveSkyline} from "./SkylineSolve.js";
 import {appTileStore} from "./SkylineAppTerrain.js";
 import {createEnglandLidar} from "./SkylineLidar.js";
 import {createGridRunner} from "./SkylinePool.js";
+import {createGpuHorizon} from "./SkylineGpuHorizon.js";
+import {getComputeDevice} from "../gpu/WebGPUCompute.js";
 import {
     applyEdit, createEdit, decodeEdit, editCounts, editFits, flattenEdit, setEditActive, setEditRows,
 } from "./SkylineEdit.js";
@@ -411,6 +413,8 @@ export async function matchSkyline(node, {signal, progress}) {
             ? createEnglandLidar({store, zScale: terrainNode.elevationMap.options.zScale ?? 1}) : undefined,
         // The first grid of a wide search goes to a pool of workers.
         gridRunner: createGridRunner(plan),
+        // Its horizons are made on the graphics card, where there is one (WebGPU).
+        gpuHorizon: node.useGpu ? gpuHorizon : undefined,
         onGrid: node.showGrid ? (event) => node.gridDisplay.handle(event, plan.terrain) : undefined,
         // The best answer so far, drawn over the video as the search goes: the cyan line
         // settles onto the ridge as better places are found.
@@ -474,5 +478,17 @@ export async function matchSkyline(node, {signal, progress}) {
         // Lidar Check: {source, answers, checked, refitted, tiles, reason, requests, pieces,
         // megabytes, waitedSeconds, seconds}, or null when it was off.
         lidar: result.stats.fine,
+        // The first grid's horizons on the graphics card: {used, calls, places, ms, overflow,
+        // failed, megabytes}, or null when it was not asked for.
+        gpu: result.stats.gpu,
     };
+}
+
+/**
+ * The first grid's horizons on the graphics card, for solveSkyline's gpuHorizon: null where
+ * the browser has no WebGPU or no adapter. A failure is the solver's to report.
+ */
+async function gpuHorizon(terrain) {
+    const device = await getComputeDevice();
+    return device ? createGpuHorizon(device, terrain) : null;
 }

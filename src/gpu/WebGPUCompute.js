@@ -33,7 +33,14 @@ export function getComputeDevice() {
         _devicePromise = (async () => {
             const adapter = await navigator.gpu.requestAdapter({powerPreference: "high-performance"});
             if (!adapter) return null;
-            const device = await adapter.requestDevice();
+            // The adapter's own limits for the size of a buffer, not the defaults (128 MB for a
+            // storage binding): the terrain of a wide skyline search can be larger than that.
+            const device = await adapter.requestDevice({
+                requiredLimits: {
+                    maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize,
+                    maxBufferSize: adapter.limits.maxBufferSize,
+                },
+            });
             device.lost.then((info) => {
                 console.warn(`WebGPU compute device lost (${info?.reason ?? "unknown"}): ${info?.message ?? ""}`);
                 _devicePromise = null;

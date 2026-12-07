@@ -620,6 +620,7 @@ class CSitrecAPI {
                     maxRange: "Kilometres of terrain round the camera to consider (float, optional, default 100)",
                     useMask: "Leave out the parts of the frame covered by the video mask (bool, optional)",
                     lidarCheck: "After the search, fit the answers that compete with the best again on a 1 m lidar survey where one covers them: England only, the Environment Agency's 2022 survey, fetched from its server (bool, optional, default false). It separates two valleys of the same shape that score alike on elevation tiles. A candidate is fitted again only if the survey covers 95% of the ground it needs; those fitted again are put in order among themselves, in the places they had, and the others keep theirs. Each candidate then has 'lidar' {costBefore, inliersBefore, tiles} or null, and last.lidar says what was checked and, in 'reason', why the check did less. A cost on lidar is lower than one on tiles for the same fit quality: do not compare the two kinds. Can add a minute: the server limits how fast it is asked",
+                    useGpu: "Make the horizons of the first grid on the graphics card, where the browser has WebGPU (bool, optional, default true). The same search. With lockFOV the first grid takes about half the time; with a free field of view the gain is small, because the lens scan then takes most of the time. Off makes them on the processor, as before. Not saved with the sitch. last.gpu says what the card did, and 'failed' why it was not used",
                     showOverlay: "Draw the picture's skyline (yellow) and the matched terrain horizon (cyan) on the video (bool, optional)",
                     showGrid: "Draw the search on the terrain in the main view: the first grid colored by the score of each place, the finer grids, and a green ring at the answer (bool, optional, default true)",
                     enabled: "Turn the tool on or off, as the checkbox in its folder title (bool, optional, default false). Off hides its lines and grid and stops a match; matchSkylineDetect, matchSkylineEdit, matchSkylineRun and matchSkylineSelect turn it on",
@@ -709,6 +710,7 @@ class CSitrecAPI {
                     maxRange: "Kilometres (float, optional)",
                     useMask: "(bool, optional)",
                     lidarCheck: "(bool, optional)",
+                    useGpu: "(bool, optional)",
                     wait: "Wait for the match to finish before returning (bool, optional, default true)",
                 },
                 fn: async (v) => {
@@ -2880,7 +2882,7 @@ class CSitrecAPI {
             if (!Number.isFinite(v[key]) || v[key] < lo || v[key] > hi) return `${key} must be a number from ${lo} to ${hi}`;
             node[key] = v[key];
         }
-        for (const key of ["lockPosition", "lockFOV", "lockRoll", "useMask", "showOverlay", "showGrid", "lidarCheck"]) {
+        for (const key of ["lockPosition", "lockFOV", "lockRoll", "useMask", "showOverlay", "showGrid", "lidarCheck", "useGpu"]) {
             if (typeof v[key] === "boolean") node[key] = v[key];
         }
         if (typeof v.enabled === "boolean" && v.enabled !== node.enabled) node.setEnabled(v.enabled);
