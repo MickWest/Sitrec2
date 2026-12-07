@@ -32,10 +32,15 @@
 //      the same shape can score alike on elevation tiles that are good to a few metres; the
 //      small crags that only a survey of a metre shows can tell them apart.
 //
+// THE LENS. The camera is a pinhole unless spec.projection says otherwise: a fisheye curve or a
+// panorama, as the look view can draw (SkylineProjection.js). The search is the same for every
+// lens; only the way a point of the picture becomes a direction, and back, is the lens's.
+//
 // Pure module: typed arrays and plain objects, no imports from the app.
 
 import {cameraOnGround, computeHorizon} from "./SkylineTerrain.js";
 import {nelderMead} from "./NelderMead.js";
+import {fromCameraPlane, halfSpanDeg, latitudeScale, makeProjection, pictureBorder, planeToRay, rayToPlane, toCameraPlane} from "./SkylineProjection.js";
 
 const DEG = Math.PI / 180;
 
@@ -201,11 +206,13 @@ export const SOLVE_DEFAULTS = {
 // ---------------------------------------------------------------------------------------
 // The camera.
 //
-// A pinhole with square pixels and its axis through the middle of the picture. Directions are
-// in the camera's own level frame: [east, north, up]. Heading (az) is clockwise from north,
-// tilt (el) is up from level, roll turns the picture about the view axis. This is the same
-// construction as basisFromAzElRoll in CameraPointFit.js (tests/SkylineSolve.test.js holds the
-// two together), so a pose solved here is the pose the app's camera makes.
+// A pinhole with square pixels and its axis through the middle of the picture, unless a
+// projection (SkylineProjection.js) is given. Directions are in the camera's own level frame:
+// [east, north, up]. Heading (az) is clockwise from north, tilt (el) is up from level, roll
+// turns the picture about the view axis. This is the same construction as basisFromAzElRoll in
+// CameraPointFit.js (tests/SkylineSolve.test.js holds the two together), so a pose solved here
+// is the pose the app's camera makes, whatever the lens: the lens maps directions in the
+// camera's frame to the picture, and the camera's frame is the same.
 // ---------------------------------------------------------------------------------------
 
 /** Focal length in pixels for a vertical field of view over a picture height. */
@@ -228,14 +235,26 @@ export function cameraBasis(azDeg, elDeg, rollDeg) {
     };
 }
 
-/** Bearing (degrees) and elevation (radians) of the ray through a pixel. */
-export function pixelToAzEl(pose, width, height, x, y, out = [0, 0]) {
+/** The focal length of a pose, in pixels: `focalPx` when it has one, else from its pinhole field of view. */
+const focalOf = (pose, height) => pose.focalPx ?? focalFromVFOV(pose.vfovDeg, height);
+
+/**
+ * Bearing (degrees) and elevation (radians) of the ray through a pixel.
+ * @param {object} [projection]  from makeProjection; none for the pinhole. With one, the focal
+ *                               length is pose.focalPx when the pose has it.
+ */
+export function pixelToAzEl(pose, width, height, x, y, out = [0, 0], projection = null) {
     const b = cameraBasis(pose.azDeg, pose.elDeg, pose.rollDeg);
-    const f = focalFromVFOV(pose.vfovDeg, height);
-    const xc = x - width / 2, yc = y - height / 2;
-    const e = xc * b.right[0] + yc * b.down[0] + f * b.fwd[0];
-    const n = xc * b.right[1] + yc * b.down[1] + f * b.fwd[1];
-    const u = xc * b.right[2] + yc * b.down[2] + f * b.fwd[2];
+    const f = projection ? focalOf(pose, height) : focalFromVFOV(pose.vfovDeg, height);
+    let xc = x - width / 2, yc = y - height / 2, zc = f;
+    if (projection) {
+        const plane = toCameraPlane(projection, xc, yc), ray = [0, 0, 0];
+        planeToRay(projection, f, plane[0], plane[1], ray);
+        [xc, yc, zc] = ray;
+    }
+    const e = xc * b.right[0] + yc * b.down[0] + zc * b.fwd[0];
+    const n = xc * b.right[1] + yc * b.down[1] + zc * b.fwd[1];
+    const u = xc * b.right[2] + yc * b.down[2] + zc * b.fwd[2];
     out[0] = Math.atan2(e, n) / DEG;
     out[1] = Math.atan2(u, Math.hypot(e, n));
     return out;
@@ -244,12 +263,15 @@ export function pixelToAzEl(pose, width, height, x, y, out = [0, 0]) {
 /**
  * Where the terrain's horizon falls in the picture for a pose: one point per profile sample
  * that is in front of the camera. Used to draw the match, and by tests.
+ * @param {object} [projection]  from makeProjection; none for the pinhole
  * @returns {{x: number[], y: number[]}} in picture pixels; points off the picture are kept
  */
-export function projectHorizon(profile, pose, width, height) {
+export function projectHorizon(profile, pose, width, height, projection = null) {
     const b = cameraBasis(pose.azDeg, pose.elDeg, pose.rollDeg);
-    const f = focalFromVFOV(pose.vfovDeg, height);
+    const f = projection ? focalOf(pose, height) : focalFromVFOV(pose.vfovDeg, height);
     const xs = [], ys = [];
+    const plane = [0, 0], at = [0, 0];
+    let lastX = NaN;
     for (let k = 0; k < profile.count; k++) {
         const az = (profile.azStartDeg + k * profile.azStepDeg) * DEG;
         const el = profile.el[k];
@@ -257,9 +279,24 @@ export function projectHorizon(profile, pose, width, height) {
         const ce = Math.cos(el);
         const d = [Math.sin(az) * ce, Math.cos(az) * ce, Math.sin(el)];
         const z = d[0] * b.fwd[0] + d[1] * b.fwd[1] + d[2] * b.fwd[2];
-        if (z <= 0.05) continue;
-        const x = (d[0] * b.right[0] + d[1] * b.right[1] + d[2] * b.right[2]) / z * f + width / 2;
-        const y = (d[0] * b.down[0] + d[1] * b.down[1] + d[2] * b.down[2]) / z * f + height / 2;
+        const r = d[0] * b.right[0] + d[1] * b.right[1] + d[2] * b.right[2];
+        const dn = d[0] * b.down[0] + d[1] * b.down[1] + d[2] * b.down[2];
+        let x, y;
+        if (projection) {
+            // A direction the lens does not image is a gap in the line.
+            if (!rayToPlane(projection, f, r, dn, z, plane)) { lastX = NaN; xs.push(NaN); ys.push(NaN); continue; }
+            fromCameraPlane(projection, plane[0], plane[1], at);
+            x = at[0] + width / 2;
+            y = at[1] + height / 2;
+            // A panorama wider than the picture is cut at the back of the camera: the line
+            // jumps from one side of the picture to the other there.
+            if (Math.abs(x - lastX) > width / 2) { xs.push(NaN); ys.push(NaN); }
+            lastX = x;
+        } else {
+            if (z <= 0.05) continue;
+            x = r / z * f + width / 2;
+            y = dn / z * f + height / 2;
+        }
         // Break the line where it leaves the picture by a wide margin, or wraps behind.
         if (x < -width || x > 2 * width) { xs.push(NaN); ys.push(NaN); continue; }
         xs.push(x); ys.push(y);
@@ -276,8 +313,12 @@ export function projectHorizon(profile, pose, width, height) {
  * from the picture centre. `link[i]` is 1 when sample i and sample i + 1 are neighbours on
  * one unbroken stretch of skyline, with no jump between them: only such pairs say anything
  * about the SHAPE of the skyline.
+ *
+ * With a projection (makeProjection), each sample also has its offset on the camera plane
+ * (`u`, `v`: from the optical axis, with the image rotation taken out), and the samples carry
+ * the projection (`proj`) to every function that judges them. Without one, `proj` is null.
  */
-export function pickSamples(skyline, count) {
+export function pickSamples(skyline, count, projection = null) {
     const valid = [];
     for (let i = 0; i < skyline.x.length; i++) {
         if (skyline.y[i] === skyline.y[i] && skyline.weight[i] > 0) valid.push(i);
@@ -338,7 +379,48 @@ export function pickSamples(skyline, count) {
         if (link[k] && xc[k + 1] > xc[k]) slopes.push([Math.abs((yc[k + 1] - yc[k]) / (xc[k + 1] - xc[k])), 1]);
     }
     const slope = weightedMiddle(slopes);
-    return {n, xc, yc, w, link, runs, relief, slope, width: skyline.width, height: skyline.height};
+    const S = {n, xc, yc, w, link, runs, relief, slope, width: skyline.width, height: skyline.height, proj: projection};
+    if (projection) {
+        S.u = new Float64Array(n);
+        S.v = new Float64Array(n);
+        const plane = [0, 0];
+        for (let k = 0; k < n; k++) {
+            toCameraPlane(projection, xc[k], yc[k], plane);
+            S.u[k] = plane[0];
+            S.v[k] = plane[1];
+        }
+    }
+    return S;
+}
+
+// The directions of the samples for one focal length, through a projection: they depend on
+// nothing else, so each set is made once. Kept apart from the samples, which go to the workers.
+const raysBySamples = new WeakMap();
+const RAY_SETS_KEPT = 64;
+
+/**
+ * Where each sample points, in the camera frame [right, down, fwd], for a lens of focal length
+ * f, and how many pixels it moves for each radian it rises (`scale`: 0 where the lens does not
+ * image the sample). Only for samples with a projection.
+ * @returns {{x: Float64Array, y: Float64Array, z: Float64Array, scale: Float64Array}}
+ */
+export function sampleRays(S, f) {
+    let sets = raysBySamples.get(S);
+    if (!sets) raysBySamples.set(S, sets = new Map());
+    let rays = sets.get(f);
+    if (rays) return rays;
+    // The focal lengths that come again are the candidates of the scan and a locked lens;
+    // a free lens in Nelder-Mead gives a new one each time.
+    if (sets.size >= RAY_SETS_KEPT) sets.clear();
+    const n = S.n, p = S.proj, ray = [0, 0, 0];
+    rays = {x: new Float64Array(n), y: new Float64Array(n), z: new Float64Array(n), scale: new Float64Array(n)};
+    for (let i = 0; i < n; i++) {
+        const ok = planeToRay(p, f, S.u[i], S.v[i], ray);
+        rays.x[i] = ray[0]; rays.y[i] = ray[1]; rays.z[i] = ray[2];
+        rays.scale[i] = ok ? latitudeScale(p, f, ray[0], ray[1], ray[2]) : 0;
+    }
+    sets.set(f, rays);
+    return rays;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -377,12 +459,23 @@ export function scorePose(S, P, azDeg, elDeg, rollDeg, f, tau, below, stats = nu
     const dist = P.dist;
     const rangeMetres = range && range.metres > 0 && dist ? range.metres : 0;
     const maxPx = rangeMetres ? Math.max(tau, range.maxPx) : tau;
+    // Through a lens other than the pinhole: the direction of each sample, and its pixels per
+    // radian, from the projection.
+    const rays = S.proj ? sampleRays(S, f) : null;
     let cost = 0, wsum = 0, inW = 0, inSS = 0;
     for (let i = 0; i < S.n; i++) {
-        const xc = S.xc[i], yc = S.yc[i], w = S.w[i];
-        const e = xc * rE + yc * dE + f * fE;
-        const n = xc * rN + yc * dN + f * fN;
-        const u = xc * rU + yc * dU + f * fU;
+        const w = S.w[i];
+        let xc, yc, zc;
+        if (rays) {
+            // A point the lens cannot image with this focal length explains nothing.
+            if (!(rays.scale[i] > 0)) { cost += w; wsum += w; continue; }
+            xc = rays.x[i]; yc = rays.y[i]; zc = rays.z[i];
+        } else {
+            xc = S.xc[i]; yc = S.yc[i]; zc = f;
+        }
+        const e = xc * rE + yc * dE + zc * fE;
+        const n = xc * rN + yc * dN + zc * fN;
+        const u = xc * rU + yc * dU + zc * fU;
         const hor = Math.sqrt(e * e + n * n);
         let idx = (Math.atan2(e, n) / DEG - start) * invStep;
         let horizon, nearest;
@@ -401,8 +494,13 @@ export function scorePose(S, P, azDeg, elDeg, rollDeg, f, tau, below, stats = nu
             nearest = idx - i0 < 0.5 ? i0 : i0 + 1;
         }
         // Pixels per radian of elevation at this place in the picture.
-        const xf = xc * xc + f * f;
-        const scale = (xf + yc * yc) / Math.sqrt(xf);
+        let scale;
+        if (rays) {
+            scale = rays.scale[i];
+        } else {
+            const xf = xc * xc + f * f;
+            scale = (xf + yc * yc) / Math.sqrt(xf);
+        }
         const miss = (Math.atan2(u, hor) - horizon) * scale;
         if (!(miss === miss)) { cost += w * below; wsum += w; continue; }
         let tol = tau, inv = inv2;
@@ -471,22 +569,34 @@ function interiorBaseline(skyline, reach) {
  *
  * @param {object} P        a profile from computeHorizon with crests
  * @param {number} baseline from interiorBaseline
+ * @param {object} [projection]  from makeProjection; none for the pinhole
  */
-export function interiorSupport(skyline, P, azDeg, elDeg, rollDeg, f, baseline, reach) {
+export function interiorSupport(skyline, P, azDeg, elDeg, rollDeg, f, baseline, reach, projection = null) {
     const work = skyline.work, crests = P.crests;
     if (!work?.edge || !crests || crests.n < 8) return 0;
     const edge = work.edge, W = work.width, H = work.height;
     const xScale = skyline.width / W, yScale = skyline.height / H;
     const b = cameraBasis(azDeg, elDeg, rollDeg);
+    const plane = [0, 0], at = [0, 0];
     let sum = 0, n = 0;
     for (let j = 0; j < crests.n; j++) {
         const az = (P.azStartDeg + crests.ray[j] * P.azStepDeg) * DEG;
         const t = crests.tan[j], c = 1 / Math.sqrt(1 + t * t);
         const dE = Math.sin(az) * c, dN = Math.cos(az) * c, dU = t * c;
         const z = dE * b.fwd[0] + dN * b.fwd[1] + dU * b.fwd[2];
-        if (z <= 0.05) continue;
-        const x = (dE * b.right[0] + dN * b.right[1] + dU * b.right[2]) / z * f + skyline.width / 2;
-        const y = (dE * b.down[0] + dN * b.down[1] + dU * b.down[2]) / z * f + skyline.height / 2;
+        const right = dE * b.right[0] + dN * b.right[1] + dU * b.right[2];
+        const down = dE * b.down[0] + dN * b.down[1] + dU * b.down[2];
+        let x, y;
+        if (projection) {
+            if (!rayToPlane(projection, f, right, down, z, plane)) continue;
+            fromCameraPlane(projection, plane[0], plane[1], at);
+            x = at[0] + skyline.width / 2;
+            y = at[1] + skyline.height / 2;
+        } else {
+            if (z <= 0.05) continue;
+            x = right / z * f + skyline.width / 2;
+            y = down / z * f + skyline.height / 2;
+        }
         const i = Math.floor(x / xScale), row = Math.round(y / yScale);
         if (i < 0 || i >= W || row >= H - 1) continue;
         // Only below the picture's own skyline: a crest above it is in the sky of the picture.
@@ -516,6 +626,11 @@ export function interiorSupport(skyline, P, azDeg, elDeg, rollDeg, f, baseline, 
 export function focalCandidates(vfovMinDeg, vfovMaxDeg, width, height, slidePx) {
     const fLo = focalFromVFOV(Math.max(vfovMinDeg, vfovMaxDeg), height);
     const fHi = focalFromVFOV(Math.min(vfovMinDeg, vfovMaxDeg), height);
+    return focalsBetween(fLo, fHi, width, slidePx);
+}
+
+/** The same, between two focal lengths in pixels: for a lens whose field is not a pinhole's. */
+export function focalsBetween(fLo, fHi, width, slidePx) {
     if (fHi / fLo < 1.002) return [Math.sqrt(fLo * fHi)];
     const ratio = 1 + Math.max(0.01, slidePx / (width / 2));
     const steps = Math.max(1, Math.ceil(Math.log(fHi / fLo) / Math.log(ratio)));
@@ -545,10 +660,15 @@ function createScanTables(S, focals, rollDeg, ringStep, n) {
             // side of the picture: this is what lets the scan solve the roll (see runFit).
             lean: new Float32Array(N), leanStats: null,
         };
+        // Through a lens other than the pinhole, each sample's direction in the camera frame
+        // takes the place of (picture offset, f). A roll turns it about the view axis, as it
+        // turns a pinhole's picture, so the rest is the same.
+        const rays = S.proj ? sampleRays(S, f) : null;
         for (let i = 0; i < N; i++) {
             // The picture offsets with the roll taken out, then the ray in [east, north, up].
-            const x = S.xc[i] * cr + S.yc[i] * sr, y = -S.xc[i] * sr + S.yc[i] * cr;
-            const e = x, north = f * ct + y * st, u = f * st - y * ct;
+            const sx = rays ? rays.x[i] : S.xc[i], sy = rays ? rays.y[i] : S.yc[i], sz = rays ? rays.z[i] : f;
+            const x = sx * cr + sy * sr, y = -sx * sr + sy * cr;
+            const e = x, north = sz * ct + y * st, u = sz * st - y * ct;
             const steps = Math.atan2(e, north) / DEG / ringStep + n;
             table.whole[i] = Math.floor(steps);
             table.part[i] = steps - table.whole[i];
@@ -668,7 +788,8 @@ function scanOrientation(S, ring, n, ringStep, o) {
         const invTol2 = 1 / (tolerance * tolerance);
         // How much a level ridge bows across this lens, for each radian of tilt. Through a
         // long lens it does not bow enough to matter, and the second comparison is skipped.
-        const bowPerRadian = 1 / Math.cos(Math.atan(S.width / (2 * f))) - 1;
+        // (Through a fisheye or a panorama it always bows: the tilted table is always used.)
+        const bowPerRadian = S.proj ? Infinity : 1 / Math.cos(Math.atan(S.width / (2 * f))) - 1;
 
         let a0 = 0, a1 = n;
         if (headingHalf < 180) {
@@ -795,6 +916,28 @@ function refineOrientation(S, P, pose, o) {
     return {azDeg: result.x[0], elDeg: result.x[1], rollDeg: result.x[2], f: Math.exp(result.x[3]), cost: result.value};
 }
 
+/**
+ * How far round from the heading a pose looks, degrees, through a lens other than the pinhole:
+ * the furthest bearing of the camera-plane points (u, v) from the heading. Give it the samples
+ * for the horizon that a score needs, or the border of the picture for the horizon to draw.
+ * (For a pinhole the callers use half the field of view across, as they always have.)
+ */
+function poseHalfSpanDeg(projection, f, pose, u, v) {
+    const b = cameraBasis(pose.azDeg, pose.elDeg, pose.rollDeg);
+    const ray = [0, 0, 0];
+    let max = 0;
+    for (let k = 0; k < u.length; k++) {
+        planeToRay(projection, f, u[k], v[k], ray);
+        const e = ray[0] * b.right[0] + ray[1] * b.down[0] + ray[2] * b.fwd[0];
+        const n = ray[0] * b.right[1] + ray[1] * b.down[1] + ray[2] * b.fwd[1];
+        // A direction near the zenith or the nadir has every bearing.
+        if (Math.hypot(e, n) < 0.02) return 180;
+        const d = Math.abs(wrap180(Math.atan2(e, n) / DEG - pose.azDeg));
+        if (d > max) max = d;
+    }
+    return max;
+}
+
 // ---------------------------------------------------------------------------------------
 // One place.
 // ---------------------------------------------------------------------------------------
@@ -828,6 +971,11 @@ export function createPlaceEvaluator(setup) {
         rollHalf: freeRoll ? (setup.rollHalfDeg ?? 0) * DEG : 0,
     };
     const hfovOf = (f) => 2 * Math.atan(S.width / (2 * f)) / DEG;
+    // The bearings either side of the heading that a pose needs: for the score (the samples),
+    // and for a drawing across the whole picture (its border).
+    const border = S.proj ? pictureBorder(S.proj, S.width, S.height) : null;
+    const scoreSpan = (pose) => S.proj ? poseHalfSpanDeg(S.proj, pose.f, pose, S.u, S.v) : hfovOf(pose.f) / 2;
+    const drawSpan = (pose) => S.proj ? poseHalfSpanDeg(S.proj, pose.f, pose, border.u, border.v) : hfovOf(pose.f) / 2;
     let ringProfile = null, sectorProfile = null, sectorFor = null;
     let evaluated = 0;
 
@@ -884,7 +1032,7 @@ export function createPlaceEvaluator(setup) {
 
     /** The horizon over the bearings one pose can see, stepped for a tolerance. */
     function sector(cam, pose, tauPx, options = {}) {
-        const half = Math.min(180, hfovOf(pose.f) / 2 + 8);
+        const half = Math.min(180, scoreSpan(pose) + 8);
         const step = Math.max(0.02, Math.min(0.25, Math.atan(tauPx / pose.f) / DEG / 2));
         const full = half >= 180;
         const count = full ? Math.round(360 / step) : Math.round(2 * half / step) + 1;
@@ -923,13 +1071,13 @@ export function createPlaceEvaluator(setup) {
     function draw(east, north, pose, count) {
         const cam = cameraOnGround(terrain, east, north, heightAboveGround);
         if (!cam) return null;
-        const half = Math.min(180, hfovOf(pose.f) / 2 + 3);
+        const half = Math.min(180, drawSpan(pose) + 3);
         const profile = computeHorizon(terrain, cam, {
             azStartDeg: pose.azDeg - half, azStepDeg: 2 * half / (count - 1), count, minDist, maxDist, refractionK,
         });
         const curve = projectHorizon(profile, {
-            azDeg: pose.azDeg, elDeg: pose.elDeg, rollDeg: pose.rollDeg, vfovDeg: vfovFromFocal(pose.f, S.height),
-        }, S.width, S.height);
+            azDeg: pose.azDeg, elDeg: pose.elDeg, rollDeg: pose.rollDeg, vfovDeg: vfovFromFocal(pose.f, S.height), focalPx: pose.f,
+        }, S.width, S.height, S.proj);
         let near = Infinity, far = 0;
         for (let k = 0; k < profile.count; k++) {
             if (profile.dist[k] < near) near = profile.dist[k];
@@ -975,9 +1123,16 @@ function wrap180(a) { return ((a + 180) % 360 + 360) % 360 - 180; }
  * @param {object}   spec.plan        from createTerrainPlan, centred on the middle of the search
  * @param {number}   spec.radius      search radius round the centre, metres (0 with free.position off)
  * @param {number}   spec.heightAboveGround  the camera's height over the terrain, metres
- * @param {object}   spec.prior       {azDeg, elDeg, rollDeg, vfovDeg}: the camera as it is now
+ * @param {object}   spec.prior       {azDeg, elDeg, rollDeg, vfovDeg}: the camera as it is now.
+ *        With a projection, also focalPx: its focal length in pixels (see SkylineProjection.js),
+ *        which then takes the place of vfovDeg.
+ * @param {object}   [spec.projection] the lens, as makeProjection takes it: a fisheye curve
+ *        ({kind: "radial", ...}) or a panorama ({kind: "equirect", ...}). None: a pinhole.
  * @param {object}   [spec.free]      {position, fov, roll}: what the search may change
  * @param {number}   [spec.fovRange]  with free.fov, search from prior.vfov / range to x range
+ *        (with a projection: the focal length, from prior.focalPx / range to x range)
+ * @param {number[]} [spec.focalLimits]  with a projection, [fMin, fMax] in pixels: the focal
+ *        lengths that the lens's own FOV setting can hold. The range above is cut to them.
  * @param {number}   [spec.headingHalfDeg]  search headings this far each side of the prior (180 = all)
  * @param {number}   [spec.refractionK]
  * @param {number}   [spec.maxRange]  terrain further from the camera than this is not looked at, metres
@@ -1025,17 +1180,44 @@ export async function solveSkyline(spec) {
 
     if (skyline.validColumns < 12) return {ok: false, reason: "No skyline was found in the picture"};
 
-    const scanS = pickSamples(skyline, o.scanSamples);
-    const fineS = pickSamples(skyline, o.fineSamples);
+    // The lens. None is the pinhole, and every step below is then as it always was.
+    const projection = makeProjection(spec.projection ?? null);
+    if (projection && !(prior.focalPx > 0)) return {ok: false, reason: "The focal length of the lens is not known"};
+    const scanS = pickSamples(skyline, o.scanSamples, projection);
+    const fineS = pickSamples(skyline, o.fineSamples, projection);
     let links = 0;
     for (let i = 0; i < scanS.n; i++) links += scanS.link[i];
     if (links < 4) return {ok: false, reason: "The skyline in the picture is too broken to match"};
 
-    // The fields of view to search.
+    // The fields of view to search: as focal lengths, fMin (the widest) to fMax.
     const fovRange = free.fov ? Math.max(1, spec.fovRange ?? 3) : 1;
-    const vfovMin = Math.max(0.2, prior.vfovDeg / fovRange), vfovMax = Math.min(150, prior.vfovDeg * fovRange);
-    const fMin = focalFromVFOV(vfovMax, H), fMax = focalFromVFOV(vfovMin, H);
+    let fMin, fMax, priorF, vfovMin = 0, vfovMax = 0;
+    if (projection) {
+        // A lens whose field is not a pinhole's: the range is in focal length. A panorama is
+        // never wider than all round.
+        priorF = prior.focalPx;
+        fMin = priorF / fovRange;
+        fMax = priorF * fovRange;
+        if (projection.kind === "equirect") fMin = Math.max(fMin, (W / 2 + Math.abs(projection.cx)) / Math.PI);
+        // An answer the FOV setting cannot hold would be clamped when it is written, and the
+        // look view would then draw a different picture from the line on the video.
+        const [limitMin, limitMax] = spec.focalLimits ?? [0, Infinity];
+        fMin = Math.min(priorF, Math.max(fMin, limitMin));
+        fMax = Math.max(priorF, Math.min(fMax, limitMax));
+    } else {
+        vfovMin = Math.max(0.2, prior.vfovDeg / fovRange);
+        vfovMax = Math.min(150, prior.vfovDeg * fovRange);
+        fMin = focalFromVFOV(vfovMax, H);
+        fMax = focalFromVFOV(vfovMin, H);
+        priorF = focalFromVFOV(prior.vfovDeg, H);
+    }
+    // Half the field across, degrees: the width of horizon to fetch and to compute.
     const hfovOf = (f) => 2 * Math.atan(W / (2 * f)) / DEG;
+    const halfSpan = (f) => projection ? halfSpanDeg(projection, f, W, H) : hfovOf(f) / 2;
+    // The same for one pose: what its samples see (for a score), or its whole picture (to draw).
+    const borderUV = projection ? pictureBorder(projection, W, H) : null;
+    const poseSpan = (pose, S) => projection ? poseHalfSpanDeg(projection, pose.f, pose, S.u, S.v) : hfovOf(pose.f) / 2;
+    const drawSpan = (pose) => projection ? poseHalfSpanDeg(projection, pose.f, pose, borderUV.u, borderUV.v) : hfovOf(pose.f) / 2;
     // The tolerances, in picture pixels. See SOLVE_DEFAULTS.
     const tauFine = Math.max(o.finePrecision * (skyline.precision ?? skyline.work.scale), o.fineTolerance * H);
     const tauCoarse = Math.max(tauFine, Math.min(o.coarseTolerance * H, o.reliefTolerance * scanS.relief));
@@ -1046,18 +1228,18 @@ export async function solveSkyline(spec) {
     if (!scanS.runs.some((r) => r.relief > tauCoarse)) {
         return {ok: false, reason: "The skyline in the picture has too little shape to match"};
     }
-    const focals = focalCandidates(vfovMin, vfovMax, W, H, slidePx);
+    const focals = projection ? focalsBetween(fMin, fMax, W, slidePx) : focalCandidates(vfovMin, vfovMax, W, H, slidePx);
     const headingHalf = Math.min(180, spec.headingHalfDeg ?? 180);
     // The bearings of the horizon all round: close enough for the narrowest field of view in
     // the search to have about fifty of them across the picture, and no closer than a tenth
     // of a degree, which is finer than terrain a few kilometres away can show.
-    const ringStep = Math.max(0.1, Math.min(0.5, hfovOf(fMax) / 48));
+    const ringStep = Math.max(0.1, Math.min(0.5, 2 * halfSpan(fMax) / 48));
 
     // --- Terrain for the first grid. -----------------------------------------------------
     // The angle of the tolerance at a focal length between the present one and the longest
     // in the search. The longest alone would ask for the detail a telephoto needs over the
     // whole circle, for every search.
-    const searchAngle = Math.atan(tauCoarse / Math.sqrt(focalFromVFOV(prior.vfovDeg, H) * fMax)) / 2;
+    const searchAngle = Math.atan(tauCoarse / Math.sqrt(priorF * fMax)) / 2;
     const searchStage = {
         heightAboveGround, anglePerPixel: searchAngle,
         maxZoom: Math.min(spec.maxZoom ?? 14, 13),
@@ -1097,7 +1279,7 @@ export async function solveSkyline(spec) {
             ...searchStage, cameras: judges,
             nearRadius: Math.max(150, radius / 3),
             sector: headingHalf < 180
-                ? {azDeg: prior.azDeg, halfDeg: Math.min(180, headingHalf + hfovOf(fMin) / 2 + 5)} : null,
+                ? {azDeg: prior.azDeg, halfDeg: Math.min(180, headingHalf + halfSpan(fMin) + 5)} : null,
             detail,
             progress: (text) => progress(text, 0.02),
         });
@@ -1136,7 +1318,7 @@ export async function solveSkyline(spec) {
         if (!curve) return;
         spec.onBest({
             east: place.east, north: place.north, cost: place.cost,
-            azDeg: wrap360(pose.azDeg), vfovDeg: vfovFromFocal(pose.f, H), horizon: {x: curve.x, y: curve.y},
+            azDeg: wrap360(pose.azDeg), vfovDeg: vfovFromFocal(pose.f, H), focalPx: pose.f, horizon: {x: curve.x, y: curve.y},
         });
     };
 
@@ -1382,7 +1564,7 @@ export async function solveSkyline(spec) {
     if (!finalists.length) return {ok: false, reason: "No camera in the search area matches the skyline"};
     const candidates = pickBest(places, 8, Math.max(spacing * 2, radius / 20)).map((p) => ({
         east: p.east, north: p.north, cost: p.cost,
-        azDeg: wrap360(p.poses[0].azDeg), elDeg: p.poses[0].elDeg, vfovDeg: vfovFromFocal(p.poses[0].f, H),
+        azDeg: wrap360(p.poses[0].azDeg), elDeg: p.poses[0].elDeg, vfovDeg: vfovFromFocal(p.poses[0].f, H), focalPx: p.poses[0].f,
     }));
     const best0 = finalists[0].poses[0];
     const fitFrom = refineFrom + refineShare;
@@ -1396,7 +1578,7 @@ export async function solveSkyline(spec) {
         maxZoom: spec.maxZoom ?? 14,
         nearRadius: Math.max(100, spacing * 2),
         sector: finalists.length === 1 || finalists.every((p) => Math.abs(wrap180(p.poses[0].azDeg - best0.azDeg)) < 20)
-            ? {azDeg: best0.azDeg, halfDeg: Math.min(180, hfovOf(best0.f) / 2 + 12)} : null,
+            ? {azDeg: best0.azDeg, halfDeg: Math.min(180, drawSpan(best0) + 12)} : null,
         marginDeg: 0.75, heightAccuracy: o.fitHeightAccuracy, refractionK, signal,
         progress: (text) => progress(text, fitFrom + 0.1 * fitShare),
     });
@@ -1422,7 +1604,7 @@ export async function solveSkyline(spec) {
     const horizonFor = (east, north, around) => {
         const cam = cameraOnGround(terrain, east, north, heightAboveGround);
         if (!cam) return null;
-        const half = Math.min(180, hfovOf(around.f) / 2 + 8);
+        const half = Math.min(180, poseSpan(around, fineS) + 8);
         const step = Math.max(0.01, Math.min(0.25, Math.atan(tauFine / around.f) / DEG / 2));
         const full = half >= 180;
         const count = full ? Math.round(360 / step) : Math.round(2 * half / step) + 1;
@@ -1439,7 +1621,7 @@ export async function solveSkyline(spec) {
         if (!P) return null;
         const fit = refineOrientation(fineS, P, from, {...fineOptions, tauPx});
         fit.interior = useInterior
-            ? interiorSupport(skyline, P, fit.azDeg, fit.elDeg, fit.rollDeg, fit.f, baseline, o.interiorReach) : 0;
+            ? interiorSupport(skyline, P, fit.azDeg, fit.elDeg, fit.rollDeg, fit.f, baseline, o.interiorReach, projection) : 0;
         fit.total = fit.cost - o.interiorWeight * fit.interior;
         return fit;
     };
@@ -1686,7 +1868,7 @@ export async function solveSkyline(spec) {
         const put = (list) => { for (const id of list) ids.set(`${id.z}/${id.x}/${id.y}`, id); };
         const cam = cameraOnGround(terrain, s.east, s.north, heightAboveGround);
         if (!cam) return {camera, crests: []};
-        const half = Math.min(180, hfovOf(s.f) / 2 + 4);
+        const half = Math.min(180, poseSpan(s, fineS) + 4);
         const count = 401;
         const P = computeHorizon(terrain, cam, {
             azStartDeg: s.azDeg - half, azStepDeg: 2 * half / (count - 1), count, minDist: o.minDist, maxDist, refractionK,
@@ -1723,6 +1905,9 @@ export async function solveSkyline(spec) {
             groundHeight: lla[2], height: cam.height, heightAboveGround,
             east: s.east, north: s.north,
             azDeg: wrap360(s.azDeg), elDeg: s.elDeg, rollDeg: s.rollDeg, vfovDeg: vfovFromFocal(s.f, H),
+            // The focal length in pixels: with a projection, the lens's own (vfovDeg is then
+            // only the pinhole of the same focal length).
+            focalPx: s.f,
             cost: s.cost, inliers: s.inliers, rmsPx: s.rms,
             // How far the ridges in front of the horizon fall on edges of the picture, above
             // what chance gives: 0 is no support (or none to judge by), up to about 0.5.
@@ -1738,12 +1923,12 @@ export async function solveSkyline(spec) {
     const drawHorizon = (s, into) => {
         const ground = groundOf(s);
         const cam = cameraOnGround(ground, s.east, s.north, heightAboveGround);
-        const half = Math.min(180, hfovOf(s.f) / 2 + 3);
+        const half = Math.min(180, drawSpan(s) + 3);
         const count = Math.min(4000, Math.max(200, Math.round(2 * W / skyline.work.scale)));
         const drawn = computeHorizon(ground, cam, {
             azStartDeg: s.azDeg - half, azStepDeg: 2 * half / (count - 1), count, minDist: o.minDist, maxDist, refractionK,
         });
-        const curve = projectHorizon(drawn, into, W, H);
+        const curve = projectHorizon(drawn, into, W, H, projection);
         let near = Infinity, far = 0;
         for (let k = 0; k < drawn.count; k++) {
             if (drawn.dist[k] < near) near = drawn.dist[k];

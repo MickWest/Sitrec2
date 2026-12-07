@@ -34,9 +34,9 @@ This page is for AI agents and scripts that use the [MCP Bridge](MCPBridge.md)
 | `gridSpacing` | 350 | Metres, 10 to 1000. The largest distance between the places of the first grid. Use 100 or less for a camera in a narrow valley, with ridges about 1 km away. Half the spacing is about four times the time. A grid of more than a million places is made wider, and `last.gridSpacing` gives the spacing that was used. |
 | `terrainResolution` | 0 | Metres, 0 to 100. The largest distance between elevation points over the search area and 3 km beyond it. 0 lets the search choose (20 m to 80 m for a radius of more than 5 km). Each halving fetches about four times the tiles. Past 2,000 tiles, a coarser level is used. `last.searchTerrain` gives `{zoom, metres, tiles, limited}`. |
 | `lockPosition` | false | Keep the position. Find only heading, tilt and FOV. |
-| `lockFOV` | false | Keep the current vertical FOV. |
+| `lockFOV` | false | Keep the current FOV of the look view's lens. See [The lens](#the-lens). |
 | `lockRoll` | false | Keep the current roll. With `false`, the match finds the roll, to a maximum of 5° from the current roll. A camera in the hand is not level, and on a skyline with little rise and fall, 1° of roll with `lockRoll: true` gives an incorrect match. Use `true` only for a picture that is known to be level. |
-| `fovSearch` | 3 | With `lockFOV` false, search the vertical FOV from current ÷ this to current × this. 1.1 to 6. |
+| `fovSearch` | 3 | With `lockFOV` false, search the FOV of the look view's lens from current ÷ this to current × this. 1.1 to 6. Through the fisheye or the panorama, the range applies to the focal length: see [The lens](#the-lens). |
 | `headingSearch` | 180 | Degrees each side of the current heading. 180 searches all headings. |
 | `maxRange` | 100 | Kilometres of terrain around the camera to use. |
 | `useMask` | true | Ignore the parts of the frame that the video mask covers. |
@@ -98,7 +98,9 @@ than about a fifth of the rise and fall of the skyline can give an incorrect mat
 | `altHAE`, `altMSL` | Camera altitude in metres: above the WGS84 ellipsoid, and above mean sea level. See [Three kinds of height](GIS.md#three-kinds-of-height). |
 | `groundAltHAE`, `heightAboveGround` | The ground under the camera, and the camera's height above it, in metres. |
 | `azDeg`, `elDeg`, `rollDeg` | Heading (0 to 360, clockwise from north), tilt (up is positive) and roll, in degrees. |
-| `vfovDeg` | Vertical FOV in degrees. |
+| `vfovDeg` | Vertical FOV in degrees of a camera with no lens distortion and the same focal length. Through the fisheye or the panorama it is not a setting of the lens: use `fovDeg`. |
+| `lens` | The look view's lens for the search: `pinhole` (the camera), `fisheye` or `panorama`. |
+| `fovDeg` | The value of that lens's own FOV setting, in degrees: **VFOV (deg)**, **Fisheye FOV °** or **Panorama HFOV °**. A match writes this value when `lockFOV` is false. |
 | `inliers` | 0 to 1. The part of the picture's skyline that this camera explains, to within twice the tolerance of the final fit. The tolerance is 1.5 px or more, and larger for terrain near the camera (see `last.tolerancePx`). A skyline that is partly roofs or trees gives a value less than 1 for a correct match. |
 | `rmsPx` | How near the terrain horizon is to the picture's skyline along the part that is explained, in video pixels. |
 | `cost` | The value that the search made as small as possible. 0 is a perfect match and 1 explains nothing. Use it to compare candidates. |
@@ -130,7 +132,9 @@ arrived). It is `null` when `lidarCheck` is false.
 ## The agent workflow
 
 1. Put the camera near the place: `gotoLLA {lat, lon, alt: 2}`. Set an approximate FOV with
-   `setMenuValue {menu: 'camera', path: 'FOV (Zoom)/VFOV (deg)', value: 40}`.
+   `setMenuValue {menu: 'camera', path: 'FOV (Zoom)/VFOV (deg)', value: 40}`. If the look
+   view uses the fisheye or the panorama, set the FOV of that lens instead (see
+   [The lens](#the-lens)).
 2. Go to a frame that shows the skyline: `setFrame {frame}`.
 3. `matchSkylineDetect`, then take a screenshot of the video view (`view: 'video'`). The
    yellow line must follow the hills for a large part of the frame. If it follows a
@@ -180,6 +184,25 @@ valley 6 km away scored 0.535 with `vfovDeg` 43.7, against 0.518 for the correct
 `lidarCheck: true`: in a 400 m search round each valley, the wrong valley scored 0.449 and the
 correct valley 0.476 on elevation tiles, and 0.498 against 0.049 on lidar. Judge the match on
 a screenshot.
+
+## The lens
+
+The search uses the lens that the look view draws with: the camera's own lens, the
+[Fisheye](Fisheye.md), or the [Panoramic Camera](PanoramicCamera.md). The cyan line and the
+look view then agree for each lens. With `lockFOV` false, a match changes only the FOV of
+that lens (`fovDeg`), in the range of its menu row; the fisheye's projection, curve, circle,
+center and roll stay as they are, so set them first. Through the fisheye or the panorama,
+`fovSearch` applies to the focal length: the same range of the panorama's HFOV, and near the
+same range of the FOV of a fisheye that is not very wide. With **Show Image Circle**, the part
+of the skyline outside the circle is not used. The search takes the look view to have the same
+framing as the video.
+
+A candidate is correct only through the lens that the search used. If the lens changed after
+the search (another lens, or another curve, circle, center or roll; or another FOV with
+`lockFOV` true), `matchSkylineSelect` and the end of `matchSkylineRun` give `success: false`
+and an `error` that says so, and do not change the camera. An orthographic look camera fails
+in the same way, except through the fisheye or the panorama. See [The lens](CameraAndTarget.md#the-lens) for
+the menu rows.
 
 ## What decides the accuracy
 

@@ -128,6 +128,15 @@ That fit also chooses the **Projection** — including the **General fisheye** c
 Image Circle** off. See
 [Star Tracker → Timelapse star trails](StarTracker.md#timelapse-star-trails).
 
+## Match Skyline
+
+With the fisheye on, **Camera → Match Skyline** searches through this lens, and finds the
+camera position, the pointing and the roll from the terrain skyline in the video. With
+**Lock FOV** clear, it also sets **Fisheye FOV**. The **Projection**, **Curve k**, **Circle
+Size %**, **Center X %**, **Center Y %** and **Roll °** stay as you set them, so calibrate the
+lens first, for example with the Star Tracker. See
+[Match Skyline → The lens](CameraAndTarget.md#the-lens).
+
 ## Limitations
 
 - Geometry is still projected per-vertex, so a *line* spanning tens of

@@ -73,6 +73,11 @@ You need a photograph, its horizontal span in degrees, and the place it was take
 Sitrec uses only the equirectangular mapping. A photograph stored with another vertical mapping
 lines up only near its horizon.
 
+If the photograph shows a terrain skyline, **Camera → Match Skyline** can find the heading, the
+tilt, the roll and the camera position, and with **Lock FOV** clear also **Panorama HFOV °**.
+The search uses the panorama while it is on. See
+[Match Skyline → The lens](CameraAndTarget.md#the-lens).
+
 ## Terrain and buildings
 
 Terrain and 3D buildings load across the whole area that the panorama shows. Sitrec selects tile

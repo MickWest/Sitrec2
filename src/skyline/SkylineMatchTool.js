@@ -17,6 +17,11 @@
 // Like "Fit Camera to Points", this is a tool and not a controller. It writes the answer into
 // fixedCameraPosition, ptzAngles and the manual field of view, and then has no further part in
 // how the camera is drawn.
+//
+// THE LENS is the look view's: a pinhole, the Fisheye, or the Panoramic Camera (see
+// SkylineLookLens.js). The search uses that projection, so the pose it finds draws in the look
+// view the horizon that it draws over the video. With the fisheye or the panorama, the field of
+// view found is written to that projection's own FOV setting, not to the camera's.
 
 import {Vector3} from "three";
 import {Globals, NodeMan, setRenderOne, Sit, UndoManager} from "../Globals";
@@ -37,6 +42,7 @@ import {
 } from "./SkylineEdit.js";
 import {setEdit, undoableEdit} from "./SkylineEditor.js";
 import {SkylineGridDisplay} from "./SkylineGridDisplay.js";
+import {getLensFov, lensFovFromFocal, lensFovName, lensKey, lookViewLens, setLensFov} from "./SkylineLookLens.js";
 import {yieldToBrowser} from "../YieldToBrowser";
 
 // What the menu node needs of the editor, through this one module.
@@ -227,17 +233,44 @@ function refractionFor(heightHAE) {
 }
 
 /**
+ * Why an answer cannot be written now, or null. An answer is a pose for the lens that the
+ * search looked through: if the look view's lens is different now (another lens, or the same
+ * lens with another curve, center or roll; or another FOV when the FOV was locked), the pose
+ * would draw a different picture from the line on the video.
+ */
+function lensChangedSince(match) {
+    const now = lookViewLens(match.picture[0], match.picture[1]);
+    if (lensKey(now) !== match.lensKey) {
+        return "The look view's lens changed after the search; click Match Skyline again";
+    }
+    if (!match.free.fov) {
+        // The camera's own VFOV is read at the frame of the search, as the search read it: a
+        // FOV from a track can differ from frame to frame, and that is not a change.
+        const fovNow = now ? now.fovDeg
+            : NodeMan.get("fitCameraPoints", false)?.currentCameraState(match.searchFrame)?.vfovDeg;
+        if (Number.isFinite(fovNow) && Math.abs(fovNow - match.lensFovAtSearch) > 1e-6) {
+            return `${lensFovName(now?.kind)} changed after the search, and Lock FOV was on; click Match Skyline again`;
+        }
+    }
+    return null;
+}
+
+/**
  * Write one answer to the camera, as one undoable step.
  *
  * The write goes through the fit tool's restoreCameraState, which holds the order the camera
  * nodes need: position before the position source, the heading source before the angles.
+ *
+ * @returns {{ok: true}|{ok: false, reason: string}}
  */
 export function applyMatch(node, index) {
     const match = node.matches[index];
     const fit = NodeMan.get("fitCameraPoints", false);
-    if (!match || !fit) return false;
+    if (!match || !fit) return {ok: false, reason: "Could not write to the camera"};
+    const changed = lensChangedSince(match);
+    if (changed) return {ok: false, reason: changed};
     const before = fit.captureCameraState();
-    if (!before) return false;
+    if (!before) return {ok: false, reason: "Could not write to the camera"};
 
     const after = {
         ...before,
@@ -250,7 +283,11 @@ export function applyMatch(node, index) {
     // heading that was found for one lens is wrong with a different lens.
     const free = match.free;
     if (free.roll) after.roll = match.rollDeg;
-    if (free.fov) {
+    // Through the fisheye or the panorama, the field of view is that projection's own
+    // setting; the camera's pinhole field of view does not change what the look view draws.
+    const lens = free.fov ? match.lens : null;
+    const lensBefore = lens ? getLensFov(lens) : NaN;
+    if (free.fov && !lens) {
         after.fov = match.vfovDeg;
         after.choices.fovSwitch = "userFOV";
     }
@@ -263,16 +300,21 @@ export function applyMatch(node, index) {
         after.lla = [match.lat, match.lon, altitude];
         after.choices.cameraTrackSwitch = "fixedCamera";
     }
-    fit.restoreCameraState(after);
+    const write = (state, lensFov) => {
+        fit.restoreCameraState(state);
+        if (lens) setLensFov(lens, lensFov);
+        setRenderOne(true);
+    };
+    write(after, match.fovDeg);
     UndoManager?.add({
-        undo: () => { fit.restoreCameraState(before); setRenderOne(true); },
-        redo: () => { fit.restoreCameraState(after); setRenderOne(true); },
+        undo: () => write(before, lensBefore),
+        redo: () => write(after, match.fovDeg),
         description: "Match Skyline",
     });
     node.matchIndex = index;
     node.horizonCurve = match.curve;
     setRenderOne(true);
-    return true;
+    return {ok: true};
 }
 
 /**
@@ -289,6 +331,8 @@ export async function matchSkyline(node, {signal, progress}) {
     if (NodeMan.get("lookCamera", false)?.freeLook) {
         return {ok: false, reason: "Free Look is on, so the match could not move the camera; switch it off first"};
     }
+    // The frame cameraNow reads, kept for applyMatch's check of the FOV.
+    const searchFrame = Math.round(par.frame);
     const camera = cameraNow(terrainNode);
     if (!camera) return {ok: false, reason: "No look camera"};
 
@@ -305,6 +349,15 @@ export async function matchSkyline(node, {signal, progress}) {
                 ? "Too little of the skyline is active: make more of it active in the Skyline Editor"
                 : "No skyline to match: click Detect Skyline, or Flatten Skyline and shape the line by hand",
         };
+    }
+
+    // The lens the look view draws through, in the pixels of the picture the line is in.
+    const lens = lookViewLens(skyline.width, skyline.height);
+    // A parallel projection has no horizon that changes with the camera's place or lens. The
+    // fisheye and the panorama draw through their own projections, so only the camera's own
+    // lens can be orthographic.
+    if (!lens && NodeMan.get("lookCamera", false)?.orthographic) {
+        return {ok: false, reason: "The look camera is orthographic, which has no skyline to match; clear Look View Orthographic first"};
     }
 
     // The search drawn on the terrain in the main view, as it goes. The picture of the last
@@ -338,7 +391,12 @@ export async function matchSkyline(node, {signal, progress}) {
     const result = await solveSkyline({
         skyline, plan, radius,
         heightAboveGround: camera.heightAboveGround,
-        prior: {azDeg: camera.azDeg, elDeg: camera.elDeg, rollDeg: camera.rollDeg, vfovDeg: camera.vfovDeg},
+        prior: {
+            azDeg: camera.azDeg, elDeg: camera.elDeg, rollDeg: camera.rollDeg, vfovDeg: camera.vfovDeg,
+            focalPx: lens?.focalPx,
+        },
+        projection: lens?.projection ?? null,
+        focalLimits: lens?.focalLimits,
         free,
         fovRange: node.fovSearch,
         headingHalfDeg: node.headingSearch,
@@ -369,6 +427,17 @@ export async function matchSkyline(node, {signal, progress}) {
         lat: m.lat, lon: m.lon, height: m.height, groundHeight: m.groundHeight,
         heightAboveGround: m.heightAboveGround,
         azDeg: m.azDeg, elDeg: m.elDeg, rollDeg: m.rollDeg, vfovDeg: m.vfovDeg,
+        // The lens it was found through ("fisheye", "panorama", or null for the camera's own
+        // pinhole), and the field of view in that lens's own setting. lensKey, lensFovAtSearch
+        // and picture are for applyMatch to see that the lens is still the same.
+        lens: lens?.kind ?? null,
+        focalPx: m.focalPx,
+        fovDeg: lens ? lensFovFromFocal(lens, m.focalPx, skyline.width, skyline.height) : m.vfovDeg,
+        fovName: lensFovName(lens?.kind),
+        lensKey: lensKey(lens),
+        lensFovAtSearch: lens ? lens.fovDeg : camera.vfovDeg,
+        searchFrame,
+        picture: [skyline.width, skyline.height],
         cost: m.cost, inliers: m.inliers, rmsPx: m.rmsPx,
         moved: Math.hypot(m.east, m.north),
         positionSpread: m.positionSpread,
@@ -377,7 +446,9 @@ export async function matchSkyline(node, {signal, progress}) {
         curve: asFractions(m.horizon.x, m.horizon.y, skyline.width, skyline.height),
         free,
     }));
-    applyMatch(node, 0);
+    // The lens can change while the search runs (it reads the lens once, at the start).
+    const applied = applyMatch(node, 0);
+    if (!applied.ok) return applied;
 
     return {
         ok: true,
@@ -398,6 +469,8 @@ export async function matchSkyline(node, {signal, progress}) {
             ...result.stats.skyline,
         },
         tolerancePx: result.stats.tolerancePx,
+        // The look view's lens that the search used: "pinhole", "fisheye" or "panorama".
+        lens: lens?.kind ?? "pinhole",
         // Lidar Check: {source, answers, checked, refitted, tiles, reason, requests, pieces,
         // megabytes, waitedSeconds, seconds}, or null when it was off.
         lidar: result.stats.fine,

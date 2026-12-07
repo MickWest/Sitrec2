@@ -389,8 +389,10 @@ search runs when you clear the checkbox, the search stops.
    it. Set the camera's height above the ground (**Location → Above Ground Level**). The
    search keeps this height at each place that it tries.
 3. Set **VFOV (deg)** to an approximate value. The search covers from one third of it to
-   three times it. If you know the lens, set the correct value and tick **Lock FOV**. For a
-   photo or a video from a camera in the hand, keep **Lock Roll** clear (see
+   three times it. If you know the lens, set the correct value and tick **Lock FOV**. If the
+   look view uses the [Fisheye](Fisheye.md) or the [Panoramic Camera](PanoramicCamera.md),
+   set that lens instead (see [The lens](#the-lens)). For a photo or a video from a camera in
+   the hand, keep **Lock Roll** clear (see
    [A camera that is not level](#a-camera-that-is-not-level)).
 4. Stop on a frame that shows the skyline, and click **Detect Skyline**. A yellow line
    shows on the video: the skyline that Sitrec found. Look at it. If it is not on the
@@ -407,7 +409,8 @@ search runs when you clear the checkbox, the search stops.
    [How long a search takes](#how-long-a-search-takes).
 6. Sitrec writes the best match into the Manual position, **Pan (Az)**, **Tilt (El)** and
    **VFOV (deg)**, and sets **Position**, **Camera Heading** and **Camera FOV** to **Manual**.
-   Undo puts the camera back.
+   Through the Fisheye or the Panoramic Camera, it writes the FOV of that lens in place of
+   **VFOV (deg)**, and does not change **Camera FOV**. Undo puts the camera back.
 7. Read the result, and compare the look view with the video. The cyan line is the horizon
    of the terrain as the matched camera sees it. Where the yellow line and the cyan line are
    together, the match explains the picture. If they are not, correct the yellow line, or
@@ -504,7 +507,7 @@ Only one of the two brushes can be on: **Edit Mask** turns the Skyline Editor of
 | **Grid Spacing** | 350 m | The largest distance between two places of the first search grid, from 10 m to 1,000 m. It uses the selected small units (meters or feet). Use 100 m or less for a camera in a narrow valley: see [A camera in a narrow valley](#a-camera-in-a-narrow-valley). Half the spacing makes a search take approximately four times as long. |
 | **Terrain Resolution** | 0 | The largest distance between elevation points over the search area, from 0 to 100 m, in the selected small units. 0 lets the search choose. See [Elevation data](#elevation-data). |
 | **Lock Position** | Off | Keeps the camera position, and finds only the heading, the tilt and the field of view. |
-| **Lock FOV** | Off | Keeps the current field of view. The search is faster. |
+| **Lock FOV** | Off | Keeps the current field of view of the look view's lens. The search is faster. See [The lens](#the-lens). |
 | **Lock Roll** | Off | Keeps the current roll. With this clear, the search finds the roll, to a maximum of 5° from the current roll. Tick it only for a picture that you know is level. See [A camera that is not level](#a-camera-that-is-not-level). |
 | **FOV Search (x)** | 3 | With **Lock FOV** off, the field of view is searched from the current value divided by this, to the current value multiplied by this. |
 | **Heading Search (+/- deg)** | 180 | How far each side of the current heading to search. 180 searches all headings. A smaller value is faster. |
@@ -531,6 +534,44 @@ camera 37 m from the place that was set by hand, and **Result** was "84% of the 
 
 Thus **Lock Roll** is off by default. Tick it only when you know that the picture is level:
 for example, a picture that Sitrec rendered.
+
+#### The lens
+
+The search uses the lens that the look view draws with: the camera's own lens, the
+[Fisheye](Fisheye.md) when **Fisheye Lens** is ticked, or the
+[Panoramic Camera](PanoramicCamera.md) when it is on. Thus the cyan line on the video and the
+skyline in the look view agree for each lens.
+
+| Look view | FOV that the search starts from, and that a match writes |
+|---|---|
+| Camera | **VFOV (deg)** |
+| Fisheye | **Fisheye FOV °** |
+| Panoramic Camera | **Panorama HFOV °** |
+
+With **Lock FOV** clear, the search changes only that FOV, and keeps it in the range of its
+row (for **Fisheye FOV °**, 10° to the largest value that the **Projection** allows). The fisheye's **Projection**,
+**Curve k**, **Circle Size %**, **Center X %**, **Center Y %** and **Roll °** stay as they
+are, so set them before the search. For an allsky camera, the
+[Star Tracker](Fisheye.md#star-tracker) sets them from the stars. Through the Fisheye or the
+Panoramic Camera, **FOV Search (x)** applies to the focal length: for the panorama this is
+the same range of **Panorama HFOV °**, and for a fisheye that is not very wide it is near the
+same range of **Fisheye FOV °**.
+
+With **Show Image Circle** ticked, the look view is black outside the image circle, and the
+search does not use the part of the skyline that is there.
+
+The search measures the skyline in the pixels of the video, and takes the look view to have
+the same framing. Set the look view to the same shape as the video.
+
+A candidate is correct only through the lens that the search used. If you change the lens
+after the search (turn the Fisheye or the Panoramic Camera on or off, or change the
+**Projection**, **Curve k**, **Circle Size %**, **Center X %**, **Center Y %** or **Roll °**,
+or the FOV with **Lock FOV** ticked), **Next Match** does not apply a candidate, and
+**Status** says why. Click **Match Skyline** again.
+
+An orthographic look camera has no skyline to match. Clear **Look View Orthographic** before
+the search. This does not apply when the Fisheye or the Panoramic Camera is on: they draw
+through their own projections.
 
 #### The search grid
 

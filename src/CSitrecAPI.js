@@ -613,9 +613,9 @@ class CSitrecAPI {
                     gridSpacing: "The largest distance between places of the first search grid, metres, 10-1000 (float, optional, default 350). Use 100 or less for a camera in a narrow valley with ridges about 1 km away. Half the spacing is about four times the time; a grid of more than a million places is made wider",
                     terrainResolution: "The largest distance between elevation posts over the search area and 3 km beyond, metres, 0-100 (float, optional, default 0 = the search chooses: 20-80 m for a large radius). Smaller is sharper terrain for the first grid and about four times the tiles for each halving; past 2000 tiles a coarser level is used (last.searchTerrain.limited)",
                     lockPosition: "Keep the camera position and find only heading, tilt and field of view (bool, optional)",
-                    lockFOV: "Keep the present field of view (bool, optional)",
+                    lockFOV: "Keep the present field of view of the look view's lens: the camera's VFOV, or the FOV of the Fisheye or the Panoramic Camera when one is on (bool, optional)",
                     lockRoll: "Keep the present roll (bool, optional, default false). With false the roll is found, within 5 degrees of the present roll: a camera in the hand is seldom level, and on a skyline with little relief one degree of roll with lockRoll true gives a wrong match",
-                    fovSearch: "With lockFOV off, search the field of view from present/this to present*this (float 1.1-6, optional, default 3)",
+                    fovSearch: "With lockFOV off, search the field of view from present/this to present*this (float 1.1-6, optional, default 3). Through the Fisheye or the Panoramic Camera the range is of the focal length: the same range of the Panorama HFOV, and close to it for a fisheye that is not very wide",
                     headingSearch: "Degrees each side of the present heading to search; 180 is every heading (float, optional, default 180)",
                     maxRange: "Kilometres of terrain round the camera to consider (float, optional, default 100)",
                     useMask: "Leave out the parts of the frame covered by the video mask (bool, optional)",
@@ -2901,6 +2901,9 @@ class CSitrecAPI {
                     altHAE: m.height, altMSL: m.height - geoid,
                     groundAltHAE: m.groundHeight, heightAboveGround: m.heightAboveGround,
                     azDeg: m.azDeg, elDeg: m.elDeg, rollDeg: m.rollDeg, vfovDeg: m.vfovDeg,
+                    // The look view's lens for the search, and the value of that lens's own
+                    // FOV setting (Fisheye FOV, Panorama HFOV, or the vertical FOV).
+                    lens: m.lens ?? "pinhole", fovDeg: m.fovDeg ?? m.vfovDeg,
                     cost: m.cost, inliers: m.inliers, rmsPx: m.rmsPx,
                     movedMetres: m.moved,
                     positionSpreadMetres: m.positionSpread,

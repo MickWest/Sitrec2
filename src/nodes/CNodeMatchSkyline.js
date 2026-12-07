@@ -245,6 +245,9 @@ export class CNodeMatchSkyline extends CNodeViewUI {
                 "where the picture was taken, and set a field of view of about the right size. " +
                 "The camera is kept on the ground: at every place tried it has the height above " +
                 "the ground that it has now, so set that first (Location > Above Ground Level). " +
+                "The search uses the lens of the look view: the camera, or the Fisheye or the " +
+                "Panoramic Camera when one of them is on (Camera > FOV (Zoom)). Set its lens type and " +
+                "center first; the field of view found goes to its own FOV setting. " +
                 "The best match is applied to the camera. Undo takes it back.");
 
         this.gui.add(this, "stop").name("Stop")
@@ -657,7 +660,11 @@ export class CNodeMatchSkyline extends CNodeViewUI {
         if (this.running) return {ok: false, reason: "A match is running"};
         if (!(index >= 0 && index < this.matches.length)) return {ok: false, reason: `No candidate ${index}`};
         const tool = await this.loadTool();
-        if (!tool.applyMatch(this, index)) return {ok: false, reason: "Could not write to the camera"};
+        const applied = tool.applyMatch(this, index);
+        if (!applied.ok) {
+            this.updateStatus(applied.reason);
+            return applied;
+        }
         this.describeMatch("Applied");
         this.syncVisible();
         return {ok: true, index};
@@ -689,7 +696,9 @@ export class CNodeMatchSkyline extends CNodeViewUI {
         const notes = [lead];
         // (m.free: what the search of this answer was free to change, not the checkboxes now.)
         if (m.free.position) notes.push(`moved ${distance}`);
-        notes.push(`heading ${m.azDeg.toFixed(1)}`, `FOV ${m.vfovDeg.toFixed(1)}`);
+        // The field of view as the look view's lens takes it: the camera's, or the setting of
+        // the Fisheye or the Panoramic Camera.
+        notes.push(`heading ${m.azDeg.toFixed(1)}`, `${m.fovName ?? "FOV"} ${(m.fovDeg ?? m.vfovDeg).toFixed(1)}`);
         this.updateStatus(notes.join(", "));
         this.resultText = `${Math.round(m.inliers * 100)}% of the skyline to ${m.rmsPx.toFixed(1)} px`;
         if (m.fineCheck) this.resultText += " on lidar";
