@@ -159,6 +159,51 @@ describe('ambiguous text', () => {
     });
 });
 
+describe('weekdays', () => {
+    // A weekday alone at the start, then a space, starts a place name (the name rule).
+    // "Sun" alone is the Sun. A weekday, a comma and a US state is a town.
+    test.each(['Friday Harbor', 'Friday Harbor, WA', 'Sun City', 'Sun Valley, Idaho', 'Sunday River', 'Rising Sun',
+        'Saturday Market', 'Wednesday Bingley', 'Sunday, Texas', 'sun', 'Bingley sun'])('%s is a place', text => {
+        expect(parseGoToString(text)).toEqual({kind: 'location', location: text});
+    });
+
+    test.each([
+        ['Bingley Wednesday', 'Bingley', 'Wednesday'],
+        ['Bingley, Wednesday 9pm', 'Bingley', 'Wednesday 9pm'],
+        ['Wednesday, Bingley', 'Bingley', 'Wednesday'],
+        ['Wednesday. Bingley', 'Bingley', 'Wednesday'],
+        ['Wed. Bingley', 'Bingley', 'Wed'],
+        ['Wednesday in Bingley', 'Bingley', 'Wednesday'],
+        ['on Wednesday Bingley', 'Bingley', 'on Wednesday'],
+        ['next Wednesday Bingley', 'Bingley', 'next Wednesday'],
+        ['next Friday, New York', 'New York', 'next Friday'],
+        ['Wednesday 9pm Bingley', 'Bingley', 'Wednesday 9pm'],
+        ['Wednesday 51.8, -1.8', '51.8, -1.8', 'Wednesday'],
+        ['Friday Harbor 9pm', 'Friday Harbor', '9pm'],
+        ['Friday Harbor next Friday', 'Friday Harbor', 'next Friday'],
+        ['Rising Sun, MD, Sunday 9pm', 'Rising Sun, MD', 'Sunday 9pm'],
+        ['Wednesday Bingley 9pm', 'Wednesday Bingley', '9pm'],
+    ])('%s', (text, location, time) => {
+        const result = parseGoToString(text);
+        expect({kind: result.kind, location: result.location, time: result.time}).toEqual({kind: 'location', location, time});
+    });
+
+    test.each(['Wednesday', 'Wed', 'last Monday', 'next Friday', 'next Friday at 9pm', 'Saturday sunset'])('%s is a time in Go To and chat', text => {
+        expect(parseGoToString(text)).toEqual({kind: 'time', time: text});
+        expect(parseGoToString(text, {chat: true})).toEqual({kind: 'time', time: text});
+    });
+
+    // "this Wednesday" can be the last one or the next one: refused, not a place search.
+    test.each(['this Wednesday', 'Bingley this Wednesday', 'this Friday 9pm Bingley'])('declines %s', text => {
+        expect(parseGoToString(text)).toBeNull();
+    });
+
+    test('a direction can go with a weekday', () => {
+        expect(parseGoToString('Bingley next Friday looking north')).toEqual(
+            {kind: 'location', location: 'Bingley', time: 'next Friday', heading: 0, direction: 'north'});
+    });
+});
+
 test.each(['Cape May 1700 Beach Ave', 'Frankfurt am Main', 'Area 51'])('a place with a month or "am" in it stays a place: %s', text => {
     expect(parseGoToString(text)).toEqual({kind: 'location', location: text});
 });

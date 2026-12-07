@@ -194,10 +194,20 @@ describe("parseDateTimeString", () => {
             expect(parseDateTimeString("zzqqxyzz")).toBeNull();
         });
 
-        test.each(["Saturday", "Saturday at 8:09 PM", "Saturday Market August 30, 2025", "Saturdayish, August 30, 2025"])(
-            "does not strip weekday-like text without an explicit date: %s", text => {
+        test.each(["Saturday Market August 30, 2025", "Saturdayish, August 30, 2025", "Saturday Market", "this Wednesday",
+            "Wednesday tomorrow", "now Wednesday", "next Tuesday, June 10", "Wednesday Wednesday", "next", "Sun", "sun 9pm",
+            "next sun", "Wednesday 9pm 10pm"])(
+            "does not read weekday-like text: %s", text => {
                 expect(parseDateTimeString(text)).toBeNull();
             });
+
+        test.each([
+            ["Saturday", {day: 6, rule: "recent"}], ["Sat", {day: 6, rule: "recent"}], ["sunday", {day: 0, rule: "recent"}],
+            ["last Mon", {day: 1, rule: "last"}], ["next Thur", {day: 4, rule: "next"}], ["on Wednesday", {day: 3, rule: "recent"}],
+            ["on next Fri", {day: 5, rule: "next"}],
+        ])("a weekday without a date is the date: %s", (text, weekday) => {
+            expect(parseDateTimeString(text)).toEqual({date: null, time: null, utc: false, weekday});
+        });
     });
 });
 
@@ -207,6 +217,44 @@ describe("resolveDateTimeString", () => {
         now: new Date("2026-01-01T01:15:00.456Z"),
         offsetHours: -8,
     };
+
+    // Today is Monday, December 7, 2026.
+    describe("a weekday without a date", () => {
+        const monday = {baseDate: new Date("2026-12-07T15:04:05.000Z"), now: new Date("2026-12-07T15:04:05.000Z"), offsetHours: 0};
+        test.each([
+            ["Wednesday", "2026-12-02T15:04:05.000Z"], ["Wed", "2026-12-02T15:04:05.000Z"], ["wed.", "2026-12-02T15:04:05.000Z"],
+            ["Monday", "2026-12-07T15:04:05.000Z"], ["Mon", "2026-12-07T15:04:05.000Z"], ["Sunday", "2026-12-06T15:04:05.000Z"],
+            ["Tuesday", "2026-12-01T15:04:05.000Z"], ["Thurs", "2026-12-03T15:04:05.000Z"], ["Saturday", "2026-12-05T15:04:05.000Z"],
+            ["last Monday", "2026-11-30T15:04:05.000Z"], ["last Wednesday", "2026-12-02T15:04:05.000Z"],
+            ["next Monday", "2026-12-14T15:04:05.000Z"], ["next Wednesday", "2026-12-09T15:04:05.000Z"],
+            ["next Sunday", "2026-12-13T15:04:05.000Z"], ["next Tuesday", "2026-12-08T15:04:05.000Z"],
+            ["Wednesday 9pm", "2026-12-02T21:00:00.000Z"], ["9pm Wednesday", "2026-12-02T21:00:00.000Z"],
+            ["on Wednesday at 9pm", "2026-12-02T21:00:00.000Z"], ["next Wednesday at 9pm EST", "2026-12-10T02:00:00.000Z"],
+            ["Saturday at 8:09 PM", "2026-12-05T20:09:00.000Z"], ["Fri 21:30 UTC", "2026-12-04T21:30:00.000Z"],
+        ])("%s", (text, expected) => {
+            expect(resolveDateTimeString(text, monday).toISOString()).toBe(expected);
+        });
+
+        test("uses today's date where the time is read, like \"yesterday\"", () => {
+            // 03:00 UTC on Tuesday, December 8 is 19:00 on Monday, December 7, at UTC-8.
+            const now = new Date("2026-12-08T03:00:00.000Z");
+            expect(resolveDateTimeString("Tuesday noon", {baseDate: now, now, offsetHours: -8}).toISOString())
+                .toBe("2026-12-01T20:00:00.000Z");
+            expect(resolveDateTimeString("Tuesday noon", {baseDate: now, now, offsetHours: 0}).toISOString())
+                .toBe("2026-12-08T12:00:00.000Z");
+        });
+
+        test("does not depend on the sitch date", () => {
+            const old = {...monday, baseDate: new Date("1999-01-01T15:04:05.000Z")};
+            expect(resolveDateTimeString("Wednesday", old).toISOString()).toBe("2026-12-02T15:04:05.000Z");
+        });
+
+        test("a weekday with a named time gives that day's event", () => {
+            const bingley = {...monday, location: {lat: 53.85, lon: -1.84}};
+            expect(resolveDateTimeString("Wednesday sunset", bingley).toISOString())
+                .toBe(resolveDateTimeString("Dec 2 2026 sunset", bingley).toISOString());
+        });
+    });
 
     test("a weekday prefix preserves the selected time zone when resolving the pasted date", () => {
         const text = "Saturday, August 30, 2025, at 8:09 PM";

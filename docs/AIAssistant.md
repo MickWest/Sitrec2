@@ -80,8 +80,8 @@ word, a comma and a US state is a town (`Sunrise, Florida`). Every form is in
 [Date and time formats](TimeAndSync.md#date-and-time-formats). A direction such as
 `look north` or `Bingley 9pm, facing 270` also turns the camera; in chat it needs a word such
 as `look` or `facing`. See [Turn to a direction with Go To](CameraAndTarget.md#turn-to-a-direction-with-go-to). A
-time without a date keeps the sitch date; `yesterday`, `today`, and `tomorrow`
-use the real calendar date, and `now` uses the real clock. Navigation drops a pin
+time without a date keeps the sitch date; `yesterday`, `today`, `tomorrow` and a weekday
+(`Wednesday`, `next Friday`) use the real calendar date, and `now` uses the real clock. Navigation drops a pin
 named for the place, without the time or command words.
 
 Place lookup checks actual names, including alternate names such as `NYC`.

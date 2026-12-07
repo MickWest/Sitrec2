@@ -495,6 +495,7 @@ all read a date and time with the same rules:
 | Clock | `15:20`, `15:20:30.250`, `3:20pm`, `3:20 p.m.`, `9 am`, `noon`, `12 noon`, `midnight` |
 | Military and aviation | `2130 hours`, `2130hrs`, `0815h`, `15:20 hrs`, `1520Z` (UTC). Four digits alone are a frame number |
 | Relative | `now`, `today`, `tomorrow at noon`, `yesterday 15:20`. These use the real date, not the sitch date |
+| Weekday | `Wednesday`, `Wed 9pm`, `last Monday`, `next Friday at noon`. A weekday alone is the most recent one, today included. `last` is the one before today, and `next` is the first one after today. If today is Monday, December 7, `Wednesday` is December 2, `Monday` is today, `last Monday` is November 30, and `next Wednesday` is December 9. These use the real date, not the sitch date. Type `Sunday` in full: `Sun` is the Sun |
 | Sun and Moon | `sunrise`, `sunset`, `dawn`, `dusk`, `morning`, `evening`, `night`, `moonrise`, `moonset`, alone or with a date: `June 10 sunset`. They use the terrain location (the look camera when there is no terrain), or the place in a Go To request |
 | Time before or after | `an hour after sunset`, `30 minutes before sunrise`, `1h30m after 15:20`, `ten minutes before now` |
 | Time stamps from other programs | `Sat, 06 Jan 2024 15:20:00 +0000` (email), `Sat Jan  6 07:20:00 PST 2024` (Unix `date`), `Sat Jan 06 2024 07:20:00 GMT-0800 (Pacific Standard Time)` (JavaScript), `2024-01-06 15:20:00,123` (log files), `1/6/2024, 3:20:00 PM` (spreadsheets) |
@@ -523,6 +524,7 @@ Sitrec does not guess. It declines these, and Go To shows a message:
 | `3pm EST UTC` | Two zones that do not agree | One zone |
 | `15:20 UTC+15` | No zone has an offset outside UTC-12 to UTC+14 | UTC, and calculate the time |
 | `March 9 2025 2:30am ET` | That night the clocks went from 2:00 to 3:00, so 2:30 did not occur | `3:30am ET`, or `2:30am EST` |
+| `this Wednesday` | It can mean the last Wednesday or the next one | `Wednesday`, `last Wednesday` or `next Wednesday` |
 
 With slashes the month is first, so `06/01/2024` is June 1. For 6 January, type
 `6 Jan 2024` or `06.01.2024`. On the night the clocks go back, a time that occurs twice is the
@@ -542,6 +544,11 @@ coordinate or a place:
   when no other date or time follows: `Dawn, Texas`, `Sunset, Bingley`.
 - Sitrec cannot tell `Sunset Boulevard` or `9/11 Memorial` from a time and a place. Type
   more of the name first: `Los Angeles Sunset Boulevard`, `National September 11 Memorial`.
+- A weekday alone at the start, then a space, is part of a place name: `Friday Harbor`,
+  `Sunday River`. To give a day and a place, put the day after the place (`Bingley Wednesday`),
+  or put a comma, `in`, `next`, `last` or a time with the day: `Wednesday, Bingley`,
+  `next Friday Bingley`, `Wednesday 9pm Bingley`. A weekday, a comma and a US state is a town:
+  `Sunday, Texas`.
 - A direction for the look camera can be part of the text: `Bingley, June 10, 9pm, looking
   north`. See [Turn to a direction with Go To](CameraAndTarget.md#turn-to-a-direction-with-go-to).
 

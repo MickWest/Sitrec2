@@ -23,6 +23,10 @@ const DATE_TIME_LIKE = new RegExp([
 // A time word that starts many place names: Sunrise (Florida), Sunset Boulevard,
 // Midnight (Mississippi), Dawn (Texas), Morning Sun (Iowa), Evening Shade.
 const NAMED_TIME_WORD = /^(?:sunrise|sunset|moonrise|moonset|morning|evening|night|dusk|dawn|noon|midnight)$/i;
+// A weekday alone at the start, then a space, starts a place name: Friday Harbor
+// (Washington), Sunday River (Maine). "Wednesday, Bingley", "Wednesday in Bingley",
+// "next Wednesday Bingley" and "Wednesday 9pm Bingley" are a day and a place.
+const WEEKDAY_WORD = /^(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sunday)$/i;
 
 function placeText(text) {
     if (!text || MOTION.test(text) || NON_PLACE_START.test(text)
@@ -101,8 +105,9 @@ function parseTarget(text, {chat, allowBarePlace, navigation}) {
     }
     if (clock || frame) return null;
     // "6 Jan 24" is declined as a date (two-digit year) and is also an MGRS
-    // reference. It must fail, not fly to the South Pacific.
-    if (hasTwoDigitYearDate(text)) return null;
+    // reference. It must fail, not fly to the South Pacific. "this Wednesday" can
+    // be the last one or the next one; it must fail, not search for "this".
+    if (hasTwoDigitYearDate(text) || /\bthis (?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b/i.test(text)) return null;
 
     if (coordinates) return {kind: "location", location: text, coordinates};
 
@@ -121,9 +126,16 @@ function parseTarget(text, {chat, allowBarePlace, navigation}) {
         const suffix = trimPart(text.slice(end));
         // "June 10, Sunrise, Florida": a time word before a comma and a state is
         // the town, not a time, wherever it stands.
-        const townWord = separator[0].startsWith(",") && NAMED_TIME_WORD.test(/\S+$/.exec(prefix)?.[0] ?? "")
+        const lastWord = /\S+$/.exec(prefix)?.[0] ?? "";
+        // A day after "next", "last" or "on" is a date, not a town.
+        const townDay = WEEKDAY_WORD.test(lastWord) && !/\b(?:next|last|on)\s+\S+$/i.test(prefix);
+        const townWord = separator[0].startsWith(",") && (NAMED_TIME_WORD.test(lastWord) || townDay)
             && startsWithUSState(text.slice(end));
-        if (!townWord && parseDateTimeString(prefix)) prefixes.push({end, time: prefix, weak: weakLeadingTime(prefix, text.slice(separator.index))});
+        // Only the bare word, then a space, then a word: not "Wednesday. Bingley"
+        // or "Wednesday 51.8, -1.8".
+        const nameStart = WEEKDAY_WORD.test(text.slice(0, separator.index)) && /^\s+$/.test(separator[0])
+            && /^\p{L}/u.test(text.slice(end));
+        if (!townWord && !nameStart && parseDateTimeString(prefix)) prefixes.push({end, time: prefix, weak: weakLeadingTime(prefix, text.slice(separator.index))});
         if (parseDateTimeString(suffix)) suffixes.push({start: separator.index, time: suffix});
     }
     let best = null;

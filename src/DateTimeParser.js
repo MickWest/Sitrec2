@@ -116,6 +116,16 @@ function to24Hour(hour, meridiem) {
     return hour === 12 ? 12 : hour + 12;
 }
 
+// The first two letters of a weekday name, to its JavaScript day number.
+const WEEKDAY_INDEX = {su: 0, mo: 1, tu: 2, we: 3, th: 4, fr: 5, sa: 6};
+
+// Days from today to the weekday: "recent" counts today, "last" and "next" do not.
+function weekdayShift({day, rule}, todayDay) {
+    const back = (todayDay - day + 7) % 7;
+    if (rule === "next") return (day - todayDay + 7) % 7 || 7;
+    return rule === "last" ? -(back || 7) : -back;
+}
+
 /**
  * Read one date and/or time expression. Returns null when any of the text is not
  * part of it, so that the caller can try it as a frame, a coordinate or a place.
@@ -124,6 +134,7 @@ function to24Hour(hour, meridiem) {
  * @returns {{date: {year?:number, month:number, day:number}|null,
  *            time: {hour:number, minute:number, second:number, millisecond:number}|null,
  *            utc: boolean, offsetHours?: number, timeZone?: string, relativeDay?: number, now?: boolean,
+ *            weekday?: {day: number, rule: "recent"|"last"|"next"},
  *            namedTime?: string, timeShiftMS?: number} | null}
  */
 export function parseDateTimeString(input) {
@@ -151,6 +162,7 @@ export function parseDateTimeString(input) {
     let time = null;
     let date = null;
     let relativeDay;
+    let weekday;                // a day of the week with no calendar date
     let now = false;
     let namedTime;
     let utcMarker = false;      // "Z", "UTC" or "GMT" with no offset
@@ -311,10 +323,15 @@ export function parseDateTimeString(input) {
 
     // Pasted timestamps often prefix the calendar date with a weekday. Treat it
     // as a label for the explicit date, never as a request to choose another day.
-    // Without a calendar date, keep rejecting "Saturday at 8pm" rather than
-    // silently using today's date. Other leftover words still reach the geocoder.
     // It can follow the time, and can have "on": "9pm on Tuesday, June 10".
-    if (date) take(/(?<=^|[ ,])(?:on )?(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\.?(?=[ ,]|$)/, () => {});
+    if (date) take(/(?<=^|[ ,])(?:on )?(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\.?(?=[ ,]|$)/, () => {});
+    // Without a calendar date, a weekday IS the date, from the real calendar like
+    // "yesterday": "Wednesday" is the latest Wednesday (today if it is Wednesday),
+    // "last Wednesday" the one before today, "next Wednesday" the first after today.
+    // Not "sun" alone: in Sitrec that is the Sun ("Sun City", "Rising Sun").
+    else take(/(?<=^|[ ,])(?:on )?(?:(last|next) )?(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sunday)(?=[ ,]|$)/, (m) => {
+        weekday = {day: WEEKDAY_INDEX[m[2].slice(0, 2)], rule: m[1] ?? "recent"};
+    });
 
     // One zone, however many times it is stated: "+0000 UTC" and "-0800 PST" agree.
     const zones = new Set(offsets);
@@ -326,12 +343,13 @@ export function parseDateTimeString(input) {
     // "1520Z" after a date with no year: "Jan 6 2024Z" could be the year 2024 or 20:24Z.
     if (zulu4 && date && date.year === undefined) return null;
 
-    if (now && (date || time || namedTime || relativeDay !== undefined)) return null;
+    if (now && (date || time || namedTime || relativeDay !== undefined || weekday)) return null;
     if (time && namedTime) return null;
     if (date && relativeDay !== undefined) return null;
-    if (!date && !time && !namedTime && !now && relativeDay === undefined) return null;
+    if (weekday && relativeDay !== undefined) return null;
+    if (!date && !time && !namedTime && !now && relativeDay === undefined && !weekday) return null;
     // A connector is allowed only between a recognized date and time.
-    if ((date || relativeDay !== undefined) && (time || namedTime)) {
+    if ((date || relativeDay !== undefined || weekday) && (time || namedTime)) {
         take(/\bat\b/, () => {});
         take(/\bon\b/, () => {});
     }
@@ -346,6 +364,7 @@ export function parseDateTimeString(input) {
         ...(zone !== undefined && !utc ? {offsetHours: zone} : {}),
         ...(timeZone ? {timeZone} : {}),
         ...(relativeDay !== undefined ? {relativeDay} : {}),
+        ...(weekday ? {weekday} : {}),
         ...(namedTime ? {namedTime} : {}),
         ...(modifier.timeShiftMS !== undefined ? {timeShiftMS: modifier.timeShiftMS} : {}),
         ...(now ? {now: true} : {})};
@@ -354,7 +373,7 @@ export function parseDateTimeString(input) {
 /**
  * Resolve user text to an instant without changing the scene. Missing fields
  * come from baseDate (the playhead or start being edited). Relative day names
- * use the real clock's date in the input zone; "now" is the real instant.
+ * and weekdays use the real clock's date in the input zone; "now" is the real instant.
  */
 export function resolveDateTimeString(text, {baseDate = new Date(), offsetHours = 0, now = new Date(), location, timeZone} = {}) {
     const parsed = parseDateTimeString(text);
@@ -379,8 +398,9 @@ export function resolveDateTimeString(text, {baseDate = new Date(), offsetHours 
     // The current instant, expressed in the frame the typed fields are in, so
     // unspecified fields carry over unchanged.
     const base = new Date(baseDate.getTime() + readOffset);
-    const calendar = parsed.relativeDay === undefined ? base
-        : new Date(now.getTime() + nowOffset * 3600000 + parsed.relativeDay * 86400000);
+    const today = new Date(now.getTime() + nowOffset * 3600000);
+    const dayShift = parsed.relativeDay ?? (parsed.weekday && weekdayShift(parsed.weekday, today.getUTCDay()));
+    const calendar = dayShift === undefined ? base : new Date(today.getTime() + dayShift * 86400000);
 
     const year = parsed.date?.year ?? calendar.getUTCFullYear();
     const month = parsed.date?.month ?? (calendar.getUTCMonth() + 1);

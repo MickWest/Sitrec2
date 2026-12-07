@@ -18,6 +18,8 @@ const PLACES = [
 const DATES = [
     'June 10, 2025', '2025-06-10', '10 June 2025', '6/10/2025', '10.06.2025', 'June 10', '10th of June',
     'Jun. 10', 'tomorrow', 'Tuesday, June 10, 2025', '2025/06/10',
+    // Today is Tuesday: June 4, June 13, June 9, and today.
+    'Wednesday', 'next Friday', 'last Mon', 'Tue',
 ];
 const TIMES = [
     '9pm', '21:30', '9:30 p.m.', '2130 hours', 'noon', 'sunset', 'an hour after sunset', '21:30 UTC',
@@ -79,6 +81,18 @@ function ambiguous(parts, style) {
     }
     // "noon, Bingley" with nothing after it is a "City, State" name (the comma rule).
     const rest = parts.filter(p => p.kind !== 'direction');
+    // "Wednesday Bingley": a weekday alone at the start, then a space, starts a
+    // name, as in "Friday Harbor" (the name rule). "Wednesday, West Virginia" is a
+    // town (the state rule).
+    const bareWeekday = p => p?.kind === 'date' && /^(?:mon|tue|wed|thu|fri|sat|sun)/i.test(p.text);
+    if (bareWeekday(rest[0]) && rest[1]?.kind === 'place' && style === ' ') return true;
+    // A direction taken out from between them leaves a comma: "Wednesday, looking
+    // north, West Virginia" is the town too.
+    for (let i = 0; i + 1 < parts.length; i++) {
+        const next = parts[i + 1].kind === 'direction' ? parts[i + 2] : parts[i + 1];
+        const comma = COMMA_LIKE.includes(style) || parts[i + 1].kind === 'direction';
+        if (bareWeekday(parts[i]) && comma && /^(?:New York|West Virginia)/.test(next?.text ?? '')) return true;
+    }
     if (rest[0]?.kind === 'time' && NAMED_WORD.test(rest[0].text) && rest[1]?.kind === 'place'
         && COMMA_LIKE.includes(style) && !parts.some(p => p.kind === 'date')) return true;
     return false;
