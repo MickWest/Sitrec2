@@ -441,6 +441,13 @@ A skyline with little shape can match in more than one place. **Match** then sho
 one candidate, each with a different heading or field of view. Click **Next Match** to apply
 each one, and compare each with the video.
 
+The candidates are in order of how well they fit, best first. The percentage in **Result**
+can be higher for a later candidate. Each candidate's percentage uses that candidate's own
+tolerances, and a candidate whose skyline is near the camera gets larger ones. A match on a
+point that can be off by 6 pixels tells less than a match on a point that must be within
+1.5 pixels, so the order gives it less credit. Compare the pixel values too: a candidate with
+a larger pixel value fits the line less closely.
+
 #### The Skyline Editor
 
 The search can only be as good as the yellow line. Where the line is wrong, correct it by
@@ -464,7 +471,11 @@ right edge, at all heights.
 - **Shift + right button: make inactive.** Drag the circle across the columns where the line
   is not on terrain and the terrain behind is hidden, such as a roof or a tree. All of the
   line in those columns moves to the center line of the circle and becomes inactive. An
-  inactive part is red, and the search does not use it.
+  inactive part is red, and the search does not use it. Use it also where the line follows a
+  nearer ridge in front of more distant hills: do not move the line down onto the ridge.
+  Sitrec does not know that you want to leave out the distant hills, and a lower **Max
+  Terrain Range (km)** does not reliably remove them. It cuts the terrain at that distance,
+  and the part of the hills that is nearer stays above your line.
 - **A red part becomes active again** when a push up, a push down or a place (with no Shift)
   moves it.
 
@@ -678,7 +689,7 @@ valley matches the skyline closely and the wrong valley does not.
 
 With **Lidar Check** ticked, after the search Sitrec:
 
-1. Takes each answer that scores nearly as well as the best (a cost up to 1.5 times the best).
+1. Takes each answer that scores nearly as well as the best (a cost up to 1.5 times the lowest).
 2. Gets lidar for the ground near the camera and for the ridges that make the skyline, to
    8 km from the camera.
 3. Fits each of these answers again on the lidar, if the lidar covers almost all (95%) of the

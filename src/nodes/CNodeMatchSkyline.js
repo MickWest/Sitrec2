@@ -712,7 +712,7 @@ export class CNodeMatchSkyline extends CNodeViewUI {
         // Every candidate is a different answer: another heading or another lens. One that
         // explains nearly as much of the skyline is the thing to tell the user about.
         const other = this.matches[this.matchIndex === 0 ? 1 : 0];
-        if (other && this.matchIndex === 0 && other.cost < m.cost * 1.08) {
+        if (other && this.matchIndex === 0 && other.rankCost < m.rankCost * 1.08) {
             this.matchText += " (another is nearly as good)";
         }
     }

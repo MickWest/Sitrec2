@@ -2904,7 +2904,8 @@ class CSitrecAPI {
                     // The look view's lens for the search, and the value of that lens's own
                     // FOV setting (Fisheye FOV, Panorama HFOV, or the vertical FOV).
                     lens: m.lens ?? "pinhole", fovDeg: m.fovDeg ?? m.vfovDeg,
-                    cost: m.cost, inliers: m.inliers, rmsPx: m.rmsPx,
+                    // The matches are in order of rankCost: see docs/MatchSkylineAPI.md.
+                    cost: m.cost, rankCost: m.rankCost, inliers: m.inliers, rmsPx: m.rmsPx,
                     movedMetres: m.moved,
                     positionSpreadMetres: m.positionSpread,
                     skylineRangeMetres: m.horizonRange,

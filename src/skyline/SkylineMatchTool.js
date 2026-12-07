@@ -438,7 +438,7 @@ export async function matchSkyline(node, {signal, progress}) {
         lensFovAtSearch: lens ? lens.fovDeg : camera.vfovDeg,
         searchFrame,
         picture: [skyline.width, skyline.height],
-        cost: m.cost, inliers: m.inliers, rmsPx: m.rmsPx,
+        cost: m.cost, rankCost: m.rankCost, inliers: m.inliers, rmsPx: m.rmsPx,
         moved: Math.hypot(m.east, m.north),
         positionSpread: m.positionSpread,
         horizonRange: m.horizonRange,

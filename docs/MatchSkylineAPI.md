@@ -40,7 +40,7 @@ This page is for AI agents and scripts that use the [MCP Bridge](MCPBridge.md)
 | `headingSearch` | 180 | Degrees each side of the current heading. 180 searches all headings. |
 | `maxRange` | 100 | Kilometres of terrain around the camera to use. |
 | `useMask` | true | Ignore the parts of the frame that the video mask covers. |
-| `lidarCheck` | false | After the search, fit the candidates with a `cost` up to 1.5 times the best again on a 1 m lidar survey, where it covers at least 95% of the ground that each needs. The candidates fitted on lidar are then put in order among themselves, in the places that they had; the others keep their places. England only: the Environment Agency's LIDAR Composite DTM 2022, fetched from its server for the ground near each camera and the ridges of its skyline to 8 km. It tells apart two valleys of a similar shape that score almost the same on elevation tiles. The server limits how fast it answers, so it can add up to a minute. See `lidar` below. |
+| `lidarCheck` | false | After the search, fit the candidates with a `cost` up to 1.5 times the lowest again on a 1 m lidar survey, where it covers at least 95% of the ground that each needs. The candidates fitted on lidar are then put in order among themselves, in the places that they had; the others keep their places. England only: the Environment Agency's LIDAR Composite DTM 2022, fetched from its server for the ground near each camera and the ridges of its skyline to 8 km. It tells apart two valleys of a similar shape that score almost the same on elevation tiles. The server limits how fast it answers, so it can add up to a minute. See `lidar` below. |
 | `showOverlay` | true | Draw the picture's skyline (yellow) and the matched terrain horizon (cyan) on the video. |
 | `showGrid` | true | Draw the search on the terrain in the main view: the first grid colored by the result of each place, the smaller grids of each refinement, and a green ring at the answer. Take a screenshot of the main view to see where the search looked. |
 
@@ -89,7 +89,7 @@ than about a fifth of the rise and fall of the skyline can give an incorrect mat
 
 ## Candidates
 
-`matchSkylineStatus` and `matchSkylineRun` return `matches`, best first. Each is a camera:
+`matchSkylineStatus` and `matchSkylineRun` return `matches`, best first (in order of `rankCost`). Each is a camera:
 
 | Field | Meaning |
 |---|---|
@@ -103,11 +103,12 @@ than about a fifth of the rise and fall of the skyline can give an incorrect mat
 | `fovDeg` | The value of that lens's own FOV setting, in degrees: **VFOV (deg)**, **Fisheye FOV °** or **Panorama HFOV °**. A match writes this value when `lockFOV` is false. |
 | `inliers` | 0 to 1. The part of the picture's skyline that this camera explains, to within twice the tolerance of the final fit. The tolerance is 1.5 px or more, and larger for terrain near the camera (see `last.tolerancePx`). A skyline that is partly roofs or trees gives a value less than 1 for a correct match. |
 | `rmsPx` | How near the terrain horizon is to the picture's skyline along the part that is explained, in video pixels. |
-| `cost` | The value that the search made as small as possible. 0 is a perfect match and 1 explains nothing. Use it to compare candidates. |
+| `cost` | The value that the search made as small as possible. 0 is a perfect match and 1 explains nothing. It uses this candidate's own tolerances, so use `rankCost` to compare candidates. |
+| `rankCost` | The value that puts `matches` in order, lowest first. It is `cost` with the credit of each point divided by how much larger its tolerance is than the plain tolerance of the final fit: a point with four times the tolerance counts for a quarter. A candidate whose skyline is near the camera, or seen through a long lens, gets larger tolerances. Its `cost` and `inliers` then look better than its fit is, and its `rankCost` does not. `rankCost` is never less than `cost`. |
 | `movedMetres` | Distance from the camera position before the match. |
 | `positionSpreadMetres` | How far away another position gives almost the same `cost`. A large value means that the skyline does not fix the position well. |
 | `skylineRangeMetres` | `{min, max}`: the distance from the camera to the terrain that makes the skyline. |
-| `lidar` | With `lidarCheck`: `{costBefore, inliersBefore, tiles}` when this candidate was fitted again on lidar (`cost` and `inliers` are then the values on lidar), and `null` when it was not. A `cost` on lidar is lower than a `cost` on elevation tiles for the same match: the order of `matches` compares a lidar `cost` only with another lidar `cost`, and you should do the same. |
+| `lidar` | With `lidarCheck`: `{costBefore, inliersBefore, tiles}` when this candidate was fitted again on lidar (`cost` and `inliers` are then the values on lidar), and `null` when it was not. A `cost` on lidar is lower than a `cost` on elevation tiles for the same match: the order of `matches` compares a lidar `rankCost` only with another lidar `rankCost`, and you should do the same. |
 
 `matchIndex` is the candidate that the camera has now. Candidates differ in heading or in
 FOV. The same heading and FOV at two positions is one candidate, and the distance between
@@ -146,7 +147,7 @@ arrived). It is `null` when `lidarCheck` is false.
    it is.
 5. Read `matches[0]`. Take a screenshot and compare the look view with the video. On the
    video, the cyan line must be on the yellow line along the hills.
-6. If there is more than one candidate, compare `cost` and `inliers`. Apply each with
+6. If there is more than one candidate, compare `rankCost`, `inliers` and `rmsPx`. Apply each with
    `matchSkylineSelect {index}` and compare each with the video.
 
 ## How long a match takes
@@ -170,7 +171,7 @@ judged, and the match takes approximately twice as long. `lockFOV: true` and a s
 `headingSearch` each make a match faster.
 
 With a large `searchRadius`, a skyline with little shape can match as well in more than one
-place. Compare `cost` and `inliers` of `matches[0]` with a run on a smaller radius before
+place. Compare `rankCost` and `inliers` of `matches[0]` with a run on a smaller radius before
 you accept a position that is far from the start.
 
 **A camera in a narrow valley**, with ridges about 1 km away, needs `gridSpacing: 100` or

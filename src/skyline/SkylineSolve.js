@@ -72,6 +72,16 @@ export const SOLVE_DEFAULTS = {
      * than a wrong valley: each miss of more than about 4 px counted as a full miss, a 5 px
      * miss and a 30 px miss alike. The cap stops a hill close in front of a wrong place from
      * matching anything.
+     *
+     * The answers are put in order by a second cost (`rankCost`). In it, a hit on a point with
+     * a tolerance larger than tau counts for only tau / tolerance: a point that may be off by
+     * four times as much proves a quarter as much. Without that, each answer is judged with
+     * its own tolerance, and an answer whose skyline is close to the camera, or seen through a
+     * long lens, gets a looser one. On a photo of Scafell Pike from Great Gable, a camera 1 km
+     * in front of the ridge missed by 5 px everywhere and still cost less than the right
+     * place. The fit itself keeps the plain cost: with the second one the cost of a right
+     * answer is never near 0, and the rules that compare costs by ratio (the walk along the
+     * line of sight, the lidar check) stop working.
      */
     fitRangeHeight: 4,
     fitRangeCap: 4,
@@ -438,9 +448,11 @@ const scratchStats = {cost: 0, inliers: 0, rms: 0};
  * @param {object} [stats]  filled with {cost, inliers, rms} when given; inliers is the weighted
  *                          part of the skyline within 2 x its tolerance, and rms is their
  *                          spread in pixels
- * @param {object} [range]  {metres, maxPx}: the tolerance of each point is the angle that this
- *                          many metres of height makes at the range of its horizon point, in
+ * @param {object} [range]  {metres, maxPx, credit}: the tolerance of each point is the angle that
+ *                          this many metres of height makes at the range of its horizon point, in
  *                          pixels, from tau to maxPx. Needs P.dist. Without it, every point has tau.
+ *                          With credit, a hit on a point counts for only tau / its tolerance
+ *                          (see rankCost in SOLVE_DEFAULTS).
  * @returns {number} cost: 0 is a perfect match, 1 is "explains nothing"
  */
 export function scorePose(S, P, azDeg, elDeg, rollDeg, f, tau, below, stats = null, range = null) {
@@ -459,6 +471,7 @@ export function scorePose(S, P, azDeg, elDeg, rollDeg, f, tau, below, stats = nu
     const dist = P.dist;
     const rangeMetres = range && range.metres > 0 && dist ? range.metres : 0;
     const maxPx = rangeMetres ? Math.max(tau, range.maxPx) : tau;
+    const credited = rangeMetres > 0 && !!range.credit;
     // Through a lens other than the pinhole: the direction of each sample, and its pixels per
     // radian, from the projection.
     const rays = S.proj ? sampleRays(S, f) : null;
@@ -503,13 +516,14 @@ export function scorePose(S, P, azDeg, elDeg, rollDeg, f, tau, below, stats = nu
         }
         const miss = (Math.atan2(u, hor) - horizon) * scale;
         if (!(miss === miss)) { cost += w * below; wsum += w; continue; }
-        let tol = tau, inv = inv2;
+        let tol = tau, inv = inv2, credit = 1;
         if (rangeMetres && dist[nearest] > 0) {
             // The angle of the height error at the range of this horizon point, in pixels.
             tol = Math.min(maxPx, Math.max(tau, scale * rangeMetres / dist[nearest]));
             inv = 0.5 / (tol * tol);
+            if (credited) credit = tau / tol;
         }
-        const rho = 1 - Math.exp(-miss * miss * inv);
+        const rho = 1 - credit * Math.exp(-miss * miss * inv);
         cost += w * (miss < 0 ? below * rho : rho);
         wsum += w;
         if (stats && Math.abs(miss) < 2 * tol) { inW += w; inSS += w * miss * miss; }
@@ -1596,6 +1610,8 @@ export async function solveSkyline(spec) {
     const baseline = useInterior ? interiorBaseline(skyline, o.interiorReach) : 0;
     // The tolerance of each point from the range of its ridge: see fitRangeHeight.
     const fitRange = o.fitRangeHeight > 0 ? {metres: o.fitRangeHeight, maxPx: o.fitRangeCap * tauFine} : null;
+    // The same tolerances, for the cost that puts the answers in order.
+    const rankRange = fitRange && {...fitRange, credit: true};
     const fineOptions = {
         tauPx: tauFine, below: o.belowPenalty, freeRoll: free.roll, rollCentre: prior.rollDeg, rollHalf: o.rollSearch,
         freeFocal: free.fov, fMin, fMax, maxEvaluations: 220, range: fitRange,
@@ -1697,7 +1713,9 @@ export async function solveSkyline(spec) {
         if (!last) return null;
         const stats = {cost: 0, inliers: 0, rms: 0};
         scorePose(fineS, fineProfile, last.azDeg, last.elDeg, last.rollDeg, last.f, tauFine, o.belowPenalty, stats, fitRange);
-        return {east, north, ...last, inliers: stats.inliers, rms: stats.rms, walkSpread};
+        // The cost that puts this answer in order among the others (see rankCost).
+        const rankCost = scorePose(fineS, fineProfile, last.azDeg, last.elDeg, last.rollDeg, last.f, tauFine, o.belowPenalty, null, rankRange);
+        return {east, north, ...last, inliers: stats.inliers, rms: stats.rms, rankCost, walkSpread};
     };
 
     for (let k = 0; k < finalists.length; k++) {
@@ -1715,6 +1733,8 @@ export async function solveSkyline(spec) {
     if (!solved.length) return {ok: false, reason: "The fit did not find a camera"};
 
     // Ranked on the skyline alone: the ridges choose a place for an answer, not the answer.
+    // The order is by rankCost, which does not let an answer gain from its own looser
+    // tolerance (see SOLVE_DEFAULTS).
     //
     // Two finalists with the same heading and focal length are ONE answer found from two
     // starts, a little apart: a far skyline says little about where along the view the
@@ -1724,7 +1744,7 @@ export async function solveSkyline(spec) {
     const sameAnswer = (p, q) => Math.abs(wrap180(p.azDeg - q.azDeg)) < 3 && Math.abs(Math.log(p.f / q.f)) < 0.08;
     const rank = (list) => {
         const distinct = [];
-        for (const s of [...list].sort((a, b) => a.cost - b.cost)) {
+        for (const s of [...list].sort((a, b) => a.rankCost - b.rankCost)) {
             const twin = distinct.find((d) => sameAnswer(d, s));
             if (!twin) { distinct.push({...s, spread: 0}); continue; }
             twin.spread = Math.max(twin.spread, Math.hypot(s.east - twin.east, s.north - twin.north));
@@ -1770,7 +1790,8 @@ export async function solveSkyline(spec) {
     async function checkOnSurvey() {
         const source = spec.fineTerrain;
         const fineFrom = 1 - fineShare;
-        const lead = ranked[0].cost;
+        // The least plain cost, which need not be the first answer's (that is ranked on rankCost).
+        const lead = Math.min(...ranked.map((s) => s.cost));
         const checked = ranked.filter((s) => {
             if (s.cost > lead * o.fineCostRatio) return false;
             const cam = cameraOnGround(terrain, s.east, s.north, heightAboveGround);
@@ -1909,6 +1930,8 @@ export async function solveSkyline(spec) {
             // only the pinhole of the same focal length).
             focalPx: s.f,
             cost: s.cost, inliers: s.inliers, rmsPx: s.rms,
+            // The cost that put the answers in order (see rankCost in SOLVE_DEFAULTS).
+            rankCost: s.rankCost,
             // How far the ridges in front of the horizon fall on edges of the picture, above
             // what chance gives: 0 is no support (or none to judge by), up to about 0.5.
             interior: s.interior ?? 0,

@@ -244,6 +244,25 @@ describe("the score", () => {
         expect(scorePose(samples, {...profile, dist: undefined}, truth.azDeg, el, 0, f, 1.5, 2, null, {metres: 1000, maxPx: 6})).toBeCloseTo(without, 10);
     });
 
+    test("the cost that ranks answers gives a looser tolerance no credit of its own", () => {
+        const f = focalFromVFOV(truth.vfovDeg, H);
+        // A pose 4 px off, judged with the 6 px tolerance of a near ridge, against the true pose
+        // judged with the plain 1.5 px. The plain cost lets the loose answer win easily.
+        const el = truth.elDeg + Math.atan(4 / f) / DEG;
+        const near = {metres: 1000, maxPx: 6}, plain = {metres: 0.001, maxPx: 6};
+        const looseFit = scorePose(samples, profile, truth.azDeg, el, 0, f, 1.5, 2, null, near);
+        const trueFit = scorePose(samples, profile, truth.azDeg, truth.elDeg, 0, f, 1.5, 2, null, plain);
+        expect(looseFit).toBeLessThan(0.3);
+        // With credit, a hit at a 6 px tolerance counts for 1.5 / 6 of a hit: the loose answer
+        // can never cost less than 0.75, and the true pose wins.
+        const looseRank = scorePose(samples, profile, truth.azDeg, el, 0, f, 1.5, 2, null, {...near, credit: true});
+        const trueRank = scorePose(samples, profile, truth.azDeg, truth.elDeg, 0, f, 1.5, 2, null, {...plain, credit: true});
+        expect(looseRank).toBeGreaterThan(0.75);
+        expect(trueRank).toBeLessThan(0.2);
+        // Where every point has the plain tolerance, credit changes nothing.
+        expect(trueRank).toBeCloseTo(trueFit, 10);
+    });
+
     test("charges terrain above the picture's sky more than terrain below it", () => {
         const f = focalFromVFOV(truth.vfovDeg, H);
         // Tilt the camera DOWN: every picture point then looks lower than it did, so the terrain
