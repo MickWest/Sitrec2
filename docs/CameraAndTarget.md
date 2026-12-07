@@ -443,8 +443,10 @@ because the elevation data is not accurate enough at that distance. A camera jus
 top of its own hill thus sees the same distant skyline as a camera on the top. But the top
 hides the slopes below the skyline that the picture shows. Only the view just under the
 skyline counts: ground lower in the picture is often in a photograph, and it costs nothing.
-When the ground near the camera hides 5% or more of the view under the skyline, **Result**
-says so, for example "near ground hides 30% of the view under the skyline".
+A place where the ground near the camera rises above the skyline counts as wrong in those
+parts of the skyline, because the picture would then show that ground as its skyline. When the
+ground near the camera hides 5% or more of the view under the skyline, **Result** says so, for
+example "near ground hides 30% of the view under the skyline".
 
 A skyline with little shape can match in more than one place. **Match** then shows more than
 one candidate, each with a different heading or field of view. Click **Next Match** to apply

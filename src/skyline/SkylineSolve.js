@@ -165,6 +165,21 @@ export const SOLVE_DEFAULTS = {
      * it the term tilts the fit of every place a little, and moved one test camera 17 m.
      */
     obscuredFree: 0.05,
+    /**
+     * How much it counts against a pose that the ground near the camera (obscuredFrom to
+     * obscuredTo) rises above its skyline: the share of the skyline samples where the top of
+     * that ground is higher in the picture than the sample by more than the fine tolerance.
+     * There the pose cannot be right, because the picture would show that near ground as its
+     * skyline. At 1, each of those samples costs as much as one that the terrain does not
+     * explain at all. A ridge near the camera that IS the skyline of the picture is at the
+     * sample, not above it, so it costs nothing.
+     *
+     * obscuredWeight alone did not make this so. 70 m behind Great Gable's summit the photo
+     * matched at cost 0.49, against 0.67 on the open side: in some columns its "skyline" was
+     * the summit itself, just past minDist, where the tolerance for near ground is loose. The
+     * obscured term adds at most 0.095 to that.
+     */
+    nearAboveWeight: 1,
     /** The walk along the line of sight before the final fit goes this far each way, metres. */
     walkReach: 3000,
     /**
@@ -677,15 +692,19 @@ export function interiorSupport(skyline, P, azDeg, elDeg, rollDeg, f, baseline, 
  *                       obscuredTo), over bearings that cover the samples
  * @param {number} band  the depth of the band, as a part of the picture's height
  * @param {object} [projection]  from makeProjection; none for the pinhole
+ * @param {object} [out]  when given, `out.above` is set to the share of the samples (weighted
+ *                        as they are) where the top of the near ground is higher in the picture
+ *                        than the sample by more than `out.abovePx` pixels
  * @returns {number} 0 to 1
  */
-export function obscuredShare(S, near, azDeg, elDeg, rollDeg, f, height, band, projection = null) {
+export function obscuredShare(S, near, azDeg, elDeg, rollDeg, f, height, band, projection = null, out = null) {
     const b = cameraBasis(azDeg, elDeg, rollDeg);
     const rays = S.proj ? sampleRays(S, f) : null;
     const count = near.count, start = near.azStartDeg, invStep = 1 / near.azStepDeg, nel = near.el;
     const wraps = Math.abs(count * near.azStepDeg - 360) < 1e-6;
     const plane = [0, 0], at = [0, 0];
-    let sum = 0, wsum = 0;
+    const abovePx = out ? out.abovePx : 0;
+    let sum = 0, wsum = 0, above = 0;
     for (let i = 0; i < S.n; i++) {
         const w = S.w[i], y = S.yc[i] + height / 2;
         if (!(w > 0) || !(y < height)) continue;
@@ -730,7 +749,9 @@ export function obscuredShare(S, near, azDeg, elDeg, rollDeg, f, height, band, p
         }
         const depth = Math.min(height - y, band * height);
         sum += w * Math.min(1, Math.max(0, (y + depth - top) / depth));
+        if (out && top < y - abovePx) above += w;
     }
+    if (out) out.above = wsum > 0 ? above / wsum : 0;
     return wsum > 0 ? sum / wsum : 0;
 }
 
@@ -1780,8 +1801,8 @@ export async function solveSkyline(spec) {
     };
     // The ground near the camera, which the skyline ignores (minDist), for what it would hide
     // of the view just below the skyline: see obscuredWeight.
-    const useObscured = o.obscuredWeight > 0;
-    const obscuredCost = (share) => o.obscuredWeight * Math.max(0, share - o.obscuredFree);
+    const useObscured = o.obscuredWeight > 0 || o.nearAboveWeight > 0;
+    const nearCost = (fit) => o.obscuredWeight * Math.max(0, fit.obscured - o.obscuredFree) + o.nearAboveWeight * fit.nearAbove;
     let nearProfile = null;
     // The horizon for a place: only the bearings the picture can see, finely stepped.
     const horizonFor = (east, north, around) => {
@@ -1802,16 +1823,19 @@ export async function solveSkyline(spec) {
     };
     // The best pose at a place, with what it costs: the skyline cost, less a little for
     // each ridge in front of the horizon that falls on an edge of the picture, and more for
-    // the part of the picture that the ground near the camera would hide.
+    // the part of the view that the ground near the camera would hide, and much more where
+    // that ground rises above the skyline (see nearAboveWeight).
     const fitAt = (east, north, from, tauPx) => {
         const P = horizonFor(east, north, from);
         if (!P) return null;
         const fit = refineOrientation(fineS, P, from, {...fineOptions, tauPx});
         fit.interior = useInterior
             ? interiorSupport(skyline, P, fit.azDeg, fit.elDeg, fit.rollDeg, fit.f, baseline, o.interiorReach, projection) : 0;
+        const near = {abovePx: tauFine, above: 0};
         fit.obscured = useObscured
-            ? obscuredShare(fineS, nearProfile, fit.azDeg, fit.elDeg, fit.rollDeg, fit.f, H, o.obscuredBand, projection) : 0;
-        fit.total = fit.cost - o.interiorWeight * fit.interior + obscuredCost(fit.obscured);
+            ? obscuredShare(fineS, nearProfile, fit.azDeg, fit.elDeg, fit.rollDeg, fit.f, H, o.obscuredBand, projection, near) : 0;
+        fit.nearAbove = near.above;
+        fit.total = fit.cost - o.interiorWeight * fit.interior + nearCost(fit);
         return fit;
     };
 
@@ -1887,9 +1911,10 @@ export async function solveSkyline(spec) {
         const stats = {cost: 0, inliers: 0, rms: 0};
         scorePose(fineS, fineProfile, last.azDeg, last.elDeg, last.rollDeg, last.f, tauFine, o.belowPenalty, stats, fitRange);
         // The cost that puts this answer in order among the others (see rankCost), with the
-        // part of the picture that the ground near the camera hides (see obscuredWeight).
+        // part of the picture that the ground near the camera hides or rises above (see
+        // obscuredWeight and nearAboveWeight).
         const rankCost = scorePose(fineS, fineProfile, last.azDeg, last.elDeg, last.rollDeg, last.f, tauFine, o.belowPenalty, null, rankRange)
-            + obscuredCost(last.obscured);
+            + nearCost(last);
         return {east, north, ...last, inliers: stats.inliers, rms: stats.rms, rankCost, walkSpread};
     };
 
@@ -2113,6 +2138,9 @@ export async function solveSkyline(spec) {
             // The part of the view just below the skyline that the ground near the camera would
             // hide, 0 to 1 (see obscuredShare).
             obscured: s.obscured ?? 0,
+            // The share of the skyline under the top of the ground near the camera: where the
+            // picture would show that ground as its skyline (see nearAboveWeight).
+            nearAbove: s.nearAbove ?? 0,
             // How far away a place scores about as well: the looseness of the position, metres.
             positionSpread: s.spread ?? 0,
             // Stage 4: {costBefore, inliersBefore, tiles} when the answer was fitted again on a

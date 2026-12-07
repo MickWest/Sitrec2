@@ -448,6 +448,7 @@ export async function matchSkyline(node, {signal, progress}) {
         horizonRange: m.horizonRange,
         // The part of the view just below the skyline that the ground near the camera hides.
         obscured: m.obscured,
+        nearAbove: m.nearAbove,
         fineCheck: m.fineCheck,
         curve: asFractions(m.horizon.x, m.horizon.y, skyline.width, skyline.height),
         free,

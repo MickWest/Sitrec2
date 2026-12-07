@@ -340,6 +340,19 @@ describe("the score", () => {
         const lowShare = obscuredShare(low, ground(Math.atan(-195 / f) / DEG), 0, 0, 0, f, height, 0.15);
         expect(lowShare).toBeGreaterThan(0.45);
         expect(lowShare).toBeLessThan(0.55);
+        // `out.above`: the share of the skyline that the near ground rises above, by more than
+        // abovePx. A near ridge that IS the skyline is at it, not above it. (Middle columns only:
+        // to the sides of a flat picture the same elevation falls higher.)
+        const mid = pickSamples({width, height, x, y: new Float32Array(columns).fill(100), weight: middle}, 100);
+        const aboveBy = (rows) => {
+            const out = {abovePx: 1.5};
+            obscuredShare(mid, ground(Math.atan((100 + rows) / f) / DEG), 0, 0, 0, f, height, 0.15, null, out);
+            return out.above;
+        };
+        expect(aboveBy(0)).toBe(0);
+        expect(aboveBy(1)).toBe(0);
+        expect(aboveBy(3)).toBe(1);
+        expect(aboveBy(-20)).toBe(0);
     });
 
     test("a camera behind the top of a hill sees the top hide most of the view that one on the top has", async () => {
@@ -351,13 +364,18 @@ describe("the score", () => {
         const share = (east, north) => {
             const cam = cameraOnGround(local.terrain, east, north, top.heightAboveGround);
             const near = computeHorizon(local.terrain, cam, {azStartDeg: 100, azStepDeg: 0.05, count: 2001, minDist: 10, maxDist: 300});
-            return obscuredShare(S, near, top.azDeg, top.elDeg, top.rollDeg, f, H, 0.15);
+            const out = {abovePx: 1.5};
+            const hidden = obscuredShare(S, near, top.azDeg, top.elDeg, top.rollDeg, f, H, 0.15, null, out);
+            return {hidden, above: out.above};
         };
         const onTop = share(top.east, top.north);
-        // 150 m back along the line of sight the ground is 16 m lower: the top stands in front.
+        // 150 m back along the line of sight the ground is 16 m lower: the top stands in front,
+        // and over much of the skyline it rises above it.
         const back = share(top.east - 150 * Math.sin(top.azDeg * DEG), top.north - 150 * Math.cos(top.azDeg * DEG));
-        expect(onTop).toBeLessThan(0.05);
-        expect(back).toBeGreaterThan(0.5);
+        expect(onTop.hidden).toBeLessThan(0.05);
+        expect(onTop.above).toBe(0);
+        expect(back.hidden).toBeGreaterThan(0.5);
+        expect(back.above).toBeGreaterThan(0.4);
     }, 60000);
 
     test("samples know which of them are neighbours on one unbroken stretch", () => {
