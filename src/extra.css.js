@@ -343,6 +343,52 @@ html, body {
     margin-right: auto !important;
 }
 
+#menuBarPicker {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 76px;
+    height: 24px;
+    border: 1px solid var(--sitrec-border);
+    background: var(--sitrec-bg-title);
+    color: var(--sitrec-text);
+    pointer-events: auto;
+}
+@media (max-width: 600px) {
+    .lil-gui.menu-bar-info { width: 96px; right: 0; }
+    .lil-gui.menu-bar-info > .title {
+        box-sizing: border-box;
+        min-width: 0 !important;
+        max-width: 100% !important;
+    }
+    .menu-bar-info > .children { position: absolute; right: 0; width: min(245px, 100vw); }
+    #menuBarIconStrip { right: 100px !important; }
+}
+.sitch-browser { container-type: inline-size; }
+.sitch-browser-load-error {
+    padding: 8px 12px;
+    color: #ffe6bc;
+    background: #46351f;
+}
+.sitch-browser-load-error button { margin-left: 6px; }
+@container (max-width: 750px) {
+    .sitch-browser-content { flex-direction: column; }
+    .sitch-browser .sitch-browser-preview {
+        width: 100% !important;
+        max-height: 35%;
+        padding: 8px !important;
+        gap: 4px !important;
+    }
+    .sitch-browser > .sitch-browser-sidebar {
+        box-sizing: border-box;
+        width: clamp(105px, 27%, 165px) !important;
+        min-width: 0 !important;
+        padding: 6px !important;
+    }
+    .sitch-browser .sitch-browser-search { flex-wrap: wrap; gap: 6px !important; padding: 8px !important; }
+    .sitch-browser-search input[type=text] { flex-basis: 100% !important; }
+}
+
 /* Remove border for docked menus (in the menu bar) */
 #menuBar .lil-gui.root > .title {
     border: none !important;
@@ -362,6 +408,12 @@ html, body {
 
 .lil-gui.root > .children {
     pointer-events: auto !important;
+}
+
+/* Some children explicitly receive pointer events. The invisible header must
+   let presses reach the view until hover or keyboard focus reveals it. */
+.view-uibar.view-uibar-hidden :is(.title, .children, *) {
+    pointer-events: none !important;
 }
 
 /* Ensure the dropdown content has proper background and connects to the tab */

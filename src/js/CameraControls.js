@@ -31,7 +31,6 @@ import {isViewDisplayed, mouseToNDC, mouseToView, mouseInRenderedView, setRaycas
 import {raycastLocalGround} from "../raycastGround";
 import {CNodeMeasureAB, refreshVBMeasureVisibility} from "../nodes/CNodeLabels3D";
 import {CNodePositionXYZ} from "../nodes/CNodePositionLLA";
-import {GlobalScene} from "../LocalFrame";
 import * as LAYER from "../LayerMasks";
 import {isViewDragging} from "../DragResizeUtils";
 import {fitViewSyncActive, fitViewSyncPan, fitViewSyncWheel} from "../FitViewSync";
@@ -221,6 +220,7 @@ class CameraMapControls {
 			globalMeasureState.measureArrow = new CNodeMeasureAB(
 				{
 					id: "globalMeasureArrow",
+					groupNode: "VBMeasureGroupNode",
 					A: "globalMeasureA",
 					B: "globalMeasureB",
 					color: "#ffFFFF",
@@ -1347,8 +1347,9 @@ class CameraMapControls {
 		g.displayStart = A2.clone();
 		g.displayEnd = B2.clone();
 
-		DebugArrowAB("globalMeasureDownA", A2, A, 0x00FF00, true, GlobalScene)
-		DebugArrowAB("globalMeasureDownB", B2, B, 0xFF0000, true, GlobalScene)
+		const {group, layerMask} = g.measureArrow;
+		DebugArrowAB("globalMeasureDownA", A2, A, 0x00FF00, true, group, 20, layerMask);
+		DebugArrowAB("globalMeasureDownB", B2, B, 0xFF0000, true, group, 20, layerMask);
 
 		// The measurement node read the position nodes in this frame's node update, before
 		// this ran, so its label, arrows and circle are one frame behind. Ask for the next

@@ -1,5 +1,6 @@
 import {rebindSurfaceInteractions} from "../SurfaceInteraction";
 import {getInteractionRouter} from "../InteractionRouter";
+import {hasKeyboardFocusWithin} from "../NativeKeyRouting";
 ///////////////////////////////////////////////////////////////////////////////
 // CNodeView is the base class of all the views (2D, text, 3D, and maybe more)
 // it has a div, which can be resized with our modern drag/resize utilities
@@ -476,6 +477,8 @@ class CNodeView extends CNode {
         // title. Same slots, same controllers — the icon and the row cannot disagree.
         populateViewUIBarIcons(this);
         bar.onMenuStateChange = () => this._updateHeaderShown();
+        bar.bar.addEventListener('focusin', () => this._updateHeaderShown());
+        bar.bar.addEventListener('focusout', () => queueMicrotask(() => this._updateHeaderShown()));
 
         // The header bar is a DRAG HANDLE: drag it to move the view (no modifier — the bar is
         // an explicit affordance). Interactive children (menus, icons) stopPropagation on
@@ -612,8 +615,7 @@ class CNodeView extends CNode {
     // The topmost pointer-taking element is the whole test, and it reports the REAL paint order
     // rather than a guess assembled from z-indexes. Two things found under the pointer still
     // count as the header:
-    //   - anything inside this view's own div: the bar, one of its icons (a hidden bar is
-    //     pointer-transparent but its icons are not), a peek ghost, or simply the canvas that
+    //   - anything inside this view's own div: the visible bar, a peek ghost, or the canvas that
     //     the hidden strip sits over, which is the usual answer;
     //   - a HUD companion of this view (compass, OSD frame, video readout). A companion never
     //     occludes the header — the header's shape is clipped straight out of it, see
@@ -650,7 +652,7 @@ class CNodeView extends CNode {
             // this the menu fades out from under the click. The latch releases when the menu
             // closes (title tap, or a press anywhere outside the bar).
             this.uiBar.setShown(this.headerPinned || this._headerHovering
-                || this._headerDragging || this.uiBar.hasOpenMenu());
+                || this._headerDragging || this.uiBar.hasOpenMenu() || hasKeyboardFocusWithin(this.uiBar.bar));
         }
         this._clipHUDsBelowHeader();
     }

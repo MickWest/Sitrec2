@@ -1,4 +1,5 @@
 const fr = {
+    menuPicker: "Menus",
     menus: {
         main: {
             title: "Sitrec",

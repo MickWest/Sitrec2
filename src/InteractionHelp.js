@@ -1,4 +1,5 @@
 import {GESTURE_PROFILES} from "./GestureActions";
+import {keepKeysInPanel} from "./NativeKeyRouting";
 
 let dialog;
 export function showInteractionHelp() {
@@ -35,5 +36,6 @@ export function showInteractionHelp() {
     close.style.cssText = "margin-top:16px;padding:6px 18px";
     close.onclick = () => dialog.close(); dialog.appendChild(close);
     dialog.addEventListener("close", () => { dialog.remove(); dialog = null; previousFocus?.focus?.(); }, {once: true});
+    keepKeysInPanel(dialog);
     document.body.appendChild(dialog); dialog.showModal();
 }

@@ -80,6 +80,36 @@ class QuadTreeMapTexture extends QuadTreeMap {
         return (tile.mesh !== undefined && tile.mesh.geometry !== undefined)
     }
 
+    *tilesUsingElevation(z, x, y) {
+        const texture = this.options.mapProjection;
+        const elevation = this.elevationMap.options.mapProjection;
+        if (texture.name === elevation.name) {
+            const root = this.getTile(x, y, z);
+            if (!root) return;
+            const pending = [root];
+            while (pending.length) {
+                const tile = pending.pop();
+                if (tile.mesh) yield tile;
+                for (const child of tile.children ?? []) {
+                    if (child) pending.push(child);
+                }
+            }
+            return;
+        }
+
+        // Both grids split longitude identically. Their latitude bands can
+        // overlap several rows, and a static map can have no same-zoom parent.
+        const north = elevation.getNorthLatitude(y, z);
+        const south = elevation.getNorthLatitude(y + 1, z);
+        for (const tile of this.allTiles) {
+            if (!tile.mesh || tile.z < z || Math.floor(tile.x / 2 ** (tile.z - z)) !== x) continue;
+            if (texture.getNorthLatitude(tile.y, tile.z) > south &&
+                texture.getNorthLatitude(tile.y + 1, tile.z) < north) {
+                yield tile;
+            }
+        }
+    }
+
     addTileWhenReady(tile) {
         const addToScene = () => {
             if (this.scene && tile.tileLayers > 0) {

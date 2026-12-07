@@ -1,7 +1,7 @@
 import {isTextEntry} from "./NativeKeyRouting";
 import {FileManager, Globals, gui, guiShowHide, NodeMan, setRenderOne, Sit, UndoManager} from "./Globals";
 import {par, stopControlledPlayback} from "./par";
-import {closeFullscreen, openFullscreen} from "./utils";
+import {closeFullscreen, isFullscreen, openFullscreen} from "./utils";
 import {Vector3} from "three";
 import {EventManager} from "./CEventManager";
 import {KeyframeRegistry} from "./CKeyframeRegistry";
@@ -300,8 +300,6 @@ export function showHider(_ob, id, visible, key) {
     return con;
 }
 
-let isFullScreen = false;
-
 function isTextInputFocused() {
     return isTextEntry(document.activeElement);
 }
@@ -541,13 +539,8 @@ export function initKeyboard() {
                 Globals.menuBar.toggleVisiblity();
                 break;
             case 'KeyF':
-                if (!isFullScreen) {
-                    isFullScreen = !isFullScreen
-                    openFullscreen()
-                } else {
-                    isFullScreen = !isFullScreen
-                    closeFullscreen()
-                }
+                if (isFullscreen()) closeFullscreen();
+                else openFullscreen()?.catch(error => console.warn("Could not enter full screen", error));
                 break;
 
             // , / .  → single-step back/forward

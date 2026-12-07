@@ -1,4 +1,5 @@
 const zh = {
+    menuPicker: "菜单",
     menus: {
         main: {
             title: "Sitrec",

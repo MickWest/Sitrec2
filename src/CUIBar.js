@@ -2,6 +2,7 @@ import GUI from "./js/lil-gui.esm";
 import {Globals} from "./Globals";
 import {registerGUIRoot, unregisterGUIRoot} from "./GUIRootRegistry";
 import {setTooltip} from "./Tooltips";
+import {routeNativeKeys} from "./NativeKeyRouting";
 
 // Everything on a bar that is a thing in its own right rather than backdrop. A menu SLOT (not
 // the lil-gui root inside it) because the slot is the tab's box; the dropdown hangs outside it
@@ -229,13 +230,7 @@ export class CUIBar {
             if (open) fitDropdownToWindow(gui);
             return _openAnimated(open);
         };
-        let tapX = null, tapY = null;
-        gui.$title.addEventListener('pointerdown', (e) => { tapX = e.clientX; tapY = e.clientY; });
-        gui.$title.addEventListener('pointerup', (e) => {
-            if (tapX === null) return;
-            const moved = Math.abs(e.clientX - tapX) + Math.abs(e.clientY - tapY);
-            tapX = null;
-            if (moved > 5) return;   // it was a drag, not a tap
+        gui.toggleFromTitle = () => {
             // Only one menu on a bar at a time, like a menu bar.
             for (const other of this.menus) if (other !== gui && !other._closed) {
                 other._uibarAllowToggle = true;
@@ -246,6 +241,14 @@ export class CUIBar {
             gui.openAnimated(gui._closed);
             gui._uibarAllowToggle = false;
             this.onMenuStateChange?.();
+        };
+        let tapX = null, tapY = null;
+        gui.$title.addEventListener('pointerdown', (e) => { tapX = e.clientX; tapY = e.clientY; });
+        gui.$title.addEventListener('pointerup', (e) => {
+            if (tapX === null) return;
+            const moved = Math.abs(e.clientX - tapX) + Math.abs(e.clientY - tapY);
+            tapX = null;
+            if (moved <= 5) gui.toggleFromTitle();
         });
 
         this.menus.push(gui);
@@ -261,6 +264,7 @@ export class CUIBar {
         const btn = document.createElement('button');
         btn.className = 'view-uibar-icon';
         btn.type = 'button';
+        routeNativeKeys(btn);
         btn.innerHTML = html;
         if (tooltip) { setTooltip(btn, tooltip); btn.setAttribute('aria-label', tooltip); }
         if (action) btn.dataset.uibarAction = action;
@@ -914,6 +918,7 @@ export class CUIBar {
         // 3D rendering — the bar is a pure DOM overlay above the canvas.
         if (Globals.regression) shown = false;
         this.shown = shown;
+        this.bar.classList.toggle('view-uibar-hidden', !shown);
         this.bar.style.opacity = shown ? '1' : '0';
         this.bar.style.pointerEvents = shown ? 'auto' : 'none';
         // These menus are lil-gui ROOTS, not menu-bar slots, so nothing polls their .listen()

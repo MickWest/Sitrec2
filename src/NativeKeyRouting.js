@@ -33,6 +33,10 @@ export function panelKeepsKey(event) {
     return !released.has(event) && (keyboardFocus || isTextEntry(event.target));
 }
 
+export function hasKeyboardFocusWithin(element) {
+    return keyboardFocus && element.contains(element.ownerDocument.activeElement);
+}
+
 // Give the key to the scene, as the menus do: drop the focus and cancel the control's
 // own action, but let the event continue to the document. Returns true when the key
 // goes to the scene. It is safe to call again for the same event.
@@ -50,4 +54,14 @@ export function routeNativeKeys(element) {
     watchFocusSource(element.ownerDocument);
     element.addEventListener("keydown", event => { if (!releaseKeyToScene(event)) event.stopPropagation(); });
     element.addEventListener("keyup", event => { if (panelKeepsKey(event)) event.stopPropagation(); });
+}
+
+// Browsers and dialogs own their shortcuts while focus is inside them. Leave
+// the default action alone so buttons, links, selects and sliders still work.
+export function keepKeysInPanel(element, onKeyDown) {
+    element.addEventListener("keydown", event => {
+        event.stopPropagation();
+        if (!event.defaultPrevented && !event.isComposing) onKeyDown?.(event);
+    });
+    element.addEventListener("keyup", event => event.stopPropagation());
 }

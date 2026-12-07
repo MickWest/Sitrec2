@@ -9,6 +9,27 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.213.1 (2026-12-07)
+
+### Improvements
+- Removed the empty `watchFiles` settings from the development server configs. They watched no files, and version 6 of the dev server stops at start-up when `watchFiles` has no paths, so `npm start` now works with version 6. Behavior with version 5 does not change. (b95b3be7; webpack.dev.js, webpack.dev.docker.js)
+- Fit Camera to Points pairs can now have `sigma` (world error in metres) and `pixelSigma`. Each residual is divided by the combined error, with the metres turned into pixels at the pair's range; with no sigma on any pair the fit is the same as before. The residual readout shows the weighted RMS, the sigmas are serialized with the sitch, the API takes `sigma` and `pixelSigma` in `fitPointsAdd` and `fitPointsMove`, and `fitPointsStatus` now gives the residual of each pair. (05e72946; src/CameraPointFit.js, src/nodes/CNodeFitCameraPoints.js, src/CSitrecAPI.js, docs/FitPointsAPI.md)
+- A new custom sitch starts at a fixed placeholder time, so the look view of a matched skyline was often at night. When a Match Skyline search starts and no time was set (by the time controls, the API, a photo or video creation time, a track, a saved sitch or the address; Live Mode counts as set), the Now Time is set to 12:00 in the time zone at the look camera, or to mean solar noon when no zone is found. The status and `last.timeSetToNoon` say so; a time that was set is left alone. (a2307a98; src/nodes/CNodeDateTime.js, src/nodes/CNodeMatchSkyline.js, docs/MatchSkylineAPI.md)
+- The menu bar now lays out the headings against the space beside the status controls and, when they do not fit, shows a `menuPicker` select ("Menus") that opens the selected menu with its title, dropdown and tear-off handle live. Escape closes a docked dropdown (not while editing a field), and menu titles and bar icon buttons route keys natively. (src/lil-gui-extras.js, src/CUIBar.js, src/NativeKeyRouting.js, src/extra.css.js, src/i18n/en.js)
+- The sitch browser reads each list separately; a failed read is named in a notice with a Retry button, the other lists stay, and featured-list edits are refused until that list has loaded. Filtering away a selection clears its actions, and nested browsers restore the workspace only when the last one closes. (src/CSitchBrowser.js, src/lil-gui-extras.js)
+
+### Bug Fixes
+- The acceptance gate rejected a solve that its own robust (Huber) cost had improved when the plain RMS rose, so the tool reported "(unchanged)". It now compares the weighted RMS and keeps a solve whose Huber cost fell. (05e72946; src/nodes/CNodeFitCameraPoints.js)
+- Distance haze now follows the selected Earth model. Before, a dark band covered sunlit parts of South America in the Look View with the camera in orbit. (676cc081; src/atmosphere/MaterialAtmosphere.js, src/clouds/CloudVolumeMaterial.js, src/nodes/CNodeView3D.js)
+- The sitch browser now keeps keyboard input inside its panel with `keepKeysInPanel` instead of a document-level handler. (src/CSitchBrowser.js, src/NativeKeyRouting.js)
+- Camera restore handles a saved world pose under a rotated and moved parent, a legacy save after a new-format pose, and following that resumes from the restored frame. (src/nodes/CNodeCamera.js, src/updateLockTrack.js)
+- Late elevation heights now update all overlapping texture tiles, also where the map and elevation projections differ, through `tilesUsingElevation`. (src/QuadTreeMapTexture.js, src/QuadTreeTile.js, src/nodes/CNodeTerrain.js)
+- `namedTerrainSources` keeps unnamed tile providers from the per-install config under their ID and drops misplaced settings. (src/terrainSourceUtils.js, src/nodes/CNodeTerrainUI.js)
+- The full-screen key now reads the real full-screen state. Ordinary measurements and the V/B ruler can now be shown in different views or hidden on their own. (src/KeyBoardHandler.js, src/nodes/CNodeLabels3D.js)
+
+### Security
+- The webpack dev server sent the build folder as plain files, including `shared.env.php` (server settings) and the PHP files of the copied `sitrecServer` folder, and it listened on every network interface. It now answers 404 for every `.php` path outside `/sitrecServer`, and listens on 127.0.0.1 unless `SITREC_HOST` is set, with a warning when it listens on another address. The Docker dev config gets the same 404 rule and still listens on 0.0.0.0 inside its container. The guard (`refusePhpSource()`, `isLoopbackHost()`) decodes and normalizes the path first, so encoded dots or dot segments do not get past it. (5a621446; devServerPhpGuard.js, webpack.dev.js, webpack.dev.docker.js)
+
 ## Version 2.213.0 (2026-12-04)
 
 ### New Features

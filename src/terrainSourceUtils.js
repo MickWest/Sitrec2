@@ -129,6 +129,20 @@ export function findOSMWaterSource(sources) {
     return candidates[0];
 }
 
+// Per-install source tables can contain misplaced settings alongside providers.
+// Keep unnamed tile providers usable under their configured ID.
+export function namedTerrainSources(sources) {
+    const providers = {};
+    for (const [id, source] of Object.entries(sources ?? {})) {
+        if (typeof source?.name === "string" && source.name.trim()) {
+            providers[id] = source;
+        } else if (typeof source?.mapURL === "function" || typeof source?.url === "string") {
+            providers[id] = {...source, name: id};
+        }
+    }
+    return providers;
+}
+
 export function filterSourcesForServerless(sources) {
     return Object.fromEntries(
         Object.entries(sources).filter(([, sourceDef]) => sourceDef?.allowInServerless === true)

@@ -57,6 +57,7 @@ import {createRequire} from 'module';
 import {homedir, platform} from 'os';
 import {createHash} from 'crypto';
 import {execSync} from 'child_process';
+import {openGuardedMacContext} from './macos-headless.cjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -757,6 +758,16 @@ export async function runPool(items, n, worker) {
 // Main
 // ---------------------------------------------------------------------------
 export async function main() {
+    const guardPath = join(__dirname, '../../private/probes/SafeHeadlessBrowser.cjs');
+    const localGuard = platform() === 'darwin' && CONFIG.headless && existsSync(guardPath)
+        ? createRequire(import.meta.url)(guardPath) : null;
+    if (flag('preflight')) {
+        if (!localGuard) throw new Error('No local headless preflight is configured for this checkout.');
+        const host = localGuard.inspectHeadlessHost();
+        console.log(JSON.stringify(host, null, 2));
+        return host.state === 'available' ? 0 : 2;
+    }
+    if (localGuard && !CONFIG.list) localGuard.assertHeadlessHost();
     const runStart = Date.now();
     console.log(`Enumerating "${CONFIG.label}" sitches from ${CONFIG.base} ...`);
     const sitches = await enumerateSitches();
@@ -773,6 +784,9 @@ export async function main() {
     }
 
     const launchOpts = buildLaunchOpts(CONFIG);
+    const openContext = () => localGuard
+        ? openGuardedMacContext(localGuard, {chromium}, launchOpts)
+        : chromium.launchPersistentContext(profileDir, launchOpts);
     const logResult = (r) => {
         const tag = {pass: '✓ PASS', baseline: '＋ BASE', updated: '↻ UPDT', fail: '✗ FAIL', error: '‼ ERR '}[r.status] || r.status;
         const extra = r.status === 'pass' || r.status === 'fail'
@@ -780,7 +794,7 @@ export async function main() {
         console.log(`${tag}  ${r.name.padEnd(34)} ${(r.loadMs / 1000).toFixed(1)}s  settle=${(r.settleMs / 1000).toFixed(1)}s${r.settleTimedOut ? '*' : ''}${extra}${r.note ? '  [' + r.note + ']' : ''}`);
     };
 
-    const context = await chromium.launchPersistentContext(profileDir, launchOpts);
+    const context = await openContext();
 
     let results;
     try {
@@ -838,7 +852,7 @@ export async function main() {
                 while (attempt < RETRY_ATTEMPTS) {
                     attempt++;
                     if (attempt > 1) await new Promise(res => setTimeout(res, RETRY_BACKOFF_MS));
-                    const rc = await chromium.launchPersistentContext(profileDir, launchOpts);
+                    const rc = await openContext();
                     try { rr = await processSitch(rc, sitch); } finally { await rc.close().catch(() => {}); }
                     if (rr.status === 'pass') break;
                 }
@@ -868,6 +882,7 @@ export async function main() {
         base: CONFIG.base, label: CONFIG.label, frame: CONFIG.frame,
         viewport: CONFIG.viewport, cropTop: CONFIG.cropTop,
         concurrency: CONFIG.concurrency, headless: CONFIG.headless,
+        ...(context.renderer ? {renderer: context.renderer} : {}),
         totalMs, counts, recovered, results,
     };
     writeFileSync(join(outputDir, 'report.json'), JSON.stringify(report, null, 2));

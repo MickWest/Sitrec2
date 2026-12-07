@@ -45,6 +45,7 @@ export const measurementUIVars = {
 let measurementUIDdone = false;
 let measureArrowGroupNode = null;
 let measureDistanceGroupNode = null;
+let vbMeasureGroupNode = null;
 
 let labelsGroupNode = null;
 let labelsControllerMain = null;
@@ -104,6 +105,7 @@ export function refreshVBMeasureVisibility() {
     node.group.visible = mask !== 0 && node.visible !== false;
     node.layerMask = mask;
     setLayerMaskRecursive(node.group, mask);
+    if (node.circle) node.circle.layers.mask = vbCircleLayerMask();
 }
 
 /**
@@ -162,6 +164,13 @@ export function setupMeasurementUI() {
         layers: LAYER.MASK_MAINRENDER | LAYER.MASK_LOOKRENDER,
     });
     measureArrowGroupNode.isMeasurement = true
+
+    // The ordinary measurement roots can be hidden or re-layered. The V/B ruler
+    // needs its own parent for both Three.js geometry and the 2D text overlay.
+    vbMeasureGroupNode = new CNode3DGroup({
+        id: "VBMeasureGroupNode",
+        layers: LAYER.MASK_HELPERS | LAYER.MASK_LOOK,
+    });
 
     labelsGroupNode = new CNode3DGroup({id: "LabelsGroupNode"});
 
@@ -315,6 +324,8 @@ export function removeMeasurementUI() {
         measureArrowGroupNode = null;
         measureDistanceGroupNode.dispose();
         measureDistanceGroupNode = null;
+        vbMeasureGroupNode.dispose();
+        vbMeasureGroupNode = null;
         labelsGroupNode.dispose();
         labelsGroupNode = null;
         featuresGroupNode.dispose();

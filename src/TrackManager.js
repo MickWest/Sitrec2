@@ -1030,7 +1030,7 @@ class CTrackManager extends CManager {
         });
         const camera = NodeMan.get("mainCamera", false);
         const pose = camera && [camera.camera.position, camera.camera.quaternion, camera.camera.up].map(v => v.clone());
-        const defaults = camera && [camera.startPosLLA, camera.lookAtLLA, camera.upLLA];
+        const defaults = camera && [camera.startPosLLA, camera.lookAtLLA, camera.upLLA, camera.navigationUp];
         const terrain = NodeMan.get("terrainUI", false);
         const area = terrain && {lat: terrain.lat, lon: terrain.lon, zoom: terrain.zoom};
         const wind = CustomManager?._windSourceCtrl?.getValue();
@@ -1064,7 +1064,7 @@ class CTrackManager extends CManager {
                 camera.camera.quaternion.copy(pose[1]);
                 camera.camera.up.copy(pose[2]);
                 camera.camera.updateMatrixWorld();
-                [camera.startPosLLA, camera.lookAtLLA, camera.upLLA] = defaults;
+                [camera.startPosLLA, camera.lookAtLLA, camera.upLLA, camera.navigationUp] = defaults;
             }
             Object.assign(Globals, {sitchEstablished, sitchEstablishedByTrackImport});
             NodeMan.recalculateAllRootFirst();

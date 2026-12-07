@@ -537,7 +537,7 @@ test("lens source survives sensor saves and the camera round trip", () => {
     saveThermalSettings(native(), camera, sit);
     expect(camera.thermalSensor.lensSource).toBe("sensor");
     expect(sit.thermalEnvironment.lensSource).toBeUndefined();
-    const Camera = methods("src/nodes/CNodeCamera.js", "CNodeCamera", ["modSerialize", "modDeserialize"], {
+    const Camera = methods("src/nodes/CNodeCamera.js", "CNodeCamera", ["captureCameraPose", "modSerialize", "modDeserialize"], {
         Vector3, ECEFToLLAVD_radii: position => position,
     }, class {modSerialize() {return {};} modDeserialize() {}});
     const node = Object.assign(new Camera(), {camera: cameraFor(native()), resetCamera() {}, psfGlare: {}, thermalSensor: camera.thermalSensor});

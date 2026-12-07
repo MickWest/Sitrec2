@@ -1362,14 +1362,13 @@ export class QuadTreeTile {
                 return await this.recalculateCurveFlat()
             }
 
-            // Use optimized Web Mercator version if we're using GoogleMapsCompatible projection
-            if (this.map.options.mapProjection && this.map.options.mapProjection.name === "GoogleMapsCompatible") {
-                return await this.recalculateCurveWebMercator(radius);
-            }
-
-            // if the map projection is different to the elevation map projection, fall back to old method
+            // Direct tile-coordinate sampling requires matching grids.
             if (this.map.options.mapProjection.name !== this.map.elevationMap.options.mapProjection.name)
                 return await this.recalculateCurveOld(radius);
+
+            if (this.map.options.mapProjection.name === "GoogleMapsCompatible") {
+                return await this.recalculateCurveWebMercator(radius);
+            }
 
             // Use optimized version with direct tile elevation lookup
             // This works when both projections are the same and tiles are aligned

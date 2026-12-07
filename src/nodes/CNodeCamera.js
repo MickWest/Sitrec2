@@ -154,22 +154,28 @@ export class CNodeCamera extends CNode3D {
 
 
 
-    modSerialize() {
-        this.camera.updateMatrixWorld();
-        const p = this.camera.position.clone()
-        const v = new Vector3();
-        v.setFromMatrixColumn(this.camera.matrixWorld,2);
-        v.multiplyScalar(-1000)
-        v.add(p)
-        const posLLA = ECEFToLLAVD_radii(this.camera.position)
-        const atLLA = ECEFToLLAVD_radii(v)
-        const upLLA = ECEFToLLAVD_radii(this.camera.position.clone().add(this.camera.up.clone().multiplyScalar(1000)))
+    captureCameraPose() {
+        const camera = this.camera;
+        camera.updateWorldMatrix(true, false);
+        const position = new Vector3().setFromMatrixPosition(camera.matrixWorld);
+        const axisPointLLA = (column, metres) => {
+            const axis = new Vector3().setFromMatrixColumn(camera.matrixWorld, column).normalize();
+            return ECEFToLLAVD_radii(position.clone().addScaledVector(axis, metres)).toArray();
+        };
+        // lookAt needs the rendered image's +Y axis to reproduce roll. Map controls
+        // can rotate the image while leaving camera.up at the local vertical.
+        return {
+            startPosLLA: ECEFToLLAVD_radii(position).toArray(),
+            lookAtLLA: axisPointLLA(2, -1000),
+            upLLA: axisPointLLA(1, 1000),
+            navigationUp: camera.up.toArray(),
+        };
+    }
 
+    modSerialize() {
         return {
             ...super.modSerialize(),
-            startPosLLA: [posLLA.x, posLLA.y, posLLA.z],
-            lookAtLLA: [atLLA.x, atLLA.y, atLLA.z],
-            upLLA: [upLLA.x, upLLA.y, upLLA.z],
+            ...this.captureCameraPose(),
             fov: this.camera.fov,
             orthographic: this.orthographic,
             nearPlane: this.nearPlane,
@@ -189,7 +195,8 @@ export class CNodeCamera extends CNode3D {
         this.startPosLLA = v.startPosLLA;
         this.lookAtLLA = v.lookAtLLA;
         this.upLLA = v.upLLA;
-        this.camera.fov = v.fov;
+        this.navigationUp = v.navigationUp;
+        if (v.fov !== undefined) this.camera.fov = v.fov;
         if (v.orthographic !== undefined) this.orthographic = v.orthographic;
         if (v.nearPlane !== undefined) this.nearPlane = v.nearPlane;
         this.forceAboveSurface = v.forceAboveSurface ?? true;
@@ -237,29 +244,36 @@ export class CNodeCamera extends CNode3D {
             this._object.up.copy(localUp);
         }
 
-        if (this.lookAt !== undefined) {
-            this._object.lookAt(MV3(this.lookAt));
+        // New poses store world position even for cameras attached to a model.
+        // Three expects a local position and a world-space lookAt target.
+        if (this.navigationUp && this._object.parent) {
+            this._object.parent.worldToLocal(this._object.position);
         }
+
+        if (this.lookAt !== undefined) this._object.lookAt(MV3(this.lookAt));
 
         if (this.lookAtLLA !== undefined) {
             this._object.lookAt(LLAVToECEF(MV3(this.lookAtLLA)));
         }
 
+        // Restore the reference for the next navigation gesture after setting the
+        // orientation. Older saves used upLLA for both and have no navigationUp.
+        if (this.navigationUp !== undefined) this.camera.up.fromArray(this.navigationUp);
+
         this.camera.updateMatrix();
         this.camera.updateMatrixWorld();
+        // The restored pose already includes the followed track's motion up to
+        // its saved frame. Discard the delta from the previously displayed pose.
+        const view = this.getRenderingView();
+        if (view) {
+            view.lastLockPos = null;
+            view.lastLockHeading = null;
+        }
     }
 
 
     snapshotCamera() {
-        this.camera.updateMatrixWorld();
-        var p = this.camera.position.clone()
-        const v = new Vector3();
-        v.setFromMatrixColumn(this.camera.matrixWorld,2);
-        v.multiplyScalar(-1000)
-        v.add(p)
-        this.startPosLLA = ECEFToLLAVD_radii(this.camera.position)
-        this.lookAtLLA = ECEFToLLAVD_radii(v)
-        this.upLLA = ECEFToLLAVD_radii(this.camera.position.clone().add(this.camera.up.clone().multiplyScalar(1000)))
+        Object.assign(this, this.captureCameraPose());
     }
 
     addGroundTrackSwitchGUI() {

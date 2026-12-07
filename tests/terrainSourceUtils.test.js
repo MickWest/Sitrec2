@@ -4,6 +4,7 @@ import {
     filterToCustomAndOfflineSources,
     findOSMWaterSource,
     isStandardOSMTileURL,
+    namedTerrainSources,
     OSM_WATER_COLOR,
     parseWaterColor,
     pickAvailableSourceType,
@@ -11,6 +12,18 @@ import {
 } from "../src/terrainSourceUtils";
 
 describe("terrainSourceUtils", () => {
+    test("offers named providers in order and keeps attribution on the provider", () => {
+        const osm = {name: "Open Streetmap", requiredAttribution: true};
+        const maptiler = {name: "MapTiler"};
+        const sources = namedTerrainSources({osm, requiredAttribution: true, missing: null,
+            blank: {name: " "}, maptiler, CustomImagery: {mapURL: () => "tile.jpg"}});
+        expect(Object.keys(sources)).toEqual(["osm", "maptiler", "CustomImagery"]);
+        expect(sources.CustomImagery.name).toBe("CustomImagery");
+        expect(sources.osm).toBe(osm);
+        expect(pickAvailableSourceType({sources, requestedType: "requiredAttribution",
+            defaultType: "maptiler"})).toBe("maptiler");
+    });
+
     test("filters out sources that are not allowed in serverless mode", () => {
         const sources = {
             Debug: {allowInServerless: true},

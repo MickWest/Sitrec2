@@ -1417,7 +1417,8 @@ export class CNodeDateTime extends CNode {
         forceUpdateUIText();
         setRenderOne(true);
         const zoneText = zone ? this.timeZoneName : `mean solar time at ${lon.toFixed(2)} deg`;
-        console.log(`No time was set, so the time is now 12:00 ${zoneText} (${noon.toISOString()})`);
+        // The log names no place or time: an exported debug log must not carry the location.
+        console.log("No time was set, so the time is now local noon");
         return {time: noon.toISOString(), zone: zoneText};
     }
 

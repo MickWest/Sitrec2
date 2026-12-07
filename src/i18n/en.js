@@ -1,4 +1,5 @@
 const en = {
+    menuPicker: "Menus",
     softwareRenderingWarning: {
         title: "Software rendering detected",
         message: "Your browser is using the CPU to render a Sitrec 3D view. This can make Sitrec very slow, even on a fast computer.",

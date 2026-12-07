@@ -13,6 +13,8 @@ import {isAdmin, SITREC_APP, SITREC_SHARE_APP, SITREC_SERVER} from "./configUtil
 import {showConfirm, showError, showPrompt} from "./showError";
 import {getEffectiveUserID, Globals, NodeMan, setNewSitchObject, SitchMan, withTestUser} from "./Globals";
 import {DragDropHandler} from "./DragDropHandler";
+import {keepKeysInPanel} from "./NativeKeyRouting";
+import {MODAL_OPEN_EVENT} from "./ModalKeyboard";
 import {extractWarGovPRCode} from "./WarGovUFOUtils";
 import {
     GLOBAL_TEMPLATE_COLOR,
@@ -88,6 +90,9 @@ export class CSitchBrowser {
         // When true, open() will be called soon — other code should skip redundant fetches.
         this.pendingOpen = false;
         this._featuredFetchPromise = null;
+        this._loadSequence = 0;
+        this._unavailableLists = [];
+        this._featuredListRead = false;
         this.hideCancelButton = false;
         this.browseIfNoTemplates = false;
         // The address from before it became "?action=browse". See _enterBrowseAddress().
@@ -230,6 +235,7 @@ export class CSitchBrowser {
     }
 
     _setFeaturedSitchesFromArray(featuredArr) {
+        this._featuredListRead = Array.isArray(featuredArr);
         this.featuredSitches = this._sharedMapFromArray(featuredArr);
     }
 
@@ -294,6 +300,10 @@ export class CSitchBrowser {
 
         const request = fetch(SITREC_SERVER + "metadata.php?featured=1", {mode: "cors"})
             .then(r => r.ok ? r.json() : Promise.reject(new Error(`featured reload returned ${r.status}`)))
+            .then(data => {
+                if (!Array.isArray(data?.sitches)) throw new Error("Invalid featured sitch list");
+                return data;
+            })
             .finally(() => {
                 if (this._featuredFetchPromise === request) {
                     this._featuredFetchPromise = null;
@@ -314,6 +324,7 @@ export class CSitchBrowser {
             })
             .catch(err => {
                 console.error("Failed to reload featured:", err);
+                this._featuredListRead = false;
                 if (fallbackFeatured) {
                     this.featuredSitches = this._cloneFeaturedSitches(fallbackFeatured);
                     this._refreshSharedState();
@@ -322,33 +333,40 @@ export class CSitchBrowser {
     }
 
     fetchFromServer() {
+        const sequence = ++this._loadSequence;
+        this._featuredListRead = false;
         const loggedIn = this._isLoggedIn();
+        const unavailable = [];
+        const read = (name, request) => request.catch(error => {
+            unavailable.push(name);
+            console.warn("Could not load " + name, error);
+            return null;
+        });
 
         // Always fetch the two shared lists (no auth required)
-        const featuredP = this._fetchFeaturedData()
-            .catch(() => ({sitches: []}));
-        const templatesP = fetchGlobalTemplates()
-            .catch(err => { console.warn("Could not load the template list:", err); return []; });
+        const featuredP = read("featured sitches", this._fetchFeaturedData());
+        const templatesP = read("global templates", fetchGlobalTemplates());
 
         // Only fetch user sitches and metadata if logged in
         const sitchesP = loggedIn
-            ? fetch(withTestUser(SITREC_SERVER + "getsitches.php?get=myfiles"), {mode: 'cors'})
-                .then(r => { if (r.status !== 200) throw new Error(`Server ${r.status}`); return r.json(); })
+            ? read("saved sitches", fetch(withTestUser(SITREC_SERVER + "getsitches.php?get=myfiles"), {mode: 'cors'})
+                .then(r => { if (r.status !== 200) throw new Error(`Server ${r.status}`); return r.json(); }))
             : Promise.resolve([]);
         // A failed read resolves to null so the browser still opens, but label edits stay off.
         this._serverMetadata = null;
         const metaP = loggedIn
-            ? fetch(withTestUser(SITREC_SERVER + "metadata.php"), {mode: 'cors'})
-                .then(r => { if (!r.ok) throw new Error(`Server ${r.status}`); return r.json(); })
-                .catch(err => { console.warn("Could not load label metadata:", err); return null; })
+            ? read("labels", fetch(withTestUser(SITREC_SERVER + "metadata.php"), {mode: 'cors'})
+                .then(r => { if (!r.ok) throw new Error(`Server ${r.status}`); return r.json(); }))
             : Promise.resolve(null);
 
-        Promise.all([sitchesP, metaP, featuredP, templatesP])
+        return Promise.all([sitchesP, metaP, featuredP, templatesP])
             .then(([sitchData, serverMetadata, featuredData, globalTemplates]) => {
+                if (sequence !== this._loadSequence) return;
+                this._unavailableLists = unavailable;
                 this._serverMetadata = serverMetadata;
                 const metaData = serverMetadata || {labels: [], sitchLabels: {}};
                 const ssVersions = metaData.screenshotVersions || {};
-                this.sitches = sitchData.map(e => {
+                this.sitches = (sitchData ?? []).map(e => {
                     let screenshotUrl = e[2] || null;
                     const name = String(e[0]);
                     const ownerUserID = getEffectiveUserID();
@@ -369,7 +387,7 @@ export class CSitchBrowser {
                 const sl = metaData.sitchLabels || {};
                 this.sitchLabels = Array.isArray(sl) ? {} : sl;
 
-                this._setFeaturedSitchesFromArray(featuredData.sitches);
+                this._setFeaturedSitchesFromArray(featuredData?.sitches);
                 this.templateSitches = this._sharedMapFromArray(globalTemplates);
 
                 this._syncSharedSitchesIntoList();
@@ -383,7 +401,7 @@ export class CSitchBrowser {
                 this.applyFilterAndSort();
 
                 // Share sitch list with FileManager so it doesn't need a separate fetch
-                if (this.fileManager && loggedIn) {
+                if (this.fileManager && loggedIn && sitchData) {
                     const ownNames = [...new Set(this.sitches
                         .filter(s => this._isOwnSitch(s) && !s.sharedOnly)
                         .map(s => s.name))];
@@ -394,7 +412,9 @@ export class CSitchBrowser {
                 this.show();
             })
             .catch(err => {
+                if (sequence !== this._loadSequence) return;
                 console.error("CSitchBrowser fetch error:", err);
+                this._unavailableLists = ["sitch list"];
                 this.sitches = [];
                 this.templateSitches = new Map();
                 this._ensurePermanentLabels();
@@ -521,7 +541,12 @@ export class CSitchBrowser {
                 : a.date.localeCompare(b.date);
             return this.sortAsc ? cmp : -cmp;
         });
+        const anchor = this.filtered[this._lastClickedIndex]?.key;
         this.filtered = list;
+        const visible = new Set(list.map(sitch => sitch.key));
+        for (const key of this.selection) if (!visible.has(key)) this.selection.delete(key);
+        if (!visible.has(this.selectedKey) && this.selectedKey !== WARGOV_PR_KEY) this.selectedKey = null;
+        this._lastClickedIndex = anchor ? list.findIndex(sitch => sitch.key === anchor) : -1;
     }
 
     // ==================== SHOW (builds overlay) ====================
@@ -533,11 +558,12 @@ export class CSitchBrowser {
         this.selection.clear();
 
         // Hide floating/sidebar menus so they don't overlap the browser
-        Globals.menuBar?.hideNonBarMenus();
-
         const overlay = document.createElement("div");
         overlay.dataset.interactionNative = "true";
+        overlay.className = "sitch-browser";
+        overlay.tabIndex = -1;
         this.overlay = overlay;
+        Globals.menuBar?.hideNonBarMenus(overlay);
         // Position below the menu bar so it stays accessible
         const menuBarEl = document.getElementById("menuBarBlackBar");
         const topPx = menuBarEl ? (menuBarEl.offsetTop + menuBarEl.offsetHeight) : 0;
@@ -559,16 +585,36 @@ export class CSitchBrowser {
 
         // --- Content area ---
         this._contentArea = document.createElement("div");
+        this._contentArea.className = "sitch-browser-content";
         Object.assign(this._contentArea.style, {
             flex: "1", display: "flex", overflow: "hidden", minWidth: "0",
         });
-        overlay.appendChild(this._contentArea);
+        const main = document.createElement("div");
+        Object.assign(main.style, {flex: "1", minWidth: "0", display: "flex", flexDirection: "column"});
+        if (this._unavailableLists.length) {
+            const notice = document.createElement("div");
+            notice.className = "sitch-browser-load-error";
+            notice.setAttribute("role", "status");
+            notice.textContent = "Could not load " + this._unavailableLists.join(", ") + ". ";
+            const retry = document.createElement("button");
+            retry.textContent = "Retry";
+            retry.onclick = () => {
+                retry.disabled = true;
+                retry.textContent = "Retrying…";
+                overlay.focus();
+                this.fetchFromServer();
+            };
+            notice.appendChild(retry);
+            main.appendChild(notice);
+        }
+        main.appendChild(this._contentArea);
+        overlay.appendChild(main);
 
         document.body.appendChild(overlay);
 
-        // Keyboard handler
-        this._keyHandler = (e) => this._handleKeyDown(e);
-        document.addEventListener("keydown", this._keyHandler);
+        document.dispatchEvent(new Event(MODAL_OPEN_EVENT));
+        keepKeysInPanel(overlay, e => this._handleKeyDown(e));
+        overlay.focus();
 
         // File drag-and-drop: allow dropping files onto the sitch browser
         // to create a new custom sitch with those files
@@ -616,6 +662,7 @@ export class CSitchBrowser {
     _buildSidebar() {
         // --- Sidebar ---
         const sidebar = document.createElement("div");
+        sidebar.className = "sitch-browser-sidebar";
         this._sidebar = sidebar;
         Object.assign(sidebar.style, {
             width: "180px", minWidth: "180px", backgroundColor: "#1e1e2e",
@@ -1054,8 +1101,10 @@ export class CSitchBrowser {
 
     _handleKeyDown(e) {
         if (e.key === "Escape") {
-            this._hideContextMenu();
-            this.close();
+            e.preventDefault();
+            if (this._contextMenu) {
+                this._hideContextMenu();
+            } else if (!this.hideCancelButton) this.close();
             return;
         }
 
@@ -1065,10 +1114,10 @@ export class CSitchBrowser {
 
         // From the search box: Down arrow moves focus into the grid and selects the
         // first tile; Enter (with nothing selected) activates the first tile directly.
-        if (e.target.tagName === "INPUT") {
+        if (e.target === this._searchInput) {
             if (e.key === "ArrowDown") {
                 e.preventDefault();
-                e.target.blur(); // so subsequent arrow keys navigate the grid
+                this.overlay.focus();
                 this._selectFirstTile();
             } else if (e.key === "Enter") {
                 e.preventDefault();
@@ -1076,6 +1125,8 @@ export class CSitchBrowser {
             }
             return;
         }
+
+        if (e.target.closest("button, a, select, input, textarea, [contenteditable=true]")) return;
 
         if (e.key === "a" && (e.metaKey || e.ctrlKey)) {
             e.preventDefault();
@@ -1185,9 +1236,6 @@ export class CSitchBrowser {
 
         const menu = document.createElement("div");
         this._contextMenu = menu;
-        // The menu is on the page body, not in the overlay, so it needs its own mark.
-        // Without it the interaction router takes a press on a menu item for the 3D view
-        // below (when a sitch is loaded behind the browser), and the click does not come.
         menu.dataset.interactionNative = "true";
         Object.assign(menu.style, {
             position: "fixed", left: x + "px", top: y + "px",
@@ -1246,7 +1294,13 @@ export class CSitchBrowser {
             }));
         }
 
+        // This popup sits above the whole workspace, including the menu bar.
         document.body.appendChild(menu);
+        menu.tabIndex = -1;
+        keepKeysInPanel(menu, event => {
+            if (event.key === "Escape") this._handleKeyDown(event);
+        });
+        menu.focus();
 
         // Reposition if off-screen
         const mr = menu.getBoundingClientRect();
@@ -1255,6 +1309,7 @@ export class CSitchBrowser {
 
         // Close on click/scroll outside
         setTimeout(() => {
+            if (this._contextMenu !== menu) return;
             this._contextMenuCloser = (e) => {
                 if (!menu.contains(e.target)) this._hideContextMenu();
             };
@@ -1264,6 +1319,7 @@ export class CSitchBrowser {
 
     _hideContextMenu() {
         if (this._contextMenu && this._contextMenu.parentNode) {
+            if (this._contextMenu.contains(document.activeElement)) this.overlay?.focus();
             this._contextMenu.parentNode.removeChild(this._contextMenu);
         }
         this._contextMenu = null;
@@ -1444,6 +1500,9 @@ export class CSitchBrowser {
     // ==================== LIST VIEW ====================
 
     buildListView() {
+        // The special search action is available only as a thumbnail.
+        this._warGovPRCode = null;
+        if (this.selectedKey === WARGOV_PR_KEY) this.selectedKey = null;
         const listArea = document.createElement("div");
         Object.assign(listArea.style, {
             flex: "1", display: "flex", flexDirection: "column",
@@ -1513,8 +1572,9 @@ export class CSitchBrowser {
 
         // Preview panel
         const preview = document.createElement("div");
+        preview.className = "sitch-browser-preview";
         Object.assign(preview.style, {
-            width: "640px", minWidth: "640px", backgroundColor: "#1e1e2e",
+            width: "min(42%, 689px)", minWidth: "0", boxSizing: "border-box", overflowY: "auto", backgroundColor: "#1e1e2e",
             borderLeft: "1px solid #333", display: "flex", flexDirection: "column",
             alignItems: "center", padding: "24px", gap: "16px",
         });
@@ -1544,7 +1604,7 @@ export class CSitchBrowser {
         this._previewLabels = document.createElement("div");
         preview.appendChild(this._previewLabels);
 
-        this.updatePreview(null);
+        this.updatePreview(this._getSitch(this.selectedKey));
         this._contentArea.appendChild(preview);
         searchInput.focus();
     }
@@ -1579,10 +1639,11 @@ export class CSitchBrowser {
 
     renderRows(tbody) {
         tbody.innerHTML = "";
+        this.updatePreview(this._getSitch(this.selectedKey));
         if (this.filtered.length === 0) {
             const empty = document.createElement("div");
             Object.assign(empty.style, { padding: "40px 0", textAlign: "center", color: "#666", fontSize: "14px" });
-            empty.textContent = this.searchText ? "No matching sitches found." : "No saved sitches.";
+            empty.textContent = this._emptyResultsText();
             tbody.appendChild(empty);
             return;
         }
@@ -1656,6 +1717,7 @@ export class CSitchBrowser {
 
         // Search + sort + columns
         const searchBar = document.createElement("div");
+        searchBar.className = "sitch-browser-search";
         Object.assign(searchBar.style, { padding: "12px 24px", borderBottom: "1px solid #333", display: "flex", gap: "16px", alignItems: "center" });
 
         const searchInput = this._createSearchInput(() => this.renderThumbnails());
@@ -1758,7 +1820,7 @@ export class CSitchBrowser {
         if (this.filtered.length === 0 && !prCode) {
             const empty = document.createElement("div");
             Object.assign(empty.style, { padding: "40px 0", textAlign: "center", color: "#666", fontSize: "14px", gridColumn: "1 / -1" });
-            empty.textContent = this.searchText ? "No matching sitches found." : "No saved sitches.";
+            empty.textContent = this._emptyResultsText();
             this._thumbGrid.appendChild(empty);
             return;
         }
@@ -1991,6 +2053,7 @@ export class CSitchBrowser {
             this.selectedKey = this.filtered[0].key;
             this.selection.add(this.selectedKey);
             this._lastClickedIndex = 0;
+            if (this.viewMode === "list") this.updatePreview(this.filtered[0]);
             this._updateHighlights();
         } else {
             return;
@@ -2000,6 +2063,11 @@ export class CSitchBrowser {
     }
 
     // ==================== SHARED HELPERS ====================
+
+    _emptyResultsText() {
+        if (this._unavailableLists.length) return "No results available for this view.";
+        return this.searchText ? "No matching sitches found." : "No saved sitches.";
+    }
 
     _titleText() {
         if (this.activeLabel === "Deleted") return "Deleted Sitches";
@@ -2034,6 +2102,7 @@ export class CSitchBrowser {
 
     _createSearchInput(onUpdate) {
         const si = document.createElement("input");
+        this._searchInput = si;
         si.type = "text"; si.placeholder = "Search by name..."; si.value = this.searchText;
         Object.assign(si.style, {
             width: "100%", boxSizing: "border-box", padding: "10px 14px", fontSize: "14px",
@@ -2248,6 +2317,13 @@ export class CSitchBrowser {
         return false;
     }
 
+    _canEditFeatured() {
+        if (!this._canManageFeatured()) return false;
+        if (this._featuredListRead) return true;
+        showError("Load the featured sitch list in the sitch browser before changing it.");
+        return false;
+    }
+
     async _promptAddLabel(assignToSitches) {
         if (!this._canEditLabels()) return;
         // showPrompt/showError rather than the native dialogs, which block the page and
@@ -2319,7 +2395,7 @@ export class CSitchBrowser {
 
     _addLabelToSitches(sitchKeys, labelName) {
         if (labelName === "Featured") {
-            if (!this._canManageFeatured()) return;
+            if (!this._canEditFeatured()) return;
             const previousFeatured = this._cloneFeaturedSitches();
             const added = [];
             for (const sitchKey of sitchKeys) {
@@ -2370,7 +2446,7 @@ export class CSitchBrowser {
 
     _removeLabelFromSitches(sitchKeys, labelName) {
         if (labelName === "Featured") {
-            if (!this._canManageFeatured()) return;
+            if (!this._canEditFeatured()) return;
             const previousFeatured = this._cloneFeaturedSitches();
             const removed = [];
             for (const sitchKey of sitchKeys) {
@@ -2617,6 +2693,7 @@ export class CSitchBrowser {
     // ==================== CLOSE ====================
 
     close() {
+        this._loadSequence++;
         this._removeOverlay();
         this._leaveBrowseAddress();
     }
@@ -2624,8 +2701,10 @@ export class CSitchBrowser {
     _removeOverlay() {
         this._destroyThumbObserver();
         this._hideContextMenu();
-        if (this.overlay) { document.body.removeChild(this.overlay); this.overlay = null; }
-        if (this._keyHandler) { document.removeEventListener("keydown", this._keyHandler); this._keyHandler = null; }
-        Globals.menuBar?.restoreNonBarMenus();
+        if (this.overlay) {
+            Globals.menuBar?.restoreNonBarMenus(this.overlay);
+            this.overlay.remove();
+            this.overlay = null;
+        }
     }
 }

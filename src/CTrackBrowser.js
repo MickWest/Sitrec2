@@ -27,6 +27,8 @@
 import {FileManager, Globals} from "./Globals";
 import {t} from "./i18n";
 import {DragDropHandler} from "./DragDropHandler";
+import {keepKeysInPanel} from "./NativeKeyRouting";
+import {MODAL_OPEN_EVENT} from "./ModalKeyboard";
 import {showError} from "./showError";
 import {
     isAbortLikeError,
@@ -255,7 +257,6 @@ export class CTrackBrowser {
         this.scanning = false;
         this._scanToken = 0;
         this._thumbObserver = null;
-        this._keyHandler = null;
         // How many of `entries` already have a card. The scan appends from here
         // rather than rebuilding the grid — see _appendNewEntries.
         this._appendedCount = 0;
@@ -598,11 +599,11 @@ export class CTrackBrowser {
     show() {
         if (this.overlay) this.close();
 
-        Globals.menuBar?.hideNonBarMenus();
-
         const overlay = document.createElement("div");
         overlay.dataset.interactionNative = "true";
+        overlay.tabIndex = -1;
         this.overlay = overlay;
+        Globals.menuBar?.hideNonBarMenus(overlay);
         const menuBarEl = document.getElementById("menuBarBlackBar");
         const topPx = menuBarEl ? (menuBarEl.offsetTop + menuBarEl.offsetHeight) : 0;
         Object.assign(overlay.style, {
@@ -617,8 +618,9 @@ export class CTrackBrowser {
 
         document.body.appendChild(overlay);
 
-        this._keyHandler = (e) => this._onKeyDown(e);
-        document.addEventListener("keydown", this._keyHandler, true);
+        document.dispatchEvent(new Event(MODAL_OPEN_EVENT));
+        keepKeysInPanel(overlay, e => this._onKeyDown(e));
+        overlay.focus();
 
         this._applyLayout();
         this._refreshControls();
@@ -729,6 +731,7 @@ export class CTrackBrowser {
 
         this._searchInput = document.createElement("input");
         this._searchInput.type = "text";
+        this._searchInput.value = this.searchText;
         this._searchInput.placeholder = "Filter by name or path…";
         Object.assign(this._searchInput.style, {
             flex: "1", minWidth: "140px", padding: "6px 10px", fontSize: "13px",
@@ -1386,6 +1389,7 @@ export class CTrackBrowser {
             this.close();
             return;
         }
+        if (e.target !== this._searchInput && e.target.closest("input, select, textarea, button, a, [contenteditable=true]")) return;
         // Select-all, the same binding the sitch browser uses. Skipped while the
         // filter box has focus, where it means "select the text".
         if (e.key === "a" && (e.metaKey || e.ctrlKey) && document.activeElement !== this._searchInput) {
@@ -1425,10 +1429,7 @@ export class CTrackBrowser {
         this._destroyThumbObserver();
         this._resizeObserver?.disconnect();
         this._resizeObserver = null;
-        if (this._keyHandler) {
-            document.removeEventListener("keydown", this._keyHandler, true);
-            this._keyHandler = null;
-        }
+        if (this.overlay) Globals.menuBar?.restoreNonBarMenus(this.overlay);
         this.overlay?.remove();
         this.overlay = null;
         this._grid = null;

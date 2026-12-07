@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {parse} from "@babel/parser";
-import {Vector3} from "three";
+import {PerspectiveCamera, Vector3} from "three";
 
 function extractMethods(file, className, names, globals, Base) {
     const source = fs.readFileSync(path.join(__dirname, "..", file), "utf8");
@@ -16,7 +16,7 @@ function extractMethods(file, className, names, globals, Base) {
     return new Function(...Object.keys(globals), "Base", `return class extends Base {${body}}`)(...Object.values(globals), Base);
 }
 
-const Camera = extractMethods("src/nodes/CNodeCamera.js", "CNodeCamera", ["modSerialize", "modDeserialize"],
+const Camera = extractMethods("src/nodes/CNodeCamera.js", "CNodeCamera", ["captureCameraPose", "modSerialize", "modDeserialize"],
     {ECEFToLLAVD_radii: () => new Vector3(), Vector3},
     class {
         modSerialize() { return {}; }
@@ -26,8 +26,7 @@ const Camera = extractMethods("src/nodes/CNodeCamera.js", "CNodeCamera", ["modSe
 function camera(forceAboveSurface) {
     return Object.assign(new Camera(), {
         forceAboveSurface,
-        camera: {position: new Vector3(1, 2, 3), up: new Vector3(0, 1, 0), fov: 30,
-            updateMatrixWorld() {}, updateProjectionMatrix() {}, matrixWorld: {elements: new Array(16).fill(0)}},
+        camera: new PerspectiveCamera(30),
         psfGlare: {},
         resetCamera() {},
     });

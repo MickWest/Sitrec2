@@ -718,90 +718,17 @@ export class CNodeTerrain extends CNode {
     }
 
 
-    applyElevationTo(z,x,y) {
-        // TODO - make it work for differnt subdivisions
+    applyElevationTo(z, x, y) {
         const terrainMap = this.maps[this.UI.mapType].map;
-
-        // if the corresponding tile is active, then recalculate the curve map
-        // we can then return, as an active has no children
-        const terrainTile = terrainMap.getTile(x, y, z);
-        this.applyElevationToTile(terrainTile, terrainMap)
-        if (this.UI.dynamic) {
-
-            // apply elevation to parents might be needed if the tile coordiante systems don't overlap
-            // but really parent tiles should NOT used higher resolution elevations
-            // So I removed this.
-
-   //        this.applyElevationToParents(terrainTile, terrainMap);
-        }
-
-    }
-
-    applyElevationToParents(tile, terrainMap) {
-        // if the tile is undefined, then we can't apply elevation to it
-        if (tile === undefined) {
-            return;
-        }
-
-        // Use the tree structure to get the parent tile
-        const parentTile = tile.parent;
-        
-        if (!parentTile) {
-            return; // no parent for root tile
-        }
-
-        // apply elevation to the parent tile (fire off in background)
-        parentTile.recalculateCurve().catch(error => {
-            console.warn('Failed to recalculate curve for parent tile:', error);
-        });
-
-        // and recursively apply to the parent's parent
-        this.applyElevationToParents(parentTile, terrainMap);
-    }
-
-    applyElevationToTile(tile, terrainMap) {
-
-        assert (terrainMap !== undefined, "CNodeTerrain: terrainMap is undefined, cannot apply elevation to tile");
-
-
-        if (terrainMap.tileCache === undefined) {
-            console.warn("CNodeTerrain: tileMap is undefined, cannot apply elevation to tile")
-            return;
-        }
-
-        // now if I just turn the camera and a node is not active, then it will not have a tile
-
-        if (tile !== undefined) {
-
-            // any tile that has a mesh, we need to recalculate the curve map (i.e. the elevation of the mesh
-            if (tile.mesh) {
-                // Fire off normal calculation in background (non-blocking)
-                tile.recalculateCurve().catch(error => {
-                    console.log(error)
-                    assert(0,'Failed to recalculate curve for tile:');
-                });
-            }
-
-            assert(terrainMap.tileCache !== undefined, "CNodeTerrain: tileCache is undefined, cannot apply elevation to tile");
-
-            // we need to recalculate the curve map for all the active children
-            // this is recursive, so we can just call this function on the children
-            // undefined children will be ignored
-            // since we don't dispose the higher level elevation tiles, this should generally only be one deep
-            
-            // Use tree structure to iterate through children
-            if (tile.children) {
-                tile.children.forEach(child => {
-                    if (child) this.applyElevationToTile(child, terrainMap);
-                });
-            }
+        for (const tile of terrainMap.tilesUsingElevation(z, x, y)) {
+            tile.recalculateCurve().catch(error => {
+                // No tile key: it gives the viewed area, and the console can be exported.
+                console.error("Failed to update terrain mesh", error);
+            });
         }
     }
 
-
-    // when an elevation tile is loaded, we need to recalculate the terrain elevation
-    // for the corresponding region
-    // assume for now the quadtrees match
+    // Refresh the imagery meshes that sample this elevation tile.
     elevationTileLoaded(tile) {
 //        console.log("CNodeTerrain: elevation tile loaded " + tile.z + "/" + tile.x + "/" + tile.y)
 
@@ -824,7 +751,6 @@ export class CNodeTerrain extends CNode {
             return;
         }
 
-        // NOTE: ASSUMING THE QUADTREES MATCH
         this.applyElevationTo(tile.z, tile.x, tile.y);
 
         // Coalesce the elevationChanged notification. When several tiles arrive in the

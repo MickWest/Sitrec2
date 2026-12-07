@@ -31,6 +31,7 @@ import {
 } from "./PageStructure";
 import {getTextWidth} from "./lil-gui-slider-settings";
 import {updateGUIRootListeners} from "./GUIRootRegistry";
+import {t} from "./i18n";
 import "./MenuMirror";      // installs Controller.shareAs/mirrorTo + GUI.addMirror/mirrorFolderFrom
 import "./FolderToggle";    // installs Controller.asFolderToggle (a folder's title-bar checkbox)
 import "./CheckboxPair";    // installs GUI.addCheckboxPair (independent Main/Look boxes on one row)
@@ -978,6 +979,18 @@ export class CGuiMenuBar {
 
         this._hidden = false;
         this._restrictedMenuIds = null;
+        this._onDropdownEscape = event => {
+            if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+            const gui = this.slots.find(slot => slot.mode === "DOCKED" && !slot._closed);
+            if (!gui || (event.target !== document.body && !gui.domElement.contains(event.target))) return;
+            // Editors use Escape to cancel the current field edit first.
+            if (event.target.closest("input, textarea, select, [contenteditable=true]")) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            gui.close();
+            gui.$title.focus();
+        };
+        document.addEventListener("keydown", this._onDropdownEscape, true);
 
         // add the menuBar to the document body
         document.body.appendChild(this.menuBar);
@@ -1019,6 +1032,7 @@ export class CGuiMenuBar {
         // Listen for window resize to check if floating menus end up off-screen
         window.addEventListener('resize', () => {
             this._checkFloatingMenusOnResize();
+            this.hideEmpty();
         });
 
         // capture pointerdown events from anywhere on screen to detect if we want to close the GUIs
@@ -1075,6 +1089,7 @@ export class CGuiMenuBar {
 
         // add an info GUI in the top right
         this.infoGUI = new GUI().title("Sitrec").close()
+        this.infoGUI.domElement.classList.add("menu-bar-info");
         // keep it above #menuBarBlackBar (8999) / #menuBar (9000), else the black bar paints over it
         this.infoGUI.domElement.style.zIndex = "9001";
         // move it down if there is a banner
@@ -1112,6 +1127,26 @@ export class CGuiMenuBar {
         }
         document.body.appendChild(strip);
         this.iconStrip = strip;
+
+        // When the headings no longer fit beside the status controls, select a
+        // menu here. Its original title, dropdown and tear-off handle stay live.
+        this.menuPicker = document.createElement("select");
+        this.menuPicker.id = "menuBarPicker";
+        this.menuPicker.hidden = true;
+        this.menuPicker.dataset.interactionNative = "true";
+        this.menuPicker.addEventListener("change", () => {
+            const gui = this.slots[Number(this.menuPicker.value)];
+            if (!gui) return;
+            this.menuPicker.value = "";
+            this.compactMenu = gui;
+            gui.open();
+            this.hideEmpty();
+            gui.$title.focus();
+        });
+        for (const type of ["keydown", "keyup"]) {
+            this.menuPicker.addEventListener(type, event => event.stopPropagation());
+        }
+        this.menuBar.appendChild(this.menuPicker);
 
         Globals.stats = new Stats();
         // Globals.stats.showPanel( 1 ); // 0: fps, 1: ms, 2: mb, 3+: custom
@@ -1247,6 +1282,7 @@ export class CGuiMenuBar {
         if (this.iconStrip) this.iconStrip.style.display = "none";
 
         this._hidden = true;
+        this.menuPicker.hidden = true;
 
         ViewMan.topPx = 0;
         ViewMan.updateSize();
@@ -1482,9 +1518,20 @@ export class CGuiMenuBar {
 
     // Hide all non-bar menus (floating, sidebar-docked) for overlay modes like the sitch browser.
     // Menus opened from the menu bar while in this mode will still appear on top.
-    hideNonBarMenus() {
+    hideNonBarMenus(overlay) {
+        this._browserOverlays ??= new Set();
+        this._browserOverlays.add(overlay);
+        if (this.browserMode) return;
         this._hiddenForOverlay = [];
         this.browserMode = true;
+        for (const menu of this.persistentMenus) {
+            const el = menu._standaloneContainer;
+            if (el && el.style.display !== "none") {
+                this._hiddenForOverlay.push({el, display: el.style.display});
+                el.style.display = "none";
+            }
+        }
+        this.activeContextMenu?.destroy();
         for (const gui of this.slots) {
             if (!gui) continue;
             const mode = gui.mode;
@@ -1519,7 +1566,12 @@ export class CGuiMenuBar {
     }
 
     // Restore menus hidden by hideNonBarMenus
-    restoreNonBarMenus() {
+    restoreNonBarMenus(overlay) {
+        if (!this._browserOverlays?.delete(overlay)) return;
+        if (this._browserOverlays.size) {
+            if (overlay?.contains(document.activeElement)) [...this._browserOverlays].at(-1)?.focus();
+            return;
+        }
         this.browserMode = false;
         if (!this._hiddenForOverlay) return;
         for (const entry of this._hiddenForOverlay) {
@@ -1555,6 +1607,8 @@ export class CGuiMenuBar {
 
     hideEmpty() {
         let x = 0;
+        const docked = [];
+        const room = this.iconStrip.getBoundingClientRect().left;
         for (let i = 0; i < this.numSlots; i++) {
             const gui = this.slots[i];
             if (gui) {
@@ -1577,17 +1631,57 @@ export class CGuiMenuBar {
                     }
                 } else {
                     // Has content - make sure it's visible
-                    if (inMenuBar) {
+                    const width = getTextWidth(gui.$title.textContent) + 24;
+                    if (gui.mode === "DOCKED") {
+                        docked.push({gui, div, left: x, width, index: i});
+                    } else if (inMenuBar) {
                         div.style.display = "block";
                     }
-                    if (gui.mode === "DOCKED") {
-                        div.style.left = x + "px";
-                        gui.originalLeft = x;
-                    }
-                    x += getTextWidth(gui.$title.innerText) + 16;
+                    x += width;
                 }
             }
 
+        }
+        this._layoutMenuHeadings(docked, room);
+    }
+
+    _layoutMenuHeadings(docked, room) {
+        const last = docked.at(-1);
+        const overflow = !this._hidden && last && room > 0 && last.left + last.width > room;
+        this.menuPicker.hidden = !overflow;
+        let pickerLeft = Infinity;
+        let pickerWidth = 0;
+        if (overflow) {
+            pickerWidth = this.menuPicker.offsetWidth;
+            // Keep the leading menus directly accessible. Reserve a title's
+            // width beside the picker for the menu chosen from its list.
+            const limit = room - pickerWidth - Math.max(...docked.map(item => item.width));
+            const first = docked.findIndex(item => item.left + item.width > limit);
+            const more = docked.slice(first);
+            pickerLeft = Math.min(more[0].left, Math.max(0, limit));
+            this.menuPicker.style.left = pickerLeft + "px";
+            const label = t("menuPicker");
+            const signature = JSON.stringify([label, ...more.map(({index, gui}) => [index, gui.$title.textContent])]);
+            if (this._menuPickerSignature !== signature) {
+                this._menuPickerSignature = signature;
+                this.menuPicker.setAttribute("aria-label", label);
+                const prompt = new Option(label, "");
+                prompt.disabled = true;
+                this.menuPicker.replaceChildren(prompt, ...more.map(({gui, index}) => new Option(gui.$title.textContent, index)));
+                this.menuPicker.value = "";
+            }
+            const open = more.find(({gui}) => !gui._closed);
+            if (open) this.compactMenu = open.gui;
+        }
+        for (const {gui, div, left} of docked) {
+            const inPicker = left >= pickerLeft;
+            gui.originalLeft = inPicker ? pickerLeft + pickerWidth : left;
+            div.style.left = gui.originalLeft + "px";
+            div.style.display = !inPicker || this.compactMenu === gui ? "block" : "none";
+            // The Time editor is wider than a standard dropdown. Leave its
+            // title beside the picker but keep its rightmost controls on screen.
+            gui.$children.style.translate = overflow
+                ? `min(0px, calc(100vw - ${gui.originalLeft}px - 100%)) 0px` : "";
         }
     }
 
@@ -2426,6 +2520,7 @@ export class CGuiMenuBar {
 
     applyModeStyles(gui) {
         const titleElement = gui.$title;
+        gui.$children.style.translate = "";
         // A drag ends here, in a side rail or as a floating menu: set the list height for
         // the place the menu is in now.
         this.fitFloatingMenuHeight(gui);
@@ -2673,6 +2768,7 @@ export class CGuiMenuBar {
     }
 
     destroy(all = true) {
+        if (all) document.removeEventListener("keydown", this._onDropdownEscape, true);
         // Put torn-out folders back into their parents first, so the recursive
         // GUI.destroy() below cleans them up normally instead of leaving
         // orphaned floating containers / placeholder nodes behind.

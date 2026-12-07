@@ -1,4 +1,4 @@
-import {NodeMan} from "./Globals";
+import {Globals, NodeMan} from "./Globals";
 import {radians} from "./utils";
 import {trackHeading} from "./trackUtils";
 import {getLocalUpVector} from "./SphericalMath";
@@ -10,7 +10,7 @@ import {getLocalUpVector} from "./SphericalMath";
 // the camera is rotated based on the difference between the current
 // heading and the last heading
 export function updateLockTrack(view, f) {
-    if (view.lockTrackName !== "default" && view.lockTrackName !== undefined && NodeMan.exists(view.lockTrackName)) {
+    if (!Globals.deserializing && view.lockTrackName !== "default" && view.lockTrackName !== undefined && NodeMan.exists(view.lockTrackName)) {
         const lockTrack = NodeMan.get(view.lockTrackName);
         // get the current position and heading from the track
         const lockPos = lockTrack.p(f);

@@ -10,7 +10,7 @@ jest.mock('../src/configUtils', () => ({
 }));
 jest.mock('../src/showError', () => ({showConfirm: jest.fn(), showError: jest.fn(), showPrompt: jest.fn()}));
 jest.mock('../src/DragDropHandler', () => ({DragDropHandler: {}}));
-jest.mock('../src/WarGovUFOUtils', () => ({extractWarGovPRCode: () => null}));
+jest.mock('../src/WarGovUFOUtils', () => ({extractWarGovPRCode: text => text === 'PR050' ? text : null}));
 
 import {CSitchBrowser} from '../src/CSitchBrowser';
 import {Globals} from '../src/Globals';
@@ -82,6 +82,70 @@ const cardNames = (section) => [...document.querySelectorAll(`[data-template-sec
 const card = (name) => [...document.querySelectorAll('[data-template-card]')].find(element => element.title === name);
 const button = (text) => [...document.querySelectorAll('button')].find(element => element.textContent === text);
 const onStartScreen = () => !!document.querySelector('[data-template-screen]');
+
+test('failed library reads keep the available lists, protect featured edits and support retry', async () => {
+    const browser = await openBrowser({fromFileOpen: true});
+    const normalFetch = global.fetch;
+    isAdmin.mockReturnValue(true);
+    global.fetch = jest.fn((url, options) =>
+        url.includes('getsitches.php') || url.includes('?featured')
+            ? Promise.resolve(json({}, 503)) : normalFetch(url, options));
+    await browser.fetchFromServer();
+    expect(browser.overlay.querySelector('[role=status]').textContent).toContain('saved sitches');
+    expect(browser.filtered.some(item => item.name === 'Video')).toBe(true);
+    browser._addLabelToSitches([key('Video', ADMIN_USER)], 'Featured');
+    expect(posts).toEqual([]);
+    expect(showError).toHaveBeenCalled();
+    global.fetch = normalFetch;
+    const retry = jest.spyOn(browser, 'fetchFromServer');
+    button('Retry').click();
+    await retry.mock.results[0].value;
+    expect(browser.overlay.querySelector('[role=status]')).toBeNull();
+    expect(browser.filtered.some(item => item.name === 'Normal')).toBe(true);
+    const pending = browser.fetchFromServer();
+    browser.close();
+    await pending;
+    expect(browser.overlay).toBeNull();
+});
+
+test('filtering away a selection clears its actions and leaves the scene keyboard alone', async () => {
+    const browser = await openBrowser({fromFileOpen: true});
+    const row = browser.overlay.querySelector('[data-input-recording-path="Sitch browser/Normal"]');
+    row.click();
+    expect(browser.selection.has(key('Normal'))).toBe(true);
+    const input = browser.overlay.querySelector('input[placeholder]');
+    input.value = 'no matching saved scene';
+    input.dispatchEvent(new Event('input'));
+    expect(browser.filtered).toHaveLength(0);
+    expect(browser.selectedKey).toBeNull();
+    expect(browser.selection.size).toBe(0);
+    const sceneKey = jest.fn();
+    document.addEventListener('keydown', sceneKey);
+    try {
+        input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+        browser.overlay.dispatchEvent(new KeyboardEvent('keydown', {key: 'Delete', bubbles: true}));
+        expect(fileManager.loadSavedFile).not.toHaveBeenCalled();
+        expect(posts).toEqual([]);
+        expect(sceneKey).not.toHaveBeenCalled();
+        expect(browser.overlay.isConnected).toBe(true);
+    } finally {
+        document.removeEventListener('keydown', sceneKey);
+        browser.close();
+    }
+});
+
+test('switching to the list drops a focused thumbnail-only search action', async () => {
+    const browser = await openBrowser({fromFileOpen: true});
+    const input = browser.overlay.querySelector('input[placeholder]');
+    input.value = 'PR050';
+    input.dispatchEvent(new Event('input'));
+    browser.overlay.querySelector('[title="Open UAP case PR050"]').click();
+    expect(browser.selectedKey).toBeTruthy();
+    browser._listLink.click();
+    expect(browser.selectedKey).toBeNull();
+    expect(browser._firstTileKey()).toBeNull();
+    browser.close();
+});
 
 beforeEach(() => {
     posts = [];

@@ -583,6 +583,47 @@ describe('CGuiMenuBar Z-Index Management', () => {
         expect(titleElement.style.getPropertyValue('box-shadow')).toBe('');
     });
 
+    test('a narrow bar can open each populated menu and returns to individual headings when widened', () => {
+        const menus = ['One', 'Two', 'Three'].map(title => {
+            const gui = menuBar.addFolder(title);
+            gui.add({value: false}, 'value');
+            return gui.close();
+        });
+        const bounds = jest.spyOn(menuBar.iconStrip, 'getBoundingClientRect').mockReturnValue({left: 40});
+        menuBar.hideEmpty();
+        expect(menuBar.menuPicker.hidden).toBe(false);
+        for (const gui of menus) {
+            const picker = menuBar.menuPicker;
+            const option = [...picker.options].find(option => option.text === gui.$title.textContent);
+            picker.value = option.value;
+            picker.dispatchEvent(new Event('change'));
+            expect(gui.domElement.parentElement.style.display).toBe('block');
+            expect(gui._closed).toBe(false);
+            expect(document.activeElement).toBe(gui.$title);
+        }
+        document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+        expect(menus.at(-1)._closed).toBe(true);
+        bounds.mockReturnValue({left: 1200});
+        menuBar.hideEmpty();
+        expect(menuBar.menuPicker.hidden).toBe(true);
+        expect(menus.every(gui => gui.domElement.parentElement.style.display === 'block')).toBe(true);
+    });
+
+    test('nested browsers restore the previous workspace only when the last browser closes', () => {
+        const first = document.createElement('div');
+        const second = document.createElement('div');
+        const menu = menuBar.addFolder('Floating');
+        menu.mode = 'DETACHED';
+        menuBar.hideNonBarMenus(first);
+        menuBar.hideNonBarMenus(second);
+        menuBar.restoreNonBarMenus(first);
+        expect(menuBar.browserMode).toBe(true);
+        expect(menu.domElement.style.display).toBe('none');
+        menuBar.restoreNonBarMenus(second);
+        expect(menuBar.browserMode).toBe(false);
+        expect(menu.domElement.style.display).toBe('');
+    });
+
     test('should reflow menu bar when a menu is hidden', () => {
         const a = menuBar.addFolder('A');
         const b = menuBar.addFolder('B');

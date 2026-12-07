@@ -104,6 +104,22 @@ test("after Tab, a native control keeps its keys", () => {
     expect(sceneKey).not.toHaveBeenCalled();
 });
 
+test("the menu title opens with Enter and Space, and its checkbox keeps keyboard focus", () => {
+    const checkbox = source.add({flag: true}, "flag");
+    source.close();
+    tabFocus(source.$title);
+    press(source.$title, "Enter", "Enter");
+    expect(source.$title.getAttribute("aria-expanded")).toBe("true");
+    tabFocus(checkbox.$input);
+    expect(press(checkbox.$input, "Tab", "Tab").defaultPrevented).toBe(false);
+    expect(press(checkbox.$input).defaultPrevented).toBe(false);
+    expect(sceneKey).not.toHaveBeenCalled();
+    tabFocus(source.$title);
+    press(source.$title);
+    expect(source.$title.getAttribute("aria-expanded")).toBe("false");
+    expect(sceneKey).not.toHaveBeenCalled();
+});
+
 test("a widget title follows the same rule", () => {
     panel = new WidgetPanel({parent: host, context: {},
         definition: {id: "test", title: "Test controls", widgets: ["time"]},

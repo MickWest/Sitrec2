@@ -9,6 +9,25 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.213.1 (2026-12-07)
+
+### Improvements
+- **Fit Camera to Points**: each pair can now carry the error of its world position in metres and of its pixel, so a near landmark that is a little off no longer decides the whole fit. The residual readout shows the weighted value, and the errors are saved with the sitch.
+- **Match Skyline**: when a search starts and no time was set, the time is now set to 12:00 local time at the look camera, so the matched view is not at night.
+- **Menus**: when the window is too narrow for all menu headings, a "Menus" selector opens each menu; the headings come back when the window is wider. Escape now closes an open menu dropdown, and menu titles and bar icons work with the keyboard.
+- **Sitch browser**: if a list (featured sitches, templates, saved sitches or labels) cannot load, the browser shows which one and offers a Retry button, and keeps the lists that did load.
+
+### Bug Fixes
+- Fixed Fit Camera to Points solves that came back "(unchanged)" although the fit had improved.
+- Fixed a dark band of distance haze that covered sunlit parts of the Earth in the Look View when the camera was in orbit.
+- Fixed the sitch browser keyboard handling so that keys stay in the browser and do not reach the 3D view behind it.
+- Fixed restore of a saved camera position in some sitches, so the camera is not moved twice when following resumes.
+- Fixed terrain tiles that kept the wrong height when elevation data arrived late and the map and elevation use different tile grids.
+- Fixed custom map or elevation sources with no name in the server configuration that did not show.
+
+### Security
+- Fixed the development server (npm start) sending PHP source files and the server settings file as plain text. It now refuses those files and listens only on this computer unless you set SITREC_HOST. Production servers are not affected.
+
 ## Version 2.213.0 (2026-12-04)
 
 ### New Features

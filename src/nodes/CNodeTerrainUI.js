@@ -29,6 +29,7 @@ import {
     filterSourcesForServerless,
     filterToCustomAndOfflineSources,
     findOSMWaterSource,
+    namedTerrainSources,
     OSM_WATER_COLOR,
     pickAvailableSourceType,
     waterColorForCustomSource,
@@ -177,12 +178,7 @@ export class CNodeTerrainUI extends CNode {
         this.refresh = false;
 
 
-        if (configParams?.customMapSources !== undefined) {
-            // start with the custom map sources
-            this.mapSources = configParams.customMapSources;
-        } else {
-            this.mapSources = {};
-        }
+        this.mapSources = configParams?.customMapSources ?? {};
 
         // Backfill the OSM water fill colour (#AAD3DF) that the Water
         // Reflection effect keys off. config/config.js is per-install and not
@@ -192,7 +188,7 @@ export class CNodeTerrainUI extends CNode {
         // below, which keys off the URL rather than the source name.
         for (const key of ["osm", "osmHighlight"]) {
             const source = this.mapSources[key];
-            if (source !== undefined && source.waterColor === undefined) {
+            if (source && typeof source === "object" && source.waterColor === undefined) {
                 source.waterColor = [...OSM_WATER_COLOR];
             }
         }
@@ -453,6 +449,8 @@ export class CNodeTerrainUI extends CNode {
             }
         }
 
+        this.mapSources = namedTerrainSources(this.mapSources);
+
         // SITREC_ENABLE_DEFAULT_MAP_SOURCES=false strips the built-in internet providers
         // (ESRI, MapBox, MapTiler, EOX, …), keeping only the env-defined CustomMap_* sources
         // and the offline-safe built-ins (Local, Debug, Flat Shading, Ocean Surface).
@@ -524,14 +522,8 @@ export class CNodeTerrainUI extends CNode {
 
 //////////////////////////////////////////////////////////////////////////////////////////
         // same for elevation sources
-        if (configParams?.customElevationSources !== undefined) {
-            this.elevationSources = configParams.customElevationSources;
-        } else {
-            this.elevationSources = {};
-        }
-
         this.elevationSources = {
-            ...this.elevationSources,
+            ...namedTerrainSources(configParams?.customElevationSources),
             // and some defaults
             Flat: {
                 allowInServerless: true,

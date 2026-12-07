@@ -19,6 +19,13 @@ serial), all passing with 0–2px diff.
 
 ## Usage
 
+On a Mac with the checkout's headless launch guard installed, the pixel suite uses
+Playwright's matched headless shell with a temporary profile. It checks the actual
+WebGL renderer for Metal before the first comparison and each fresh retry.
+`node tests_regression/fast-regression/run.mjs --preflight` checks the current
+process's launch permission without opening a browser. A blocked preflight exits
+with code 2. The renderer used for a completed guarded run is recorded in `report.json`.
+
 ```bash
 npm run test-fast            # compare every Regression sitch vs its baseline
 npm run test-fast-update     # (re)generate ALL baselines (do this in-suite, see note)
