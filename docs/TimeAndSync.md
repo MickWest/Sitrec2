@@ -301,8 +301,9 @@ Now Time move together. Use the playback bar to scrub through video frames inste
   edit a date/time field to stop following. The speed selector changes Simulation Speed
   and resets the playback multiplier to 1; changing it keeps Now Time fixed.
 - The **Paste a date & time** field accepts an ISO timestamp such as
-  `2026-11-08 21:30:00.125Z` or `2026-11-08T13:30:00.125-08:00`. Press **Enter** to set the
-  time. Without a suffix, it uses the selected time zone. **Now once**, beside the field,
+  `2026-11-08 21:30:00.125Z` or `2026-11-08T13:30:00.125-08:00`, and the other forms in
+  [Date and time formats](#date-and-time-formats). Press **Enter** to set the time. Without a
+  zone, it uses the selected time zone. **Now once**, beside the field,
   dates the current frame with the real clock once, then stays paused.
 
 **Date & time sliders** retains the original sliders and UTC reference strings.
@@ -449,7 +450,7 @@ movement is one frame.
 | `,` / `.` | One frame back / forward, and pause |
 | `<` / `>` (Shift+`,` / Shift+`.`) | Previous / next stop on the timeline: a timeline marker, the In or Out frame, or a keyframe that a tool has marked. Does nothing if there is no stop in that direction |
 | `Alt`+`I` / `Alt`+`O` | Set the In / Out frame to the current frame |
-| `G` | **Go To.** Type a frame number to go there and pause. If that frame is outside the In/Out range, the In or Out frame moves to it. Or type a date and/or time (`15:20`, `17:33 UTC`, `Jan 6, 2020`) to set the Now Time. A time with no date keeps the date, and a date with no time keeps the time of day. A time sets the seconds and ms to 0 if you do not type them. A time is read in the zone the Time menu shows, unless you add `UTC` |
+| `G` | **Go To.** Type a frame number to go there and pause. If that frame is outside the In/Out range, the In or Out frame moves to it. Or type a date and/or time (`15:20`, `17:33 UTC`, `Jan 6, 2020`, `3pm EST`) to set the Now Time. A time with no date keeps the date, and a date with no time keeps the time of day. A time sets the seconds and ms to 0 if you do not type them. A time is read in the zone the Time menu shows, unless you add a zone. See [Date and time formats](#date-and-time-formats) |
 | `Alt`+`;` / `Alt`+`'` (hold) | Move the Start Time back / forward by one second for each screen update. Hold `Shift` as well for ×10 |
 
 These keys move the **Start Time**, so the current frame keeps its place and everything in
@@ -466,6 +467,83 @@ tracked points as it goes, user points included. See [Point Tracking](PointTrack
 back, and the first hold of `'` can move it forward before tracking starts.
 
 The full list of keys is in [Keyboard Shortcuts](KeyboardShortcuts.md).
+
+---
+
+## Date and time formats
+
+Go To (`G`), a paste onto Sitrec, the **Paste a date & time** field of the Time menu, the
+place search of the viewing panel, and chat commands such as `set time to 21:40 on 3 June 2024`
+all read a date and time with the same rules:
+
+- A time with no date keeps the date. A date with no time keeps the time of day. A time sets
+  the seconds and ms to 0 if you do not type them.
+- A time is read in the zone that the Time menu shows, unless the text gives a zone. When Go
+  To has a place too, the time is read in the zone of that place on that date.
+- Upper and lower case are the same. A weekday next to a date is ignored:
+  `Saturday, August 30, 2025 at 8:09 PM`, `9pm on Tuesday, June 10`.
+- Commas, full stops, `at` and `on` can join the parts: `Dec 3, 2021. 6pm CST`,
+  `at 9pm on June 10`.
+
+| Form | Examples |
+|---|---|
+| ISO 8601 | `2024-01-06T15:20:00Z`, `2024-01-06 15:20`, `2024-01-06T15:20:00.123+05:30`, `20240106T152000Z` |
+| Year first | `2024/01/06`, `2024.01.06`, `2024:01:06 15:20:00` (photo EXIF), `2024 Jan 6`, `2024-Jan-06 15:20` |
+| Month name | `Jan 6`, `Jan. 6, 2024`, `January 6th, 2024`, `6 Jan 2024`, `6th of January 2024`, `the 4th of July`, `06-Jan-2024`, `06JAN2024` |
+| Numbers with slashes | `12/25`, `12/25/2024`. The month is first. If the first number is more than 12, it is the day: `25/12/2024` |
+| Numbers with dots | `25.12.2024`, `6.1.2024`. The day is first, and the year is necessary |
+| Clock | `15:20`, `15:20:30.250`, `3:20pm`, `3:20 p.m.`, `9 am`, `noon`, `12 noon`, `midnight` |
+| Military and aviation | `2130 hours`, `2130hrs`, `0815h`, `15:20 hrs`, `1520Z` (UTC). Four digits alone are a frame number |
+| Relative | `now`, `today`, `tomorrow at noon`, `yesterday 15:20`. These use the real date, not the sitch date |
+| Sun and Moon | `sunrise`, `sunset`, `dawn`, `dusk`, `morning`, `evening`, `night`, `moonrise`, `moonset`, alone or with a date: `June 10 sunset`. They use the terrain location (the look camera when there is no terrain), or the place in a Go To request |
+| Time before or after | `an hour after sunset`, `30 minutes before sunrise`, `1h30m after 15:20`, `ten minutes before now` |
+| Time stamps from other programs | `Sat, 06 Jan 2024 15:20:00 +0000` (email), `Sat Jan  6 07:20:00 PST 2024` (Unix `date`), `Sat Jan 06 2024 07:20:00 GMT-0800 (Pacific Standard Time)` (JavaScript), `2024-01-06 15:20:00,123` (log files), `1/6/2024, 3:20:00 PM` (spreadsheets) |
+
+A zone in the text replaces the zone of the Time menu or of the place:
+
+| Zone | Examples |
+|---|---|
+| UTC | `15:20Z`, `15:20 UTC`, `15:20 GMT` |
+| Offset | After the time: `15:20:00-08:00`, `15:20:00-0800`, `15:20+05:30`, `15:20:00+05`. Anywhere: `UTC+5`, `UTC-08:00`, `GMT-0800` |
+| Abbreviation | North America: `EST` `EDT` `CST` `CDT` `MST` `MDT` `PST` `PDT` `AKST` `AKDT` `HST` `HDT` `AST` `ADT`. Europe: `BST` `CET` `CEST` `EET` `EEST` `MSK`. Others: `SAST` `HKT` `SGT` `AWST` `JST` `KST` `ACST` `ACDT` `AEST` `AEDT` `NZST` `NZDT` |
+| US time with daylight saving | `ET`, `CT`, `MT`, `PT`: `9 p.m. ET` is UTC-4 in July and UTC-5 in January |
+
+Each abbreviation is one fixed offset: `EST` is UTC-5 also in summer, and `CST` is US Central
+(UTC-6), not China. An abbreviation counts only after a time or a date (`3pm EST`), so the
+state in `Hartford CT 3pm` and the country in `Lisbon, PT, 3pm` stay part of the place.
+
+Sitrec does not guess. It declines these, and Go To shows a message:
+
+| Text | Why | Type instead |
+|---|---|---|
+| `1/6/24`, `6 Jan 24`, `January 6, '24` | A two-digit year | `1/6/2024` |
+| `15:20 IST` | IST is India, Ireland or Israel | `15:20 +05:30` |
+| `9:00-10:00`, `9:00-10` | A range, not a zone offset | `09:00:00-10:00`, or the date before the time |
+| `Jan 6 2024Z`, `1520 UTC` | The number can be a year or a time | `Jan 6 2024 20:24Z`, `15:20 UTC` |
+| `3pm EST UTC` | Two zones that do not agree | One zone |
+| `15:20 UTC+15` | No zone has an offset outside UTC-12 to UTC+14 | UTC, and calculate the time |
+| `March 9 2025 2:30am ET` | That night the clocks went from 2:00 to 3:00, so 2:30 did not occur | `3:30am ET`, or `2:30am EST` |
+
+With slashes the month is first, so `06/01/2024` is June 1. For 6 January, type
+`6 Jan 2024` or `06.01.2024`. On the night the clocks go back, a time that occurs twice is the
+first one: `Nov 2 2025 1:30am ET` is 1:30 EDT.
+
+In Go To, a paste and the assistant, the same text could also be a frame number, a
+coordinate or a place:
+
+- A number alone is a frame number, also when it looks like a year (`2024`) or a time
+  (`1520`).
+- No coordinate in a form from [Coordinate formats](GIS.md#coordinate-formats) is read as a
+  time. Text that can be both is declined: `15:20 +05:30` is also 15°20′ N, 5°30′ E. Write
+  the offset without the space (`15:20+05:30`), or put a date before the time.
+- A time word before a place is a time: `sunrise Bingley` is Bingley at sunrise. A time
+  word, a comma and a US state is a town: `Sunrise, Florida`, `June 10, Sunrise, Florida`,
+  `Midnight, Mississippi`. A time word at the start, then a comma, is also part of the name
+  when no other date or time follows: `Dawn, Texas`, `Sunset, Bingley`.
+- Sitrec cannot tell `Sunset Boulevard` or `9/11 Memorial` from a time and a place. Type
+  more of the name first: `Los Angeles Sunset Boulevard`, `National September 11 Memorial`.
+- A direction for the look camera can be part of the text: `Bingley, June 10, 9pm, looking
+  north`. See [Turn to a direction with Go To](CameraAndTarget.md#turn-to-a-direction-with-go-to).
 
 ---
 

@@ -233,6 +233,22 @@ test.each([
 });
 
 test.each([
+    // Bingley is on BST (UTC+1) on 19 September 2025.
+    ['Bingley, 2130 hours', '2025-09-19T20:30:00.000Z'],
+    ['Bingley, 3:20 p.m.', '2025-09-19T14:20:00.000Z'],
+    ['Bingley, 1520Z', '2025-09-19T15:20:00.000Z'],
+    ['Bingley, 3pm EST', '2025-09-19T20:00:00.000Z'],
+    ['Bingley, 9 p.m. ET', '2025-09-20T01:00:00.000Z'],
+    // The scene time, 20:50 UTC on the 19th, is already the 20th at UTC+05:30.
+    ['Bingley, 15:20 UTC+05:30', '2025-09-20T09:50:00.000Z'],
+])('%s: a stated zone wins over the zone of the place', async (text, iso) => {
+    resolveLocationString.mockResolvedValueOnce({lat: 53.85, lon: -1.84});
+    expect(await applyGoToString(text)).toBe(true);
+    expect(resolveLocationString).toHaveBeenCalledWith('Bingley');
+    expect(GlobalDateTimeNode.editTime).toHaveBeenCalledWith(new Date(iso));
+});
+
+test.each([
     ['2025-01-15T12:00:00Z', 'Bingley jun 10, 6PM', '2025-06-10T17:00:00Z', 1],
     ['2025-01-15T12:00:00Z', 'Bingley jun 10 6PM', '2025-06-10T17:00:00Z', 1],
     ['2025-06-15T12:00:00Z', 'Bingley jan 10 6PM', '2025-01-10T18:00:00Z', 0],
@@ -342,4 +358,110 @@ test('a superseded timezone lookup cannot change time, camera, or pins', async (
     expect(GlobalDateTimeNode.editTime).not.toHaveBeenCalled();
     expect(goToLatLon).toHaveBeenCalledTimes(1);
     expect(FeatureManager.addLocationPin).toHaveBeenCalledTimes(1);
+});
+
+describe('a direction turns the look camera', () => {
+    function lookCamera() {
+        const camera = {setHeading: jest.fn(() => true)};
+        const order = [];
+        camera.setHeading.mockImplementation(() => { order.push('turn'); return true; });
+        GlobalDateTimeNode.editTime.mockImplementation(() => order.push('time'));
+        goToLatLon.mockImplementation(() => order.push('move'));
+        NodeMan.get.mockImplementation(id => ({lookCamera: camera, ptzAngles: {}})[id]);
+        resolveLocationString.mockResolvedValue({lat: 53.8479533, lon: -1.8384526});
+        return {camera, order};
+    }
+
+    test('a direction alone', async () => {
+        const {camera} = lookCamera();
+        const result = await executeGoToRequest(parseGoToString('look norht'));
+        expect(result).toEqual({success: true, message: 'Looking north'});
+        expect(camera.setHeading).toHaveBeenCalledWith(0);
+    });
+
+    test('after the place and the time, so the camera is in its new place', async () => {
+        const {camera, order} = lookCamera();
+        const result = await executeGoToRequest(parseGoToString('Bingley, June 10, 9pm, in the western sky'));
+        expect(result.success).toBe(true);
+        expect(result.message).toBe('Moved to Bingley; time set to June 10, 9pm; looking west');
+        expect(camera.setHeading).toHaveBeenCalledWith(270);
+        expect(order).toEqual(['move', 'time', 'turn']);
+    });
+
+    test('with a time only', async () => {
+        const {camera} = lookCamera();
+        applyDateTimeString.mockReturnValueOnce(true);
+        const result = await executeGoToRequest(parseGoToString('9pm facing 135'));
+        expect(result).toEqual({success: true, message: 'Time updated; looking southeast'});
+        expect(camera.setHeading).toHaveBeenCalledWith(135);
+    });
+
+    test('a time that fails turns nothing', async () => {
+        const {camera} = lookCamera();
+        applyDateTimeString.mockReturnValueOnce(false);
+        expect((await executeGoToRequest(parseGoToString('9pm facing 135'))).success).toBe(false);
+        expect(camera.setHeading).not.toHaveBeenCalled();
+    });
+
+    test('a camera with no Pan/Tilt controls declines, and changes nothing', async () => {
+        const camera = {setHeading: jest.fn()};
+        NodeMan.get.mockImplementation(id => ({lookCamera: camera})[id]);
+        const result = await executeGoToRequest(parseGoToString('Bingley looking north'));
+        expect(result.success).toBe(false);
+        expect(goToLatLon).not.toHaveBeenCalled();
+        expect(camera.setHeading).not.toHaveBeenCalled();
+    });
+
+    test('a target with its own camera turns it, or declines without turnTo', async () => {
+        lookCamera();
+        const turnTo = jest.fn();
+        const target = {getLocation: () => ({lat: 1, lon: 2}), moveToLocation: jest.fn()};
+        expect((await executeGoToRequest(parseGoToString('Bingley looking north'), target)).success).toBe(false);
+        expect(target.moveToLocation).not.toHaveBeenCalled();
+        const result = await executeGoToRequest(parseGoToString('Bingley looking north'), {...target, turnTo});
+        expect(result.success).toBe(true);
+        expect(turnTo).toHaveBeenCalledWith(0);
+        expect(NodeMan.get('lookCamera').setHeading).not.toHaveBeenCalled();
+    });
+});
+
+describe('a newer direction or time is not undone by a slow place lookup', () => {
+    function slowPlace() {
+        const camera = {setHeading: jest.fn(() => true)};
+        NodeMan.get.mockImplementation(id => ({lookCamera: camera, ptzAngles: {}})[id]);
+        let release;
+        resolveLocationString.mockImplementation(() => new Promise(resolve => { release = () => resolve({lat: 53.85, lon: -1.84}); }));
+        return {camera, release: () => release()};
+    }
+
+    test('"Bingley looking north", then "look west" before the lookup returns', async () => {
+        const {camera, release} = slowPlace();
+        const slow = executeGoToRequest(parseGoToString('Bingley looking north'));
+        await executeGoToRequest(parseGoToString('look west'));
+        release();
+        expect((await slow).success).toBe(true);
+        // It still moved, but the camera keeps looking west.
+        expect(goToLatLon).toHaveBeenCalled();
+        expect(camera.setHeading.mock.calls).toEqual([[270]]);
+    });
+
+    test('"Bingley 9pm", then "10pm" before the lookup returns', async () => {
+        const {release} = slowPlace();
+        applyDateTimeString.mockReturnValueOnce(true);
+        const slow = executeGoToRequest(parseGoToString('Bingley 9pm'));
+        await executeGoToRequest(parseGoToString('10pm'));
+        release();
+        expect((await slow).success).toBe(true);
+        expect(applyDateTimeString).toHaveBeenCalledTimes(1);
+        expect(GlobalDateTimeNode.editTime).not.toHaveBeenCalled();
+    });
+
+    test('with no newer request, the slow one sets both', async () => {
+        const {camera, release} = slowPlace();
+        const slow = executeGoToRequest(parseGoToString('Bingley 9pm looking north'));
+        release();
+        expect((await slow).success).toBe(true);
+        expect(camera.setHeading).toHaveBeenCalledWith(0);
+        expect(GlobalDateTimeNode.editTime).toHaveBeenCalled();
+    });
 });

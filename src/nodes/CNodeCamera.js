@@ -1180,17 +1180,39 @@ export class CNodeCamera extends CNode3D {
 
     }
 
+    // A one-shot point by the user or the API: release whatever drives the camera
+    // direction, so that it does not overwrite the new direction on the next frame.
+    takeManualDirection() {
+        this.celestialLock = null;
+        if (this.freeLook) this.freeLook = false;
+        const heading = NodeMan.get("CameraLOSController", false);
+        if (heading?.inputs.Manual && heading.choice !== "Manual") {
+            heading.selectOption("Manual");
+        }
+    }
+
+    /**
+     * Turn to a compass heading and keep the elevation, as Go To "looking north" does.
+     * The heading is relative to true north at the camera, wherever the camera is.
+     * @param {number} az degrees clockwise from true north
+     * @returns {boolean} false if this camera has no Pan/Tilt controls
+     */
+    setHeading(az) {
+        const ptzController = NodeMan.get("ptzAngles", false);
+        if (!ptzController) return false;
+        this.takeManualDirection();
+        // Absolute, as in setFromDirection below.
+        ptzController.relativeController?.setValue(false);
+        ptzController.satelliteController?.setValue(false);
+        ptzController.az = az;
+        ptzController.recalculateCascade();
+        setRenderOne(true);
+        return true;
+    }
+
     setFromDirection(dir, fromLock = false) {
         // If this is a manual point-at (not from the lock update loop), clear any active lock
-        if (!fromLock) {
-            this.celestialLock = null;
-            if (this.freeLook) this.freeLook = false;
-            // Any driven heading would overwrite this one-shot point next frame.
-            const heading = NodeMan.get("CameraLOSController", false);
-            if (heading?.inputs.Manual && heading.choice !== "Manual") {
-                heading.selectOption("Manual");
-            }
-        }
+        if (!fromLock) this.takeManualDirection();
 
         const target = this.camera.position.clone().add(dir.multiplyScalar(1000)); // 1000m away in the direction of the celestial body
         this.camera.lookAt(target);
