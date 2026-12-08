@@ -9,6 +9,29 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.214.0 (2026-12-07)
+
+### New Features
+- **Look direction in Go To**: Go To and paste now accept a direction for the look camera, alone or with a place, date and time in any order, for example "Bingley, June 10, 9pm, looking north" or "270 degrees". Go To sets Pan and keeps Tilt. In chat, put a word such as "look" before the direction.
+
+### Improvements
+- **Match Skyline** (Camera → Match Skyline): now works when the look view uses the fisheye or the panoramic camera. A match sets the field of view of the active lens (Fisheye FOV, Panorama HFOV or VFOV), and with Show Image Circle on, the search uses only the picture inside the circle.
+- **Match Skyline**: answers are now in order of how well each one fits, with the same yardstick for all. An answer with a skyline near the camera, or seen through a long lens, no longer comes first with a worse fit. The order also checks the shape of the whole skyline, so an almost level horizon elsewhere no longer comes before the correct answer.
+- **Match Skyline**: where the browser has WebGPU, the first search grid now makes its terrain horizons on the graphics card. With a fixed field of view this takes about half the time, with the same answers.
+- **Match Skyline**: among places with the same skyline, the search now prefers the one where the nearby ground does not hide the view just under the skyline. A camera is no longer put just behind the top of a hill.
+- **Match Skyline**: a place where the ground near the camera rises above the skyline is now rejected, because the photo would show that ground as its skyline.
+- **Date and time formats**: Go To, paste, chat and the Time editor now read many more formats, such as EXIF dates, day-first dates with dots, ordinals, "p.m.", "12 noon", "2130 hours", "1520Z", zone abbreviations and "UTC+5". Text that can mean two things, a two-digit year in Go To, and a time the clocks skip are now refused, not misread.
+- **Process buttons**: a button that starts a long process is now green, a Stop button is red only while the process runs (and disabled otherwise), and a clear or reset button is yellow. This applies to Match Skyline, Fit Camera to Points, Point Track, Text Extraction, Motion Analysis, Star Tracker, the video renders and exports, Noise Pattern Detection and other tools.
+- **Match Skyline search preview**: when Match Skyline is on, the main view now shows the Search Radius circle and the first search grid in gray before a search. It follows Search Radius, Grid Spacing, Lock Position and the camera, so you can set them by eye.
+- **Days of the week**: Go To and the other date inputs now read a day of the week as a date: "Wednesday" is the most recent Wednesday (today if it is Wednesday), "last Wednesday" the one before today, "next Wednesday" the first after today. "Wed 9pm" and "on Friday at noon" also work. In Go To, a day at the start followed by a space is part of a place name ("Friday Harbor"); use a comma or put the day after the place.
+- **Match Skyline**: a search of more than 5 km, or with a Grid Spacing of more than 350 m, now tries each grid place as a square cell, from its center and its highest ground, then checks the best cells again on finer terrain. A camera on a summit or in a narrow valley is now found in the correct place instead of kilometers away. Large searches take longer (about 4 minutes for 100 km).
+
+### Bug Fixes
+- Fixed Go To sending part of the text to the place search, or to a wrong place, for inputs such as "Dec 3, 2021. 6pm CST", "6 Jan 24", "4 Jul 23 21:30", "12 noon", "3:20 p.m." and "3pm EST".
+- Fixed "9:00-10:00" read as 9:00 at UTC-10, and "Jan 6 1520Z" read as the year 1520.
+- Fixed "Sunrise, Florida" and "Midnight, Mississippi" going to the state at that time of day.
+- Fixed a slow Go To place search setting its time after a newer Go To had set a different time.
+
 ## Version 2.213.1 (2026-12-07)
 
 ### Improvements

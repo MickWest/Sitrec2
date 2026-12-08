@@ -347,7 +347,7 @@ entry here: an id, what the code does, where the data goes, the release, and its
   from the page address or from a link, an external URL accepted from the chatbot or from
   WebMCP, or the same load for another kind of object is a finding.
 
-### `skyline-match-terrain-tiles` — accepted 2.212.0, widened 2.213.0
+### `skyline-match-terrain-tiles` — accepted 2.212.0, widened 2.213.0 and 2.214.0
 - **Code:** `src/skyline/SkylineAppTerrain.js` (`appTileStore`), used by
   `src/skyline/SkylineMatchTool.js` (`matchSkyline`), `src/skyline/SkylineSolve.js`
   (`solveSkyline`) and `src/skyline/SkylineTerrainPlan.js` (`prepare`, `tilesOver`).
@@ -366,9 +366,14 @@ entry here: an id, what the code does, where the data goes, the release, and its
   100 m through the API's `terrainResolution`; 0, the default, takes no such level), one level
   whose posts are that close, up to the source's maximum zoom, covers the search area and up to
   3 km beyond it (about 2,000 tiles at most; a coarser level when more would be needed). Other finer
-  levels, up to the source's maximum zoom, are fetched only for ground on or near the skyline.
-  Together they show the area around the look camera, to the size of the finest tile. No other
-  field.
+  levels, up to the source's maximum zoom, are fetched only for ground on or near the skyline seen
+  from a place that the search judges, and for the ground round such a place (`nearRadius` in
+  `prepare`: at most twice the grid spacing, so never more than 2 km). Since 2.214.0 a search with
+  a radius of more than 5 km, or with a grid spacing of more than 350 m, also takes the ground
+  round each of the 30 best places of its first grid this way (within the larger of 150 m and
+  the grid spacing, at most 300 tiles, at a level that changes the ground by 1 m or more). Those
+  places can be anywhere in the search area. Together they show the area around the look camera,
+  to the size of the finest tile. No other field.
 - **Limits:** each level covers a square of whole tiles centred on the look camera, not a
   circle. The half-side of each square is at most the search radius plus the Max Terrain Range
   (the 25 km and 3 km margins are each cut to the Max Terrain Range), so a corner of the area
