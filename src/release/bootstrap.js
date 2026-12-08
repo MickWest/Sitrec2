@@ -1,8 +1,14 @@
 import {cleanBuild, entryFiles, selectBuild, validateManifest} from './channelModel';
+import {startStartupPrefetch} from './startupPrefetch';
 
 const appBase = new URL('./', window.location.href).href;
 const scriptBase = new URL('./', document.currentScript?.src || appBase).href;
 const params = new URLSearchParams(window.location.search);
+
+// Before anything else: the server reads that every startup makes. They run while the
+// channel is chosen and the application script downloads (startupPrefetch.js).
+if (process.env.IS_SERVERLESS_BUILD !== 'true') startStartupPrefetch(appBase, params);
+
 // The only proof that someone chose Beta for THIS load. A member's saved preference
 // defaults to Beta without any choice, so it earns no messages: channel handling is
 // silent for everyone who did not explicitly ask for Beta — they simply get the latest.

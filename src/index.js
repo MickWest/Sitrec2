@@ -67,6 +67,7 @@ import {registerNodes} from "./RegisterNodes";
 import {registerSitches, textSitchToObject} from "./RegisterSitches";
 import {approveSitchChannel} from './release/ChannelUI';
 import {takeChannelHandoff} from './release/channelHandoff';
+import {prefetchedText} from './release/startupPrefetch';
 import {installStaleBuildRecovery} from "./StaleBuildRecovery";
 import {SetupMouseHandler} from "./mouseMoveView";
 import {initKeyboard, showHider} from "./KeyBoardHandler";
@@ -679,13 +680,19 @@ await setupConfigPaths();
 // tens of metres of rendered change on track sitches. Making parse-time conversions
 // geoid-correct is a real fix worth doing, but it is a behaviour change to make on
 // purpose, with baselines regenerated — not as a loading optimization's side effect.
+//
+// The bootstrap now starts this fetch even earlier, while the application script
+// downloads (release/startupPrefetch.js). Its answer is taken here; the fetch below is
+// for a page whose bootstrap did not make the request.
 if (!isServerless) {
-    prefetchedSitchesText = fetch(SITREC_SERVER + "getsitches.php", {mode: "cors"})
-        // An HTTP error resolves (fetch only rejects on network failure), and its body is
-        // a truthy error page the use site would try to JSON.parse — map it to null so a
-        // transient 5xx falls back to the direct fetch like any other failed prefetch.
-        .then((response) => (response.ok ? response.text() : null))
-        .catch(() => null);
+    const sitchesURL = SITREC_SERVER + "getsitches.php";
+    prefetchedSitchesText = prefetchedText(sitchesURL).then((text) => text
+        ?? fetch(sitchesURL, {mode: "cors"})
+            // An HTTP error resolves (fetch only rejects on network failure), and its body is
+            // a truthy error page the use site would try to JSON.parse — map it to null so a
+            // transient 5xx falls back to the direct fetch like any other failed prefetch.
+            .then((response) => (response.ok ? response.text() : null))
+            .catch(() => null));
 }
 
 // Check if we're running from file:// protocol and request directory access

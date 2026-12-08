@@ -362,6 +362,11 @@ export class CCustomManager {
         for (const {key, reason} of ignored) {
             console.warn(`SITREC_ ENV Override: ${key} ignored (${reason})`);
         }
+        // The settings are loaded once for the session. Startup calls this before it makes
+        // the first sitch (initializeOnce in index.js); the later callers test this flag, so
+        // they do not read the settings from the server a second time. For a member that
+        // second read was a full server round trip that the first sitch had to wait for.
+        this.settingsInitialized = true;
     }
 
     // Settings > SITREC_ ENV Override: edit the override text, save it as a user setting,

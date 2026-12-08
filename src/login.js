@@ -7,6 +7,7 @@
 import {Globals, NodeMan, withTestUser} from "./Globals";
 import {configParams} from "./runtimeConfig";
 import {isServerless, SITREC_SERVER} from "./configUtils";
+import {prefetchedJSON} from "./release/startupPrefetch";
 import {showViewMessage} from "./ViewMessage";
 import {t} from "./i18n";
 
@@ -55,10 +56,12 @@ export function asyncCheckLogin() {
         return Promise.resolve();
     }
 
-    const url = SITREC_SERVER + "rehost.php?getuser=1"
+    const url = withTestUser(SITREC_SERVER + "rehost.php?getuser=1")
     console.log("Checking login at " + url)
-    return fetch(withTestUser(url), {mode: 'cors'})
-        .then(response => response.json())
+    // The first check of a session normally finds the answer that the bootstrap read
+    // (startupPrefetch.js). An answer is given out once, so a later check asks the server.
+    return prefetchedJSON(url)
+        .then(prefetched => prefetched ?? fetch(url, {mode: 'cors'}).then(response => response.json()))
         .then(data => {
             Globals.userData = data;
             Globals.userID = data.userID;

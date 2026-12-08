@@ -592,7 +592,8 @@ jobs:
           # Verify the entrypoint referenced the runtime settings script from the
           # HTML. The settings are an external file (sitrec-runtime-env.js) rather
           # than an inline script, so a script-src 'self' policy allows them.
-          echo "$BODY" | grep -q '<script src="sitrec-runtime-env.js?v=' \
+          # The tag has "defer" so it downloads beside the application script.
+          echo "$BODY" | grep -q '<script defer src="sitrec-runtime-env.js?v=' \
             && echo "✓ Runtime env script referenced" \
             || { echo "✗ Missing sitrec-runtime-env.js reference in HTML"; exit 1; }
 

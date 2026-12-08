@@ -245,10 +245,18 @@ if [ -f "$HTML_FILE" ]; then
     # hardened deployment sets at its proxy or balancer. The query string
     # changes every start so a cached copy from a previous container's settings
     # is never used. Same delete-and-recreate approach as index.html below.
+    #
+    # The tag has "defer". The page's <meta> Content-Security-Policy makes the
+    # browser fetch scripts only as its parser reaches them, and a script
+    # without "defer" stops the parser until it has loaded. So the application's
+    # own script (which has "defer") could not start to download until this one
+    # had arrived. With "defer" on both, the two download at the same time.
+    # Deferred scripts run in document order, and this tag is first in <head>,
+    # so the settings are still in place before the application script runs.
     ENV_JS_FILE="$(dirname "$HTML_FILE")/sitrec-runtime-env.js"
     rm -f "$ENV_JS_FILE"
     printf 'window.__SITREC_ENV__=%s;\n' "$JSON" > "$ENV_JS_FILE"
-    SCRIPT_TAG="<script src=\"sitrec-runtime-env.js?v=$(date +%s)\"></script>"
+    SCRIPT_TAG="<script defer src=\"sitrec-runtime-env.js?v=$(date +%s)\"></script>"
 
     # Split on the FIRST <head> and re-assemble with the script tag inserted,
     # using pure shell parameter expansion rather than sed. A value can legally

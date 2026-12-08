@@ -8,6 +8,7 @@ import {isServerless} from "./configUtils";
 import {assert} from "./assert";
 import {getEnvBool} from "./envUtils";
 import {primeKeyCache} from "./BYOKKeyStore";
+import {prefetchedJSON} from "./release/startupPrefetch";
 
 // The longest "SITREC_ ENV Override" text that is kept. Mirrored in sitrecServer/settings.php.
 export const ENV_OVERRIDE_MAX_LENGTH = 20000;
@@ -338,18 +339,25 @@ export async function loadSettingsFromServer() {
     }
     
     try {
-        const response = await fetch(withTestUser('./sitrecServer/settings.php'), {
-            method: 'GET',
-            credentials: 'same-origin'
-        });
-        
-        if (!response.ok) {
-            console.warn("Server settings unavailable, status:", response.status);
-            return null;
+        const url = withTestUser('./sitrecServer/settings.php');
+        // The first load of a session normally finds the answer that the bootstrap read
+        // (release/startupPrefetch.js). An answer is given out once, so a later load asks
+        // the server.
+        let data = await prefetchedJSON(url);
+        if (data === null) {
+            const response = await fetch(url, {
+                method: 'GET',
+                credentials: 'same-origin'
+            });
+
+            if (!response.ok) {
+                console.warn("Server settings unavailable, status:", response.status);
+                return null;
+            }
+
+            data = await response.json();
         }
-        
-        const data = await response.json();
-        
+
         if (data.error) {
             console.warn("Server settings error:", data.error);
             return null;

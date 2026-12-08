@@ -115,9 +115,10 @@ describeEntrypoint("docker/entrypoint.sh strips CRLF + quotes (compose env_file:
 
         // The page references the settings as an external script (an inline script would
         // need a Content-Security-Policy allowing 'unsafe-inline'), placed right after <head>
-        // and cache-busted per start.
+        // and cache-busted per start. It has "defer", so it downloads beside the deferred
+        // application script; first in <head>, it still runs before that script.
         const html = fs.readFileSync(htmlFile, "utf8");
-        expect(html).toMatch(/<head><script src="sitrec-runtime-env\.js\?v=\d+"><\/script>/);
+        expect(html).toMatch(/<head><script defer src="sitrec-runtime-env\.js\?v=\d+"><\/script>/);
         expect(html).not.toContain("window.__SITREC_ENV__");
 
         // window.__SITREC_ENV__: must be valid JSON (raw CR or bad escaping would break it)

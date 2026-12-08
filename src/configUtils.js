@@ -1,6 +1,7 @@
 import {Globals} from "./Globals";
 import {getEnv} from "./envUtils";
 import {assert} from "./assert";
+import {prefetchedJSON} from "./release/startupPrefetch";
 
 export const isConsole = (typeof window === 'undefined');
 
@@ -37,8 +38,9 @@ export async function getConfigFromServer() {
             window.__SITREC_APP_BASE__ || new URL('./', window.location.href).href).href;
         console.log("Fetching configuration from server URL: ", configURL);
 
-        const response = await fetch(configURL);
-        const server_config = await response.json();
+        // The bootstrap normally has this answer already (startupPrefetch.js).
+        const server_config = (await prefetchedJSON(configURL))
+            ?? await (await fetch(configURL)).json();
         console.log(server_config);
 
 //        console.log("Loaded configuration from server URL: " + configURL);
