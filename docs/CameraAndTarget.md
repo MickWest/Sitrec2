@@ -456,8 +456,12 @@ The candidates are in order of how well they fit, best first. The percentage in 
 can be higher for a later candidate. Each candidate's percentage uses that candidate's own
 tolerances, and a candidate whose skyline is near the camera gets larger ones. A match on a
 point that can be off by 6 pixels tells less than a match on a point that must be within
-1.5 pixels, so the order gives it less credit. Compare the pixel values too: a candidate with
-a larger pixel value fits the line less closely.
+1.5 pixels, so the order gives it less credit. The order also checks the shape of the whole
+line with a much larger tolerance (12 pixels). A horizon that is almost level can lie on half
+of a skyline and miss its highest peak by 20 pixels: it then comes after a horizon that
+follows the peaks, although each misses the line by more than 1.5 pixels in many places.
+Compare the pixel values too: a candidate with a larger pixel value fits the line less
+closely.
 
 #### The Skyline Editor
 
@@ -526,7 +530,7 @@ Only one of the two brushes can be on: **Edit Mask** turns the Skyline Editor of
 | **Stop** | — | Stops a search. The camera does not change. |
 | **Clear Search Results** | — | Removes the search grid (the preview shows again), the cyan line and the **Result** and **Match** values of the last search. The camera stays where the search put it (Undo takes it back). The yellow line and your changes to it stay. |
 | **Search Radius** | 10 km | How far from its current position the camera can be, from 1 km to 100 km. It uses the selected large units (nautical miles, miles, kilometers, or feet), and the name of the row shows the unit. A larger radius takes longer: see [How long a search takes](#how-long-a-search-takes). |
-| **Grid Spacing** | 350 m | The largest distance between two places of the first search grid, from 10 m to 1,000 m. It uses the selected small units (meters or feet). Use 100 m or less for a camera in a narrow valley: see [A camera in a narrow valley](#a-camera-in-a-narrow-valley). Half the spacing makes a search take approximately four times as long. |
+| **Grid Spacing** | 350 m | The largest distance between two places of the first search grid, from 10 m to 1,000 m. It uses the selected small units (meters or feet). For a camera in a narrow valley, use 100 m or less if the default does not find it: see [A camera in a narrow valley](#a-camera-in-a-narrow-valley). Half the spacing makes a search take approximately four times as long. More than 350 m searches differently: see [Places as cells](#places-as-cells). |
 | **Terrain Resolution** | 0 | The largest distance between elevation points over the search area, from 0 to 100 m, in the selected small units. 0 lets the search choose. See [Elevation data](#elevation-data). |
 | **Lock Position** | Off | Keeps the camera position, and finds only the heading, the tilt and the field of view. |
 | **Lock FOV** | Off | Keeps the current field of view of the look view's lens. The search is faster. See [The lens](#the-lens). |
@@ -645,14 +649,13 @@ with 14 processor cores, for a skyline with clear shape, with the default settin
 | Search Radius | Places in the search area | Time |
 |---|---|---|
 | 2 km | 400 | 4 s |
-| 10 km | 2,600 | 5 to 7 s |
-| 50 km | 64,000 | 16 s |
-| 100 km | 256,000 | 1 minute |
+| 10 km | 2,600 | 28 s |
+| 50 km | 64,000 | 1 minute 40 s |
+| 100 km | 256,000 | 4 minutes |
 
 With a radius of more than 5 km, the search uses all the processor cores but one, to a
-maximum of 12. It first tries one place in four. If one of these places explains half of
-the skyline or more, it then tries only the places near the best of them. If none does, it
-tries all the places, and the search takes approximately twice as long.
+maximum of 12, and it tries each place as a square of ground: see
+[Places as cells](#places-as-cells).
 
 These times are with **Lock Roll** on. With **Lock Roll** off, a search takes 15 to 20%
 longer. **Lock FOV** and a small **Heading Search (+/- deg)** each make a search faster.
@@ -663,31 +666,50 @@ is almost level, or a skyline that buildings hide for a large part, can match as
 more than one place in a large area. For such a picture, use a small radius, or set the
 field of view and tick **Lock FOV**.
 
+#### Places as cells
+
+With a **Search Radius** of more than 5 km, or a **Grid Spacing** of more than 350 m
+(1,148 ft), each place of the grid stands for a square of ground (a cell), which can hold a
+summit and a valley. The terrain of a large search is coarse. It can make a summit tens of
+meters too low, so a camera at the correct place can see the wrong view on it, and it rounds
+off a near ridge. Thus such a search is different:
+
+1. It tries every place of the grid two times: at the center of its cell, and at the
+   highest ground of the cell with the ground of the cell itself left out (the view that a
+   camera on top of the cell has).
+2. It tries the best 300 cells again, at 11 points in each cell.
+3. It loads finer terrain round the best 30 cells, and tries them again.
+
+An example: a photo taken on the summit of Great Gable, in the English Lake District, and a
+search of 60 miles (96.6 km) with a **Grid Spacing** of 3,000 ft (914 m), from a start
+14.7 km from the camera. The search found the camera 16 m from its true position, with the
+correct heading and field of view, in 49 s, on a computer with 14 processor cores.
+
+With the default **Grid Spacing** of 350 m and a radius of 50 km, from the same start, the
+search found the camera 25 m from its true position in 1 minute 40 s. A larger **Grid
+Spacing** has fewer places, so it searches a large area in less time. Always compare the
+candidates with the video: this way of searching has been tested on a small number of photos
+only.
+
 #### A camera in a narrow valley
 
 When the hills that make the skyline are near the camera, the skyline changes quickly as
 the camera moves. With ridges 1 km away, a place 150 m from the camera can look like a
-different valley, and a place in another valley can look more like the picture. The default
-search can then miss the correct place:
+different valley, and a place in another valley can look more like the picture. A search
+with a radius of more than 5 km tries its best places again, more closely and on finer
+terrain (see [Places as cells](#places-as-cells)), and this can find such a camera.
+
+An example: a photo taken in a valley in the English Lake District, with ridges 1.1 km to
+3.7 km away, and a search of 30 km round the middle of the Lake District, with the default
+settings. The search found the correct valley, heading and field of view in 33 s.
+
+If the answer does not match the picture:
 
 - Set **Grid Spacing** to 100 m or less, so that some place of the search is near the
   camera.
 - For a **Search Radius** of more than about 10 km, also set **Terrain Resolution** to 25 m
   or less. With 0, a large search uses elevation points about 40 m to 80 m apart, which round off
   the near ridges.
-
-An example: a photo taken in a valley in the English Lake District, with ridges 1.1 km to
-3.7 km away, and a search of 30 km round the middle of the Lake District:
-
-| Grid Spacing | Terrain Resolution | Answer | Time |
-|---|---|---|---|
-| 350 m | 0 (44 m) | A different valley, 14 km away | 12 s |
-| 100 m | 0 (44 m) | A different valley, 18 km away | 46 s |
-| 100 m | 25 m (22 m) | The correct valley, heading and field of view | 63 s |
-
-A search of 10 km round a point 4 km from the camera needed only the smaller spacing. With
-350 m, 115 other places scored better than the place nearest to the camera, and the answer
-was 12 km away. With 100 m, the answer was 74 m from the camera.
 
 A different valley of a similar shape can match almost as well through a different lens. In
 the example, a valley 6 km away explained the skyline almost as well as the correct valley,

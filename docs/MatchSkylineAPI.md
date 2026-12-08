@@ -31,7 +31,7 @@ This page is for AI agents and scripts that use the [MCP Bridge](MCPBridge.md)
 |---|---|---|
 | `enabled` | false | The tool on or off: the checkbox in the folder title. Off hides its lines and its search grid, and stops a match. `matchSkylineDetect`, `matchSkylineEdit`, `matchSkylineRun` and `matchSkylineSelect` turn it on. |
 | `searchRadius` | 10000 | Metres, up to 100000. How far from its current position the camera can be. The API always uses metres. The menu shows the same value in the selected large units, and its slider starts at 1 km. The time increases with the square of the radius: see [How long a match takes](#how-long-a-match-takes). |
-| `gridSpacing` | 350 | Metres, 10 to 1000. The largest distance between the places of the first grid. Use 100 or less for a camera in a narrow valley, with ridges about 1 km away. Half the spacing is about four times the time. A grid of more than a million places is made wider, and `last.gridSpacing` gives the spacing that was used. |
+| `gridSpacing` | 350 | Metres, 10 to 1000. The largest distance between the places of the first grid. For a camera in a narrow valley, with ridges about 1 km away, use 100 or less if the default does not find it. Half the spacing is about four times the time. A grid of more than a million places is made wider, and `last.gridSpacing` gives the spacing that was used. More than 350 makes a coarse grid: see [Places as cells](#places-as-cells). |
 | `terrainResolution` | 0 | Metres, 0 to 100. The largest distance between elevation points over the search area and 3 km beyond it. 0 lets the search choose (20 m to 80 m for a radius of more than 5 km). Each halving fetches about four times the tiles. Past 2,000 tiles, a coarser level is used. `last.searchTerrain` gives `{zoom, metres, tiles, limited}`. |
 | `lockPosition` | false | Keep the position. Find only heading, tilt and FOV. |
 | `lockFOV` | false | Keep the current FOV of the look view's lens. See [The lens](#the-lens). |
@@ -105,7 +105,7 @@ than about a fifth of the rise and fall of the skyline can give an incorrect mat
 | `inliers` | 0 to 1. The part of the picture's skyline that this camera explains, to within twice the tolerance of the final fit. The tolerance is 1.5 px or more, and larger for terrain near the camera (see `last.tolerancePx`). A skyline that is partly roofs or trees gives a value less than 1 for a correct match. |
 | `rmsPx` | How near the terrain horizon is to the picture's skyline along the part that is explained, in video pixels. |
 | `cost` | The value that the search made as small as possible. 0 is a perfect match and 1 explains nothing. It uses this candidate's own tolerances, so use `rankCost` to compare candidates. |
-| `rankCost` | The value that puts `matches` in order, lowest first. It is `cost` with the credit of each point divided by how much larger its tolerance is than the plain tolerance of the final fit: a point with four times the tolerance counts for a quarter. A candidate whose skyline is near the camera, or seen through a long lens, gets larger tolerances. Its `cost` and `inliers` then look better than its fit is, and its `rankCost` does not. `rankCost` also adds 0.1 times the part of `obscured` above 0.05, and all of `nearAbove`. It is never less than `cost`. |
+| `rankCost` | The value that puts `matches` in order, lowest first. It is `cost` with the credit of each point divided by how much larger its tolerance is than the plain tolerance of the final fit: a point with four times the tolerance counts for a quarter. A candidate whose skyline is near the camera, or seen through a long lens, gets larger tolerances. Its `cost` and `inliers` then look better than its fit is, and its `rankCost` does not. `rankCost` also adds 0.1 times the part of `obscured` above 0.05, all of `nearAbove`, and the cost of the same camera at eight times the plain tolerance (12 px for the usual 1.5 px). At that tolerance a near miss costs little, but a horizon that misses a peak by 20 px still costs nearly in full: without this term, a horizon that was almost level could rank with the true one. It is never less than `cost`. |
 | `movedMetres` | Distance from the camera position before the match. |
 | `positionSpreadMetres` | How far away another position gives almost the same `cost`. A large value means that the skyline does not fix the position well. |
 | `skylineRangeMetres` | `{min, max}`: the distance from the camera to the terrain that makes the skyline. |
@@ -132,6 +132,14 @@ again keeps its `cost`, its position and its drawn horizon from the elevation ti
 is `null`, or says why the check did less than that (no candidate where the survey is, the
 server could not be reached, the server limited the requests, or only part of the lidar
 arrived). It is `null` when `lidarCheck` is false.
+
+`last.recheck` is `{coarse, cellsChecked, cellsOnDetail, cellNear, bestAfterCheck}` when the
+places were judged as cells: a `searchRadius` of more than 5000, or a `gridSpacing` of more
+than 350 (see [Places as cells](#places-as-cells)). `coarse` is true when the `gridSpacing` was
+more than 350. The other fields give how many cells of the first grid were judged again, for
+how many of them finer terrain was loaded, the distance in metres within which the open view
+of a cell leaves out the ground, and the best cost after the cells were judged again. It is
+`null` for a search of 5000 or less with a `gridSpacing` of 350 or less.
 
 `last.gpu` is `{used, calls, places, ms, overflow, failed, megabytes}` when `useGpu` is
 true: whether the graphics card made horizons, in how many calls, for how many places, the
@@ -170,24 +178,23 @@ clear shape, with the default settings:
 | `searchRadius` | Time | `last.workers` |
 |---|---|---|
 | 2000 | 4 s | 0 |
-| 10000 | 5 to 7 s | 12 |
-| 50000 | 16 s | 12 |
-| 100000 | 1 minute | 12 |
+| 10000 | 28 s | 12 |
+| 50000 | 1 minute 40 s | 12 |
+| 100000 | 4 minutes | 12 |
 
-With a radius of more than 5000, the first grid is judged in two passes: one place in four,
-then the places near the best of those. The second pass is short only if the first pass
-found a place that explains half of the skyline or more. If it did not, all the places are
-judged, and the match takes approximately twice as long. `lockFOV: true` and a small
-`headingSearch` each make a match faster.
+With a radius of more than 5000, all the places are judged as cells: see
+[Places as cells](#places-as-cells). `lockFOV: true` and a small `headingSearch` each make a
+match faster.
 
 With a large `searchRadius`, a skyline with little shape can match as well in more than one
 place. Compare `rankCost` and `inliers` of `matches[0]` with a run on a smaller radius before
 you accept a position that is far from the start.
 
-**A camera in a narrow valley**, with ridges about 1 km away, needs `gridSpacing: 100` or
-less, and for a radius of more than about 10 km also `terrainResolution: 25` or less. A
-30 km search for such a photo found the correct valley only with both: 118,000 places,
-63 s, `last.workers` 10. With the defaults it gave a different valley in 12 s. See
+**A camera in a narrow valley**, with ridges about 1 km away, is hard to find: a place 150 m
+from the camera can see a different view. A 30 km search for such a photo, with the
+defaults, found the correct valley in 33 s, `last.workers` 12. If the answer does not match,
+try `gridSpacing: 100` or less, and for a radius of more than about 10 km also
+`terrainResolution: 25` or less. See
 [A camera in a narrow valley](CameraAndTarget.md#a-camera-in-a-narrow-valley). A different
 valley of a similar shape can match almost as well through a different lens: in that test, a
 valley 6 km away scored 0.535 with `vfovDeg` 43.7, against 0.518 for the correct valley with
@@ -195,6 +202,26 @@ valley 6 km away scored 0.535 with `vfovDeg` 43.7, against 0.518 for the correct
 `lidarCheck: true`: in a 400 m search round each valley, the wrong valley scored 0.449 and the
 correct valley 0.476 on elevation tiles, and 0.498 against 0.049 on lidar. Judge the match on
 a screenshot.
+
+## Places as cells
+
+A `searchRadius` of more than 5000, or a `gridSpacing` of more than 350 (a coarse grid), makes
+each place of the first grid stand for a square of ground (a cell). The terrain of a large
+search is coarse: it can make a summit tens of metres too low, and it rounds off a near ridge.
+So the match is different:
+
+1. Every place is judged two times: at the centre of its cell, and from the highest ground
+   of the cell with the ground nearer than half the spacing left out (`last.recheck.cellNear`).
+   A cell with less than 10 m of rise above its centre is judged at the centre only.
+2. The best 300 cells are judged again at 11 points each (the centre, the highest ground,
+   and 3 x 3 points across the cell), in both ways.
+3. Finer terrain is loaded round the best 30 cells, and they are judged again with all their
+   ground. The finer grids and the final fit go on from there.
+
+A photo from the summit of Great Gable, with `searchRadius: 96560` and `gridSpacing: 914.4`
+from a start 14.7 km away: `matches[0]` 16 m from the camera, heading and field of view
+correct, in 49 s with `last.workers` 12. `last.timing`: first grid 26 s, `cells` (step 2)
+7 s, `cellDetail` (the tiles of step 3) 7 s, `cellFinal` (step 3) 3 s.
 
 ## The lens
 

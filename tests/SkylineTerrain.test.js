@@ -6,7 +6,7 @@
 
 import {createGeodesy, WGS84_A, WGS84_B} from "../src/skyline/SkylineGeodesy";
 import {
-    buildPatch, cameraOnGround, computeHorizon, createTerrain, groundUp, horizonAt, visitSkylineSupport,
+    buildPatch, cameraOnGround, computeHorizon, createTerrain, groundRise, groundUp, highestPoint, horizonAt, visitSkylineSupport,
 } from "../src/skyline/SkylineTerrain";
 import {SkylineTileStore} from "../src/skyline/SkylineTiles";
 import {createTerrainPlan, tileDetail} from "../src/skyline/SkylineTerrainPlan";
@@ -140,6 +140,31 @@ describe("the horizon", () => {
         expect(horizonAt(part, 450)).toBeCloseTo(horizonAt(profile, 90), 6);
         expect(horizonAt(part, -30)).toBeCloseTo(horizonAt(profile, 330), 6);
         expect(horizonAt(part, 200)).toBeNaN();
+    });
+
+    test("the highest ground of a cell is measured over the curve of the Earth", () => {
+        // A smooth sea with a hill 1000 m high, 10 km due east.
+        const terrain = createTerrain([buildPatch({
+            frame, radius, e0: -60000, n0: -60000, e1: 60000, n1: 60000, cell: 50,
+            heightAt: (lat, lon) => {
+                const e = frame.toENU(lat, lon, 0);
+                return 1000 * Math.exp(-(((e[0] - 10000) ** 2 + e[1] ** 2) / 2000 ** 2));
+            },
+        })], frame, radius);
+        // 50 km out the frame's up axis leans: across a cell of 900 m the level sea falls
+        // by several metres in groundUp. groundRise takes the lean out.
+        expect(groundUp(terrain, 49550, 0) - groundUp(terrain, 50450, 0)).toBeGreaterThan(6);
+        expect(Math.abs(groundRise(terrain, 50000, 0))).toBeLessThan(1);
+        expect(Math.abs(groundRise(terrain, 50450, 0) - groundRise(terrain, 49550, 0))).toBeLessThan(0.1);
+        // The top of the hill, from 3 x 3 points across a cell centred 300 m north of it: the
+        // points are 300 m apart, so the south row of the cell crosses the top.
+        const top = highestPoint(terrain, 10000, 300, 900, 3);
+        expect(top[0]).toBeCloseTo(10000, 6);
+        expect(top[1]).toBeCloseTo(0, 6);
+        expect(top[2]).toBeGreaterThan(990);
+        expect(top[2]).toBeLessThan(1010);
+        // No terrain at any point: null.
+        expect(highestPoint(terrain, 200000, 0, 900, 3)).toBe(null);
     });
 
     test("the finest patch over a place is the one that is read", () => {

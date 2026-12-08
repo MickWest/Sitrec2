@@ -119,6 +119,36 @@ export function groundUp(terrain, east, north) {
     return p ? readPatch(p, east, north) : NaN;
 }
 
+/** The mean radius of the earth, metres: enough to take out the lean of the frame's up axis. */
+const EARTH_RADIUS = 6371000;
+
+/**
+ * The height of the ground at (east, north) over the curve of the earth, as far as one patch
+ * of terrain needs it: the frame's up axis is level only at its centre, and 96 km out it leans
+ * by 15 metres a kilometre. NaN outside the terrain. Use it to compare points near each other.
+ */
+export function groundRise(terrain, east, north) {
+    return groundUp(terrain, east, north) + (east * east + north * north) / (2 * EARTH_RADIUS);
+}
+
+/**
+ * The highest ground in the square of side `size` round (east, north), from `steps` x `steps`
+ * points spread evenly across it: [east, north, rise] (rise as groundRise), or null where there
+ * is no terrain at any of them.
+ */
+export function highestPoint(terrain, east, north, size, steps, out = [0, 0, 0]) {
+    let found = false;
+    for (let j = 0; j < steps; j++) {
+        for (let i = 0; i < steps; i++) {
+            const e = east + ((i + 0.5) / steps - 0.5) * size, n = north + ((j + 0.5) / steps - 0.5) * size;
+            const rise = groundRise(terrain, e, n);
+            if (!(rise === rise)) continue;
+            if (!found || rise > out[2]) { out[0] = e; out[1] = n; out[2] = rise; found = true; }
+        }
+    }
+    return found ? out : null;
+}
+
 /**
  * A camera standing `heightAboveGround` metres over the terrain at (east, north).
  * Returns the camera object the other functions here take, or null outside the terrain.

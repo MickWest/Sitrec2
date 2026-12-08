@@ -514,6 +514,9 @@ export async function matchSkyline(node, {signal, progress}) {
         // The first grid's horizons on the graphics card: {used, calls, places, ms, overflow,
         // failed, megabytes}, or null when it was not asked for.
         gpu: result.stats.gpu,
+        // A wide search or a Grid Spacing over 350 m: the best cells judged again, {coarse,
+        // cellsChecked, cellsOnDetail, cellNear, bestAfterCheck}; null otherwise.
+        recheck: result.stats.recheck,
     };
 }
 

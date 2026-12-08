@@ -38,7 +38,7 @@
 //
 // Pure module: typed arrays and plain objects, no imports from the app.
 
-import {cameraOnGround, computeHorizon} from "./SkylineTerrain.js";
+import {cameraOnGround, computeHorizon, groundRise, highestPoint} from "./SkylineTerrain.js";
 import {createRingSource} from "./SkylineGpuHorizon.js";
 import {nelderMead} from "./NelderMead.js";
 import {fromCameraPlane, halfSpanDeg, latitudeScale, makeProjection, pictureBorder, planeToRay, rayToPlane, toCameraPlane} from "./SkylineProjection.js";
@@ -86,6 +86,35 @@ export const SOLVE_DEFAULTS = {
      */
     fitRangeHeight: 4,
     fitRangeCap: 4,
+    /**
+     * A second term of rankCost: the cost of the answer's pose at a looser tolerance
+     * (rankLooseFactor times the fine tolerance, the same for every point), times
+     * rankLooseWeight. At the fine tolerance a miss of 3 px and a miss of 20 px each count as a
+     * full miss, so a horizon that misses the shape of the skyline can rank level with the true
+     * one. A Great Gable photo searched over 60 miles (2026-12-07): a nearly level horizon in
+     * Galloway, on half of the skyline and 20 px under its highest peak, ranked 0.713 against
+     * 0.715 for the true place, with 48% of the true skyline within 1.5 px (the summits are low
+     * in the terrain). At the looser tolerance a near miss (a summit 10 to 15 px low) costs
+     * little and a gross miss still costs nearly in full. The margin of the right answer over
+     * the nearest wrong one, each pose fitted at its own place (benchExplain.mjs):
+     *
+     *   factor x weight    Gable vs Galloway   valley vs other valley   Gable vs Hindscarth
+     *   no term            -0.004 (wrong)      0.012                    0.397
+     *   3 x 1              -0.001 (wrong)      0.179                    0.499
+     *   4 x 1               0.018              0.185                    0.463
+     *   6 x 1               0.049              0.187                    0.418
+     *   8 x 1               0.062              0.184                    0.394
+     *   4 x 2               0.041              0.320                    0.554
+     *
+     * (The last column is an older edit of the Gable skyline: the best of four good poses against
+     * a false answer on Hindscarth.) 8 x 1 has the largest margin in the one column that was
+     * wrong without the term.
+     *
+     * The near-ground false answers of rankCost's first term (a camera 1 km in front of the ridge,
+     * a 107 degree lens on ground 100 m away) stay far behind at 8. 0 turns the term off.
+     */
+    rankLooseFactor: 8,
+    rankLooseWeight: 1,
     /**
      * With the roll free: how far the roll may be from the present roll, degrees each side.
      * A camera held by hand is seldom level to better than a degree or two, and on a ridge
@@ -231,6 +260,61 @@ export const SOLVE_DEFAULTS = {
      * skyline explained). If it did not, the second pass judges every place.
      */
     secondPassLead: 0.5,
+    /**
+     * A first grid with places further apart than this, metres, is COARSE, and is searched in
+     * three stages instead of the usual leaders:
+     *
+     * 1. Every place is judged (no two passes), and twice: at its centre, and in the open view
+     *    of its cell, from the highest ground of the cell with the ground of the cell itself left
+     *    out (nearer than half the spacing). A cell with no ground cellRise above its centre
+     *    keeps the first only.
+     * 2. The best recheckCells cells are judged again more closely, on the same terrain: at the
+     *    centre, the highest ground and recheckSteps x recheckSteps points across the cell, each
+     *    in both ways, in full.
+     * 3. Fine ground round the best detailCells of those (heightAccuracy detailHeightAccuracy, so
+     *    that a summit is not left at the coarse level), and they are judged again at the same
+     *    points. The finer grids go on from there.
+     *
+     * The reasons, from a photo taken on the summit of Great Gable, searched over 60 miles with a
+     * 3,000 ft grid (2026-12-07). The terrain of a search that wide is zoom 10, and it has the
+     * summit more than 100 m low: a camera at the true place stands on that low dome and sees the
+     * wrong view (heading 281 for 177). Judged at their centres, the true cell ranked 25,085 of
+     * 35,125; with the open view as well, 26; after stage 2, 16 (zoom 10 has the far peaks low
+     * too, so the true view cannot win on it); after stage 3, first, 13 m from the truth. The two
+     * passes had left the true cell out: neighbours 1.8 km apart in mountains tell nothing of each
+     * other. The open view alone is wrong for a camera in a valley (a valley photo's true cell
+     * went from 189 to 3,491), so stage 1 takes the better of the two.
+     */
+    coarseSpacing: 350,
+    /**
+     * All three stages of coarseSpacing for every WIDE search too, whatever its spacing, in
+     * place of the two passes and the ten leaders that a wide search otherwise has. Two photos
+     * of the Lake District, each wrong without them (2026-12-07, bench):
+     *
+     * - From a valley, 30 km at 350 m: the true cell was 189th of 23,125 on the first grid, so
+     *   the ten leaders never saw it, and the answer was a different valley 14 km away. With the
+     *   stages, 36 m from the camera. Stages 1b and 1c did this (the open view alone made the
+     *   true cell rank 285th, not better).
+     * - From the summit of Great Gable, 6.8 km at 350 m: the first pass judged one place in four,
+     *   and the second did not go near the summit, where the centre of each cell is on a slope
+     *   that the summit dome hides the view from. The answer was 4.8 km away, and still 6.2 km
+     *   away with 1b and 1c on the two passes. With the stages, first, 20 m from the camera: the
+     *   open view from the highest ground of the cell ranked the true cell first on the grid.
+     *
+     * Each stage fixed one of the two, so a wide search takes all of them. It costs time: the
+     * first grid judges every place, twice, and 1b judges 300 cells at 11 points. In the app
+     * (12 workers, graphics card on), 10 km took 28 s for 5 to 7 s without, and 50 km 98 s for
+     * 16 s. Mick chose the right answer over the time (2026-12-07).
+     */
+    wideCells: true,
+    cellSteps: 5,
+    cellRise: 10,
+    recheckCells: 300,
+    recheckSteps: 3,
+    recheckHighSteps: 7,
+    detailCells: 30,
+    detailHeightAccuracy: 1,
+    detailMaxTiles: 300,
     /**
      * The check on a finer survey (spec.fineTerrain). The answers with a cost up to this many
      * times the best are fitted again on it: the others do not compete.
@@ -1138,9 +1222,12 @@ export function createPlaceEvaluator(setup) {
      * the scan proposes are scored as they are, and only a place where one of them already
      * explains part of the skyline has its best two tidied, briefly. The places that come
      * out on top are judged again in full afterwards.
+     *
+     * `near`: leave out the ground nearer than this, metres (the open view of a cell of a coarse
+     * grid: see SOLVE_DEFAULTS.coarseSpacing). A given ring must have been made with it.
      * @returns {{east, north, cost, poses}|null} null where there is no terrain
      */
-    function scan(east, north, tauPx, quick = false, ringEl = null) {
+    function scan(east, north, tauPx, quick = false, ringEl = null, near = minDist) {
         const cam = cameraOnGround(terrain, east, north, heightAboveGround);
         if (!cam) return null;
         evaluated++;
@@ -1151,7 +1238,9 @@ export function createPlaceEvaluator(setup) {
             given.el = ringEl;
             P = given;
         } else {
-            P = ringProfile = computeHorizon(terrain, cam, ringOptions(quick), ringProfile);
+            const options = ringOptions(quick);
+            if (near > minDist) options.minDist = near;
+            P = ringProfile = computeHorizon(terrain, cam, options, ringProfile);
         }
         ring.set(P.el, 0);
         ring.set(P.el, ringCount);
@@ -1181,6 +1270,46 @@ export function createPlaceEvaluator(setup) {
         }
         poses.sort((a, b) => a.cost - b.cost);
         return {east, north, cost: poses.length ? poses[0].cost : Infinity, poses};
+    }
+
+    /**
+     * A place of a coarse first grid: as scan at (east, north), and, when (highE, highN) is
+     * given, also in the open view of the cell from there, with the ground nearer than `near`
+     * left out. The better of the two. `openRingEl` is the open view's horizon, when it was made
+     * elsewhere.
+     */
+    function scanBoth(east, north, tauPx, quick, ringEl, highE, highN, near, openRingEl = null) {
+        const centre = scan(east, north, tauPx, quick, ringEl);
+        if (!(highE === highE)) return centre;
+        const open = scan(highE, highN, tauPx, quick, openRingEl, near);
+        return !open ? centre : !centre || open.cost < centre.cost ? open : centre;
+    }
+
+    /**
+     * A cell of a coarse first grid, judged again more closely: at its centre, at its highest
+     * ground (of highSteps x highSteps points), at steps x steps points across it and at the
+     * `extra` points ([[east, north], ...]), each with all its ground and, when `near` is more
+     * than minDist, in the open view too. Every one in full. The best place, or null where there
+     * is no terrain.
+     */
+    function scanCell(east, north, size, tauPx, {near = minDist, steps = 3, highSteps = 7, extra = null} = {}) {
+        const points = [[east, north], ...(extra ?? [])];
+        const high = highestPoint(terrain, east, north, size, highSteps);
+        if (high) points.push([high[0], high[1]]);
+        for (let j = 0; j < steps; j++) {
+            for (let i = 0; i < steps; i++) {
+                points.push([east + ((i + 0.5) / steps - 0.5) * size, north + ((j + 0.5) / steps - 0.5) * size]);
+            }
+        }
+        const views = near > minDist ? [minDist, near] : [minDist];
+        let best = null;
+        for (const [e, n] of points) {
+            for (const view of views) {
+                const place = scan(e, n, tauPx, false, null, view);
+                if (place && (!best || place.cost < best.cost)) best = place;
+            }
+        }
+        return best;
     }
 
     /** The horizon over the bearings one pose can see, stepped for a tolerance. */
@@ -1240,7 +1369,7 @@ export function createPlaceEvaluator(setup) {
     }
 
     return {
-        scan, follow, draw, ringOptions,
+        scan, scanBoth, scanCell, follow, draw, ringOptions,
         setTerrain(next) { terrain = next; },
         get evaluated() { return evaluated; },
     };
@@ -1534,6 +1663,15 @@ export async function solveSkyline(spec) {
     // number of places grows with the square of the radius.
     let spacing = firstGridSpacing(radius, o);
     const {coords, cells, half, indexAt} = firstGridPlaces(radius, spacing);
+    // A COARSE grid, and every wide search: each place is judged at its centre and in the open
+    // view of its cell, and the best cells are judged again in stages 1b and 1c below
+    // (SOLVE_DEFAULTS.coarseSpacing, wideCells).
+    const coarse = spacing > o.coarseSpacing;
+    const asCells = coarse || (wide && o.wideCells);
+    /** In the open view of a cell, the ground nearer than this is left out: the cell's own. */
+    const cellNear = Math.max(o.minDist, spacing / 2);
+    /** The share of the grid's part of the bar that the first grid takes. */
+    const gridScale = asCells ? 0.8 : 1;
     const side = 2 * half + 1;
     const count = coords.length / 2;
     const gridCost = new Float32Array(count).fill(NaN);
@@ -1568,7 +1706,7 @@ export async function solveSkyline(spec) {
     const tell = () => {
         spec.onGrid?.({stage: "progress"});
         return progress(`Searching ${judged}/${toJudge} places`,
-            0.05 + gridShare * (passBase + passSpan * Math.min(1, (judged - passStart) / Math.max(1, passCount))));
+            0.05 + gridShare * gridScale * (passBase + passSpan * Math.min(1, (judged - passStart) / Math.max(1, passCount))));
     };
 
     let lastYield = Date.now();
@@ -1584,7 +1722,7 @@ export async function solveSkyline(spec) {
     let gpu = null, gpuTried = false;
     const gpuStats = {used: false, calls: 0, places: 0, ms: 0, overflow: 0, failed: null, megabytes: 0};
     const gpuSources = [];
-    const ringSource = async (part) => {
+    const ringSource = async (part, options = judge.ringOptions(quick)) => {
         if (!spec.gpuHorizon || gpuStats.failed || gpuSources.some((s) => s.stats.failed)) return null;
         if (!gpuTried) {
             gpuTried = true;
@@ -1597,10 +1735,32 @@ export async function solveSkyline(spec) {
             else gpuStats.failed ??= "no WebGPU device";
         }
         if (!gpu) return null;
-        const source = createRingSource({gpu, terrain, coords: part, heightAboveGround, options: judge.ringOptions(quick), signal});
+        const source = createRingSource({gpu, terrain, coords: part, heightAboveGround, options, signal});
         gpuStats.used = true;
         gpuSources.push(source);
         return source;
+    };
+
+    /**
+     * The highest point of the cell of each place `part` (east, north pairs), of cellSteps x
+     * cellSteps points: pairs, NaN where the cell has no ground cellRise above its centre (its
+     * open view would be the view from the centre again).
+     */
+    const cellHighPoints = async (part) => {
+        const n = part.length / 2, high = new Float64Array(2 * n).fill(NaN), point = [0, 0, 0];
+        for (let k = 0; k < n; k++) {
+            const east = part[2 * k], north = part[2 * k + 1];
+            const top = highestPoint(terrain, east, north, firstSpacing, o.cellSteps, point);
+            if (top && !(groundRise(terrain, east, north) >= top[2] - o.cellRise)) {
+                high[2 * k] = top[0];
+                high[2 * k + 1] = top[1];
+            }
+            if (Date.now() - lastYield > 40) {
+                await tell();
+                lastYield = Date.now();
+            }
+        }
+        return high;
     };
 
     /**
@@ -1612,14 +1772,25 @@ export async function solveSkyline(spec) {
         const part = new Float64Array(2 * which.length);
         for (let k = 0; k < which.length; k++) { part[2 * k] = coords[2 * which[k]]; part[2 * k + 1] = coords[2 * which[k] + 1]; }
         const many = which.length >= o.poolThreshold;
+        // Places as cells: the highest point of each place's cell, and the horizons of the open
+        // views from there on the graphics card (made at the centre where there is no high point).
+        const high = asCells ? await cellHighPoints(part) : null;
+        const openSource = async () => {
+            if (!high) return null;
+            const at = part.slice();
+            for (let k = 0; k < at.length; k++) if (high[k] === high[k]) at[k] = high[k];
+            return ringSource(at, {...judge.ringOptions(quick), minDist: cellNear});
+        };
         if (spec.gridRunner && many) {
             const before = {top: top.slice(), judged};
             const rings = await ringSource(part);
+            const open = await openSource();
             let ran = false;
             try {
                 ran = await spec.gridRunner({
                     coords: part, tauPx: tauCoarse, quick, setup, terrain, signal,
                     rings: rings ? rings.take : null, ringCount: judge.ringOptions(quick).count,
+                    cell: high ? {high, near: cellNear, open: open ? open.take : null} : null,
                     onBatch: async (offset, results) => { take(which, offset, results); await tell(); },
                 });
             } catch {
@@ -1631,9 +1802,16 @@ export async function solveSkyline(spec) {
         }
         // A new source: the workers may have taken part of the last one.
         const rings = many ? await ringSource(part) : null;
+        const open = many ? await openSource() : null;
         for (let k = 0; k < which.length && !signal?.aborted; k++) {
             const ringEl = rings ? await rings.take(k, 1) : null;
-            take(which, k, [judge.scan(part[2 * k], part[2 * k + 1], tauCoarse, quick, ringEl)]);
+            const east = part[2 * k], north = part[2 * k + 1];
+            if (high) {
+                const openEl = open ? await open.take(k, 1) : null;
+                take(which, k, [judge.scanBoth(east, north, tauCoarse, quick, ringEl, high[2 * k], high[2 * k + 1], cellNear, openEl)]);
+            } else {
+                take(which, k, [judge.scan(east, north, tauCoarse, quick, ringEl)]);
+            }
             if (Date.now() - lastYield > 40) {
                 await tell();
                 lastYield = Date.now();
@@ -1641,7 +1819,7 @@ export async function solveSkyline(spec) {
         }
     };
 
-    if (wide && quick) {
+    if (wide && quick && !asCells) {
         // TWO PASSES over a wide grid. First every second place each way: a quarter of them.
         // The cost of a place tells about the places next to it, because an answer shows
         // from a few hundred metres round: so only the places next to the best of the first
@@ -1715,10 +1893,106 @@ export async function solveSkyline(spec) {
         return out;
     };
 
-    // A wide search judged every place on one coarse level of terrain. Now that the places
-    // worth a closer look are known, the terrain round THEM is brought to the detail that a
-    // small search has from the start, and they are judged again on it.
-    if ((wide || quick) && places.length) {
+    /**
+     * Judge the cells round `centres` (east, north pairs) again, as judge.scanCell with
+     * `cellOptions`: on the workers when there are any, here otherwise. One result for each
+     * cell, null where there is no terrain. Progress goes from `from` to `from + span`.
+     */
+    const judgeCells = async (centres, cellOptions, from, span) => {
+        const n = centres.length / 2, out = new Array(n).fill(null);
+        let done = 0;
+        const report = () => progress(`Checking the best ${n} cells: ${done}/${n}`, from + span * done / Math.max(1, n));
+        if (spec.gridRunner && n >= 24) {
+            let ran = false;
+            try {
+                ran = await spec.gridRunner({
+                    coords: centres, tauPx: tauCoarse, quick: false, setup, terrain, signal,
+                    cells: {size: firstSpacing, ...cellOptions},
+                    onBatch: async (offset, results) => {
+                        for (let i = 0; i < results.length; i++) out[offset + i] = results[i];
+                        done += results.length;
+                        await report();
+                    },
+                });
+            } catch {
+                ran = false;
+            }
+            if (ran) return out;
+            out.fill(null);
+            done = 0;
+        }
+        for (let k = 0; k < n && !signal?.aborted; k++) {
+            out[k] = judge.scanCell(centres[2 * k], centres[2 * k + 1], firstSpacing, tauCoarse, cellOptions);
+            done++;
+            if (Date.now() - lastYield > 40) {
+                await report();
+                lastYield = Date.now();
+            }
+        }
+        return out;
+    };
+
+    // A COARSE grid or a WIDE search (SOLVE_DEFAULTS.coarseSpacing, wideCells). 1b: the best
+    // cells are judged again more closely, on the same terrain, in both views. 1c: fine near
+    // ground round the best of those, and they are judged once more on it with all the ground.
+    // The finer grids go on from the best places of 1c.
+    let recheckStats = null;
+    if (asCells && places.length) {
+        const order = [];
+        for (let k = 0; k < count; k++) if (gridCost[k] === gridCost[k]) order.push(k);
+        order.sort((a, b) => gridCost[a] - gridCost[b]);
+        const chosen = order.slice(0, o.recheckCells);
+        const centres = new Float64Array(2 * chosen.length);
+        chosen.forEach((k, i) => { centres[2 * i] = coords[2 * k]; centres[2 * i + 1] = coords[2 * k + 1]; });
+        const from = 0.05 + gridShare * gridScale;
+        const checked = await judgeCells(centres, {near: cellNear, steps: o.recheckSteps, highSteps: o.recheckHighSteps},
+            from, gridShare * (0.95 - gridScale));
+        if (signal?.aborted) return {ok: false, reason: "Stopped"};
+        lap("cells");
+        const ranked = [];
+        for (let i = 0; i < checked.length; i++) if (checked[i]?.poses.length) ranked.push({i, place: checked[i]});
+        ranked.sort((a, b) => a.place.cost - b.place.cost);
+        leader = null;
+        showLeader(ranked[0]?.place, true);
+
+        const best = ranked.slice(0, o.detailCells);
+        await progress("Loading terrain detail", 0.05 + gridShare * 0.95);
+        await plan.prepare({
+            ...searchStage, cameras: best.map(({i}) => ({east: centres[2 * i], north: centres[2 * i + 1]})),
+            nearRadius: Math.max(150, firstSpacing),
+            heightAccuracy: o.detailHeightAccuracy, maxTiles: o.detailMaxTiles,
+            progress: (text) => progress(text, 0.05 + gridShare * 0.95),
+        });
+        if (signal?.aborted) return {ok: false, reason: "Stopped"};
+        terrain = plan.terrain;
+        judge.setTerrain(terrain);
+        lap("cellDetail");
+        // All the ground now: the near ground is fine enough to be trusted. The best point of
+        // 1b is tried again, as well as the points of 1b.
+        const finals = [];
+        for (const [done, {i, place}] of best.entries()) {
+            const again = judge.scanCell(centres[2 * i], centres[2 * i + 1], firstSpacing, tauCoarse, {
+                steps: o.recheckSteps, highSteps: o.recheckHighSteps, extra: [[place.east, place.north]],
+            });
+            if (again?.poses.length) finals.push(again);
+            if (Date.now() - lastYield > 40) {
+                await progress(`Checking the best ${best.length} cells on finer terrain`, 0.05 + gridShare * (0.95 + 0.05 * done / best.length));
+                if (signal?.aborted) return {ok: false, reason: "Stopped"};
+                lastYield = Date.now();
+            }
+        }
+        places = finals.length ? finals : best.map(({place}) => place);
+        leader = null;
+        showLeader(pickBest(places, 1, 0)[0], true);
+        recheckStats = {
+            coarse, cellsChecked: chosen.length, cellsOnDetail: best.length, cellNear,
+            bestAfterCheck: ranked[0]?.place.cost ?? null,
+        };
+        lap("cellFinal");
+    } else if ((wide || quick) && places.length) {
+        // A wide search judged every place on one coarse level of terrain. Now that the places
+        // worth a closer look are known, the terrain round THEM is brought to the detail that a
+        // small search has from the start, and they are judged again on it.
         // (More leaders than the finer grids will take: the quick judgement ranks roughly.)
         const leaders = pickBest(places, o.keep * 2, spacing * 0.9);
         if (wide) {
@@ -1831,6 +2105,10 @@ export async function solveSkyline(spec) {
     // of the view just below the skyline: see obscuredWeight.
     const useObscured = o.obscuredWeight > 0 || o.nearAboveWeight > 0;
     const nearCost = (fit) => o.obscuredWeight * Math.max(0, fit.obscured - o.obscuredFree) + o.nearAboveWeight * fit.nearAbove;
+    // The second term of rankCost: the same pose at a looser tolerance (see rankLooseFactor).
+    const looseCost = (fit) => o.rankLooseWeight > 0
+        ? o.rankLooseWeight * scorePose(fineS, fineProfile, fit.azDeg, fit.elDeg, fit.rollDeg, fit.f, o.rankLooseFactor * tauFine, o.belowPenalty)
+        : 0;
     let nearProfile = null;
     // The horizon for a place: only the bearings the picture can see, finely stepped.
     const horizonFor = (east, north, around) => {
@@ -1942,7 +2220,7 @@ export async function solveSkyline(spec) {
         // part of the picture that the ground near the camera hides or rises above (see
         // obscuredWeight and nearAboveWeight).
         const rankCost = scorePose(fineS, fineProfile, last.azDeg, last.elDeg, last.rollDeg, last.f, tauFine, o.belowPenalty, null, rankRange)
-            + nearCost(last);
+            + nearCost(last) + looseCost(last);
         return {east, north, ...last, inliers: stats.inliers, rms: stats.rms, rankCost, walkSpread};
     };
 
@@ -2217,6 +2495,10 @@ export async function solveSkyline(spec) {
         walk,
         stats: {
             places: judge.evaluated + (pooled ? judged : 0), firstGrid: count, firstGridJudged: judged, firstPassBest, gridSpacing: firstSpacing, workers,
+            // Stages 1b and 1c, for a coarse grid or a wide search: {coarse (the grid was coarse:
+            // open views), cellsChecked, cellsOnDetail, cellNear (null without open views),
+            // bestAfterCheck}, or null.
+            recheck: recheckStats,
             wide, milliseconds: Date.now() - started, timing: (lap("fit"), timing),
             // The first grid's horizons on the graphics card: {used, calls, places, ms,
             // overflow (places made on the processor instead), failed, megabytes}, or null

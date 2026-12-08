@@ -10,7 +10,7 @@ import {nelderMead} from "../src/skyline/NelderMead";
 import {cameraOnGround, computeHorizon, horizonAt} from "../src/skyline/SkylineTerrain";
 import {
     cameraBasis, createPlaceEvaluator, focalCandidates, focalFromVFOV, interiorSupport, obscuredShare, pickSamples, pixelToAzEl,
-    projectHorizon, scorePose, solveSkyline, vfovFromFocal,
+    projectHorizon, scorePose, SOLVE_DEFAULTS, solveSkyline, vfovFromFocal,
 } from "../src/skyline/SkylineSolve";
 import {basisFromAzElRoll} from "../src/CameraPointFit";
 import {createFixturePlan, createFixtureStore} from "./skylineFixtures";
@@ -397,6 +397,17 @@ describe("solveSkyline", () => {
     // A coarser first grid than the tool uses: these check that the search finds the truth,
     // and the truth here is a clear one. The grids after it are as the tool has them.
     const options = {gridAcross: 9, finalists: 2};
+    /**
+     * A place of a gridRunner job judged as SkylineWorker.js judges it: a cell of a coarse grid
+     * (`cells`), a place with its cell's open view (`cell`), or a plain place.
+     */
+    const workerPlace = (judge, {coords, tauPx, quick, cell = null, cells = null}, i, ring = null) => {
+        const east = coords[2 * i], north = coords[2 * i + 1];
+        const place = cells ? judge.scanCell(east, north, cells.size, tauPx, cells)
+            : cell ? judge.scanBoth(east, north, tauPx, quick, ring, cell.high[2 * i], cell.high[2 * i + 1], cell.near)
+                : judge.scan(east, north, tauPx, quick, ring);
+        return place ? {east: place.east, north: place.north, cost: place.cost, poses: place.poses.slice(0, 3)} : null;
+    };
 
     test("finds a camera 500 m away, with the heading unknown and the field of view known to a factor of two", async () => {
         const truth = {east: 330, north: -260, heightAboveGround: 30, azDeg: 300, elDeg: 3, rollDeg: 0, vfovDeg: 32};
@@ -414,9 +425,11 @@ describe("solveSkyline", () => {
         expect(result.horizon.x.length).toBeGreaterThan(100);
         expect(result.grid.cost.length).toBeGreaterThan(40);
         expect(result.grid.east.length).toBe(result.grid.cost.length);
-        // A small search is not "wide", and is judged here, one place at a time.
+        // A small search is not "wide", and is judged here, one place at a time. Its grid
+        // (150 m) is not coarse.
         expect(result.stats.wide).toBe(false);
         expect(result.stats.workers).toBe(0);
+        expect(result.stats.recheck).toBe(null);
     }, 120000);
 
     test("finds a camera that was not level when the roll is free, and tells what it searched", async () => {
@@ -486,27 +499,26 @@ describe("solveSkyline", () => {
         expect(result.inliers).toBeLessThan(0.8);
     }, 120000);
 
-    test("a wide search: two passes over the grid, a pool for the places, progress and the best so far", async () => {
+    test("a wide search without the cell stages: two passes over the grid, a pool for the places, progress and the best so far", async () => {
         const truth = {east: 420, north: 310, heightAboveGround: 30, azDeg: 250, elDeg: 3, rollDeg: 0, vfovDeg: 34};
         const {skyline} = await skylineOf(createFixturePlan(store), truth);
         // The settings of a wide search, at a size a test can afford: every path a 50 km
-        // search takes, over 900 m.
-        const wideOptions = {wideRadius: 300, widePad: 12000, maxGridSpacing: 110, poolThreshold: 40, finalists: 2};
+        // search with wideCells false takes, over 900 m.
+        const wideOptions = {wideRadius: 300, widePad: 12000, maxGridSpacing: 110, poolThreshold: 40, finalists: 2, wideCells: false};
         const fractions = [], bests = [];
-        let batches = 0, setupCopied = false;
+        let batches = 0, setupCopied = false, cellJobs = 0;
         // A stand-in for the pool of workers. It judges the places with a judge of its own,
         // built from a COPY of the setup, as a worker does: the setup must survive the copy.
-        const gridRunner = async ({coords, tauPx, quick, setup, terrain, onBatch}) => {
+        const gridRunner = async (job) => {
+            const {coords, setup, terrain, onBatch} = job;
             const copy = structuredClone(setup);
             setupCopied = ArrayBuffer.isView(copy.samples.xc) && copy.samples.runs.length === setup.samples.runs.length
                 && copy.focals.length === setup.focals.length;
+            if (job.cells) cellJobs++;
             const judge = createPlaceEvaluator({...copy, terrain});
             for (let offset = 0; offset < coords.length / 2; offset += 16) {
                 const results = [];
-                for (let k = offset; k < Math.min(coords.length / 2, offset + 16); k++) {
-                    const place = judge.scan(coords[2 * k], coords[2 * k + 1], tauPx, quick);
-                    results.push(place ? {east: place.east, north: place.north, cost: place.cost, poses: place.poses.slice(0, 3)} : null);
-                }
+                for (let k = offset; k < Math.min(coords.length / 2, offset + 16); k++) results.push(workerPlace(judge, job, k));
                 batches++;
                 await onBatch(offset, results);
             }
@@ -530,6 +542,9 @@ describe("solveSkyline", () => {
         expect(batches).toBeGreaterThan(3);
         expect(result.stats.firstGrid).toBeGreaterThan(150);
         expect(result.stats.firstGridJudged).toBeLessThan(result.stats.firstGrid * 0.7);
+        // No cell stages: the leaders were loaded finer instead.
+        expect(cellJobs).toBe(0);
+        expect(result.stats.recheck).toBe(null);
         // Progress only goes forward and ends at the end.
         for (let i = 1; i < fractions.length; i++) expect(fractions[i]).toBeGreaterThanOrEqual(fractions[i - 1] - 1e-9);
         expect(Math.max(...fractions)).toBeLessThanOrEqual(1);
@@ -541,14 +556,65 @@ describe("solveSkyline", () => {
         expect(Math.abs(((bests[bests.length - 1].azDeg - truth.azDeg + 540) % 360) - 180)).toBeLessThan(1);
     }, 180000);
 
-    test("a wide search with no strong lead judges every place", async () => {
+    test("a wide search: each place also in its cell's open view, then the best cells again, then on finer ground", async () => {
+        const truth = {east: 420, north: 310, heightAboveGround: 30, azDeg: 250, elDeg: 3, rollDeg: 0, vfovDeg: 34};
+        const {skyline} = await skylineOf(createFixturePlan(store), truth);
+        // The wide settings above, with the cell stages (wideCells, the default), and few cells
+        // in stages 1b and 1c, as a test can afford. A coarse grid (gridSpacing over
+        // coarseSpacing) takes the same path: only stats.recheck.coarse differs.
+        const coarseOptions = {
+            wideRadius: 300, widePad: 12000, maxGridSpacing: 110, poolThreshold: 40, finalists: 2,
+            recheckCells: 30, detailCells: 6,
+        };
+        const jobs = {scan: 0, withHigh: 0, cells: 0};
+        let cellSize = 0;
+        // A stand-in for the pool, judging as the worker does (SkylineWorker.js).
+        const gridRunner = async (job) => {
+            const {coords, setup, terrain, onBatch, cell = null, cells = null} = job;
+            const judge = createPlaceEvaluator({...structuredClone(setup), terrain});
+            const n = coords.length / 2;
+            if (cells) { jobs.cells++; cellSize = cells.size; } else jobs.scan++;
+            if (cell) for (let k = 0; k < n; k++) if (cell.high[2 * k] === cell.high[2 * k]) jobs.withHigh++;
+            for (let offset = 0; offset < n; offset += 16) {
+                const results = [];
+                for (let k = offset; k < Math.min(n, offset + 16); k++) results.push(workerPlace(judge, job, k));
+                await onBatch(offset, results);
+            }
+            return {workers: 3};
+        };
+        const fractions = [];
+        const result = await solveSkyline({
+            skyline, plan: createFixturePlan(store), radius: 900, heightAboveGround: 30, prior, fovRange: 2,
+            options: coarseOptions, gridRunner,
+            progress: async (text, fraction) => { if (fraction !== undefined) fractions.push(fraction); },
+        });
+        expect(result.ok).toBe(true);
+        const e = errors(result, truth);
+        expect(e.az).toBeLessThan(0.2);
+        expect(e.position).toBeLessThan(80);
+        // No two passes: every place was judged, and the hilly cells also from their high ground.
+        expect(result.stats.firstGridJudged).toBe(result.stats.firstGrid);
+        expect(jobs.scan).toBe(1);
+        expect(jobs.withHigh).toBeGreaterThan(0);
+        // Stage 1b went to the pool, with the cells of the first grid; 1c took the best few.
+        expect(jobs.cells).toBe(1);
+        expect(cellSize).toBeCloseTo(result.stats.gridSpacing, 6);
+        expect(result.stats.recheck.coarse).toBe(false);
+        expect(result.stats.recheck.cellsChecked).toBe(30);
+        expect(result.stats.recheck.cellsOnDetail).toBe(6);
+        // The open view leaves out the cell's own ground, and never less than any view does.
+        expect(result.stats.recheck.cellNear).toBeCloseTo(Math.max(SOLVE_DEFAULTS.minDist, result.stats.gridSpacing / 2), 6);
+        for (let i = 1; i < fractions.length; i++) expect(fractions[i]).toBeGreaterThanOrEqual(fractions[i - 1] - 1e-9);
+    }, 240000);
+
+    test("a wide search with two passes and no strong lead judges every place", async () => {
         const truth = {east: 420, north: 310, heightAboveGround: 30, azDeg: 250, elDeg: 3, rollDeg: 0, vfovDeg: 34};
         const {skyline} = await skylineOf(createFixturePlan(store), truth);
         // A lead limit that no place can meet stands in for a skyline with little relief:
         // the first pass (one place in four) finds nothing good, so none can be left out.
         const result = await solveSkyline({
             skyline, plan: createFixturePlan(store), radius: 900, heightAboveGround: 30, prior, fovRange: 2,
-            options: {wideRadius: 300, widePad: 12000, maxGridSpacing: 110, poolThreshold: 40, finalists: 1, secondPassLead: -1},
+            options: {wideRadius: 300, widePad: 12000, maxGridSpacing: 110, poolThreshold: 40, finalists: 1, secondPassLead: -1, wideCells: false},
         });
         expect(result.ok).toBe(true);
         expect(result.stats.wide).toBe(true);
@@ -559,7 +625,8 @@ describe("solveSkyline", () => {
     test("horizons from a card give the same search, also when it hands places back and when it fails", async () => {
         const truth = {east: 420, north: 310, heightAboveGround: 30, azDeg: 250, elDeg: 3, rollDeg: 0, vfovDeg: 34};
         const {skyline} = await skylineOf(createFixturePlan(store), truth);
-        const wideOptions = {wideRadius: 300, widePad: 12000, maxGridSpacing: 110, poolThreshold: 40, finalists: 1, secondPassLead: -1};
+        // The two-pass path (wideCells false): the card's second call is the second pass.
+        const wideOptions = {wideRadius: 300, widePad: 12000, maxGridSpacing: 110, poolThreshold: 40, finalists: 1, secondPassLead: -1, wideCells: false};
         const search = (extra) => solveSkyline({
             skyline, plan: createFixturePlan(store), radius: 900, heightAboveGround: 30, prior, fovRange: 2, options: wideOptions, ...extra,
         });
@@ -582,18 +649,17 @@ describe("solveSkyline", () => {
             },
         });
         // The pool, as a worker judges: with the horizons of the batch when there are some.
-        const gridRunner = async ({coords, tauPx, quick, setup, terrain, onBatch, rings, ringCount}) => {
+        const gridRunner = async (job) => {
+            const {coords, setup, terrain, onBatch, rings = null, ringCount = 0} = job;
             const judge = createPlaceEvaluator({...structuredClone(setup), terrain});
             for (let offset = 0; offset < coords.length / 2; offset += 16) {
                 const size = Math.min(16, coords.length / 2 - offset);
                 const horizons = rings ? await rings(offset, size) : null;
-                if (horizons) given += size; else without += size;
+                // The cells judged again (job.cells) never have horizons from the card.
+                if (!job.cells) { if (horizons) given += size; else without += size; }
                 const results = [];
                 for (let k = 0; k < size; k++) {
-                    const i = offset + k;
-                    const place = judge.scan(coords[2 * i], coords[2 * i + 1], tauPx, quick,
-                        horizons ? horizons.subarray(k * ringCount, (k + 1) * ringCount) : null);
-                    results.push(place ? {east: place.east, north: place.north, cost: place.cost, poses: place.poses.slice(0, 3)} : null);
+                    results.push(workerPlace(judge, job, offset + k, horizons ? horizons.subarray(k * ringCount, (k + 1) * ringCount) : null));
                 }
                 await onBatch(offset, results);
             }
