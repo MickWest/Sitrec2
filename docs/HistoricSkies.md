@@ -25,7 +25,8 @@ Any of these work:
 | **Sitch definition** | `startTime: "1897-04-11T01:30:00.000Z"` |
 
 The Go To, URL and sitch definition examples are the same moment when the Time Zone is
-`CST UTC-6`. Go To reads a time in the zone that the Time menu shows, unless you add `UTC`.
+`CST UTC-6`. Go To reads a time in the zone that the Time menu shows, unless you add a zone such as `UTC` or
+`UTC-6` (see [Date and time formats](TimeAndSync.md#date-and-time-formats)).
 
 Once the date is historic the Year slider's floor drops to 1700 so you can drag around
 freely; it returns to 1947 as soon as you come back to a modern date.
@@ -97,9 +98,9 @@ A time-zone error of one hour moves the sky by 15°.
   time longer, the nearest standard zone can be tens of minutes out.
 - The zone list holds fixed offsets only; there are no historical rules and no local mean
   time entries. New Zealand, for example, kept UTC+11:30 in 1909, and the list has no such
-  zone. For a time that no zone fits, work out UTC yourself and type it with `UTC` in the Go To
-  box. For local mean time, UTC = local time − (longitude ÷ 15) hours, with east longitude
-  positive.
+  zone. For a time that no zone fits, type its offset in the Go To box, for example
+  `13 May 1909 20:00 UTC+11:30`. For local mean time, UTC = local time − (longitude ÷ 15)
+  hours, with east longitude positive.
 
 ---
 

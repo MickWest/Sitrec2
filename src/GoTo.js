@@ -21,6 +21,11 @@ import {meanSeaLevelOffset} from "./EGM96Geoid";
 // Bumped for each request that reaches a place lookup, so a slow one can tell it
 // has been superseded (see applyGoToString).
 let locationRequestSeq = 0;
+// Bumped for each request that sets a direction or a time. A slow place lookup
+// still moves the camera, but it does not undo a direction or a time that a newer
+// request set while it waited: "Bingley looking north", then "look west" at once.
+let headingRequestSeq = 0;
+let timeRequestSeq = 0;
 
 // Jump to a frame and pause there.
 export function goToFrame(f) {
@@ -63,11 +68,33 @@ function destinationTime(text, zone, baseDate, location) {
     return resolveDateTimeString(text, {baseDate, timeZone: zone, location});
 }
 
+// "Moved to Bingley; time set to 9pm; looking north".
+function withView(message, request) {
+    return request.heading === undefined ? message : `${message}; looking ${request.direction}`;
+}
+
 /** Execute the same parsed request for the dialog, paste, and chat. Nothing in
- * a combined request changes until both its place and its time are resolved. */
+ * a combined request changes until its place, time and direction are resolved.
+ * A target with its own camera (getLocation/moveToLocation) turns it with
+ * turnTo(heading); without turnTo it cannot take a direction. */
 export async function executeGoToRequest(request, target = {}) {
     const failure = {success: false, needsLLM: true, error: "Go To could not understand or find that destination."};
     if (!request) return failure;
+    const ownCamera = target.getLocation || target.moveToLocation;
+    const turnTo = target.turnTo ?? (ownCamera ? null : heading => NodeMan.get("lookCamera", false)?.setHeading?.(heading));
+    const canTurn = turnTo && (target.turnTo || NodeMan.get("ptzAngles", false));
+    if (request.heading !== undefined && !canTurn) {
+        return {success: false, needsLLM: false, error: "This camera cannot be turned to a direction."};
+    }
+    const headingTicket = request.heading === undefined ? null : ++headingRequestSeq;
+    const timeTicket = request.time === undefined ? null : ++timeRequestSeq;
+    const turnIfLatest = () => {
+        if (headingTicket !== null && headingTicket === headingRequestSeq) turnTo(request.heading);
+    };
+    if (request.kind === "direction") {
+        turnTo(request.heading);
+        return {success: true, message: `Looking ${request.direction}`};
+    }
     if (request.kind === "frame") {
         goToFrame(request.frame);
         return {success: true, message: `Jumped to frame ${par.frame}`};
@@ -77,8 +104,9 @@ export async function executeGoToRequest(request, target = {}) {
     }
     const namedTime = request.time && parseDateTimeString(request.time)?.namedTime;
     if (request.kind === "time" && !namedTime && !target.getLocation) {
-        return applyDateTimeString(request.time, GlobalDateTimeNode)
-            ? {success: true, message: "Time updated"} : failure;
+        if (!applyDateTimeString(request.time, GlobalDateTimeNode)) return failure;
+        turnIfLatest();
+        return {success: true, message: withView("Time updated", request)};
     }
 
     const ticket = ++locationRequestSeq;
@@ -126,11 +154,13 @@ export async function executeGoToRequest(request, target = {}) {
             // the previous sitch date. Select it before applying the clock.
             node.useTimeZone = true;
             node.setTimeZoneFromZone(zone, date ?? node.dateNow);
-            if (date) node.editTime(date);
+            if (date && timeTicket === timeRequestSeq) node.editTime(date);
         }
-        if (request.kind === "time") return {success: true, message: `Time set to ${request.time}`};
+        // Last, so the camera has its new place and time: "north" is true north there.
+        turnIfLatest();
+        if (request.kind === "time") return {success: true, message: withView(`Time set to ${request.time}`, request)};
         FeatureManager.addLocationPin({...location, name: request.location});
-        return {success: true, message: `Moved to ${request.location}${date ? `; time set to ${request.time}` : ""}`};
+        return {success: true, message: withView(`Moved to ${request.location}${date ? `; time set to ${request.time}` : ""}`, request)};
     } catch (error) {
         if (superseded()) return cancelled;
         return {...failure, error: `Go To failed: ${error.message}`};

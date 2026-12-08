@@ -74,10 +74,14 @@ Commas and order are optional: `12PM Bingley`, `Bingley 12PM`, and
 `June 10 Bingley 6PM` are understood by recognizing the date/time content around
 the place name. Navigation switches to the destination's time zone, even for a place alone.
 Any requested date is resolved first so the local time uses that date's daylight
-saving rule (for example, 6PM BST in Bingley on June 10). An explicit UTC marker
-or offset still takes precedence when interpreting the time. A
-time without a date keeps the sitch date; `yesterday`, `today`, and `tomorrow`
-use the real calendar date, and `now` uses the real clock. Navigation drops a pin
+saving rule (for example, 6PM BST in Bingley on June 10). An explicit UTC marker,
+offset or zone (`3pm EST`) still takes precedence when interpreting the time. A time
+word, a comma and a US state is a town (`Sunrise, Florida`). Every form is in
+[Date and time formats](TimeAndSync.md#date-and-time-formats). A direction such as
+`look north` or `Bingley 9pm, facing 270` also turns the camera; in chat it needs a word such
+as `look` or `facing`. See [Turn to a direction with Go To](CameraAndTarget.md#turn-to-a-direction-with-go-to). A
+time without a date keeps the sitch date; `yesterday`, `today`, `tomorrow` and a weekday
+(`Wednesday`, `next Friday`) use the real calendar date, and `now` uses the real clock. Navigation drops a pin
 named for the place, without the time or command words.
 
 Place lookup checks actual names, including alternate names such as `NYC`.

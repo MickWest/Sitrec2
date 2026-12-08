@@ -179,6 +179,44 @@ and put the target at the same place with **Alt+Shift+X**, or on the same track.
 If both **Roll From MX-Style Camera** and **Roll View with Bank** are on, the MX-style roll
 wins, because it is applied last.
 
+#### Turn to a direction with Go To
+
+Press `G` (Go To) and type a direction to turn the look camera to it. Go To sets **Camera
+Heading** to **Manual**, sets **Pan (Az)**, and turns off **Relative Heading** and **Satellite
+Mode**. **Tilt (El)** does not change. Type the direction alone, or with a place, a date and a
+time in any order: `Bingley, June 10, 9pm, looking north`. Go To turns the camera last, after
+it moves the camera and sets the time. A paste onto Sitrec does the same.
+
+| Form | Examples |
+|---|---|
+| A compass word | `north`, `NE` alone; `Bingley north`, `Bingley 9pm west`, `west, Bingley` |
+| A word that says "direction" | `looking north`, `look to the north`, `facing NE`, `point the camera south-west`, `due east` |
+| Sky and horizon | `to the north`, `in the northern sky`, `over the eastern horizon` |
+| Degrees from true north | `270°`, `270 degrees`, `heading 270`, `bearing 045`, `azimuth 90`, `facing 300` |
+
+Go To accepts all 16 compass points, as words (`north-northeast`, `north northeast`) or as
+abbreviations (`NNE`). After a word such as `looking`, `facing` or `to the`, one typing error is
+allowed: `look norht`, `in the nothern sky`. A compass word alone must be spelled correctly.
+An abbreviation needs such a word before it, unless it is the whole text, because `Omaha, NE`
+is in Nebraska.
+
+A compass word is part of a place name when another word follows it: `North Carolina`,
+`South Bend`, `in the North Sea`. A capitalized compass word right after a capitalized word is
+the end of a name: `Key West`, `Bingley North`. In lower case, or after a comma, it is a
+direction: `Bingley north`, `Bingley, North`. A compass word, a comma and a US state is a town:
+`North, SC`, `West, Texas`. To go to a place and turn, put the direction after the place, or a comma or
+`from` after the direction: `Bingley looking north`, `north, Bingley`, `looking north from Bingley`.
+
+Go To declines these:
+
+- `go north` and `move west`, because Go To cannot move the camera in a direction.
+- `turn 90 degrees`, because Go To sets a direction and does not turn by an angle.
+- Two directions, such as `north and south`.
+
+In chat, a direction needs a word such as `look` or `facing` (`look north`), so that a
+one-word reply such as `north` stays a reply. The viewing panel's place search does not take a
+direction.
+
 ### Camera → FOV (Zoom)
 
 | Control | Default | What it does |
