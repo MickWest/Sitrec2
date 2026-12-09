@@ -811,7 +811,47 @@ The Time menu exposes a **"Timing Analysis..."** button that produces a
 plain-text report on the current sitch's MISB stream. The report is
 designed to be the *only* diagnostic surface needed on a system where
 interactive console / MCP access isn't available — every signal that
-matters lives in the dump itself.
+matters lives in the dump itself. File → File Analysis → **Timing
+Analysis (Current File)...** calls the same handler,
+`CNodeDateTime.showTimingReport()`.
+
+There is one report, in `src/analysis/MisbTimingReport.js`, and it reads
+nothing from the sitch. `buildTimingReport(streams, options)` puts the
+parts together, and `renderStreamAnalysis(stream, context)` writes the
+analysis of one stream. A "stream" is any object with `misb`,
+`isValid(i)`, `getTime(i)`, `getLat(i)`, `getLon(i)`, `getAltMSL(i)` and
+`hasRecordPTS()`. It has two callers:
+
+- **A loaded sitch.** The streams are the `CNodeMISBDataTrack` nodes.
+  `CNodeMISBDataTrack.generateTimingAnalysis()` gathers what only the
+  sitch knows (`Sit.fps`, the patch statistics of the video, and counts
+  from the FileManager entry) and gives it as the `sitch` context.
+- **A file that is only scanned** (File → File Analysis → Analyze Video
+  FMV Data... → View). `finishAnalyses` in
+  `src/analysis/AnalyzeVideoFile.js` wraps the records that
+  `parseKLVFile` returns with `misbStreamView()`, and gives no `sitch`
+  context. The report then has no Tracks part and no sitch lines. The
+  scan sets the same container facts on the records as the loader does
+  (`klvPid`, `klvStreamIndex`, `klvStreamType`, `tsIds`, `sourceFile`,
+  `sourceBytes`). `src/TSPacketStats.js` has the one rule for the packet
+  and continuity counts, which `TSParser.js` and
+  `analysis/TSMetadataScanner.js` both use. The scan does not decode the
+  video, so its frame times are the video PES PTS, which are in decode
+  order. `displayOrderPTS()` puts them in display order, as a video
+  with B-frames otherwise reads as a variable frame rate. The report is
+  built only when the caller passes `includeReport`, so a scan of
+  thousands of files (BOTBench) does not hold the text.
+  `allReportsText()` in the same file makes the text of **Export
+  Reports**: each report under the path of its file, with
+  `plainHeader`, so the names in the metadata show as `hidden`. That
+  export has no **Show Filename and Names** choice; the dialog of
+  **View** has it.
+
+The table of the Analyze Video FMV Data window, its CSV and its summary
+do not come from the report. They come from `analyzeMisbTiming()` and
+`summarizeTimingAnalysis()` in `MisbTimingStats.js`. The **Flags**
+section of the report prints the flags of `analyzeMisbTiming()`, so the
+report shows the tests behind the table's Verdict column.
 
 The report has three parts: Streams, Tracks and Analysis. The handler
 iterates *all* CNodeMISBDataTrack nodes in NodeMan and:
@@ -1130,10 +1170,13 @@ only the UTS wall-clock fallback is available (nominal-rate UTS lookup).
 | `src/CVideoData.js`                   | `getFrameTimeMs()` and `hasRealFramePTS()` virtuals  |
 | `src/CVideoH264Data.js`               | Reads pesEntries off FileManager entry and threads through createEncodedVideoChunks; sets `framePTSFromPES` |
 | `src/CVideoWebCodecBase.js`           | `framePTSus[]`, `hasRealFramePTS()` impl, per-group decode failure tolerance |
-| `src/nodes/CNodeMISBData.js`          | `getRecordPTSms()`, `hasRecordPTS()`, Timing Analysis |
+| `src/nodes/CNodeMISBData.js`          | `getRecordPTSms()`, `hasRecordPTS()`, `generateTimingAnalysis()` (the sitch context for the report) |
 | `src/nodes/CNodeTrackFromMISB.js`     | `recalculate()` with two-mode pairing (PTS pairing / nominal-rate UTS wall-clock fallback) |
-| `src/nodes/CNodeDateTime.js`          | Timing Analysis button handler — analyzes the stream that the platform track uses, else the first with `hasRecordPTS()` |
-| `src/analysis/MisbTimingStats.js`     | `renderStreams()`, `renderTracks()`, `streamTiming()`, `analyzePtsSync()` |
+| `src/nodes/CNodeDateTime.js`          | Timing Analysis button handler `showTimingReport()` — analyzes the stream that the platform track uses, else the first with `hasRecordPTS()` |
+| `src/analysis/MisbTimingReport.js`    | The Timing Analysis report: `buildTimingReport()`, `renderStreamAnalysis()`, `misbStreamView()` |
+| `src/analysis/MisbTimingStats.js`     | `renderStreams()`, `renderTracks()`, `streamTiming()`, `analyzePtsSync()`, `analyzeMisbTiming()` |
+| `src/analysis/AnalyzeVideoFile.js`    | Scan of a file that is not loaded; builds the same report with `includeReport` |
+| `src/TSPacketStats.js`                | Packet and continuity counts and the PMT name, for the loader and the scan |
 | `src/MISBValueDecoders.js`            | Bitfield/enum decoders for ST 0601 tags               |
 | `src/showTimingAnalysis.js`           | Modal viewer for the timing-analysis report           |
 
@@ -1304,5 +1347,5 @@ top-right corner because the module constant `DEBUG_HELD_MARKER` is `true` in
 | `src/nodes/CNodeVideoView.js` | Wrap decision in `loadedCallback` once `framePTSus[]` is populated; updates `Sit.videoFrames` and runs `updateSitFrames()` inline |
 | `src/nodes/CNodeTrackingOverlay.js` | Source/virtual save/load translation; held-frame placement guard |
 | `src/CObjectTracking.js` | Held-frame skip in `runFastTrackingLoop` |
-| `src/nodes/CNodeMISBData.js` | "Frame patching" block in Timing Analysis report |
+| `src/analysis/MisbTimingReport.js` | "Frame patching" block in Timing Analysis report |
 | `tests/CVideoPatchedData.test.js` | Unit tests for the mapping algorithm |

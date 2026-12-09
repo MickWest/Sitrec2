@@ -1,7 +1,8 @@
-// Run Jest with the traverse-fit suites either isolated or excluded.
+// Run Jest with the slow suites either isolated or excluded. The list of the slow suites, and
+// the reason for each area, is scripts/fitTests.js.
 //
-//   node scripts/jestFits.mjs --only    just the fit suites (~146s wall, ~349s of work)
-//   node scripts/jestFits.mjs --skip    everything else (~121s wall)
+//   node scripts/jestFits.mjs --only    just the slow suites
+//   node scripts/jestFits.mjs --skip    everything else
 //
 // A script rather than two literal jest invocations in package.json, so the file list in
 // fitTests.js stays the single source of truth. Writing the pattern out by hand in package.json

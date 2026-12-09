@@ -9,6 +9,23 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.214.1 (2026-12-09)
+
+### New Features
+- File → File Analysis has a new **Timing Analysis (Current File)...** button that calls `CNodeDateTime.showTimingReport()`, the same handler as the Time menu button. (src/analysis/VideoFolderAnalysisUI.js, src/nodes/CNodeDateTime.js)
+
+### Improvements
+- Startup requests now run in parallel with the application script download. The bootstrap starts the configuration, login, sitch-list and (for a signed-in user) settings requests and keeps each answer by its address; the application takes the answer where it made the request before, or makes the request itself, so a bootstrap and an application from different builds still work together. The settings of a signed-in user are read one time, not two; `CCustomManager.initializeSettings` now sets `settingsInitialized`. In a container, `docker/entrypoint.sh` writes the runtime settings script tag with `defer`, so it downloads with the application script. Measured on a local cold load: about 1225 ms to the first render before, about 800 ms after. (a88f9cd0; src/release/startupPrefetch.js, src/release/bootstrap.js, src/SettingsManager.js, docker/entrypoint.sh)
+- The Timing Analysis report moved out of `CNodeMISBData.js` into the new `src/analysis/MisbTimingReport.js` (`buildTimingReport()`, `renderStreamAnalysis()`, `misbStreamView()`), which reads nothing from the sitch. A loaded sitch gives it a `sitch` context through `CNodeMISBDataTrack.generateTimingAnalysis()`; the scan in `AnalyzeVideoFile.js` stamps the container facts on the parsed KLV records (`stampContainerIds()`) and gives no sitch context, so a scanned file gets the same report without the Tracks part and the sitch lines. With two or more KLV streams the scan analyzes the stream of the table row. The scan builds a report only with `includeReport`, so a large BOTBench scan does not hold the text. `allReportsText()` writes each report under its file path in the form without names (`plainHeader`), and the JSON export leaves the reports out. (src/analysis/MisbTimingReport.js, src/analysis/AnalyzeVideoFile.js, src/analysis/VideoFolderAnalysisUI.js, src/nodes/CNodeMISBData.js)
+- The report adds a **Flags** section, which prints the flags of `analyzeMisbTiming()` behind the table's Verdict, and a **Frames paired to a record** row in the alignment group. (src/analysis/MisbTimingReport.js, src/analysis/MisbTimingStats.js)
+- Internal: the new `src/TSPacketStats.js` holds the one rule for TS packet and continuity counts, used by both `TSParser.js` and `TSMetadataScanner.js`. The slow Jest test group in `scripts/fitTests.js` is now arranged by area, each with its suites and source paths. It also holds the slow Skyline, Star and thermal suites, the wind tracer fit and the two BOT Bench motion sets (42 suites in all), so `npm run test-nofits` runs the other 825 suites in about 77 s. (src/TSPacketStats.js, scripts/fitTests.js)
+
+### Bug Fixes
+- The scan of a file that is not loaded took the video frame times from the PES PTS in the order of the file, which is decode order. In a video with B-frames that order is not the display order, so the Analyze Video FMV Data table flagged a constant frame rate video as non-uniform (`video_pts_vfr`). `displayOrderPTS()` in `AnalyzeVideoFile.js` now puts the times in display order with a reorder window of 32 frames, and keeps a real backward jump. (src/analysis/AnalyzeVideoFile.js, tests/ScanTimingReport.test.js)
+
+### Documentation
+- `docs/TimeAndSync.md` has a new section, "The report of a file that is not loaded", and describes the Flags section and the Frames paired to a record row; `docs/dev/misb-timing.md` describes the report module and its two callers. (docs/TimeAndSync.md, docs/dev/misb-timing.md)
+
 ## Version 2.214.0 (2026-12-07)
 
 ### New Features

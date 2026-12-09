@@ -491,7 +491,7 @@ export class CNodeTrackFromMISB extends CNodeTrack {
 
         // Record the pairing decision so the Timing Analysis report can show
         // which KLV stream this track bound to and which mode resulted (see
-        // CNodeDateTime._timingAnalysisAction). "pts" = PES-PTS pairing
+        // CNodeDateTime.showTimingReport). "pts" = PES-PTS pairing
         // (synchronous, PCR-locked); "uts" = UnixTimeStamp wall-clock fallback
         // (asynchronous, nominal rate). In-memory diagnostic only; never
         // serialized. misbNode is a live reference used for identity matching

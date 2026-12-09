@@ -1,6 +1,7 @@
 import {showError} from "./showError";
 import {hideProgress, initProgress, updateProgress} from "./CProgressIndicator";
 import {yieldToBrowser} from "./YieldToBrowser";
+import {countTsPacket, newPidStats, pmtName} from "./TSPacketStats";
 
 /**
  * Transport Stream (TS) Parser
@@ -136,7 +137,7 @@ export class TSParser {
                         }
                     }
                     
-                    pidStats.set(pid, {packets: 0, continuityErrors: 0, lastCounter: null, pesStreamIds: new Set()});
+                    pidStats.set(pid, newPidStats());
                     elementaryStreams.set(pid, {
                         // Position in the PMT stream list, numbered across all
                         // programs: the N in ffprobe's "Stream #0:N".
@@ -199,22 +200,9 @@ export class TSParser {
                 // Only process elementary stream PIDs
                 if (!elementaryStreams.has(pid)) continue;
 
-                // continuity_counter steps by 1 on each packet with a payload. A
-                // repeat is allowed, and so is a jump the encoder flags, which it
-                // can do in a packet with no payload.
+                // The packet and continuity counts, for reports (TSPacketStats.js).
                 const stats = pidStats.get(pid);
-                stats.packets++;
-                if ((adaptationFieldControl & 2) && uint8Array[offset + 4] > 0 && (uint8Array[offset + 5] & 0x80)) {
-                    stats.lastCounter = null;
-                }
-                if (adaptationFieldControl & 1) {
-                    const counter = header3 & 0x0F;
-                    if (stats.lastCounter !== null && counter !== stats.lastCounter
-                        && counter !== ((stats.lastCounter + 1) & 0x0F)) {
-                        stats.continuityErrors++;
-                    }
-                    stats.lastCounter = counter;
-                }
+                countTsPacket(stats, uint8Array, offset);
 
                 let payloadStart = 4;
 
@@ -656,17 +644,6 @@ function parsePAT(section) {
         }
     }
     return out;
-}
-
-// A stream's own name in the PMT: the text of a user-private descriptor (tag
-// 0xFF), or null. An encoder can write one, for example "KLV_SYNC".
-function pmtName(descriptors) {
-    for (const {tag, data} of descriptors ?? []) {
-        if (tag === 0xFF && data?.length > 1 && data.every(byte => byte >= 0x20 && byte <= 0x7E)) {
-            return String.fromCharCode(...data);
-        }
-    }
-    return null;
 }
 
 // Parse PMT → PCR PID + ES list (pid, stream_type, descriptors)

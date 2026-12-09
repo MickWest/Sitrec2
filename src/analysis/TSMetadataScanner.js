@@ -1,4 +1,5 @@
 import {yieldToBrowser} from "../YieldToBrowser";
+import {countTsPacket, newPidStats, pmtName} from "../TSPacketStats";
 const TS_PACKET_SIZE = 188;
 const TS_SYNC_BYTE = 0x47;
 const DEFAULT_CHUNK_SIZE = 8 * 1024 * 1024;
@@ -383,15 +384,15 @@ export async function probeTransportStreamFile(fileLike, options = {}) {
 
 function parsePesStart(packet, payloadStart) {
     if (payloadStart + 9 > TS_PACKET_SIZE) {
-        return {pesHeaderSkip: 0, ptsUs: null, hasPesStart: false};
+        return {pesHeaderSkip: 0, ptsUs: null, hasPesStart: false, streamId: null};
     }
     if (packet[payloadStart] !== 0x00 || packet[payloadStart + 1] !== 0x00 || packet[payloadStart + 2] !== 0x01) {
-        return {pesHeaderSkip: 0, ptsUs: null, hasPesStart: false};
+        return {pesHeaderSkip: 0, ptsUs: null, hasPesStart: false, streamId: null};
     }
 
     const streamId = packet[payloadStart + 3];
     if (!((streamId >= 0xE0 && streamId <= 0xEF) || (streamId >= 0xBD && streamId <= 0xFF))) {
-        return {pesHeaderSkip: 0, ptsUs: null, hasPesStart: true};
+        return {pesHeaderSkip: 0, ptsUs: null, hasPesStart: true, streamId: null};
     }
 
     const pesHeaderDataLength = packet[payloadStart + 8];
@@ -414,7 +415,7 @@ function parsePesStart(packet, payloadStart) {
         ptsUs = (ptsTicks * 1000) / 90;
     }
 
-    return {pesHeaderSkip, ptsUs, hasPesStart: true};
+    return {pesHeaderSkip, ptsUs, hasPesStart: true, streamId};
 }
 
 function isVideoStream(streamInfo) {
@@ -457,6 +458,9 @@ export async function scanTransportStreamForMetadata(fileLike, options = {}) {
         totalPayloadBytes: 0,
         capturedPayloadBytes: 0,
     }]));
+    // The packet and continuity counts and the PES stream_ids of each PID, for
+    // reports, by the same rule as the demux of a loaded file (TSPacketStats.js).
+    const pidStats = new Map(probe.streams.map(stream => [stream.pid, newPidStats()]));
     const klvCandidatePids = new Set(probe.streams.filter(isKlvCandidateStream).map(stream => stream.pid));
     const streamChunks = new Map();
     const streamAccLen = new Map();
@@ -471,13 +475,17 @@ export async function scanTransportStreamForMetadata(fileLike, options = {}) {
 
     const packetCount = await scanTransportPackets(fileLike, probe.layout, (packet) => {
         const header = parseTsHeader(packet);
-        if (!header?.hasPayload || !streamsByPid.has(header.pid)) return;
+        if (!header || !streamsByPid.has(header.pid)) return;
+        const stats = pidStats.get(header.pid);
+        countTsPacket(stats, packet);
+        if (!header.hasPayload) return;
         const streamInfo = streamsByPid.get(header.pid);
         let payloadStart = header.payloadStart;
         let pesPtsUs = null;
 
         if (header.payloadUnitStartIndicator) {
             const pesInfo = parsePesStart(packet, payloadStart);
+            if (pesInfo.streamId !== null) stats.pesStreamIds.add(pesInfo.streamId);
             if (pesInfo.hasPesStart) {
                 pesPtsUs = pesInfo.ptsUs;
                 const payloadBytesAvailable = Math.max(0, TS_PACKET_SIZE - payloadStart);
@@ -520,7 +528,16 @@ export async function scanTransportStreamForMetadata(fileLike, options = {}) {
         phase: "extract",
     });
 
-    const streams = [...streamsByPid.values()];
+    const streams = [...streamsByPid.values()].map(stream => {
+        const stats = pidStats.get(stream.pid);
+        return {
+            ...stream,
+            packets: stats.packets,
+            continuityErrors: stats.continuityErrors,
+            pesStreamIds: [...stats.pesStreamIds],
+            pmtName: pmtName(stream.descriptors),
+        };
+    });
     const metadataStreams = streams
         .filter(stream => klvCandidatePids.has(stream.pid))
         .map(stream => ({

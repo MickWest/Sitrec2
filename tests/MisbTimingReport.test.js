@@ -8,6 +8,8 @@ import {CNodeMISBDataTrack} from "../src/nodes/CNodeMISBData";
 import {CNodeManager} from "../src/nodes/CNodeManager";
 import {MISB, MISBFields} from "../src/MISBFields";
 import {NodeMan, setFileManager, setNodeMan, setSit} from "../src/Globals";
+import {buildTimingReport, misbStreamView, renderStreamAnalysis} from "../src/analysis/MisbTimingReport";
+import {analyzeMisbTiming} from "../src/analysis/MisbTimingStats";
 
 // The deep analysis of generateTimingAnalysis, on the real method. It has to say
 // only what it measured, so these tests are on its words.
@@ -296,5 +298,116 @@ describe("the report body", () => {
         const report = dataNode(1000, {pesOffsetUs: 0}).generateTimingAnalysis();
         expect(report).not.toContain("2017-");
         expect(report).not.toContain("49773814633");
+    });
+});
+
+describe("the flags section", () => {
+    test("lists every flag of the tests behind the FMV table's verdict", () => {
+        withVideo(1200);
+        const node = dataNode(1000, {pesOffsetUs: 0, gapAt: 500});
+        const {flags} = analyzeMisbTiming(node.misb, {videoFramePTSus: Array.from({length: 1200}, (_, i) => i * FRAME_US)});
+        expect(flags.map(flag => flag.id)).toContain("klv_uts_gaps");
+        const report = reportOf(node);
+        for (const flag of flags) expect(report).toContain(`  [${flag.severity}] ${flag.message}`);
+    });
+
+    test("says None for a clean stream", () => {
+        withVideo(1200);
+        const report = reportOf(dataNode(1000, {pesOffsetUs: 0}));
+        expect(report).toMatch(/FLAGS\n─+\n {2}None\n/);
+    });
+
+    test("reads a time in milliseconds, as a CSV track has", () => {
+        withVideo(1200);
+        const node = dataNode(1000);
+        node.misb.forEach(row => { row[MISB.UnixTimeStamp] /= 1000; });
+        expect(reportOf(node)).toMatch(/FLAGS\n─+\n {2}None\n/);
+    });
+});
+
+describe("a stream that is not in a sitch", () => {
+    const frames = Array.from({length: 1200}, (_, i) => i * FRAME_US);
+
+    // A node with the real accessors, as the tests above replace isValid.
+    function realNode(options) {
+        const node = dataNode(1000, options);
+        delete node.isValid;
+        node.selectSourceColumns(["SensorLatitude", "SensorLongitude", "SensorTrueAltitude", "AltitudeAGL"]);
+        return node;
+    }
+
+    test("gets the same analysis from its records as the node of a sitch gets", () => {
+        for (const options of [{pesOffsetUs: 14344}, {gapAt: 500}, {}]) {
+            const node = realNode(options);
+            node.misb[10][MISB.SensorLatitude] = null; // one record that is not valid
+            const fromNode = renderStreamAnalysis(node, {videoPTSus: frames});
+            const fromRecords = renderStreamAnalysis(misbStreamView(node.misb), {videoPTSus: frames});
+            expect(fromRecords).toBe(fromNode);
+            expect(fromRecords).toContain("KLV TIMING");
+        }
+    });
+
+    test("has no lines on the sitch, and the sitch report has them", () => {
+        const video = {videoData: {framePTSus: frames, hasRealFramePTS: () => true}};
+        jest.spyOn(NodeMan, "get").mockImplementation(id => (id === "video" ? video : null));
+        const node = realNode({pesOffsetUs: 0});
+        const scanned = renderStreamAnalysis(misbStreamView(node.misb), {videoPTSus: frames});
+        const inSitch = reportOf(node);
+        for (const text of ["Sit.fps", "Frame patching:", "FileManager"]) {
+            expect(scanned).not.toContain(text);
+            expect(inSitch).toContain(text);
+        }
+        // With those lines removed, the two reports are the same.
+        const sitchLines = line => /Sit\.fps|Frame patching:|FileManager/.test(line);
+        expect(inSitch.split("\n").filter(line => !sitchLines(line))).toEqual(scanned.split("\n"));
+    });
+
+    test("uses the ellipsoid height when a file has no MSL altitude", () => {
+        const misb = realNode({}).misb;
+        misb.forEach(row => {
+            row[MISB.SensorEllipsoidHeight] = row[MISB.SensorTrueAltitude];
+            row[MISB.SensorTrueAltitude] = null;
+        });
+        const view = misbStreamView(misb);
+        expect(view.isValid(0)).toBe(true);
+        expect(view.getAltMSL(0)).toBe(3000);
+    });
+});
+
+describe("the whole report", () => {
+    test("names the analyzed stream and gives the header with and without names", () => {
+        const misb = dataNode(100, {pesOffsetUs: 0}).misb;
+        misb.forEach(row => { row[MISB.PlatformTailNumber] = "N12345"; });
+        Object.assign(misb, {sourceFile: "folder/clip.klv", sourceBytes: 1234});
+        const stream = misbStreamView(misb);
+        const {text, fileHeader, plainHeader} = buildTimingReport([stream], {
+            analyzed: {node: stream, reason: "only stream"},
+        });
+        expect(text).toMatch(/^ANALYSIS OF MISB file \(only stream\)\n\n=== Sitrec MISB Timing Analysis ===/);
+        expect(fileHeader).toMatch(/^FILE: clip\.klv \(1,234 bytes\)\n\nSTREAMS\n/);
+        expect(fileHeader).toContain("N12345");
+        expect(fileHeader).toContain("yes: only stream");
+        expect(plainHeader).toMatch(/^STREAMS\n/);
+        expect(plainHeader).not.toContain("N12345");
+        expect(plainHeader).not.toContain("clip.klv");
+    });
+
+    test("chooses the stream with PES PTS when the caller names none", () => {
+        const plain = misbStreamView(dataNode(100).misb);
+        const withPES = misbStreamView(dataNode(100, {pesOffsetUs: 0}).misb);
+        const {text, fileHeader} = buildTimingReport([plain, withPES]);
+        expect(text).toMatch(/^ANALYSIS OF MISB file 2 \(first stream with PES PTS\)/);
+        expect(fileHeader).not.toContain("Sitch time on this clock");
+        const inSitch = buildTimingReport([plain, withPES], {sitchStartMs: plain.getTime(0)});
+        expect(inSitch.fileHeader).toContain("Sitch time on this clock");
+    });
+
+    test("puts the tracks section of a sitch after the streams", () => {
+        const stream = misbStreamView(dataNode(100).misb);
+        const {fileHeader, plainHeader} = buildTimingReport([stream], {
+            tracksText: (hideNames, labels) => `TRACKS ${labels[0]} ${hideNames ? "hidden" : "named"}\n\n`,
+        });
+        expect(fileHeader.endsWith("TRACKS MISB file named\n\n")).toBe(true);
+        expect(plainHeader.endsWith("TRACKS MISB file hidden\n\n")).toBe(true);
     });
 });

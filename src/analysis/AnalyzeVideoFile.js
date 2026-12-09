@@ -1,6 +1,7 @@
 import {parseKLVFile} from "../MISBUtils";
 import {MISB} from "../MISBFields";
-import {analyzeMisbTiming, analyzePtsSync, renderMisbTimingReport, summarizeTimingAnalysis} from "./MisbTimingStats";
+import {analyzeMisbTiming, analyzePtsSync, summarizeTimingAnalysis} from "./MisbTimingStats";
+import {buildTimingReport, misbStreamView} from "./MisbTimingReport";
 import {getPrimaryVideoPTSus, getPrimaryVideoStream, scanTransportStreamForMetadata} from "./TSMetadataScanner";
 
 export const TRANSPORT_STREAM_EXTENSIONS = new Set(["ts", "mts", "m2ts", "mpg", "mpeg"]);
@@ -65,13 +66,43 @@ function makeUnsupportedResult({name, relativePath, size, ext}) {
             flags: "unsupported_container",
             recordCount: null,
         },
-        report: "",
+        report: null,
     };
+}
+
+// The most places that a frame can move between the order of decode and the order of
+// display: 16 frames in H.264 and H.265, which is 32 fields.
+const REORDER_FRAMES = 32;
+
+// Frame times in the order of display, from the order of the file. The video PES are
+// in decode order. With B-frames that is not the display order: a frame that others
+// refer to comes before them in the file, with a later PTS. A file with B-frames then
+// reads as a variable frame rate, with frames that go back in time. A video in a sitch
+// has its times sorted in each group of pictures (CVideoWebCodecBase). A scan does not
+// read the groups, so this does what a decoder does: it holds back REORDER_FRAMES
+// times and gives out the earliest. A time before one that is already out is a real
+// jump back (two recordings joined in one file). It stays in the result as a negative
+// interval, with the held times given out before it.
+export function displayOrderPTS(decodeOrderPTS) {
+    const out = [];
+    let held = [];
+    for (const pts of decodeOrderPTS) {
+        if (out.length > 0 && pts < out[out.length - 1]) {
+            out.push(...held);
+            held = [];
+        }
+        let at = held.length;
+        while (at > 0 && held[at - 1] > pts) at--;
+        held.splice(at, 0, pts);
+        if (held.length > REORDER_FRAMES) out.push(held.shift());
+    }
+    out.push(...held);
+    return out;
 }
 
 function normalizeVideoPts(scan) {
     const pts = getPrimaryVideoPTSus(scan);
-    return Array.isArray(pts) ? pts : [];
+    return Array.isArray(pts) ? displayOrderPTS(pts) : [];
 }
 
 // ---- Per-frame ("virtual frame") export support ----
@@ -229,18 +260,88 @@ async function analyzeKlvBuffer(buffer, context) {
         codecName: context.codecName ?? "klv",
         analysis,
         summary: summarizeTimingAnalysis(analysis),
-        report: renderMisbTimingReport(analysis),
         frameRows,
         frameMisbColumns,
-        // The decoded records themselves, on request only — the folder scan
-        // keeps every file's result in memory, and these arrays are large.
-        // BotBench needs them because it reconstructs sightlines from the
-        // platform/gimbal angles, which the timing summary does not carry.
+        // The decoded records themselves. finishAnalyses removes them unless the
+        // caller asked for them — the folder scan keeps every file's result in
+        // memory, and these arrays are large. BotBench needs them because it
+        // reconstructs sightlines from the platform/gimbal angles, which the
+        // timing summary does not carry.
         // NOTE the units of MISB.UnixTimeStamp here are MICROSECONDS (ST 0601
         // tag 2 as decoded); the CSV importers in MISBUtils write milliseconds
         // into the same column.
-        misb: context.includeMisb ? misb : null,
+        misb,
     };
+}
+
+// The container facts of each KLV stream, set on its records as CFileManagerParse and
+// TSParser set them for a file that is loaded in a sitch. The report reads them from
+// there. A stream is KLV here when ST 0601 records decoded from it.
+function stampContainerIds(analyses, scan) {
+    const klvPids = new Set(analyses.map(item => item.pid));
+    const otherStreams = scan.streams.filter(stream => !klvPids.has(stream.pid)).map(stream => ({
+        pid: stream.pid,
+        codec: stream.codec_name,
+        streamType: stream.stream_type,
+        name: stream.pmtName,
+        packets: stream.packets,
+        bytes: stream.totalPayloadBytes,
+    }));
+    for (const item of analyses) {
+        const stream = scan.streams.find(candidate => candidate.pid === item.pid);
+        item.misb.klvPid = stream.pid;
+        item.misb.klvStreamIndex = stream.index;
+        item.misb.klvStreamType = stream.stream_type_int;
+        item.misb.tsIds = {
+            pesStreamIds: stream.pesStreamIds,
+            pmtName: stream.pmtName,
+            continuityErrors: stream.continuityErrors,
+            otherStreams,
+        };
+    }
+}
+
+// The last step for the streams of one file: the MISB Timing Analysis report, then
+// the release of the records. The report is the one that a file loaded in a sitch gets
+// (MisbTimingReport.js), with the parts that need a sitch left out. It analyzes the
+// stream that the table row shows, so that its flags are the flags behind the row's
+// verdict. Returns {text, fileHeader, plainHeader} for showTimingAnalysis, or null.
+function finishAnalyses(analyses, selected, context, {videoFramePTSus = null, includeReport, includeMisb}) {
+    let report = null;
+    if (includeReport && selected) {
+        for (const item of analyses) {
+            item.misb.sourceFile = context.name;
+            item.misb.sourceBytes = context.size;
+        }
+        const streams = analyses.map(item => misbStreamView(item.misb));
+        report = buildTimingReport(streams, {
+            videoPTSus: videoFramePTSus?.length > 0 ? videoFramePTSus : null,
+            analyzed: {
+                node: streams[analyses.indexOf(selected)],
+                reason: analyses.length > 1 ? "stream of the table row" : "only stream",
+            },
+        });
+    }
+    if (!includeMisb) {
+        for (const item of analyses) item.misb = null;
+    }
+    return report;
+}
+
+// The text that Export Reports saves: every report in one text, each under the path of
+// its file, as the export of the earlier releases named it. Each report is in the form
+// without names (plainHeader): a value that can hold a name or an identifier shows as
+// "hidden". The export has no "Show Filename and Names" choice, and one click writes
+// the reports of many files. The View button of a row opens the report with that choice.
+export function allReportsText(results) {
+    const rule = "═".repeat(60);
+    const reports = [];
+    for (const result of results) {
+        if (!result.report) continue;
+        const path = result.file?.relativePath || result.file?.name || "";
+        reports.push(`${rule}\n${path}\n${rule}\n\n${result.report.plainHeader}${result.report.text}`);
+    }
+    return reports.join("\n\n");
 }
 
 async function analyzeTransportStreamFile(fileLike, context, options) {
@@ -277,6 +378,8 @@ async function analyzeTransportStreamFile(fileLike, context, options) {
     }
 
     const selected = bestAnalysis(analyses);
+    stampContainerIds(analyses, scan);
+    const report = finishAnalyses(analyses, selected, context, {...options, videoFramePTSus});
     const status = analyses.length > 0 ? "ok" : "no_misb";
     const message = analyses.length > 0
         ? selected.analysis.verdict
@@ -323,7 +426,7 @@ async function analyzeTransportStreamFile(fileLike, context, options) {
             flags: status,
             recordCount: 0,
         },
-        report: selected?.report ?? "",
+        report,
     };
 }
 
@@ -336,6 +439,7 @@ async function analyzeStandaloneKlvFile(fileLike, context, options = {}) {
         includeMisb: options.includeMisb,
     });
     const analyses = analysis ? [analysis] : [];
+    const report = finishAnalyses(analyses, analysis, context, options);
     return {
         file: {
             name: context.name,
@@ -358,7 +462,7 @@ async function analyzeStandaloneKlvFile(fileLike, context, options = {}) {
             flags: "no_misb",
             recordCount: 0,
         },
-        report: analysis?.report ?? "",
+        report,
     };
 }
 
@@ -369,6 +473,10 @@ export async function analyzeVideoFileLike(fileLike, {
     chunkSize = undefined,
     includeFrameRows = false,
     includeMisb = false,
+    // Build the MISB Timing Analysis report of the file (result.report). It is
+    // some tens of kilobytes of text for each file, so a scan of thousands of
+    // files that shows no report leaves it out.
+    includeReport = false,
 } = {}) {
     const ext = extensionForName(name || relativePath);
     const size = fileSize(fileLike);
@@ -387,10 +495,11 @@ export async function analyzeVideoFileLike(fileLike, {
                 chunkSize,
                 includeFrameRows,
                 includeMisb,
+                includeReport,
             });
         }
         if (KLV_EXTENSIONS.has(ext)) {
-            return await analyzeStandaloneKlvFile(fileLike, context, {includeFrameRows, includeMisb});
+            return await analyzeStandaloneKlvFile(fileLike, context, {includeFrameRows, includeMisb, includeReport});
         }
     } catch (error) {
         return {
@@ -407,7 +516,7 @@ export async function analyzeVideoFileLike(fileLike, {
                 flags: "error",
                 recordCount: null,
             },
-            report: "",
+            report: null,
         };
     }
     return makeUnsupportedResult(context);

@@ -523,8 +523,15 @@ describe("MisbTimingStats", () => {
             const timing = [{...noTiming, onSitchClock: true}, {...noTiming, onSitchClock: false}];
             const lines = renderStreams([stream({}, asyncIds), stream({}, syncIds)], labels, {timing});
             expect(cells(lines, "Sitch time on this clock")).toEqual(["yes", "no"]);
-            const unknown = renderStreams([stream({}, asyncIds), stream({}, syncIds)], labels, {timing: [noTiming, noTiming]});
+            // null: a stream of a sitch that has no time.
+            const noTime = [{...noTiming, onSitchClock: null}, {...noTiming, onSitchClock: null}];
+            const unknown = renderStreams([stream({}, asyncIds), stream({}, syncIds)], labels, {timing: noTime});
             expect(cells(unknown, "Sitch time on this clock")).toEqual(["n/a", "n/a"]);
+        });
+
+        test("has no sitch clock row for a file that is not loaded in a sitch", () => {
+            const lines = renderStreams([stream({}, asyncIds), stream({}, syncIds)], labels, {timing: [noTiming, noTiming]});
+            expect(tableRow(lines, "Sitch time on this clock")).toBeNull();
         });
 
         test("says so when a stream has too few records for a gap test, or a survey failed", () => {

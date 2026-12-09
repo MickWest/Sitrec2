@@ -1,7 +1,9 @@
 // Run the SitrecBridge suite and the Jest suite — ALWAYS BOTH — and report both.
 //
 //   node scripts/runTests.mjs --fits     bridge + every Jest suite under tests/  (npm test)
-//   node scripts/runTests.mjs --nofits   bridge + Jest minus the traverse fits   (npm run test-nofits)
+//   node scripts/runTests.mjs --nofits   bridge + Jest minus the slow suites     (npm run test-nofits)
+//
+// The list of the slow suites is scripts/fitTests.js.
 //
 // This replaces `npm --prefix tools/SitrecBridge test && npx jest ...` in package.json. Running
 // the bridge suites first, under their own `node --test` runner, is deliberate (see the 2.110.3
@@ -36,7 +38,7 @@ if (mode === "--fits") {
     jestPhase = {name: "Jest — all suites", cmd: "npx", args: ["jest", "tests/", ...passThrough]};
 } else if (mode === "--nofits") {
     jestPhase = {
-        name: "Jest — traverse-fit suites excluded",
+        name: "Jest — slow suites excluded",
         cmd: "node",
         args: [path.join(repoRoot, "scripts", "jestFits.mjs"), "--skip", ...passThrough],
     };

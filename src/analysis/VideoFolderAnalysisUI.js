@@ -1,5 +1,5 @@
 import {saveAs} from "file-saver";
-import {guiMenus, setRenderOne} from "../Globals";
+import {GlobalDateTimeNode, guiMenus, setRenderOne} from "../Globals";
 import {
     isAbortLikeError,
     showLocalFolderAccessUnsupportedMessage,
@@ -7,7 +7,8 @@ import {
 } from "../CFileManagerUtils";
 import {showError} from "../showError";
 import {showTimingAnalysis} from "../showTimingAnalysis";
-import {analyzeVideoFileLike, isVideoAnalysisCandidateName} from "./AnalyzeVideoFile";
+import {t} from "../i18n";
+import {allReportsText, analyzeVideoFileLike, isVideoAnalysisCandidateName} from "./AnalyzeVideoFile";
 import {addBotBenchMenu} from "./BotBenchUI";
 import {addResultChartsMenu} from "./charts/RockV3ChartsUI";
 import {addTrackBrowserMenu} from "../CTrackBrowser";
@@ -25,9 +26,9 @@ const BUTTON_TOOLTIPS = {
     "Clear Results": "Remove every result from the table and start fresh.",
     "Export JSON": "Save a compact machine-readable summary of all results.",
     "Export CSV": "Save one summary row per file for spreadsheet analysis.",
-    "Export Reports": "Save detailed text timing reports for files that decoded MISB metadata.",
+    "Export Reports": "Save the MISB Timing Analysis report of each file that decoded MISB metadata, in one text file. The names and identifiers in the metadata show as \"hidden\"; use View to see them for one file.",
     "Summary Report": "Open a combined overview report: overall stats, analysis, and the video table.",
-    "View": "Open the detailed text timing report for this file.",
+    "View": "Open the MISB Timing Analysis report for this file. It is the report that Time → Timing Analysis... gives for a file that is loaded in the sitch.",
     "Export": "Save a per-frame CSV (virtual frames, gap-fill flag, and all populated MISB columns) for this file.",
 };
 
@@ -57,7 +58,7 @@ const TABLE_HEADER_TOOLTIPS = {
     "Video PTS": "The count of video presentation timestamps found in the transport stream — effectively the number of video frame timing entries.",
     "Diff": "KLV span minus video PTS span, in seconds. Near zero means metadata and video cover the same duration; a large value means one stream runs longer than the other (a timing red flag).",
     "Frames": "Export a per-frame CSV for this file: virtual frame timing fields plus every populated MISB tag column.",
-    "Report": "Open the detailed text timing report for this file.",
+    "Report": "Open the MISB Timing Analysis report for this file. It is the report that Time → Timing Analysis... gives for a file that is loaded in the sitch.",
 };
 
 const TABLE_HEADERS = [
@@ -152,19 +153,13 @@ function frameRowsToCsv(result) {
     return lines.join("\n");
 }
 
-function allReportsText(results) {
-    const reports = [];
-    for (const result of results) {
-        if (!result.report) continue;
-        reports.push(result.report);
-    }
-    return reports.join("\n\n");
-}
-
+// The report is text for a person, and Export Reports saves it. It is left out of
+// the JSON, which is the machine-readable summary.
 function stripForJson(result) {
     const copy = {...result};
     delete copy.frameRows;
     delete copy.__entry;
+    delete copy.report;
     return copy;
 }
 
@@ -620,7 +615,9 @@ function setRowResult(state, result, entry) {
     if (result.report) {
         const reportButton = smallButton("View", "#1976d2", BUTTON_TOOLTIPS["View"]);
         const path = result.file?.relativePath || result.file?.name || "report";
-        reportButton.onclick = () => showTimingAnalysis(result.report, `${path.replace(/[\/\\]+/g, "_")}-timing.txt`);
+        const {text, fileHeader, plainHeader} = result.report;
+        reportButton.onclick = () => showTimingAnalysis(text, `${path.replace(/[\/\\]+/g, "_")}-timing.txt`,
+            undefined, {fileHeader, plainHeader});
         row.cells[12].appendChild(reportButton);
     }
 
@@ -664,7 +661,7 @@ function refreshControls(state) {
     setButtonDisabled(state.clearButton, running || !hasResults);
     setButtonDisabled(state.exportJsonButton, running || !hasResults);
     setButtonDisabled(state.exportCsvButton, running || !hasResults);
-    setButtonDisabled(state.exportReportsButton, running || !allReportsText(state.results));
+    setButtonDisabled(state.exportReportsButton, running || !state.results.some(result => result.report));
     setButtonDisabled(state.summaryButton, running || !hasResults);
     state.recursiveInput.disabled = running;
 }
@@ -706,6 +703,7 @@ async function analyzeEntries(state, entries) {
             const result = await analyzeVideoFileLike(file, {
                 name: entry.name,
                 relativePath: entry.relativePath,
+                includeReport: true,
                 onProgress: progress => {
                     if (state.cancelled) throw new Error("Scan cancelled");
                     const fileFraction = progress.total > 0 ? progress.loaded / progress.total : 0;
@@ -723,7 +721,7 @@ async function analyzeEntries(state, entries) {
                 container: "",
                 message: error.message || String(error),
                 summary: {severity: "error", verdict: error.message || String(error), flags: "error"},
-                report: "",
+                report: null,
             };
             state.results.push(result);
             setRowResult(state, result, entry);
@@ -894,10 +892,15 @@ export function addFileAnalysisMenu() {
     fileAnalysisFolder = guiMenus.file.addFolder("File Analysis")
         .perm()
         .close()
-        .tooltip("Tools that scan many files at once, such as a folder of videos or tracks, without loading each one into the current sitch.");
+        .tooltip("Tools that analyze files: the file that is loaded in the current sitch, or many files at once, such as a folder of videos or tracks, without loading each one into the sitch.");
+    // The same action as Time → Timing Analysis..., where it is not easy to find.
+    fileAnalysisFolder.add({timingAnalysis: () => GlobalDateTimeNode?.showTimingReport()}, "timingAnalysis")
+        .name("Timing Analysis (Current File)...")
+        .tooltip(t("dateTime.timingAnalysis.tooltip"))
+        .perm();
     fileAnalysisFolder.add({analyzeVideoFMV: openVideoFolderAnalysisDialog}, "analyzeVideoFMV")
         .name("Analyze Video FMV Data...")
-        .tooltip("Open the Analyze Video FMV Data window. It scans video and KLV files, without loading them into the sitch, and summarizes the timing of their MISB metadata.\nFMV: full-motion video. MISB: Motion Imagery Standards Board.\nDrag in files or a folder, or choose them.")
+        .tooltip("Open the Analyze Video FMV Data window. It scans video and KLV files, without loading them into the sitch, and summarizes the timing of their MISB metadata. The View button of a file opens its MISB Timing Analysis report.\nFMV: full-motion video. MISB: Motion Imagery Standards Board.\nDrag in files or a folder, or choose them.")
         .perm();
     addBotBenchMenu(fileAnalysisFolder);
     addResultChartsMenu(fileAnalysisFolder);

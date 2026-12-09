@@ -667,6 +667,10 @@ container), a `.klv` file or a MISB CSV file. Load the file first. If the sitch 
 report is a message that says so. The report opens in a dialog, and **Copy Analysis** and
 **Download Analysis** give you the text as `sitrec-timing-analysis.txt`.
 
+**File → File Analysis → Timing Analysis (Current File)...** is the same button in a second place.
+For a file that is not loaded, **File → File Analysis → Analyze Video FMV Data...** gives the same
+report: see [The report of a file that is not loaded](#the-report-of-a-file-that-is-not-loaded).
+
 A **stream** is one series of KLV data in the file, and a **record** is one set of values at one
 time. A file can have two KLV streams, for example from two parts of the system on the aircraft, or
 because the encoder sends the data in two ways.
@@ -796,7 +800,9 @@ The rows are in these groups:
   PTS** counts records stamped with a frame's own time. A low count is not a fault: it means that the
   encoder stamped the record's own time. **Offset to nearest frame** is for records inside the video.
   Up to half a frame is normal, and more can occur next to a dropped frame. **Records outside the
-  video** counts the others.
+  video** counts the others. **Frames paired to a record** counts the video frames that have a record
+  within half a frame interval. A KLV rate below the frame rate gives a low number here, with no
+  fault in the file.
 - **Compared with** and the name of the first stream: the median horizontal distance between the
   sensor positions, and between the frame centers, of records within 100 ms of each other. Records pair
   by PES timestamp if both streams have them, and otherwise by tag 2. If the clocks are too far apart
@@ -861,10 +867,43 @@ the video as the Streams table. A stream without them says that the KLV and vide
 compared. Scatter is measured by CV, the standard deviation of the intervals divided by their mean,
 so 0% is a steady rate. PCR is the clock of the TS, which the PES timestamps are on.
 
+**Flags** is a list of every timing test that found something, each with its level: `info`, `warn`
+or `error`. `None` means that no test found anything. The tests look for times that go back, repeat
+or have a gap, in tag 2 and in the PES timestamps. They also look for scatter in tag 2, for video
+frame times that are not uniform, for a KLV span that differs from the video span by more than 0.5 s,
+and for PES timestamps on only some of the records. These are the tests of the
+**Analyze Video FMV Data** table, where the **Verdict** of a file is its first flag of the highest
+level. The lines above the list use finer tests, so the two can differ. For example, a video with a
+few dropped frames can have the flag `Video PTS is non-uniform` and the line
+`Video has a constant frame rate, except for`.
+
 The video has a constant frame rate if no more than 1% of its intervals are over 1 ms from the median.
 A dropped frame is such an interval, so one dropped frame gets a `ℹ` line and not a warning. If a
 stream repeats records until the metadata changes, the interval figures leave the repeats out and say
 so. These checks are about the intervals only: a clock that is wrong by hours can pass all of them.
+
+### The report of a file that is not loaded
+
+**File → File Analysis → Analyze Video FMV Data...** scans files without loading them into the sitch.
+FMV is full-motion video. It reads MPEG transport stream files (`.ts`, `.mts`, `.m2ts`, `.mpg`,
+`.mpeg`) and `.klv` files. Drag files or a folder into the window, or use **Choose File** or
+**Choose Folder**. The table has one row for each file. **View**, in the **Report** column, opens the
+Timing Analysis report of that file. **Export Reports** saves the reports of all the files in one text
+file, each under the path of its file. In that file, each value that can hold a name or an identifier
+shows as `hidden`, as with **Show Filename and Names** cleared. To see those values for one file, use
+**View**.
+
+It is the report above, with these differences:
+
+- There is no Tracks part, because Sitrec makes the tracks when it loads a file.
+- The Streams table has no **Sitch time on this clock** row. The Analysis has no lines on the sitch
+  frame rate, on frame patching, or on the loaded file.
+- With two or more KLV streams, the Analysis is of the stream that the table row shows, and
+  **Analyzed below** says `stream of the table row`. That is the stream whose worst flag has the
+  lowest level, and of those the one with the most records. With one stream it says `only stream`.
+- The frame times are the PES timestamps of the video stream, because the scan does not decode the
+  video. They can differ from the frame times of the loaded video by a microsecond.
+- **Frames paired to a record** is the **Frame Pair** column of the table.
 
 ---
 

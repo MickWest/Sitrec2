@@ -2308,7 +2308,6 @@ export async function ingestBotBenchEntry(entry) {
                 // source-quality measurement for this file type, and it is
                 // already computed. It belongs to the SAME stream now.
                 record.fmvSummary = cand.summary;
-                record.fmvReport = cand.report;
                 record.meta.klvPid = cand.pid ?? null;
                 return record;
             } catch (e) {

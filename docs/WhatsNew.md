@@ -9,6 +9,20 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.214.1 (2026-12-09)
+
+### New Features
+- **Timing Analysis (Current File)...** (File → File Analysis): the Timing Analysis report of the loaded file, also in a second, easier place than the Time menu.
+
+### Improvements
+- **Faster startup**: Sitrec now starts sooner. It requests its configuration, the login state, the list of sitches and your settings while the application downloads, and reads the settings of a signed-in user one time, not two.
+- **Analyze Video FMV Data** (File → File Analysis → Analyze Video FMV Data...): **View** now opens the full Timing Analysis report of a file that is not loaded, the same report that Time → Timing Analysis... gives for a loaded file, without the parts about the sitch. **Export Reports** puts each report under the path of its file, and shows each name or identifier in the metadata as "hidden"; use **View** to see them for one file.
+- **Timing Analysis**: the report now has a **Flags** section that lists every timing test that found something, with its level. These are the tests behind the **Verdict** of the Analyze Video FMV Data table.
+- **Timing Analysis**: the report now has a **Frames paired to a record** row, which counts the video frames that have a KLV record within half a frame interval.
+
+### Bug Fixes
+- Fixed the Analyze Video FMV Data table (File → File Analysis → Analyze Video FMV Data...) giving a "non-uniform" video timing warning for a video with B-frames that has a constant frame rate.
+
 ## Version 2.214.0 (2026-12-07)
 
 ### New Features

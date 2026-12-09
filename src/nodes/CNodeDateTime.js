@@ -21,10 +21,8 @@ import {showViewMessage} from "../ViewMessage";
 import {addShowTimeZonesControl} from "../TimeZoneBorders";
 import {showTimingAnalysis} from "../showTimingAnalysis";
 import {TimeEditor} from "../TimeEditor";
-import {
-    chooseAnalyzedStream, klvStreamLabels, renderSourceFiles, renderStreams, renderTracks, streamOfDataNode, streamsOnSitchClock,
-    streamTiming,
-} from "../analysis/MisbTimingStats";
+import {renderTracks, streamOfDataNode} from "../analysis/MisbTimingStats";
+import {buildTimingReport} from "../analysis/MisbTimingReport";
 
 // The Year slider normally starts at 1947 - Kenneth Arnold, and earlier than the
 // date of any sitch we ship - which keeps dragging fine-grained for ordinary use.
@@ -536,7 +534,7 @@ export class CNodeDateTime extends CNode {
         // useful when there's a MISB data node in the sitch; the handler
         // looks one up at click time so the button appears regardless and
         // shows a helpful message if no MISB is present.
-        this._runTimingAnalysis = () => this._timingAnalysisAction();
+        this._runTimingAnalysis = () => this.showTimingReport();
         this.dateTimeFolder.add(this, "_runTimingAnalysis").name("Timing Analysis...")
             .tooltip(t("dateTime.timingAnalysis.tooltip"));
 
@@ -839,10 +837,11 @@ export class CNodeDateTime extends CNode {
         return streamOfDataNode(dataNode, misbNodes);
     }
 
-    // Click handler for the "Timing Analysis..." button. Walks NodeMan to
-    // find a CNodeMISBDataTrack, asks it to generate the report, and shows
-    // it in a modal with Copy/Download buttons.
-    _timingAnalysisAction() {
+    // Click handler for the "Timing Analysis..." button, and for its copy under
+    // File → File Analysis. Finds every CNodeMISBDataTrack, builds the report with
+    // buildTimingReport (analysis/MisbTimingReport.js), and shows it in a modal
+    // with Copy and Download buttons.
+    showTimingReport() {
         // Collect every MISB data node so multi-stream KLV (e.g. async + sync
         // PES variants on different PIDs) shows up in the report.
         const misbNodes = [];
@@ -863,98 +862,64 @@ export class CNodeDateTime extends CNode {
         // Three parts: STREAMS (what each KLV stream is), TRACKS (which stream
         // each track uses) and the ANALYSIS of the stream that matters most: the
         // one the platform track uses. Failing that, the first stream with PES
-        // PTS. A derived track is never the analyzed stream, because it is a part
-        // of a real stream, unless a sitch has only derived tracks.
-        const realNodes = misbNodes.filter(n => n.misb && !n.misb.derivedTrack);
-        const listedNodes = realNodes.length > 0 ? realNodes : misbNodes;
-        const {node: misbNode, reason: analyzedReason} = chooseAnalyzedStream(listedNodes, this._platformStreamNode(misbNodes));
-
-        // We replace node ids (which often carry tail numbers like CG2314 /
-        // N97826) with names from the container's ids: "KLV #0:3 [0x1002],
-        // sync" (see klvStreamLabels). The report is NOT anonymous: the table
-        // prints tag values such as the tail number and mission id. The name
-        // and size of the loaded file are at the start.
-        // The dialog's "Show Filename and Names" checkbox adds or removes the
-        // file line and the names in the table, in the text, the copy and the
-        // download.
-        const fileLines = renderSourceFiles(misbNodes.map(n => n.misb));
-        const streamLabels = klvStreamLabels(misbNodes.map(n => n.misb));
-
-        // ── Streams ──────────────────────────────────────────────────
-        // Derived tracks (Center, Target, Truth) are left out: their rows hold
-        // only time and position. Both versions of the table use one timing
-        // result, so that the checkbox cannot change a number.
+        // PTS. The report is NOT anonymous: the table prints tag values such as
+        // the tail number and mission id, and the name and size of the loaded
+        // file are at the start. The dialog's "Show Filename and Names" checkbox
+        // adds or removes the file line and the names in the table, in the text,
+        // the copy and the download.
         const videoData = NodeMan.get("video", false)?.videoData;
-        const videoPTSus = videoData?.source?.framePTSus || videoData?.framePTSus;
-        const realStreams = misbNodes
-            .map((n, si) => ({node: n, misb: n.misb, label: streamLabels[si]}))
-            .filter(stream => stream.misb && listedNodes.includes(stream.node));
-        const measuredStreams = realStreams.map(stream => streamTiming(stream.node, videoPTSus));
-        const onSitchClock = streamsOnSitchClock(measuredStreams.map(measured => measured.firstTimeMs), this.getStartTimeValue());
-        const timing = measuredStreams.map((measured, si) => ({
-            ...measured,
-            analyzed: realStreams[si].node === misbNode ? analyzedReason : null,
-            onSitchClock: onSitchClock[si],
-        }));
-        const derivedCount = misbNodes.length - realStreams.length;
-        const streamsText = (hideNames) => {
-            const lines = renderStreams(realStreams.map(s => s.misb), realStreams.map(s => s.label),
-                {hideNames, timing, derivedCount});
-            return lines.length > 0 ? lines.join("\n") + "\n\n" : "";
-        };
-        const fileText = fileLines.length > 0 ? fileLines.join("\n") + "\n\n" : "";
+        const {text, fileHeader, plainHeader} = buildTimingReport(misbNodes, {
+            videoPTSus: videoData?.source?.framePTSus || videoData?.framePTSus,
+            platformStream: this._platformStreamNode(misbNodes),
+            sitchStartMs: this.getStartTimeValue(),
+            tracksText: (hideNames, labels) => this._timingTracksText(misbNodes, labels, hideNames),
+            analyze: node => node.generateTimingAnalysis(),
+        });
+        // Generic download filename — never include sitch name (may
+        // contain platform / mission text the user wrote).
+        showTimingAnalysis(text, "sitrec-timing-analysis.txt", undefined, {fileHeader, plainHeader});
+    }
 
-        // ── Tracks ───────────────────────────────────────────────────
-        // For each derived MISB track (CNodeTrackFromMISB and subclasses), the
-        // stream it uses and how it pairs to the video. This answers "is the
-        // displayed track on this KLV stream or that one?" for multi-PID files.
-        // Detected by the .pairingInfo stamp that CNodeTrackFromMISB.recalculate()
-        // leaves behind (so subclasses like CNodeLazyMISBFlightTrack are included
-        // without an instanceof import). Then the name of each track and how
-        // Sitrec made it. A name can hold a tail number or the user's own text,
-        // so this section is in the header and obeys the checkbox.
+    // The TRACKS section of the timing report. For each derived MISB track
+    // (CNodeTrackFromMISB and subclasses), the stream it uses and how it pairs
+    // to the video. This answers "is the displayed track on this KLV stream or
+    // that one?" for multi-PID files. Detected by the .pairingInfo stamp that
+    // CNodeTrackFromMISB.recalculate() leaves behind (so subclasses like
+    // CNodeLazyMISBFlightTrack are included without an instanceof import). Then
+    // the name of each track and how Sitrec made it. A name can hold a tail
+    // number or the user's own text, so this section is in the header and obeys
+    // the checkbox. streamLabels: the report name of each node in misbNodes.
+    _timingTracksText(misbNodes, streamLabels, hideNames) {
         const misbTracks = [];
         NodeMan.iterate((k, n) => {
             if (n.pairingInfo && n.pairingInfo.misbNode) misbTracks.push(n);
         });
-        let tracksText = () => "";
-        if (misbTracks.length > 0) {
-            const groups = new Map();
-            for (const n of misbTracks) {
-                const info = n.pairingInfo;
-                const si = misbNodes.indexOf(info.misbNode); // -1 if unlisted
-                const key = si + "|" + info.mode;
-                if (!groups.has(key)) {
-                    groups.set(key, {si, label: si >= 0 ? streamLabels[si] : "an unlisted stream",
-                        mode: info.mode, hasRecordPTS: info.klvHasRecordPTS, count: 0});
-                }
-                groups.get(key).count++;
+        if (misbTracks.length === 0) return "";
+
+        const groups = new Map();
+        for (const n of misbTracks) {
+            const info = n.pairingInfo;
+            const si = misbNodes.indexOf(info.misbNode); // -1 if unlisted
+            const key = si + "|" + info.mode;
+            if (!groups.has(key)) {
+                groups.set(key, {si, label: si >= 0 ? streamLabels[si] : "an unlisted stream",
+                    mode: info.mode, hasRecordPTS: info.klvHasRecordPTS, count: 0});
             }
-            const ordered = [...groups.values()].sort((a, b) => (a.si - b.si) || a.mode.localeCompare(b.mode));
-            const {hasRealVideoPTS, wrapped} = misbTracks[0].pairingInfo;
-            // One entry per MISB data node that a track uses, in stream order.
-            const names = [];
-            misbNodes.forEach((n, si) => {
-                let trackOb = null;
-                TrackManager.iterate((id, ob) => { if (!trackOb && ob.trackDataNode === n) trackOb = ob; });
-                if (trackOb) {
-                    names.push({label: streamLabels[si], name: trackOb.displayName ?? trackOb.menuText,
-                        parts: trackOb.streamNameParts ?? null});
-                }
-            });
-            tracksText = (hideNames) => renderTracks(ordered, {realPTS: hasRealVideoPTS, wrapped},
-                {names, hideNames}).join("\n") + "\n\n";
+            groups.get(key).count++;
         }
-        const fileHeader = fileText + streamsText(false) + tracksText(false);
-        const plainHeader = streamsText(true) + tracksText(true);
-
-        // ── Analysis ─────────────────────────────────────────────────
-        const prelude = `ANALYSIS OF ${streamLabels[misbNodes.indexOf(misbNode)]} (${analyzedReason})\n\n`;
-
-        const report = prelude + misbNode.generateTimingAnalysis();
-        // Generic download filename — never include sitch name (may
-        // contain platform / mission text the user wrote).
-        showTimingAnalysis(report, "sitrec-timing-analysis.txt", undefined, {fileHeader, plainHeader});
+        const ordered = [...groups.values()].sort((a, b) => (a.si - b.si) || a.mode.localeCompare(b.mode));
+        const {hasRealVideoPTS, wrapped} = misbTracks[0].pairingInfo;
+        // One entry per MISB data node that a track uses, in stream order.
+        const names = [];
+        misbNodes.forEach((n, si) => {
+            let trackOb = null;
+            TrackManager.iterate((id, ob) => { if (!trackOb && ob.trackDataNode === n) trackOb = ob; });
+            if (trackOb) {
+                names.push({label: streamLabels[si], name: trackOb.displayName ?? trackOb.menuText,
+                    parts: trackOb.streamNameParts ?? null});
+            }
+        });
+        return renderTracks(ordered, {realPTS: hasRealVideoPTS, wrapped}, {names, hideNames}).join("\n") + "\n\n";
     }
 
     changedFrames() {

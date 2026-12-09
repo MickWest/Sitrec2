@@ -18,16 +18,8 @@ function isFiniteNumber(value) {
     return typeof value === "number" && Number.isFinite(value);
 }
 
-function fmtNumber(value, digits = 3) {
-    return isFiniteNumber(value) ? value.toFixed(digits) : "n/a";
-}
-
 function fmtSeconds(value, digits = 3) {
     return isFiniteNumber(value) ? `${value.toFixed(digits)} s` : "n/a";
-}
-
-function fmtMs(valueS, digits = 3) {
-    return isFiniteNumber(valueS) ? `${(valueS * 1000).toFixed(digits)} ms` : "n/a";
 }
 
 function fmtPct(value, digits = 2) {
@@ -409,7 +401,6 @@ export function analyzeMisbTiming(misb, {
     videoFramePTSus = null,
     videoTimingLabel = "Video PES PTS",
     ptsSyncStats = null,
-    buildVersion = (typeof process !== "undefined" ? process.env?.BUILD_VERSION_STRING : null) || "unknown",
 } = {}) {
     const recordCount = Array.isArray(misb) ? misb.length : 0;
     const utsTimeline = analyzeTimelineValues(timelineValuesFromMisb(misb), {
@@ -495,7 +486,6 @@ export function analyzeMisbTiming(misb, {
     return {
         sourceName,
         container,
-        buildVersion,
         recordCount,
         severity,
         verdict,
@@ -509,86 +499,6 @@ export function analyzeMisbTiming(misb, {
         fpsAnalysis,
         ptsSync,
     };
-}
-
-function pushTimeline(lines, timeline) {
-    if (!timeline) {
-        lines.push("  Not available");
-        return;
-    }
-    lines.push(`  Records:          ${timeline.pointCount}`);
-    lines.push(`  Span:             ${fmtSeconds(timeline.spanS)}`);
-    lines.push(`  Mean interval:    ${fmtMs(timeline.meanS)}`);
-    lines.push(`  Stddev:           ${fmtMs(timeline.stddevS)}`);
-    lines.push(`  CV:               ${fmtPct(timeline.cv)}`);
-    lines.push(`  Min interval:     ${fmtMs(timeline.minIntervalS)}`);
-    lines.push(`  Max interval:     ${fmtMs(timeline.maxIntervalS)}`);
-    lines.push(`  Gap threshold:    ${fmtSeconds(timeline.gapThresholdS)}`);
-    lines.push(`  Gaps:             ${timeline.gapCount}`);
-    if (timeline.gapCount > 0) {
-        lines.push(`  Max gap:          ${fmtSeconds(timeline.maxGapS)}`);
-        lines.push(`  Extra gap time:   ${fmtSeconds(timeline.cumulativeExtraGapS)}`);
-        const firstGaps = timeline.gaps.slice(0, 10);
-        lines.push("  First gaps:");
-        for (const gap of firstGaps) {
-            lines.push(`    record ${gap.previousIndex} -> ${gap.index}: ${fmtSeconds(gap.dtS)} at t=${fmtSeconds(gap.tS)}`);
-        }
-        if (timeline.gaps.length > firstGaps.length) {
-            lines.push(`    ... ${timeline.gaps.length - firstGaps.length} more`);
-        }
-    }
-}
-
-export function renderMisbTimingReport(analysis) {
-    const lines = [];
-    lines.push("=== Sitrec MISB Timing Analysis ===");
-    lines.push(`Build:            ${analysis.buildVersion || "unknown"}`);
-    if (analysis.sourceName) lines.push(`Source:           ${analysis.sourceName}`);
-    if (analysis.container) lines.push(`Container:        ${analysis.container}`);
-    lines.push("");
-    lines.push("SUMMARY");
-    lines.push("------------------------------------------------------------");
-    lines.push(`Verdict:          ${analysis.verdict}`);
-    lines.push(`Severity:         ${analysis.severity}`);
-    lines.push(`KLV records:      ${analysis.recordCount}`);
-    lines.push(`PES PTS pairing:${analysis.ptsSync?.ptsAvailable ? "yes" : "no"}`);
-    lines.push(`PES PTS records:${fmtPct(analysis.ptsSync?.ptsRecordCoverage)}`);
-    lines.push(`Paired frames:  ${fmtPct(analysis.ptsSync?.ptsFrameCoverage)}`);
-    lines.push(`KLV UTS span:     ${fmtSeconds(analysis.timelines.uts?.spanS)}`);
-    lines.push(`KLV PES span:     ${fmtSeconds(analysis.timelines.pes?.spanS)}`);
-    lines.push(`Video PTS span:   ${fmtSeconds(analysis.timelines.video?.spanS)}`);
-    if (analysis.timelines.uts?.valid && analysis.timelines.video?.valid) {
-        const spanDiffS = analysis.timelines.uts.spanS - analysis.timelines.video.spanS;
-        lines.push(`Span difference:  ${fmtSeconds(spanDiffS)} (KLV - video)`);
-    }
-    if (analysis.fpsAnalysis?.valid) {
-        lines.push(`PCR fps:          ${fmtNumber(analysis.fpsAnalysis.pcrFps, 4)}`);
-        lines.push(`Real fps estimate:${fmtNumber(analysis.fpsAnalysis.realFps, 4)}`);
-    }
-    lines.push("");
-    lines.push("FLAGS");
-    lines.push("------------------------------------------------------------");
-    if (analysis.flags.length === 0) {
-        lines.push("  None");
-    } else {
-        for (const flag of analysis.flags) {
-            lines.push(`  [${flag.severity}] ${flag.message}`);
-        }
-    }
-    lines.push("");
-    lines.push("KLV UNIX TIMESTAMP");
-    lines.push("------------------------------------------------------------");
-    pushTimeline(lines, analysis.timelines.uts);
-    lines.push("");
-    lines.push("KLV PES PTS");
-    lines.push("------------------------------------------------------------");
-    pushTimeline(lines, analysis.timelines.pes);
-    lines.push("");
-    lines.push("VIDEO PTS");
-    lines.push("------------------------------------------------------------");
-    pushTimeline(lines, analysis.timelines.video);
-    lines.push("");
-    return lines.join("\n");
 }
 
 export function summarizeTimingAnalysis(analysis) {
@@ -975,8 +885,12 @@ function timingRows(misbs, timing, hideNames, baseName) {
     if (timing.length > 1) {
         rows.push(tableRow(`Clock offset from ${baseName}`, timing.map((stream, column) => (
             [column === 0 ? COMPARED_WITH_THIS : offsetFromFirst(column)]))));
-        rows.push(row("Sitch time on this clock", ({onSitchClock}) => (
-            onSitchClock === undefined || onSitchClock === null ? "n/a" : onSitchClock ? "yes" : "no")));
+        // onSitchClock is undefined for a file that is not loaded in a sitch, and
+        // null for a stream that has no time.
+        if (timing.some(stream => stream.onSitchClock !== undefined)) {
+            rows.push(row("Sitch time on this clock", ({onSitchClock}) => (
+                onSitchClock === undefined || onSitchClock === null ? "n/a" : onSitchClock ? "yes" : "no")));
+        }
     }
     rows.push(tableRow("Sun height at first record", timing.map((stream, column) => (
         [sunHeightText(misbs[column], stream.firstTimeMs, hideNames)]))));
@@ -990,6 +904,11 @@ function timingRows(misbs, timing, hideNames, baseName) {
         alignmentValue("PTS equal to a frame PTS", ({recordsOnFrame, klvPtsNonNull}) => `${recordsOnFrame} of ${klvPtsNonNull}`),
         alignmentValue("Offset to nearest frame", nearestFrame),
         alignmentValue("Records outside the video", ({recordsOutsideVideo}) => String(recordsOutsideVideo)),
+        // The "Frame Pair" column of the Analyze Video FMV Data table: the frames
+        // that have a record within half a frame interval. A low KLV rate gives a
+        // low number here with no fault in the file.
+        alignmentValue("Frames paired to a record", ({pairedFrameCount, videoPtsCount, ptsFrameCoverage}) => (
+            `${pairedFrameCount} of ${videoPtsCount} (${fmtPct(ptsFrameCoverage)})`)),
         row("Analyzed below", stream => (stream.analyzed ? `yes: ${stream.analyzed}` : "no")),
     );
     return rows;
@@ -999,7 +918,7 @@ const METRES_PER_DEGREE = 111320;
 
 // A UnixTimeStamp as ms since the epoch. KLV has it in microseconds and a CSV file
 // in milliseconds or seconds, by the same test as CNodeMISBDataTrack.getTime.
-function tag2Ms(value) {
+export function tag2Ms(value) {
     if (value > 31568461000000) return value / 1000;
     return value < 31568461000 ? value * 1000 : value;
 }

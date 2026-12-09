@@ -1,4 +1,4 @@
-// Decide whether a ship needs to run the expensive traverse-fit suites.
+// Decide whether a ship needs to run the slow suites (scripts/fitTests.js).
 //
 // Usage:  node scripts/needFitTests.mjs [baseRef]
 //
@@ -7,17 +7,20 @@
 // tree, staged and unstaged. A file that is only in the working tree still ships, so leaving it
 // out would let an uncommitted change to LOSFitting.js skip the suites that cover it.
 //
+// The answer is for the whole group: a change in one area runs the slow suites of all areas.
+// The printed reason names the areas that changed.
+//
 // Exit code 0 = run them, 1 = safe to skip. Prints the reason either way, so a ship log records
 // WHY the slow suites were skipped rather than leaving it to be inferred.
 //
 // Fails OPEN: if the git plumbing does not answer (no tags yet, detached state, git missing),
-// it says run them. The cost of a needless 349 seconds is an annoyance; the cost of silently
+// it says run them. The cost of a needless slow run is an annoyance; the cost of silently
 // skipping the suites that guard the fitting code is a bad release.
 
 import {execFileSync} from "child_process";
 import fitTests from "./fitTests.js";
 
-const {touchesFitCode, FIT_TESTS} = fitTests;
+const {touchesFitCode, slowGroupsOf, FIT_TESTS} = fitTests;
 
 function git(args) {
     // Capture stderr rather than letting it through: on the fail-open path we report the
@@ -44,10 +47,11 @@ function decide() {
     const changed = [...new Set([...committed, ...working])];
     const hits = changed.filter(touchesFitCode);
     if (hits.length) {
-        return {run: true, why: `fit-covered code changed since ${base}: ${hits.slice(0, 6).join(", ")}`
+        const areas = [...new Set(hits.flatMap(slowGroupsOf))].join(", ");
+        return {run: true, why: `code that the slow suites cover (${areas}) changed since ${base}: ${hits.slice(0, 6).join(", ")}`
             + (hits.length > 6 ? ` (+${hits.length - 6} more)` : "")};
     }
-    return {run: false, why: `no fit-covered code changed since ${base} (${changed.length} files checked)`};
+    return {run: false, why: `no code that the slow suites cover changed since ${base} (${changed.length} files checked)`};
 }
 
 let result;
@@ -59,5 +63,5 @@ try {
 
 console.log(result.run
     ? `RUN FIT TESTS — ${result.why}`
-    : `SKIP FIT TESTS — ${result.why}\n  (${FIT_TESTS.length} suites, ~146s; run them anyway with: npm run test-fits)`);
+    : `SKIP FIT TESTS — ${result.why}\n  (${FIT_TESTS.length} suites; run them anyway with: npm run test-fits)`);
 process.exit(result.run ? 0 : 1);
