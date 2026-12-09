@@ -262,8 +262,10 @@ The floating tag allows builds to pick up a newer base, but refreshing the base 
 not refresh cached package-install commands or upgrade every inherited package. The release
 workflow and `audit-release-image` pull the current base and bypass the `runtime` stage's
 cache. Both production Dockerfiles explicitly install `linux-libc-dev`, `curl`,
-`libbrotli1`, `apache2`, `passwd` and `libzstd1` so apt also upgrades these inherited
-packages from the distribution's configured security repository.
+`libbrotli1`, `apache2`, `passwd`, `libzstd1`, `libc6` and `openssl` so apt also upgrades
+these inherited packages from the distribution's configured security repository. apt also
+upgrades the installed packages that come from the same source package as a named one, so
+`libc6` takes all of glibc and `openssl` takes `libssl3t64` and `openssl-provider-legacy`.
 
 For a manual rebuild, use `docker build --pull --no-cache-filter runtime` with either
 production Dockerfile, then scan the resulting image. This keeps the independent build

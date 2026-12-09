@@ -41,14 +41,25 @@ export function resetTileLoadHints() {
     hintsGiven.clear();
 }
 
-export function tileLoadHint({ sourceName, url, errorMessage, pageUrl, secureBuild = SECURE_BUILD } = {}) {
+export function tileLoadHint(facts = {}) {
+    const onceKey = `${facts.sourceName || ''}|${tileFailureKind(facts.errorMessage)}`;
+    if (hintsGiven.has(onceKey)) return '';
+    hintsGiven.add(onceKey);
+    return describeTileFailure(facts);
+}
+
+/** The kind of a tile failure: the HTTP status, "unavailable", or the start of the message. */
+export function tileFailureKind(errorMessage) {
+    const message = String(errorMessage || '');
+    const status = (/HTTP\s+(\d{3})/.exec(message) || [])[1];
+    return status || (/ServiceUnavailable/.test(message) ? 'unavailable' : message.slice(0, 40));
+}
+
+/** The same sentences as tileLoadHint, every time (Help > Diagnose System Issues uses it). */
+export function describeTileFailure({ sourceName, url, errorMessage, pageUrl, secureBuild = SECURE_BUILD } = {}) {
     const name = sourceName ? `"${sourceName}"` : "The selected";
     const message = String(errorMessage || '');
     const status = (/HTTP\s+(\d{3})/.exec(message) || [])[1];
-    const kind = status || (/ServiceUnavailable/.test(message) ? 'unavailable' : message.slice(0, 40));
-    const onceKey = `${sourceName || ''}|${kind}`;
-    if (hintsGiven.has(onceKey)) return '';
-    hintsGiven.add(onceKey);
     const base = pageUrl || (typeof location !== 'undefined' ? location.href : undefined);
     const { host, sameOrigin, dir } = hostOf(url || '', base);
     const lines = [];

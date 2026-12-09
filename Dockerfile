@@ -94,7 +94,10 @@ FROM php:8.4-apache AS runtime
 # passwd and libzstd1 are named for the same reason as libbrotli1: nothing else in
 # this list makes apt upgrade them. apt upgrades login.defs together with passwd,
 # because both come from the same source package (shadow).
-RUN apt-get update && apt-get install -y linux-libc-dev curl libbrotli1 apache2 passwd libzstd1 libzip-dev libonig-dev libpng-dev libjpeg62-turbo-dev \
+# libc6 and openssl are named for the same reason. apt upgrades the other installed
+# packages from the same source package with each of them: libc-bin, libc-dev-bin and
+# libc6-dev with libc6 (glibc), and libssl3t64 and openssl-provider-legacy with openssl.
+RUN apt-get update && apt-get install -y linux-libc-dev curl libbrotli1 apache2 passwd libzstd1 libc6 openssl libzip-dev libonig-dev libpng-dev libjpeg62-turbo-dev \
     python3 python3-pip \
     && docker-php-ext-configure gd --with-jpeg \
     && docker-php-ext-install zip mbstring iconv gd \

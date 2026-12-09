@@ -281,6 +281,12 @@ Do it against the deployed origin rather than a local build, and against a path 
 404s as well as one that succeeds — that is where a missing `always` shows up. If you serve
 `sitrec-upload/`, repeat the check for a file there.
 
+In the browser, **Help → Diagnose System Issues…** tests the needs in the list above: a
+`blob:` worker, WebAssembly, code compiled in the page and in a worker, `blob:` and `data:`
+images, and a `blob:` read. It also lists each block that the policy made since the page
+loaded, with the directive and the source to add. See
+[Diagnose System Issues](Installing-and-configuring.md#diagnose-system-issues).
+
 Related: [Installing Sitrec](Installing-and-configuring.md) for the install itself,
 [Installing Hardened Sitrec on AWS](Installing-Hardened-Sitrec-on-AWS.md), whose verification
 table checks `Strict-Transport-Security`, `X-Frame-Options` and the CSP on a load-balancer

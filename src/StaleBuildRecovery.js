@@ -33,6 +33,7 @@ import {saveChannelHandoff} from "./release/channelHandoff";
 import {buildAssetURL} from "./release/assetURL";
 import {buildLabel, cleanBuild} from "./release/channelModel";
 import {classifyServerBuild, ownChunkGlobal, readChunkManifest, unsavedLocalFiles} from "./StaleBuildModel";
+import {recordChunkFailure} from "./diagnostics/DiagnosticEvents";
 
 const running = cleanBuild(process.env.SITREC_BUILD_INFO);
 
@@ -217,5 +218,16 @@ export function installStaleBuildRecovery() {
     // Only a webpack bundle in a browser has the chunk loader (not Jest, not the console build).
     if (typeof window === "undefined" || typeof __webpack_chunk_load__ !== "function") return;
     const load = __webpack_chunk_load__;
-    __webpack_chunk_load__ = (...args) => load(...args).catch(error => recover(error, () => load(...args)));
+    __webpack_chunk_load__ = (...args) => load(...args).catch(error => {
+        recordChunkFailure(args[0], error);
+        return recover(error, () => load(...args)).catch(failure => {
+            // Not a stale page: say where to find the cause. The message reaches the user
+            // through the caller's error dialog ("Could not open ...: Loading chunk 7024 failed").
+            if (failure === error && failure instanceof Error && !failure.diagnoseHint) {
+                failure.diagnoseHint = true;
+                try { failure.message += `\n${t("staleBuild.diagnoseHint")}`; } catch { /* read-only message */ }
+            }
+            throw failure;
+        });
+    });
 }

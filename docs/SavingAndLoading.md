@@ -308,6 +308,10 @@ A sitch that cannot be saved (one of the built-in sitches that does not allow ch
 plain **Reload** in place of the two save choices. **Try to continue** is offered only when the
 new version replaced the old one in the same place on the server.
 
+When a part does not load and this dialog does not show, the error message ends with
+*Help > Diagnose System Issues… says why*. See
+[Diagnose System Issues](UserInterface.md#diagnose-system-issues).
+
 ## Caveats
 
 - Server save/load options may be hidden in builds where server saving is disabled.

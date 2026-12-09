@@ -22,16 +22,25 @@ function channelBuild(version, env = process.env) {
 // one of its own lazy chunks is no longer on the server: with it the page can load that chunk
 // of the new build (src/StaleBuildRecovery.js). Each file name has a content hash, so the
 // names here change with every build.
+// `groups` names, for each chunk, the parts of Sitrec that load it: the webpackChunkName of an
+// import(), or the module that the import() or the worker names. Help > Diagnose System Issues
+// (src/diagnostics/) shows them, so a report says which feature a missing chunk breaks.
 function chunkNames(compilation, build) {
-    const chunks = {}, styles = {};
+    const chunks = {}, styles = {}, groups = {};
     for (const chunk of compilation.chunks) {
         if (chunk.id === null || chunk.id === undefined) continue;
         for (const file of chunk.files) {
             if (file.endsWith('.js')) chunks[chunk.id] = file;
             else if (file.endsWith('.css')) styles[chunk.id] = file;
         }
+        const names = [];
+        for (const group of chunk.groupsIterable ?? []) {
+            const name = group.name || group.origins?.find(o => o.request)?.request;
+            if (name && !names.includes(name)) names.push(name);
+        }
+        if (names.length) groups[chunk.id] = names;
     }
-    return {build, chunkLoadingGlobal: compilation.outputOptions.chunkLoadingGlobal, chunks, styles};
+    return {build, chunkLoadingGlobal: compilation.outputOptions.chunkLoadingGlobal, chunks, styles, groups};
 }
 
 class ChannelEntryPlugin {

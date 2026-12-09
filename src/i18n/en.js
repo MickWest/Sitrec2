@@ -987,6 +987,10 @@ const en = {
                 tooltip: "Links to other help sites that this installation lists. Each link opens in a new tab.",
                 linkTooltip: "Open {{name}} in a new tab.",
             },
+            diagnose: {
+                label: "Diagnose System Issues…",
+                tooltip: "Check this installation and this browser for problems that stop parts of Sitrec from working: missing or blocked code files, a page older than the server, a security policy that blocks something a feature needs, the server's folders, and missing browser features.\nShows a short report to copy or write down. It sends no data and changes nothing.",
+            },
             exportDebugLog: {
                 label: "Export Debug Log",
                 tooltip: "Download the console messages (log, warning and error) of this session as a text file, to send with a bug report.\nKeeps the last 10,000 messages. A development build does not record them.",
@@ -3245,6 +3249,16 @@ const en = {
         count: "Showing {{shown}} of {{total}} matching sections. Results open in a new tab.",
         noResults: "No matching sections. Try fewer words or a different term.",
     },
+    diagnostics: {
+        title: "Sitrec System Check",
+        running: "Running the checks…",
+        done: "Done: {{problems}} problems, {{warnings}} warnings. Select the text to copy it, or write down the codes.",
+        failed: "The check stopped with an error. The text says where.",
+        copy: "Copy Report",
+        copied: "Copied!",
+        runAgain: "Run Again",
+        close: "Close",
+    },
     pointFrequency: {
         menu: "Frequency Analysis",
         tooltip: "Show or hide the frequency graphs of all point tracks in the In/Out region: one graph with a line for each track (Single Graph), or a graph for each track. Track List controls each track separately.\nMeasures signed aperture flux minus local background, removes a linear trend, and applies a Hann window. Uses source video timing.",
@@ -5255,6 +5269,7 @@ const en = {
             + "So the part of Sitrec that you asked for cannot load.",
         running: "This page: {{build}}",
         onServer: "On the server: {{build}}",
+        diagnoseHint: "Help > Diagnose System Issues… says why.",
         unsavedChanges: "This sitch has changes that are not saved.",
         filesOnlyInMemory: "These files are only in the memory of this page, so a temporary save cannot keep them: {{files}}.\n"
             + "Use Save and reload, which saves them.",

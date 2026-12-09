@@ -6,6 +6,7 @@ import {identifyServiceFromUrl} from "./TileUsageTracker";
 import {asyncOperationRegistry} from "./AsyncOperationRegistry";
 import {meanSeaLevelOffset} from "./EGM96Geoid";
 import {sampleElevationTile} from "./ElevationSampling";
+import {recordTileFailure} from "./diagnostics/DiagnosticEvents";
 
 export class QuadTreeMapElevation extends QuadTreeMap {
     constructor(terrainNode, geoLocation, options = {}) {
@@ -273,6 +274,8 @@ export class QuadTreeMapElevation extends QuadTreeMap {
                         // A request cancelled with this map is not a failed tile.
                         if (this.controller.signal.aborted) return;
                         console.warn(`Failed to load elevation tile ${key}:`, error.message);
+                        const ui = this.terrainNode?.UI;
+                        recordTileFailure("elevation", ui?.elevationSources?.[ui?.elevationType]?.name ?? ui?.elevationType, elevUrl, error);
                         // Mark tile as having no elevation data so it doesn't keep trying
                         tile.elevation = null;
                         tile.elevationLoadFailed = true;

@@ -45,6 +45,18 @@ The **Search menus…** field at the top of Help finds controls in the current m
 **Search Documentation** finds explanations in the guides, including features that are not
 currently visible as controls.
 
+## Diagnose System Issues
+
+When a part of Sitrec does not work, for example with an error such as *Loading chunk 7024
+failed*, open **Help → Diagnose System Issues…**. Sitrec checks its own files, the server, the
+security policy of the site and the browser, and then shows a report. Each problem has a short
+code, such as `E1 CHUNK-404`, a line that says what fails, and a line that says what to do.
+
+Click **Copy Report**, or select the text, and send it to the person who runs the site. If you
+cannot copy text from the computer, write down the codes and their titles. The report contains
+no sitch data and no position. For what each check means, see
+[Installing Sitrec](dev/Installing-and-configuring.md#diagnose-system-issues).
+
 ## Folders
 
 Some menus have folders - essentially a sub menu - that you can expand. For example, the Object menu has one folder per object, and each object folder has its own Material folder. 

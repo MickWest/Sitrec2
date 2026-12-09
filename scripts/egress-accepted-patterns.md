@@ -41,20 +41,29 @@ entry here: an id, what the code does, where the data goes, the release, and its
 - **Limits:** the providers whose `trigger` in the allow-list names this probe. Positions finer
   than a tile, or other providers, are findings.
 
-### `timing-report-export` — accepted 2.183.11; its 2.184.0 extension accepted 2026-11-08
+### `timing-report-export` — accepted 2.183.11; its 2.184.0 extension accepted 2026-11-08; Export Reports accepted 2026-12-09 (2.214.1)
 - **Code:** `src/nodes/CNodeDateTime.js`, `src/analysis/MisbTimingStats.js`,
-  `src/showTimingAnalysis.js`. The Timing Analysis report. With its "Show Filename and Names"
-  checkbox on (the default), it shows the loaded file names and track names, and for each KLV
-  stream: up to five different values of each identity tag (mission ID, platform tail number,
-  call sign or track ID, platform designation, image source sensor) and of each local set; up to
-  five raw values of each tag that Sitrec does not decode; the stream and descriptor names in the
-  TS file; the first time stamp of the stream; and the sun height at that time. With the checkbox
-  off, each value that can hold a name or an identifier shows as "hidden".
-- **Data:** text that the user copies or downloads from the report dialog. No network request.
-- **Limits:** that report, and only when the user selects Copy or Download. These values in
-  another log, export, save or shared link are findings (see "Refused": descriptor names in a
-  shared copy of a save). The report shows no position, only the median distance between two
-  streams and the sun height; a position in it is a finding.
+  `src/analysis/MisbTimingReport.js`, `src/showTimingAnalysis.js`. The Timing Analysis report.
+  With its "Show Filename and Names" checkbox on (the default), it shows the loaded file names
+  and track names, and for each KLV stream: up to five different values of each identity tag
+  (mission ID, platform tail number, call sign or track ID, platform designation, image source
+  sensor) and of each local set; up to five raw values of each tag that Sitrec does not decode;
+  the stream and descriptor names in the TS file; the first time stamp of the stream; and the
+  sun height at that time. With the checkbox off, each value that can hold a name or an
+  identifier shows as "hidden". In that form a value stays only when it can be nothing but a
+  small number: a whole number up to 65535, or a raw value of one or two bytes that is not two
+  characters of text.
+- **Code, Export Reports:** `src/analysis/AnalyzeVideoFile.js` (`allReportsText`),
+  `src/analysis/VideoFolderAnalysisUI.js`. **Export Reports** in the Analyze Video FMV Data
+  window saves one text file with the report of each scanned file, under the path of that file
+  in the folder that the user chose. Each report is always in the form with the checkbox off.
+- **Data:** text that the user copies or downloads from the report dialog, or saves with Export
+  Reports. No network request.
+- **Limits:** that report, and only when the user selects Copy, Download or Export Reports.
+  Export Reports with the names shown is a finding, and so is a longer value in the form with
+  the checkbox off. These values in another log, export, save or shared link are findings (see
+  "Refused": descriptor names in a shared copy of a save). The report shows no position, only
+  the median distance between two streams and the sun height; a position in it is a finding.
 
 ### `debug-log-file-names` — accepted 2.183.12
 - **Code:** `src/CFileManagerParse.js` and other loaders write console lines that name the file

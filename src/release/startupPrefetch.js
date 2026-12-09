@@ -14,7 +14,11 @@
 // Each answer is given out once. A later read of the same address (a new login check, a
 // settings reload) goes to the server, as it must.
 //
-// Shared by the bootstrap and the application. Keep it free of application imports.
+// Shared by the bootstrap and the application. Keep it free of application imports. The
+// one import, envUtils.js (which imports only secureFlags.js), lets this module read a
+// setting by the same rule as the application.
+
+import {getEnvBool} from '../envUtils';
 
 const STORE = '__SITREC_PREFETCH__';
 
@@ -43,9 +47,14 @@ export function startStartupPrefetch(appBase, params) {
     start('sitrecServer/getsitches.php');
     const login = start('sitrecServer/rehost.php?getuser=1');
 
-    // The application reads the server settings only for a member, so this read waits for
-    // the login answer. A regression run sets its settings itself and never reads them.
-    if (params.get('regression') !== '1') {
+    // The application reads the server settings only when SETTINGS_SERVER_ENABLED is on and
+    // only for a member, so this read has the same flag test as SettingsManager.js and waits
+    // for the login answer. With the flag off, the browser sends no settings request at all.
+    // The runtime settings script (sitrec-runtime-env.js) is the first deferred script of the
+    // page, so its value is in place when the bootstrap runs. A regression run sets its
+    // settings itself and never reads them.
+    if (params.get('regression') !== '1'
+        && getEnvBool('SETTINGS_SERVER_ENABLED', process.env.SETTINGS_SERVER_ENABLED)) {
         const settings = new URL('sitrecServer/settings.php', appBase).href;
         store[settings] = login.then(answer => {
             let userID = 0;

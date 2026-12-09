@@ -134,6 +134,89 @@ $server_config = [
 // (requires php-fpm restart, e.g. brew services restart php )
 // or you can set clear_env = no in www.conf to allow passing env vars from the shell
 
+// DIAGNOSE: Help > Diagnose System Issues (src/diagnostics/SystemDiagnostics.js) asks what the
+// browser cannot see for itself. When a code file of the build gives 404 or 403, this says
+// whether the file is on the disk, which separates an incomplete deployment from a web server
+// or proxy rule. It also says whether the folders the server writes to are writable, and whether
+// the PHP extensions that features need are loaded. POST body: {"folder": "" or "builds/<id>/",
+// "files": [names], "data": [paths]}.
+// Anyone who can open the site can call this, so it answers only what the report uses. It
+// answers for a file only when the build lists that file itself (its app-chunks.json) or the
+// file is in the fixed list below, so it cannot tell whether any other file exists. It reads no
+// file content and returns no path, no version and no setting value. Other server files include
+// this one, so it answers only a request for this file itself.
+if (isset($_GET["DIAGNOSE"]) && basename($_SERVER['SCRIPT_FILENAME'] ?? '') === 'config_paths.php') {
+	require_once __DIR__ . '/audit.php';
+	sitrecAuditRequest('diagnostics.read');
+	$input = json_decode((string)file_get_contents('php://input', false, null, 0, 65536), true);
+	if (!is_array($input)) $input = [];
+	$folder = is_string($input['folder'] ?? null) ? $input['folder'] : '';
+	$folderValid = preg_match('#^(builds/[a-z0-9][a-z0-9-]{0,95}/)?$#', $folder) === 1;
+	$fileState = function ($path) {
+		$exists = is_file($path);
+		return ['exists' => $exists, 'size' => $exists ? filesize($path) : null, 'readable' => $exists && is_readable($path)];
+	};
+	// Code and style files: only the names in the build's own list of files.
+	$files = [];
+	if ($folderValid && is_array($input['files'] ?? null)) {
+		$listed = [];
+		$listPath = $APP_PATH . $folder . 'app-chunks.json';
+		$list = is_file($listPath) ? json_decode((string)file_get_contents($listPath, false, null, 0, 1048576), true) : null;
+		foreach (['chunks', 'styles'] as $kind) {
+			foreach ((is_array($list[$kind] ?? null) ? $list[$kind] : []) as $name) {
+				if (is_string($name)) $listed[$name] = true;
+			}
+		}
+		foreach (array_slice($input['files'], 0, 500) as $name) {
+			if (!is_string($name) || !isset($listed[$name]) || !preg_match('/^[A-Za-z0-9_][A-Za-z0-9._~@+-]*\.(?:js|css|json)$/', $name)) continue;
+			$files[$name] = $fileState($APP_PATH . $folder . $name);
+		}
+	}
+	// Library and data files that parts of Sitrec load on first use. This list must equal
+	// RUNTIME_FILES in src/diagnostics/DiagnosticReport.js; tests/DiagnosticReport.test.js
+	// checks it. data/ also holds server caches (wind grids), so no other path is answered.
+	$diagnoseDataFiles = [
+		'libs/opencv.js',
+		'libs/jsfeat.js',
+		'libs/draco/draco_wasm_wrapper.js',
+		'libs/draco/draco_decoder.wasm',
+		'libs/openjpeg/openjpegwasm_decode.js',
+		'libs/openjpeg/openjpegwasm_decode.wasm',
+		'data/egm96/egm96-15.bin',
+		'data/fonts/SitrecOSD.ttf',
+		'data/nightsky/sitrec_bsc_lite.bin',
+		'data/nightsky/gcat-sizes.csv.gz',
+		'data/timezones/timezone-borders.bin.gz',
+		'data/images/2_no_clouds_4k.jpg',
+	];
+	$data = [];
+	if ($folderValid && is_array($input['data'] ?? null)) {
+		foreach (array_slice($input['data'], 0, 50) as $name) {
+			if (!is_string($name)) continue;
+			// The plot library's file name carries its version.
+			if (!in_array($name, $diagnoseDataFiles, true) && !preg_match('#^libs/plotly-cartesian-[0-9]+\.[0-9]+\.[0-9]+\.min\.js$#', $name)) continue;
+			$data[$name] = $fileState($APP_PATH . $folder . $name);
+		}
+	}
+	$dirState = function ($path) {
+		return ['exists' => is_dir($path), 'writable' => is_dir($path) && is_writable($path)];
+	};
+	header('Content-Type: application/json');
+	header('Cache-Control: no-store');
+	sitrecAuditResult();
+	echo json_encode([
+		'time' => time(),
+		'folderValid' => $folderValid,
+		'files' => (object)$files,
+		'data' => (object)$data,
+		'folders' => ['upload' => $dirState($UPLOAD_PATH), 'cache' => $dirState($CACHE_PATH),
+			'shortener' => $dirState($SHORTENER_PATH)],
+		'extensions' => ['curl' => extension_loaded('curl'), 'zlib' => extension_loaded('zlib'),
+			'simplexml' => extension_loaded('simplexml')],
+	]);
+	exit (0);
+}
+
 if (isset($_GET["FETCH_CONFIG"])) {
 	require_once __DIR__ . '/audit.php';
 	sitrecAuditRequest('configuration.read');

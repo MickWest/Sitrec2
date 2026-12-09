@@ -133,7 +133,8 @@ The audits prove what is in the artifact. This check proves what it does at run 
    globalThis.__SITREC_SECURE_STUBS__
    ```
 
-4. Expected: no row in the filtered panel that names another host, no console errors, the terrain menu offers only the deployment's own and synthetic sources, the help menu has no external-links folder, and thumbnails are `sitrecServer/s3-proxy.php?key=…` addresses answered with status 200 (a range request, `curl -H "Range: bytes=0-1023"`, answers 206).
+4. Open **Help → Diagnose System Issues…**. Expected: no problems. The check sends requests to the site itself only, so it adds no row to the filtered panel. Its `CSP` findings come from the page's own policy, so a test with the deployment's policy needs that policy on the test server too.
+5. Expected: no row in the filtered panel that names another host, no console errors, the terrain menu offers only the deployment's own and synthetic sources, the help menu has no external-links folder, and thumbnails are `sitrecServer/s3-proxy.php?key=…` addresses answered with status 200 (a range request, `curl -H "Range: bytes=0-1023"`, answers 206).
 
 A map tile that fails to load says what it most likely means, in the words of the settings involved (`src/errorHints.js`): a 404 on the pre-downloaded tile directory names the directory, the container mount point and `SITREC_TERRAIN_URL`; a 404 from a remote provider points at the URL template and maximum zoom; a 401 or 403 at a missing or blank key; no answer at all at the isolated-network case and the custom-source settings; the follow-on "ServiceUnavailable" errors point back at the first failure. The sentence appears in the console, once per source and kind of failure.
 

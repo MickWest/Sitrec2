@@ -69,6 +69,8 @@ import {approveSitchChannel} from './release/ChannelUI';
 import {takeChannelHandoff} from './release/channelHandoff';
 import {prefetchedText} from './release/startupPrefetch';
 import {installStaleBuildRecovery} from "./StaleBuildRecovery";
+import {installDiagnosticEvents} from "./diagnostics/DiagnosticEvents";
+import {showSystemDiagnostics} from "./diagnostics/DiagnosticsDialog";
 import {SetupMouseHandler} from "./mouseMoveView";
 import {initKeyboard, showHider} from "./KeyBoardHandler";
 import {initTooltips} from "./Tooltips";
@@ -220,6 +222,8 @@ import {templateAddress} from "./SitchTemplates";
 
 // Initialize debug log capture BEFORE any console output
 debugLog.init();
+// Record security-policy blocks from the start, for Help > Diagnose System Issues.
+installDiagnosticEvents();
 
 // Global context menu blocker
 // Uses capture mode (true) so it catches events before other listeners
@@ -2318,6 +2322,12 @@ async function initializeOnce() {
             }
         }
     }
+
+    // Diagnose System Issues: in the main bundle, so it opens when lazy parts cannot load.
+    guiMenus.help.add({ diagnose: () => showSystemDiagnostics() }, 'diagnose')
+        .name(t("menus.help.diagnose.label"))
+        .tooltip(t("menus.help.diagnose.tooltip"))
+        .perm();
 
     // Export debug log button
     guiMenus.help.add({ exportDebugLog: () => debugLog.export() }, 'exportDebugLog')

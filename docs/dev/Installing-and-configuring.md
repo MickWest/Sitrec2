@@ -1327,6 +1327,56 @@ composer --working-dir=sitrecServer install --no-dev --prefer-dist --optimize-au
 npm run deploy
 ```
 
+### Diagnose System Issues
+
+**Help → Diagnose System Issues…** checks an install from the browser of the person who has
+the problem. It needs no developer tools, no script and no file export, so it works on a
+computer that is locked down. It shows a report in a text box: the user copies the text, or
+writes down the codes.
+
+The report has three levels. Each problem or warning has one line with a code and a title,
+for example `E1 CHUNK-404  Code file 7024 not found (HTTP 404)`. Under it, two or three lines
+say what fails and what to do (`Fix:`). A **DETAIL** section at the end gives the address, the
+server's answer, the state of the file on the server's disk, and the features that use it.
+
+| Area | What it checks |
+|---|---|
+| Build files | `build-info.json` agrees with the page's build. Every code and style file in `app-chunks.json` is served: status, type, a web page in place of the file, a redirect. Code files that failed earlier in the session. |
+| Library and data files | The files that Sitrec loads on first use: the WebAssembly decoders, OpenCV, the plot library, the geoid, the star catalog, the fonts. |
+| Server | PHP runs and gives the configuration. The difference between the clocks, the upload, cache and short-link folders, the PHP extensions that the enabled features need, sign-in, the sitch list, and the AI assistant when it is enabled. |
+| Map and elevation | The tiles that failed since the page loaded, with the likely cause. The check requests no tiles, so a source that has tiles for some places only gives no false alarm. |
+| Security policy | It starts a worker and a `blob:` worker, compiles WebAssembly, compiles code in the page and in a worker, shows `blob:` and `data:` images, and reads a `blob:` address. It lists the blocks that the Content-Security-Policy made since the page loaded. |
+| Browser | WebGL 2, a software renderer, video decoding, browser storage, HTTPS. |
+
+When a code file fails, the browser cannot see why. So the check asks the server
+(`sitrecServer/config_paths.php?DIAGNOSE`) if the file is on its disk and if it can read it:
+
+| Code | Means |
+|---|---|
+| `CHUNK-404`, not on disk | The deployment is incomplete, or a cleanup removed files of the running build. Copy the whole build folder again. |
+| `CHUNK-404`, on disk | A web server, proxy or firewall rule does not serve the file. |
+| `CHUNK-403` | The file permissions, or an access rule that matches the file. |
+| `CHUNK-HTML` | A web page came back in place of the file: a fallback rule or a sign-in page. |
+| `CHUNK-REDIRECT` | The request went to another site, usually a sign-in layer. |
+| `CHUNK-NET` | No answer: a network filter, or a dropped connection. |
+| `CHUNK-TYPE` | The server sends the file with the wrong content type. |
+
+When the problem is a page that is older than the build on the server, the check says so
+(`BUILD-STALE`, `BUILD-GONE`) and the fix is a reload. An error *Loading chunk N failed* ends
+with the line *Help > Diagnose System Issues… says why.*
+
+The `DIAGNOSE` answer is open to all who can open the site, so it gives only what the report
+uses: the server's time, whether the upload, cache and short-link folders exist and are
+writable, whether the curl, zlib and SimpleXML extensions are loaded, and the state of the files
+that the check asks about. It answers for a file only when the build lists that file in its
+`app-chunks.json`, or when the file is in a fixed list of library and data files. So it cannot
+tell whether any other file exists, for example a cached wind grid under `data/`. It reads no
+file content and returns no path, no version and no setting value.
+
+The check sends requests only to the site itself. The report holds the page address without
+its query, the browser name and the build. A tile address loses its query and all its numbers,
+so the report holds no key and no position.
+
 ### Behind a reverse proxy that terminates TLS
 
 When HTTPS ends at a proxy in front of Sitrec (Caddy, nginx, a load balancer, a Kubernetes ingress) and the proxy speaks plain HTTP to Apache or PHP, the backend must be told the real scheme or every absolute URL it builds — upload, cache and terrain paths, plus the CORS origin — comes out as `http://` on an `https://` page, and the browser refuses to fetch it. Sitrec reads the standard `X-Forwarded-Proto` header for this (`sitrecServer/requestScheme.php`). Caddy's `reverse_proxy` sends it by default; for nginx add `proxy_set_header X-Forwarded-Proto $scheme;`. Only the scheme is taken from the proxy; the client address is not, because the localhost rule in `config.php` grants administrator rights and must never trust a client-supplied header. So all visitors share the per-caller rate limits, for example 30 requests per minute on `proxy.php`: see [Deploying Sitrec on a VPS with Podman and Caddy](Deploying-on-a-VPS.md).
