@@ -274,6 +274,48 @@ export function trackMetrics(dataset, track, options = {}) {
 }
 
 /**
+ * Frames with no observation: dataset.unobserved (buildAnalysisDataset) is 1
+ * where the LOS is a placeholder across a hidden section of a point track.
+ * excludedFrames gives them as the Set that the LOSFitting fits take;
+ * observedMask as a `valid` mask (null when every frame is observed).
+ */
+export function excludedFrames(dataset) {
+    const excluded = new Set();
+    const mask = dataset?.unobserved;
+    if (mask) for (let f = 0; f < mask.length; f++) if (mask[f]) excluded.add(f);
+    return excluded;
+}
+
+export function observedMask(dataset) {
+    const mask = dataset?.unobserved;
+    return mask ? Uint8Array.from(mask, hidden => hidden ? 0 : 1) : null;
+}
+
+/**
+ * Fill the frames that `hidden` marks in a flat xyz track (Float64Array, 3 per
+ * frame) with a straight line between the observed frames on each side, held
+ * before the first and after the last observed frame. In place; returns track.
+ */
+export function bridgeHiddenFrames(track, hidden) {
+    const n = Math.floor(track.length / 3);
+    for (let f = 0; f < n; f++) {
+        if (!hidden[f]) continue;
+        let end = f;
+        while (end + 1 < n && hidden[end + 1]) end++;
+        const a = f - 1, b = end + 1 < n ? end + 1 : -1;
+        if (a >= 0 || b >= 0) {
+            for (let g = f; g <= end; g++) {
+                const t = a >= 0 && b >= 0 ? (g - a) / (b - a) : 0;
+                const from = a >= 0 ? a : b, to = b >= 0 ? b : a;
+                for (let k = 0; k < 3; k++) track[3 * g + k] = track[3 * from + k] + (track[3 * to + k] - track[3 * from + k]) * t;
+            }
+        }
+        f = end;
+    }
+    return track;
+}
+
+/**
  * Track metrics over the longest contiguous run selected by `valid`.
  *
  * Truth tracks can cover only part of the analysis window. Their nodes hold a
@@ -377,7 +419,7 @@ export function headingStats(heading, lo, hi) {
  * window holds/clamps its missing frames, and those held positions would
  * otherwise contribute garbage angles to the mean.
  */
-export function meanAngularError(dataset, track, valid = null) {
+export function meanAngularError(dataset, track, valid = observedMask(dataset)) {
     // S = sensor (camera) position per frame, D = OBSERVED sightline per frame
     // as a unit vector.  Both are flat Float64Array(n*3) in the dataset's local
     // ENU metres (origin at the clip's mean sensor position), same layout and
@@ -1473,7 +1515,10 @@ export function fitFixedPoint(dataset, options = {}) {
     // accumulate A = sum M_f, b = sum M_f S_f  (M_f = I - d d^T)
     const A = [0, 0, 0, 0, 0, 0, 0, 0, 0];
     const b = [0, 0, 0];
+    // Hidden frames of a point track (dataset.unobserved) are not sightlines.
+    const hidden = dataset.unobserved ?? null;
     for (let f = 0; f < n; f++) {
+        if (hidden?.[f]) continue;
         const dx = D[f * 3], dy = D[f * 3 + 1], dz = D[f * 3 + 2];
         const m00 = 1 - dx * dx, m01 = -dx * dy, m02 = -dx * dz;
         const m11 = 1 - dy * dy, m12 = -dy * dz, m22 = 1 - dz * dz;
@@ -1502,9 +1547,11 @@ export function fitFixedPoint(dataset, options = {}) {
     }
 
     const track = new Float64Array(n * 3);
-    let sumAng = 0, sumDist = 0;
+    let sumAng = 0, sumDist = 0, counted = 0;
     for (let f = 0; f < n; f++) {
         track[f * 3] = px; track[f * 3 + 1] = py; track[f * 3 + 2] = pz;
+        if (hidden?.[f]) continue;
+        counted++;
         let rx = px - S[f * 3], ry = py - S[f * 3 + 1], rz = pz - S[f * 3 + 2];
         const rl = Math.hypot(rx, ry, rz) || 1;
         sumDist += rl;
@@ -1513,8 +1560,8 @@ export function fitFixedPoint(dataset, options = {}) {
     }
     return {
         point: [px, py, pz], track,
-        errDeg: (sumAng / n) * 180 / Math.PI,
-        distance: sumDist / n, badFrames: 0,
+        errDeg: (sumAng / counted) * 180 / Math.PI,
+        distance: sumDist / counted, badFrames: 0,
     };
 }
 
@@ -1539,7 +1586,13 @@ export function fitGroundVehicle(dataset, groundZ) {
     const track = new Float64Array(n * 3);
     let valid = 0, lastX = S[0], lastY = S[1],
         lastZ = groundZ - (S[0] * S[0] + S[1] * S[1]) / (2 * R);
+    // A hidden frame of a point track (dataset.unobserved) has no sightline: it
+    // is bridged after the loop, and fracValid counts observed frames only.
+    const hidden = dataset.unobserved ?? null;
+    let observed = 0;
     for (let f = 0; f < n; f++) {
+        if (hidden?.[f]) continue;
+        observed++;
         const sx = S[f * 3], sy = S[f * 3 + 1], sz = S[f * 3 + 2];
         const dx = D[f * 3], dy = D[f * 3 + 1], dz = D[f * 3 + 2];
         const a = dx * dx + dy * dy;
@@ -1565,7 +1618,8 @@ export function fitGroundVehicle(dataset, groundZ) {
         }
         track[f * 3] = lastX; track[f * 3 + 1] = lastY; track[f * 3 + 2] = lastZ;
     }
-    return {track, fracValid: n ? valid / n : 0};
+    if (hidden) bridgeHiddenFrames(track, hidden);
+    return {track, fracValid: observed ? valid / observed : 0};
 }
 
 /**
@@ -1619,8 +1673,11 @@ export function groundPointVisibleFraction(dataset, point, groundZ) {
     const {n, S, D} = dataset;
     const [px, py, pz] = point;
     if (!n || !Number.isFinite(px) || !Number.isFinite(py) || !Number.isFinite(pz)) return 0;
-    let visible = 0;
+    let visible = 0, observed = 0;
+    const hidden = dataset.unobserved ?? null;
     for (let f = 0; f < n; f++) {
+        if (hidden?.[f]) continue;
+        observed++;
         const sx = S[f * 3], sy = S[f * 3 + 1], sz = S[f * 3 + 2];
         const rx = px - sx, ry = py - sy, rz = pz - sz;
         if (!(rx * D[f * 3] + ry * D[f * 3 + 1] + rz * D[f * 3 + 2] > 0)) continue;   // behind the sensor
@@ -1629,7 +1686,7 @@ export function groundPointVisibleFraction(dataset, point, groundZ) {
         const horizonM = Math.sqrt(height * height + 2 * height * EARTH_RADIUS_M) * HORIZON_REFRACTION_ALLOWANCE;
         if (Math.hypot(rx, ry, rz) <= horizonM) visible++;
     }
-    return visible / n;
+    return observed ? visible / observed : 0;
 }
 
 // 3x3 solve (row-major), returns null if singular
@@ -1699,7 +1756,8 @@ export function downsampleDataset(ds, targetN = 2500) {
             W2[b2] = wx; W2[b2 + 1] = wy; W2[b2 + 2] = wz;
         }
     }
-    return {ds: {...ds, n: n2, fps: fps / stride, S: S2, D: D2, W: W2,
+    const unobserved = ds.unobserved ? Uint8Array.from({length: n2}, (_, f2) => ds.unobserved[f2 * stride]) : null;
+    return {ds: {...ds, n: n2, fps: fps / stride, S: S2, D: D2, W: W2, ...(unobserved ? {unobserved} : {}),
         angularSize: remapAngularSize(ds.angularSize, Array.from({length: n2}, (_, i) => i * stride))}, stride};
 }
 
@@ -3319,7 +3377,7 @@ export async function fitAircraft(dataset, options = {}) {
     // Keep the search economical at high rates without throwing away sparse
     // observations. The historical stride is available only as an override.
     const cumW = cumulativeWind(dataset);
-    const {frames: costFrames, sampling} = losFitCostFrames({count: dataset.n, fps: dataset.fps}, new Set(), {
+    const {frames: costFrames, sampling} = losFitCostFrames({count: dataset.n, fps: dataset.fps}, excludedFrames(dataset), {
         sampleIntervalSec: options.sampleIntervalSec ?? LOS_FIT_SAMPLE_INTERVAL_SEC,
         sampleStride: options.costStride ?? null,
     });

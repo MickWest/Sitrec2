@@ -22,6 +22,7 @@ import {
     METERS_PER_NM, KNOTS_TO_MS, EARTH_RADIUS_M, meanAngularError, trackMetrics,
     fitFixedPoint, fitFixedDirection, fitGroundPoint, fitGroundVehicle,
     pickConstAirRegime, traverseMinSpeed, straightFlightScore, traversePlausible, datasetForFittedWind, SIGHTLINE_WIND_LIMIT,
+    excludedFrames,
 } from "./TraverseAnalysis";
 import {unpackTrackToECEF} from "./TraverseAnalysisData";
 import {fitConstantAcceleration, assessLinearFitConditioning} from "./LOSFitting";
@@ -575,7 +576,7 @@ export function buildHypotheses({dataset, sweep, ca, horizontalSpeed, plausible,
         const caFree = fitConstantAcceleration(
             {sensorPos: dataset.S, losDir: dataset.D, times: fTimes, count: dataset.n,
                 maxRange: null, minRange: 500},
-            new Set());
+            excludedFrames(dataset));
         if (caFree && caFree.positions) {
             errFloor = meanAngularError(dataset, caFree.positions) * 180 / Math.PI;
         }

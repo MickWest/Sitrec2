@@ -6,6 +6,8 @@ import {ObjectTracker} from '../src/CObjectTracking';
 import {getInteractionRouter} from '../src/InteractionRouter';
 import {makeDraggable, makeResizable} from '../src/DragResizeUtils';
 import {EventManager} from '../src/CEventManager';
+import {registerSurfaceInteraction} from '../src/SurfaceInteraction';
+import {par} from '../src/par';
 
 jest.mock('../src/Globals', () => ({
     Globals: {}, Sit: {frames: 20, aFrame: 0, bFrame: 19},
@@ -14,8 +16,18 @@ jest.mock('../src/Globals', () => ({
 }));
 jest.mock('../src/openCVLoader', () => ({getCV: () => ({}), loadOpenCV: jest.fn()}));
 jest.mock('../src/jsfeatLoader', () => ({getJsfeat: jest.fn(() => null), loadJsfeat: jest.fn()}));
-jest.mock('../src/CVideoData', () => ({interpolatePosition: (map, f) => map.get(f)}));
-jest.mock('../src/CEventManager', () => ({EventManager: {addEventListener: jest.fn()}}));
+jest.mock('../src/CVideoData', () => ({
+    interpolatePosition: (map, f) => map.get(f),
+    applyAffine: (m, x, y) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f],
+    invertAffine: m => {
+        const det = m.a * m.d - m.b * m.c;
+        return det ? {a: m.d / det, b: -m.b / det, c: -m.c / det, d: m.a / det,
+            e: (m.c * m.f - m.d * m.e) / det, f: (m.b * m.e - m.a * m.f) / det} : null;
+    },
+    viewStabilizationMatrix: (view, frame, w, h) => view.videoData.stabilizationMatrix?.(frame, w, h) ?? null,
+}));
+jest.mock('../src/ViewMessage', () => ({showViewMessage: jest.fn()}));
+jest.mock('../src/CEventManager', () => ({EventManager: {addEventListener: jest.fn(), dispatchEvent: jest.fn()}}));
 jest.mock('../src/KeyBoardHandler', () => ({
     KeyMan: {isKeyHeld: jest.fn(), clearAll: jest.fn()}, isKeyHeld: () => false,
 }));
@@ -34,9 +46,9 @@ jest.mock('../src/PointTrackFrequencyGraph', () => ({
 const rect = {left: 0, top: 0, right: 400, bottom: 300, width: 400, height: 300};
 let div, bar, tracker, blocker, dragStart, resizeStart;
 
-function pointer(target, type, x, y) {
+function pointer(target, type, x, y, init = {}) {
     const e = new MouseEvent(type, {bubbles: true, cancelable: true, clientX: x, clientY: y,
-        button: 0, buttons: type === 'pointerup' ? 0 : 1});
+        button: 0, buttons: type === 'pointerup' ? 0 : 1, ...init});
     Object.defineProperty(e, 'pointerId', {value: 1});
     Object.defineProperty(e, 'pointerType', {value: 'mouse'});
     target.dispatchEvent(e);
@@ -120,4 +132,71 @@ test('a displayed track that is not selected cannot grab the pointer or delete a
     pointer(document, 'pointerup', 200, 15);
     expect(dragStart).toHaveBeenCalledTimes(1);
     expect(tracker.trackX).toBe(200);
+});
+
+test('a shift-click on the picture puts a user point there, and the press drags it on', () => {
+    const canvas = div.querySelector('canvas');
+    const frame = Math.floor(par.frame);
+    // Without Shift, a press away from the cursor is not the tracker's.
+    pointer(canvas, 'pointerdown', 100, 150);
+    pointer(document, 'pointerup', 100, 150);
+    expect(tracker.trackedPositions.has(frame)).toBe(false);
+
+    pointer(canvas, 'pointerdown', 100, 150, {shiftKey: true});
+    expect([tracker.trackX, tracker.trackY]).toEqual([100, 150]);
+    expect(tracker.trackedPositions.get(frame)).toEqual({x: 100, y: 150});
+    expect(tracker.manualKeyframes.has(frame)).toBe(true);
+    pointer(document, 'pointermove', 110, 160, {shiftKey: true});
+    pointer(document, 'pointerup', 110, 160);
+    expect(tracker.trackedPositions.get(frame)).toEqual({x: 110, y: 160});
+});
+
+test('a shift-click inside the cursor circle moves the cursor to the click, and does not grab it', () => {
+    const canvas = div.querySelector('canvas');
+    const frame = Math.floor(par.frame);
+    Object.assign(tracker, {trackX: 200, trackY: 150});
+    pointer(canvas, 'pointerdown', 210, 160, {shiftKey: true});
+    pointer(document, 'pointerup', 210, 160);
+    expect([tracker.trackX, tracker.trackY]).toEqual([210, 160]);
+    expect(tracker.trackedPositions.get(frame)).toEqual({x: 210, y: 160});
+    expect(tracker.manualKeyframes.has(frame)).toBe(true);
+});
+
+test('on a stabilized picture the cursor cannot be grabbed, and a shift-click turns stabilization off', () => {
+    const {showViewMessage} = require('../src/ViewMessage');
+    const canvas = div.querySelector('canvas');
+    const frame = Math.floor(par.frame);
+    const vd = tracker.videoView.videoData;
+    // The picture is drawn 5 px right and 3 px up.
+    Object.assign(vd, {stabilizationEnabled: true, stabilizationData: new Map([[frame, {x: 0, y: 0}]]),
+        stabilizationReferencePoint: {x: 0, y: 0},
+        stabilizationMatrix: () => ({a: 1, b: 0, c: 0, d: 1, e: 5, f: -3}),
+        setStabilizationEnabled(on) { this.stabilizationEnabled = on; }});
+    Object.assign(tracker, {trackX: 200, trackY: 150});
+    expect(tracker.grabAt(200, 150)).toBeNull();
+    // The click is on the object as the stabilized picture shows it: the point
+    // is where the object is on the frame's own picture.
+    pointer(canvas, 'pointerdown', 100, 150, {shiftKey: true});
+    pointer(document, 'pointerup', 100, 150);
+    expect(vd.stabilizationEnabled).toBe(false);
+    expect(showViewMessage).toHaveBeenLastCalledWith(tracker.videoView, 'tracking.stabilizeToggle.offForTracking');
+    expect(tracker.trackedPositions.get(frame)).toEqual({x: 95, y: 153});
+});
+
+test('shift-click leaves Shift to the header and to tools above it', () => {
+    pointer(bar, 'pointerdown', 350, 15, {shiftKey: true});
+    pointer(document, 'pointerup', 350, 15);
+    expect(dragStart).toHaveBeenCalledTimes(1);
+    expect(tracker.trackX).toBe(200);
+
+    // A tool with a Shift press of its own, on the same layer as the video and at the priority
+    // of the manual tracking handles.
+    const begin = jest.fn();
+    const dispose = registerSurfaceInteraction(div, {view: {zIndex: 1}, intent: {priority: 70},
+        hitTest: () => ({}), begin});
+    pointer(div.querySelector('canvas'), 'pointerdown', 100, 150, {shiftKey: true});
+    pointer(document, 'pointerup', 100, 150);
+    expect(begin).toHaveBeenCalledTimes(1);
+    expect(tracker.trackX).toBe(200);
+    dispose();
 });

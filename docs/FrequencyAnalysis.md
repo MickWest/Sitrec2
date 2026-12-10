@@ -171,8 +171,9 @@ generated sky does not flicker.
 A **tracked point** is a point that the tracker detected or that you placed. A frame of the
 track can be without one:
 
-- **Interpolated:** the frame has no point, and it is between two points. This occurs after
-  you delete points, or when a run starts again at a later frame. The position of such a frame
+- **Interpolated:** the frame has no point, and it is between two points. This occurs where
+  the tracker did not find the object, after you delete points, or when a run starts again at a
+  later frame. The position of such a frame
   is on the straight line between the points on each side. These frames are red on the
   timeline and on the trail.
 - **Estimated:** the tracker made the point without a detection. These frames are amber.
@@ -202,8 +203,8 @@ goes to each gap in turn (see
 [Frames with no point](PointTrack.md#frames-with-no-point)). Or move In/Out away from the gaps.
 
 A frame with no position stops the analysis: a frame before the first point of the track or
-after the last one, or a frame where the tracker did not find the object. The interval
-between two points that has such a frame is not interpolated.
+after the last one, a frame in a hidden section, or a frame between a hidden section and the
+nearest point (see [When the object cannot be seen](PointTrack.md#when-the-object-cannot-be-seen)).
 
 ### Settings
 
@@ -258,7 +259,7 @@ does not decide which peak represents a wingbeat or a flash cycle.
 
 | Message or symptom | What to check |
 |---|---|
-| No Point Track position on some frames | Some frames from In to Out are before or after the track, or the tracker did not find the object there. Track them or narrow In/Out. |
+| No Point Track position on some frames | Some frames from In to Out are before or after the track, in a hidden section, or between a hidden section and the nearest point. Track them, put a user point beside each section, or narrow In/Out. |
 | Red box: no tracked point on some frames | Those frames are measured at an interpolated or estimated position. See [Frames with no tracked point](#frames-with-no-tracked-point). |
 | Fewer than 16 source frames | Widen the interval. Repeated playback frames do not count as additional measurements. |
 | Skipped frames, missing timestamps or frames out of order | Use a continuous interval of the source video. The calculation needs a valid time for every sample. |

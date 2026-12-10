@@ -44,6 +44,11 @@ export const GESTURE_PROFILES = Object.freeze({
         ["Ctrl/Command-click", "Add or reposition a point"], ["Alt/Option-click", "Delete an A point"],
         ["Drag a point", "Seek to its frame and move it"], ["Shift", "Choose overlapping B handles"],
     ]},
+    pointTrack: {label: "Point Track", gestures: [
+        ["Drag the cursor", "Place or move the user point at the current frame"],
+        ["Shift-click", "Move the cursor to the click and place a user point there"],
+        ["Drag a magenta cross", "Move that user point"],
+    ]},
     mask: {label: "Video mask", gestures: [
         ["Primary drag", "Paint the mask"], ["Alt/Option-drag", "Erase"],
         ["Shift-drag", "Paint a rectangle"], ["Alt/Option + Shift-drag", "Erase a rectangle"],

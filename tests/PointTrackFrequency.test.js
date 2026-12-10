@@ -193,11 +193,14 @@ test('capture respects inclusive In/Out and does not extrapolate a partial track
     expect(() => capture({positions: p})).toThrow(/1 source frame/);
 });
 
-test('an estimated position is reported as untracked; an explicitly unmeasured frame stops the analysis', () => {
+test('an estimated position is reported as untracked; a frame in a hidden section stops the analysis', () => {
     const p = positions(32);
     p.set(10, {x: 20, y: 20, estimated: true});
     expect(capture({positions: p}).untracked).toMatchObject({count: 1, estimated: 1, indices: [10]});
-    p.set(10, {x: 20, y: 20}); p.unmeasuredFrames = new Set([12]);
+    // A frame where the object was not found is measured on the line, as a frame never tracked.
+    p.set(10, {x: 20, y: 20}); p.delete(12); p.unmeasuredFrames = new Set([12]);
+    expect(capture({positions: p}).untracked).toMatchObject({count: 1, estimated: 0, indices: [12]});
+    p.hiddenSpans = [{start: 12, end: 12}];
     expect(() => capture({positions: p})).toThrow(/1 source frame/);
 });
 
@@ -233,8 +236,11 @@ test('interpolation uses estimated points, and cannot make a position where ther
     expect(plan.targets[10].u * 40).toBeCloseTo(24, 9);
     expect(plan.targets[11].u * 40).toBeCloseTo(22, 9);
 
-    // The object was not found on frame 21: nothing can be measured there.
+    // The object was not found on frame 21: it is measured on the line, as an empty frame is.
     p.delete(21); p.unmeasuredFrames = new Set([21]);
+    expect(capture({positions: p}).untracked).toMatchObject({count: 3, runs: 2});
+    // A hidden frame has no position: nothing can be measured there.
+    p.hiddenSpans = [{start: 21, end: 21}];
     let error;
     try { capture({positions: p}); } catch (thrown) { error = thrown; }
     expect(error.unpositioned).toEqual({count: 1, total: 32});

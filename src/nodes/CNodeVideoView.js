@@ -1173,8 +1173,13 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
         // Re-apply auto-tracking once videoData is available. finishDeserialization
         // runs deserializeAutoTracking before the async video load completes, so it
-        // bails out early on the first pass (no videoData).
-        if (Sit.autoTracking?.trackedPositions?.length > 0) {
+        // bails out early on the first pass (no videoData). Any saved track
+        // counts, not only the active one, and so does a track that has only
+        // hidden sections, or points that hidden sections cover.
+        const saved = Sit.autoTracking;
+        const savedTracks = Array.isArray(saved?.tracks) && saved.tracks.length ? saved.tracks : (saved ? [saved] : []);
+        if (savedTracks.some(track => track?.trackedPositions?.length > 0 || track?.hiddenSpans?.length > 0
+            || track?.hiddenPoints?.length > 0)) {
             import("../CObjectTracking").then(m => {
                 m.deserializeAutoTracking(Sit.autoTracking);
             });

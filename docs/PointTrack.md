@@ -49,16 +49,19 @@ The selected track also supplies **Camera + Point Track** and point-track stabil
 Switching tracks while stabilized switches the stabilization target; selecting an empty
 track turns stabilization off. Displaying a track does not select it for editing.
 **Stabilize on Stars** in the [Star Tracker](StarTracker.md#stabilizing-on-the-stars) is not
-point-track stabilization: selecting, clearing or deleting a track leaves it on.
+point-track stabilization: selecting, clearing or deleting a track leaves it on. More point
+tracking turns it off, as it does any stabilization, because the tracker must see the original
+picture.
 
 ### The standard procedure
 
 On the three reference clips in [What to expect](#what-to-expect), this procedure tracked the whole clip:
 
 1. Open **Video → Point Track** and press **Enable Point Track**. A yellow cursor appears over
-   the video. If stabilization is on, Sitrec hides the cursor, and the tracker reads the shifted
-   picture. Press **Disable Stabilization**, in Point Track or in Motion Analysis, or untick
-   **Stabilize on Stars** in **Video → Star Tracker**.
+   the video. If stabilization is on, Sitrec hides the cursor. **Start Point Track**, holding
+   **;** or **'**, and shift-click turn stabilization off first, and a message on the video says
+   so. To see the cursor before that, press **Disable Stabilization**, in Point Track or in Motion
+   Analysis, or untick **Stabilize on Stars** in **Video → Star Tracker**.
 2. If you only want part of the clip, set the end of the range with the **Out** marker on the
    timeline (**Time → Out Frame [O]**, or **Alt+O** at that frame). Tracking stops at the
    Out frame.
@@ -80,14 +83,14 @@ On the three reference clips in [What to expect](#what-to-expect), this procedur
    placed by hand. Red marks frames that have no point and are between two points; see
    [Frames with no point](#frames-with-no-point).
 
-![The video view after a Point Track run. A solid yellow circle and a dashed yellow circle sit on a small white object, with the label 240 (792, 239). A thin cyan line crosses the frame and has one break. Two magenta crosses lie on the line.](docimages/pointtrack-cursor-and-trail.jpg)
+![The video view after a Point Track run. A solid yellow circle and a dashed yellow circle sit on a small white object, with the label Track 1: 240 (792, 239). A thin cyan line crosses the frame and has one break. Two magenta crosses lie on the line.](docimages/pointtrack-cursor-and-trail.jpg)
 
 Point Track after a run, on a generated test clip, not real footage. The playhead is on frame 240.
 The solid yellow circle is **Track Radius**, and the dashed circle is **Search Radius**. The label
-gives the frame number, then the position in video pixels. The cyan line is the trail. Each magenta
-cross is a point placed by hand. The object is hidden for part of this clip, so those frames are
-missing, and the trail has a break there. The green reticle, the white text and the black box are
-part of the clip.
+gives the name of the track, the frame number, then the position in video pixels. The cyan line is
+the trail. Each magenta cross is a point placed by hand. The object is out of view for part of this
+clip. That part is marked as a [hidden section](#when-the-object-cannot-be-seen), so the trail has
+a break there. The green reticle, the white text and the black box are part of the clip.
 
 Do not skip step 6. With the default settings, Motion (Background) can lose a soft object
 over bright ground, or can smooth away a small dot. Analyse Object picks settings for the
@@ -105,18 +108,54 @@ the recommended method in **Tracking Method**, then press **Start Point Track**.
 2. Go to the first frame where the track is off the object.
 3. Press **Clear from Here**. This deletes every point from the current frame to the Out
    frame, including your user points. When there are user points in that range, it asks first.
-4. Go forward to a frame where you can see the object again, and drag the cursor onto it. This
-   is a **user point**: the tracker takes it as fact and restarts from it.
+4. Go forward to a frame where you can see the object again, and drag the cursor onto it, or
+   shift-click the object. This is a **user point**: the tracker takes it as fact and restarts from it.
 5. Press **Start Point Track** again. Frames that already have points are kept.
 
 The frames between the last good point and your user point now have no points. They are red on
-the timeline, and the trail and the line of sight cross them in a straight line; see
-[Frames with no point](#frames-with-no-point). Place user points there if the object did not
-move straight.
+the timeline, and the trail crosses them in a straight line; see
+[Frames with no point](#frames-with-no-point). The traverse fits leave those frames out, so place
+user points there if you need the object's path on those frames.
 
 If a whole section is hard, follow the same steps and press **Analyse Object** after step 4. The
 best settings can change as the object's size and contrast change. New settings apply only to
 the frames you cleared.
+
+### When the object cannot be seen
+
+Sometimes the object is not in the video for a time: it is off screen, it is behind something, or
+the camera changes mode. Mark those frames as a **hidden section**. A hidden section holds no
+points, and the traverse analysis does not use its frames.
+
+1. Go to the first frame where you cannot see the object.
+2. Press **Hidden From Here**. The section runs to the last frame, or to the frame before the next
+   hidden section.
+3. Go to the first frame where you can see the object again, and press **Visible From Here**. The
+   section ends on the frame before. On the first frame of a section, **Visible From Here** removes
+   the whole section.
+4. Put a user point on the object at that first visible frame.
+
+You can mark the sections before or after you track. A section keeps the points it covers, but
+nothing uses them while the frames are hidden. When **Visible From Here** or **Clear
+Hidden/Visible** shows those frames again, their points come back, user points too. So step 2 does
+not lose the track after the section, even though the section first runs to the last frame.
+
+A running track stops at the first hidden frame. When a user point is on the first frame after the
+section, the track jumps to that point and continues. If not, it stops, and a message on the video
+tells you where to put a user point. The track does not start on a hidden frame.
+
+Hidden frames are gray on the timeline and the cursor is gray on them. A label at the top left of
+the video gives the section. Nothing is interpolated across a hidden section, and the trail has a
+break there. A hidden section is an end of the track: a frame between a point and a section gets
+the straight line through the two nearest points on its own side, as a frame after the last point
+does. Undo and Redo include the sections, and the sections and the points they cover are saved
+with the sitch. **Clear from Here**, **Clear User Points** and **Clear Auto Points** keep the
+sections, and also delete the covered points that they apply to. **Clear Hidden/Visible** removes
+all the sections and keeps the points. **Reset All Point Track** deletes everything: the points,
+the sections and the stabilization made from the track.
+
+Mark a section a little wider than the frames where the object is fully off screen. A tracker can
+lock onto something else while only part of the object shows at the edge of the frame.
 
 ### Stepping frame by frame
 
@@ -148,10 +187,10 @@ matching pixels. Separate objects inside the tracking circle are excluded. Set t
 so background pixels do not join the objects together. For **Center on Bright**, the
 **Brightness Threshold** must be above the background level around the object. The default,
 128, is below a bright background: every pixel in the tracking circle then matches, the point
-follows the background and not the object, and no frame is marked as missing. Both tracking
+follows the background and not the object, and every frame gets a point. Both tracking
 radii can be reduced to 1 pixel when needed; a smaller Search Radius helps preserve the
 identity of close neighbours. With **High Peak**, neighbours of the same brightness inside
-the Search Radius make each frame ambiguous, and the frames are marked as missing: reduce
+the Search Radius make each frame ambiguous, and those frames get no point: reduce
 **Search Radius** until it holds only the one object.
 
 ### Large objects with structure
@@ -222,10 +261,20 @@ covers every frame you analyse:
 
 - Estimated (amber) points go into the line of sight in the same way as detected points. Check
   them before you use the track.
-- On a frame marked as missing, the line of sight is the plain camera line of sight, not the
-  object.
-- Before the first point and after the last point, Sitrec extends a straight line through the two
-  nearest points. This line can go far from the object.
+- A frame with no point is not an observation. That is a frame of a hidden section (see
+  [When the object cannot be seen](#when-the-object-cannot-be-seen)), a frame between two points
+  (interpolated: the tracker did not find the object, or you deleted the point), a frame beside a
+  hidden section, and a frame before the first point or after the last. Its position is a guess,
+  and a fit that used a guess as an observation would fit the guess. On those frames the line of
+  sight is a placeholder that turns smoothly from the last tracked ray before them to the first one
+  after them (or holds the one side that has a ray).
+- The LOS Traverse Methods put the object on a straight line across those frames. The Global Fits
+  leave them out of the fit. Analyze Traverse Methods leave them out of the fits and of the LOS
+  error. The methods that place the object at a range along each line of sight (Minimum Speed,
+  the plausible-path and horizontal-speed methods, and the altitude and air-speed sweeps) still put
+  a point on each placeholder; their error figures leave those frames out.
+- The cursor, the trail, stabilization and Frequency Analysis still use the straight line across
+  an interpolated gap. Only the traverse analysis leaves those frames out.
 
 ### Point Track, Manual Tracking and Ground Track
 
@@ -286,7 +335,9 @@ the object moves relative to the background, or relative to the stars.
 1. Track the object (part A).
 2. Press **Stabilize**. The video now moves so the tracked point stays fixed. The cursor, trail
    and user points are hidden while stabilization is on. To see or edit the track, press
-   **Disable Stabilization**.
+   **Disable Stabilization**. More point tracking turns stabilization off by itself: **Start Point
+   Track**, holding **;** or **'**, and shift-click do, because the tracker must see the original
+   picture. A message on the video says so. Press **Enable Stabilization** to turn it on again.
 3. Use **Enable Stabilization / Disable Stabilization** to switch between the stabilized and
    the original view.
 4. To save a video, press **Render Stabilized Expanded** or **Render Stabilized Video**. The
@@ -306,8 +357,7 @@ limits that size (720P by default). Set it to None to render from the source siz
 
 Stabilization uses the smoothed output. If the stabilized video still jitters, try an
 [Output Smoothing](#smoothing-the-output) of 3–5 frames. The stabilized view updates at once.
-Between tracked points the shift is interpolated; frames that the tracker marked as lost are shown
-without a shift.
+Between tracked points the shift is interpolated. Hidden frames are shown without a shift.
 
 ---
 
@@ -317,7 +367,7 @@ without a shift.
 
 | What you see | Likely cause | What to do |
 |---|---|---|
-| No yellow cursor appears | Stabilization is on, so Sitrec hides the cursor | Press **Disable Stabilization**, in Point Track or in Motion Analysis, or untick **Stabilize on Stars** in **Video → Star Tracker** |
+| No yellow cursor appears | Stabilization is on, so Sitrec hides the cursor | Press **Disable Stabilization**, in Point Track or in Motion Analysis, or untick **Stabilize on Stars** in **Video → Star Tracker**. **Start Point Track** and shift-click also turn it off |
 | **Analyse Object** says *Try Template Match: too large or too still for Motion* for a small object, or *object not clear here* | The object does not stand out to Motion (Background) at this frame, or the cursor is not on it. The button shows *object not clear here* only when the selected method is already the one it would recommend | Move the cursor exactly onto the object and analyse again, or analyse at a frame where it is clearer |
 | The track follows something else nearby | A look-alike (rock, wave, light) is almost as strong as the object | Follow [If the track goes wrong partway through](#if-the-track-goes-wrong-partway-through), and press **Analyse Object** on the object. Lower **Search Radius** |
 | The track jumps to on-screen text or a reticle | White or grey overlay is not recognized as overlay | Paint a [mask](Masking.md) over it and keep **Use Mask** on |
@@ -333,7 +383,7 @@ without a shift.
 | Dragging the current point moves an older point | Earlier user points overlap inside the cursor | Turn on **Edit Head Only** |
 | Template Match drifts onto the background | **Track Radius** is too big, so the template contains background | Reduce **Track Radius** |
 | Template Match loses an object that turned | The template no longer matches the object's new appearance | Press **Clear from Here** at that frame and place a user point; the template restarts from it |
-| High Peak or Template Match leaves frames empty | The peak or match was not clear enough to trust | Expected: these methods leave a frame empty instead of guessing. Place user points on the frames you need. **Output Smoothing** does not fill gaps |
+| High Peak or Template Match leaves red (interpolated) frames | The peak or match was not clear enough to trust | Expected: these methods add no point instead of guessing, and the track crosses those frames in a straight line. Place user points on the frames you need. **Output Smoothing** does not fill gaps |
 | The object escapes between frames | **Search Radius** is too small for its speed | Increase **Search Radius** |
 
 When nothing on this list helps, turn on **Show Motion Field**. If you still cannot see the object
@@ -346,11 +396,11 @@ Manual Tracking).
 |---|---|
 | **Motion (Background)** | The object is small, or looks like the clutter it crosses: the same brightness, size or texture. Best on the three terrain/sea test clips (see [the table](#which-method-analyse-object-recommends)) |
 | **Template Match** | The object is large and has visible structure, such as a vehicle. Place a user point when it turns on screen |
-| **Optical Flow** | The object is textured and looks much the same through a short run. It follows corners from the first frame of the run, and it reads the whole frame at each step, so it is much slower than Template Match. When it finds no corners to follow, or follows none of them, it marks the frame as missing instead of repeating the last position |
+| **Optical Flow** | The object is textured and looks much the same through a short run. It follows corners from the first frame of the run, and it reads the whole frame at each step, so it is much slower than Template Match. When it finds no corners to follow, or follows none of them, it leaves the frame without a point instead of repeating the last position |
 | **Center on Bright** | A bright point on a darker or plain background, such as a light at night or a dot on sky |
 | **Center on Dark** | A dark point on a bright background, such as a distant object against overcast sky |
 | **Center on Color** | The object is distinguished by color rather than brightness |
-| **High Peak** | An isolated bright point, such as a light at night. It finds the peak to a fraction of a pixel, and marks a frame as missing when the peak is not clear |
+| **High Peak** | An isolated bright point, such as a light at night. It finds the peak to a fraction of a pixel, and leaves a frame without a point when the peak is not clear |
 | **Low Peak** | The same for dark points |
 | **SAM2 (Meta)** | Segmentation-based tracking. Local development builds only |
 
@@ -394,11 +444,11 @@ Measured on five test clips, each method's share of frames within 10 px of the r
 
 | Clip | Motion (Background) | Template Match | Center on Bright | High Peak | Recommended |
 |---|---|---|---|---|---|
-| Small object over farmland | **100%** | 6% | 77% | 71%, the rest marked missing | Motion (Background) |
+| Small object over farmland | **100%** | 6% | 77% | 71%, the rest not found | Motion (Background) |
 | Dot on sky with wind turbines | **100%** | 96% | **99%** | **99%** | Motion (Background) |
 | Blob among bright rocks | **100%** | 6% | 7% | 36% | Motion (Background) |
 | Truck seen from an aircraft | refused | **100%** over 501 frames, before it turns | 7% | 0% | Template Match |
-| Light on a dark sky | wrong polarity | 96% | 92% | **96%**, the rest marked missing | High Peak |
+| Light on a dark sky | wrong polarity | 96% | 92% | **96%**, the rest not found | High Peak |
 
 The reference for the farmland clip is the simulation's true position. For each other clip it is
 one method's track, checked on the video frames: Motion (Background) for the turbines and rocks,
@@ -466,7 +516,7 @@ and full black. The black in those outlines is a strong difference, not a mask.
 | Control | Default | Range | What it does |
 |---|---|---|---|
 | **Tracking Method** | Motion (Background) | — | See [Choosing a tracking method](#choosing-a-tracking-method). Changing it during a run clears the track |
-| **Track Radius** | 30 | 1–100 | The inner solid circle: the template size, or the maximum extent of the connected object used for a centroid. Template Match needs **Search Radius** larger than **Track Radius**; otherwise every later frame is marked as missing. Optical Flow needs 6 or more in the decoded video (more when **Analysis Resolution** is below the source size); below that every frame is marked as missing |
+| **Track Radius** | 30 | 1–100 | The inner solid circle: the template size, or the maximum extent of the connected object used for a centroid. Template Match needs **Search Radius** larger than **Track Radius**; otherwise no later frame gets a point. Optical Flow needs 6 or more in the decoded video (more when **Analysis Resolution** is below the source size); below that no frame gets a point |
 | **Search Radius** | 50 | 1–300 | The outer dashed circle: how far from the predicted position the tracker looks |
 | **Feature Size** | 4 | 1–20 | The blur width (Gaussian sigma, in analysed pixels) that suits the object. It is smaller than the object: a 3 px dot is about 1. Used by High/Low Peak and Motion (Background), and to weight nearby pixels in the *Center on* methods. Set by Analyse Object |
 | **Motion Polarity** | Either | — | Whether the object is brighter or darker than its background. *Either* works but is noisier; Analyse Object picks one |
@@ -480,9 +530,12 @@ and full black. The black in those outlines is a strong difference, not a mask.
 | **Output Smoothing** | Off | Off, 2–10 frames | Smooths the output track; see below |
 | **Edit Head Only** | off | — | Only the point at the current frame can be dragged; see below |
 | **Show N Keyframes** | 20 | 0–100 | Draws only this many user points (magenta crosses), the ones nearest the current frame |
-| **Go to Next Untracked** | — | — | Go to the next frame, from the In frame to the Out frame, that has no tracked point; see [Frames with no point](#frames-with-no-point) |
+| **Go to Next Untracked** | — | — | Go to the next frame, from the In frame to the Out frame, that has no tracked point; see [Frames with no point](#frames-with-no-point). Hidden frames are not untracked |
+| **Hidden From Here** / **Visible From Here** | — | — | Start a hidden section at the current frame, or end it on the frame before; see [When the object cannot be seen](#when-the-object-cannot-be-seen) |
 | **Clear from Here** | — | — | Delete all points, user points included, from the current frame to the Out frame. When the range holds user points, it asks first |
+| **Clear Hidden/Visible** | — | — | Remove every hidden section. The points that the sections covered come back |
 | **Clear User Points** / **Clear Auto Points** | — | — | Delete only your points (asks first), or only the tracker's |
+| **Reset All Point Track** | — | — | Delete the whole track: all points, the hidden sections, and the stabilization made from the track. The cursor goes to the center of the video, with one point on the current frame. The settings do not change. A running track stops first. Then it asks, when the track has more than one point |
 
 You can set these controls before you press **Enable Point Track**, except **Edit Head Only**,
 **Show N Keyframes** and the buttons. The tracker starts with the values the menu shows. A saved
@@ -519,15 +572,16 @@ A track holds two kinds of point:
 
 - **Auto points** are what the tracker found. Detections are green on the timeline; estimated
   points are amber. Both can be recomputed.
-- **User points** are the ones you place by dragging the cursor onto the object. They are drawn
+- **User points** are the ones you place by dragging the cursor onto the object, or with a
+  shift-click on it. They are drawn
   as magenta crosses and marked magenta on the timeline. Tracking never overwrites them, never
   interpolates over them, and restarts from each one.
 
 Where the tracker cannot see the object, place user points by eye. Go back to the first of them
-and press **Start Point Track**. The run goes forward from that frame and measures the missing
-frames after it. With Motion (Background), a later detection joins back to the user point with an
-estimated line. Frames that it still cannot measure stay missing, so place a user point on any
-frame you need there. A wrong user point is worse than none, because nothing will correct it.
+and press **Start Point Track**. The run goes forward from that frame and measures the frames
+after it. With Motion (Background), a later detection joins back to the user point with an
+estimated line. Frames that it still cannot measure have no point, so the track crosses them in a
+straight line. Place a user point on any frame where the object did not move straight. A wrong user point is worse than none, because nothing will correct it.
 
 **Clear User Points** deletes only yours and asks first. **Clear Auto Points** deletes only the
 tracked points, so you can track again from the same guidance. User points are saved with the
@@ -535,27 +589,31 @@ sitch.
 
 ### Frames with no point
 
-A frame of the track can have no point. There are two cases:
+A frame of the track can have no point. This occurs where the tracker did not find the object,
+and after you delete points: with `;`, with `Delete`, or with **Clear from Here** and a later user
+point. A frame between two points is **interpolated**: the cursor and the trail use the straight
+line between the points on each side. The line of sight there is not an observation, so the
+traverse fits leave the frame out; see
+[From a point track to a line of sight](#from-a-point-track-to-a-line-of-sight). These frames are red on the timeline, the
+trail is red across them, and on such a frame the cursor is red, with **interpolated** after the
+position. When you play or scrub the video, the cursor follows that line, so you can drag it to
+the object, or shift-click the object, to place a user point.
 
-- **Interpolated.** The frame is between two points, and the tracker has no record of a loss
-  there. This occurs after you delete points: with `;`, with `Delete`, or with **Clear from Here**
-  and a later user point. The cursor, the trail and the line of sight use the straight line
-  between the points on each side. These frames are red on the timeline, the trail is red across
-  them, and on such a frame the cursor is red, with **interpolated** after the position.
-- **Missing.** The tracker did not find the object. The frame has no position: it has no color on
-  the timeline, and the trail has a break. The frames between the points on each side of a
-  missing frame are not interpolated.
+Only a [hidden section](#when-the-object-cannot-be-seen) stops the line: the frames there have no
+position, and the trail has a break. A section is an end of the track, as the first and last
+points are, so the frames beside it get the line from their own side.
 
-![The video view and the timeline on a generated test clip. The cursor is two red circles, with the red label 204 (699, 262) interpolated. The cyan trail is red where it passes the cursor, and has a second short red part further along. The timeline below is green, with two red marks, one of them at the playhead, a magenta mark, and a part with no color.](docimages/pointtrack-untracked-frames.jpg)
+![The video view and the timeline on a generated test clip. The cursor is two red circles, with the red label Track 1: 204 (699, 262) interpolated. The cyan trail is red where it passes the cursor, and has a second short red part further along. The timeline below is green, with two red marks, one of them at the playhead, magenta marks, and a gray part.](docimages/pointtrack-untracked-frames.jpg)
 
 The same generated test clip, with the points of two short stretches deleted. The playhead is on
 frame 204, inside the first stretch, so the cursor is red and its label ends with
-**interpolated**. Each stretch is a red part of the trail and a red mark on the timeline. The part
-of the timeline with no color is where the object is hidden: those frames are missing, and the
-trail has its break there.
+**interpolated**. Each stretch is a red part of the trail and a red mark on the timeline. The gray
+part of the timeline is the hidden section where the object is out of view, and the trail has its
+break there.
 
 **Go to Next Untracked** moves the playhead to the next frame, from the In frame to the Out frame,
-that has no tracked point: an interpolated frame, an estimated (amber) frame or a missing frame. A
+that has no tracked point: an interpolated frame, an estimated (amber) frame, or a frame before
+or after the track. A
 tracked point is one that the tracker detected or that you placed. A message on the video gives
 the frames of that gap. Press the button again for the next gap. After the last gap it goes back
 to the first. It does nothing while a track runs.
@@ -566,22 +624,23 @@ interpolated and estimated frames at their positions, and shows a warning.
 
 ### Leaving the frame and coming back
 
-While Motion (Background) searches for a lost object, the missing frames stay empty. The marker
-stays at the last known position, with **target not found** beside the frame number. No guessed
-position is added during the loss.
+While Motion (Background) searches for a lost object, it adds no point. The search starts from
+the last known position, not from a line across the gap. When you play the video afterward, the
+frames of the loss are on the straight line between the points on each side.
 
 After a short loss inside the frame, the next clear detection that fits the object's motion ends
 the loss. After the object leaves the frame, a return needs a second consistent detection, or a
 user point that the running track reaches. Then Sitrec estimates the path between the two
 observations, using the measured camera motion. These points are marked
 **estimated** (amber). They are reconstructions, not observations: turns, acceleration,
-parallax or registration errors can make them wrong. If the camera registration fails, an
-off-screen gap stays empty. A return inside the frame is joined with a straight line, also
+parallax or registration errors can make them wrong. If the camera registration fails, the
+off-screen gap gets no points, and the track crosses it in a straight line. If the object was out
+of view there, mark those frames as a [hidden section](#when-the-object-cannot-be-seen). A return inside the frame is joined with a straight line, also
 marked estimated.
 
-A user point that you place after you stop does not fill the gap before it. **Start Point Track**
-runs forward from the current frame, so if you start on that point, the frames before it stay
-missing. To fill the gap, start on a point before it.
+A user point that you place after you stop does not track the gap before it. **Start Point Track**
+runs forward from the current frame, so if you start on that point, the frames before it stay on
+the straight line to it. To track the gap, start on a point before it.
 
 During a longer loss, the tracker also searches the whole area from time to time. A return found
 that way needs three
@@ -610,6 +669,11 @@ does not repair a track that has followed a different object.
 ### Editing the track
 
 - **Drag the cursor onto the object** to place or replace the point at the current frame.
+- **Shift-click the object** to do the same in one step: the cursor goes to the click, also
+  inside the cursor's circle, and the current frame gets a user point there. Hold the button down
+  to drag it on from there. In mask editing and on manual tracking handles, Shift keeps its own use
+  there. On a stabilized picture, the point goes on the object where you see it, and
+  stabilization turns off. On a hidden frame the cursor moves, but no point is stored.
 - Near the top edge of the video, the cursor and the user points are under the view's header
   bar and its resize edge. A press on them still grabs them, and the header stays hidden while
   the mouse is over them.

@@ -72,17 +72,26 @@ test('a long camera history cannot corrupt a valid recent transform', () => {
     expect(path.transport({x: 100, y: 50}, 202, 203)).toEqual({x: 104, y: 50});
 });
 
-test('unconfirmed frames stay absent through smoothing, interpolation and stabilization', () => {
+test('a frame where the object was not found is like an untracked frame, except for the run seed', () => {
     const points = new TrackPositionMap([[0, {x: 10, y: 20}], [1, {x: 5, y: 20}]]);
     points.markUnmeasured(2);
+    expect(points.has(2)).toBe(false);
+    // Past the end of the track: the extension of the last two points.
+    expect(interpolatePosition(points, 2)).toEqual({x: 0, y: 20});
+    // The tracking run passes the missed frames, and gets no position there.
+    expect(interpolatePosition(points, 2, points.unmeasuredFrames)).toBeNull();
     const output = smoothPointTrack(points, new Set(), 5);
-    expect(interpolatePosition(output, 2)).toBeNull();
-    expect(interpolatePosition(output, 20)).toBeNull();
+    expect(output.unmeasuredFrames).toBeUndefined();
+    expect(interpolatePosition(output, 2)).not.toBeNull();
     points.set(4, {x: 20, y: 30});
-    expect(interpolatePosition(points, 1.5)).toBeNull();
+    // Between the points on each side, across the missed frame.
+    const between = interpolatePosition(points, 1.5);
+    expect(between.x).toBeCloseTo(7.5, 9);
+    expect(between.y).toBeCloseTo(20 + 10 / 6, 9);
+    expect(interpolatePosition(points, 1.5, points.unmeasuredFrames)).toBeNull();
     const video = Object.create(CVideoData.prototype);
-    video.setStabilizationData(output, output.get(0));
-    expect(interpolatePosition(video.stabilizationData, 2)).toBeNull();
+    video.setStabilizationData(points, points.get(0));
+    expect(interpolatePosition(video.stabilizationData, 2)).not.toBeNull();
     points.set(2, {x: -3, y: 21, estimated: 'background'});
     expect(interpolatePosition(points, 2)).toEqual({x: -3, y: 21, estimated: 'background'});
     expect(points.unmeasuredFrames.has(2)).toBe(false);

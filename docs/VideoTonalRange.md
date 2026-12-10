@@ -136,8 +136,8 @@ Set **Object radius (px)** so that the circle just contains the object. A larger
 in background. If the object reaches past twice the radius, it enters the background ring and
 changes the local median. Keep the ring clear of reticles and other scene objects.
 
-The aperture uses the tracked positions before **Output Smoothing**. Frames with no position
-remain gaps. A frame that Point Track marks as estimated (amber) is not a gap: the graph measures
+The aperture uses the tracked positions before **Output Smoothing**. Frames with no point
+remain gaps, interpolated frames too. A frame that Point Track marks as estimated (amber) is not a gap: the graph measures
 at the estimated position, and neither the graph nor the CSV marks it.
 
 The last two **Display** modes show:

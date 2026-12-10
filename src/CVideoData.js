@@ -1,34 +1,38 @@
 import {assert} from "./assert";
 import {pauseFor} from "./YieldToBrowser";
+import {hiddenBetween, isHiddenFrame} from "./PointTrackHidden";
 
 // Each stabilized frame is a full-size canvas (8 MB at 1080p), so keep only the
 // most recent few. Caching every frame played used gigabytes within a minute.
 const STABILIZED_CACHE_FRAMES = 8;
 
-export function interpolatePosition(positionsMap, frame) {
+// A frame with no point gets the line between the points on each side, or the
+// extension past the end of the track. A frame where the tracker did not find
+// the object is the same as a frame it never looked at. Only the tracking run
+// itself passes `missed` (the frames it did not find): from a missed frame it
+// searches where the object was last seen, not along a line across the gap.
+export function interpolatePosition(positionsMap, frame, missed = null) {
     if (positionsMap.has(frame)) {
         return positionsMap.get(frame);
     }
-    if (positionsMap.unmeasuredFrames?.has(Math.floor(frame))) return null;
+    if (missed?.has(Math.floor(frame))) return null;
+    // A hidden frame (PointTrackHidden.js) has no position, and no line
+    // between two points, nor any extension of one, crosses a hidden section.
+    const hidden = positionsMap.hiddenSpans;
+    if (hidden?.length && isHiddenFrame(hidden, frame)) return null;
     if (positionsMap.size === 0) {
         return null;
     }
     const frames = Array.from(positionsMap.keys()).sort((a, b) => a - b);
-    let prevFrame = null;
-    let nextFrame = null;
-    for (const f of frames) {
-        if (f < frame) prevFrame = f;
-        else if (f > frame) {
-            nextFrame = f;
-            break;
-        }
-    }
-    // A known loss also blocks interpolation across the interval and
-    // extrapolation beyond a stopped run whose tail is still missing.
-    for (const f of positionsMap.unmeasuredFrames || []) {
+    let prev = -1;      // index in frames of the last point before this frame
+    while (prev + 1 < frames.length && frames[prev + 1] < frame) prev++;
+    const prevFrame = prev >= 0 ? frames[prev] : null;
+    const nextFrame = prev + 1 < frames.length ? frames[prev + 1] : null;
+    for (const f of missed || []) {
         if (f > (prevFrame ?? -Infinity) && f < (nextFrame ?? Infinity)) return null;
     }
-    if (prevFrame !== null && nextFrame !== null) {
+    const blocked = (from, to) => !!hidden?.length && hiddenBetween(hidden, from, to);
+    if (prevFrame !== null && nextFrame !== null && !blocked(prevFrame, nextFrame)) {
         const prevPos = positionsMap.get(prevFrame);
         const nextPos = positionsMap.get(nextFrame);
         const t = (frame - prevFrame) / (nextFrame - prevFrame);
@@ -37,35 +41,24 @@ export function interpolatePosition(positionsMap, frame) {
             y: prevPos.y + (nextPos.y - prevPos.y) * t
         };
     }
-    // Extrapolate past the last keyframe using the last two keyframes
-    if (prevFrame !== null) {
-        if (frames.length >= 2) {
-            const f1 = frames[frames.length - 2];
-            const f2 = frames[frames.length - 1];
-            const p1 = positionsMap.get(f1);
-            const p2 = positionsMap.get(f2);
-            const t = (frame - f1) / (f2 - f1);
-            return {
-                x: p1.x + (p2.x - p1.x) * t,
-                y: p1.y + (p2.y - p1.y) * t
-            };
-        }
-        return positionsMap.get(prevFrame);
+    // Past an end of the track, or with a hidden section between this frame
+    // and the point on one side: a hidden section is an end of the track. The
+    // frame takes the extension of the line through the two points on its own
+    // side. Those two points must be on the same side of every hidden section:
+    // a camera mode change between them makes their difference meaningless.
+    // With one usable point, the frame takes that point.
+    const extend = (f1, f2) => {
+        const p1 = positionsMap.get(f1), p2 = positionsMap.get(f2);
+        const t = (frame - f1) / (f2 - f1);
+        return {x: p1.x + (p2.x - p1.x) * t, y: p1.y + (p2.y - p1.y) * t};
+    };
+    if (prevFrame !== null && !blocked(prevFrame, frame)) {
+        const before = prev >= 1 ? frames[prev - 1] : null;
+        return before !== null && !blocked(before, prevFrame) ? extend(before, prevFrame) : positionsMap.get(prevFrame);
     }
-    // Extrapolate before the first keyframe using the first two keyframes
-    if (nextFrame !== null) {
-        if (frames.length >= 2) {
-            const f1 = frames[0];
-            const f2 = frames[1];
-            const p1 = positionsMap.get(f1);
-            const p2 = positionsMap.get(f2);
-            const t = (frame - f1) / (f2 - f1);
-            return {
-                x: p1.x + (p2.x - p1.x) * t,
-                y: p1.y + (p2.y - p1.y) * t
-            };
-        }
-        return positionsMap.get(nextFrame);
+    if (nextFrame !== null && !blocked(frame, nextFrame)) {
+        const after = prev + 2 < frames.length ? frames[prev + 2] : null;
+        return after !== null && !blocked(nextFrame, after) ? extend(nextFrame, after) : positionsMap.get(nextFrame);
     }
     return null;
 }
@@ -255,7 +248,7 @@ export class CVideoData {
     //               if false, trackingData contains tracked positions to center on referencePoint
     setStabilizationData(trackingData, referencePoint, directOffset = false) {
         this.stabilizationData = new Map(trackingData);
-        this.stabilizationData.unmeasuredFrames = trackingData.unmeasuredFrames;
+        this.stabilizationData.hiddenSpans = trackingData.hiddenSpans;
         this.stabilizationReferencePoint = referencePoint;
         this.stabilizationDirectOffset = directOffset;
         this.stabilizationAffine = null;

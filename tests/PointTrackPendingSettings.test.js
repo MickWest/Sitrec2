@@ -14,7 +14,9 @@ jest.mock('../src/Globals', () => ({
 jest.mock('../src/openCVLoader', () => ({getCV: () => ({}), loadOpenCV: jest.fn()}));
 jest.mock('../src/jsfeatLoader', () => ({getJsfeat: jest.fn(() => null), loadJsfeat: jest.fn()}));
 jest.mock('../src/CVideoData', () => ({interpolatePosition: (map, f) => map.get(f)}));
-jest.mock('../src/CEventManager', () => ({}));
+jest.mock('../src/CEventManager', () => ({
+    EventManager: {addEventListener: jest.fn(), removeEventListener: jest.fn(), dispatchEvent: jest.fn()},
+}));
 jest.mock('../src/KeyBoardHandler', () => ({KeyMan: {isKeyHeld: jest.fn(), clearAll: jest.fn()}}));
 jest.mock('../src/VideoExporter', () => ({}));
 jest.mock('../src/utils', () => ({}));
@@ -22,6 +24,7 @@ jest.mock('../src/showError', () => ({showError: jest.fn(), showConfirm: jest.fn
 jest.mock('../src/AttributionOverlay', () => ({}));
 jest.mock('../src/configUtils', () => ({isLocal: false}));
 jest.mock('../src/i18n', () => ({t: v => v}));
+jest.mock('../src/ViewMessage', () => ({showViewMessage: jest.fn()}));
 jest.mock('../src/PointTrackFrequencyGraph', () => ({
     addPointTrackFrequencyMenu: jest.fn(),
     clampFrequencyRadiusOverride: value => Number(value) > 0 ? Math.max(2, Number(value)) : 0,
@@ -48,7 +51,8 @@ function fakeFolder(controls) {
 
 function controller(controls, object, property) {
     const c = {object, property};
-    for (const m of ['name', 'tooltip', 'listen', 'perm', 'disable', 'asAction']) c[m] = () => c;
+    for (const m of ['name', 'tooltip', 'listen', 'perm', 'disable']) c[m] = () => c;
+    c.asAction = kind => { c.action = kind; return c; };
     c.onChange = fn => { c.changed = fn; return c; };
     c.onFinishChange = () => c;
     controls[property] = c;
@@ -226,7 +230,8 @@ test('three tracks keep independent points, settings, visibility and edit select
     expect(tracks[1].frequencyRadius).toBe(9);
     expect(tracks[0].frequencyRadius).toBe(0);
     expect(tracks[1].trackedPositions.get(3)).toEqual({x: 300, y: 210});
-    expect(tracks[1].trackedPositions.unmeasuredFrames.has(4)).toBe(true);
+    // A frame where the object was not found is not saved: after a load it is an untracked frame.
+    expect(tracks[1].trackedPositions.unmeasuredFrames?.has(4) ?? false).toBe(false);
     expect(tracks[2]).toMatchObject({trackName: 'Empty seed', trackX: 50, trackY: 60});
     tracking.selectPointTrack(second.trackId);
     expect(tracking.getObjectTracker()).toBe(tracks[1]);
@@ -300,4 +305,163 @@ test('undoing deletion restores a live point track for earlier edits', () => {
     expect(restored.trackedPositions.has(3)).toBe(false);
     expect(undoManager.redo()).toBe(true);
     expect(tracking.getObjectTracker(id)).toBeNull();
+});
+
+test('Clear Hidden/Visible removes every hidden section, keeps the points, and undo restores the sections', () => {
+    const {tracking, controls, enable} = load();
+    const {undoManager} = require('../src/UndoManager');
+    const {showViewMessage} = require('../src/ViewMessage');
+    enable();
+    const track = tracking.getObjectTracker();
+    track.trackedPositions.set(2, {x: 10, y: 20});
+    track.trackedPositions.set(15, {x: 30, y: 40});
+    track.manualKeyframes.add(15);
+    const spans = [{start: 5, end: 8}, {start: 11, end: 12}];
+    track.setHiddenSpans(spans);
+    expect(controls.clearHiddenVisible.action).toBe('reset');
+    controls.clearHiddenVisible.object.clearHiddenVisible();
+    expect(track.hiddenSpans).toEqual([]);
+    expect(track.trackedPositions.get(2)).toEqual({x: 10, y: 20});
+    expect(track.manualKeyframes.has(15)).toBe(true);
+    expect(showViewMessage).toHaveBeenLastCalledWith(expect.anything(), 'tracking.clearHidden.removed');
+    expect(undoManager.undo()).toBe(true);
+    expect(track.hiddenSpans).toEqual(spans);
+    expect(undoManager.redo()).toBe(true);
+    expect(track.hiddenSpans).toEqual([]);
+    controls.clearHiddenVisible.object.clearHiddenVisible();
+    expect(showViewMessage).toHaveBeenLastCalledWith(expect.anything(), 'tracking.clearHidden.none');
+});
+
+test('a hidden section keeps the points it covers: Visible From Here, a save and undo bring them back', async () => {
+    const {tracking, controls, enable} = load();
+    const {undoManager} = require('../src/UndoManager');
+    enable();
+    let track = tracking.getObjectTracker();
+    for (const f of [2, 6, 9, 12]) track.trackedPositions.set(f, {x: f, y: 0});
+    track.manualKeyframes.add(9);
+    // Hidden From Here at 5 hides 5-19: no reader of the track sees the points there.
+    track.hideFromHere(5);
+    expect([...track.trackedPositions.keys()]).toEqual([2]);
+    expect(track.manualKeyframes.has(9)).toBe(false);
+    // A save keeps them aside, and a load too.
+    await tracking.deserializeAutoTracking(tracking.serializeAutoTracking());
+    track = tracking.getObjectTracker();
+    expect([...track.trackedPositions.keys()]).toEqual([2]);
+    // Visible From Here at 8: points 9 and 12 come back, 9 as a user point; 6 stays hidden.
+    track.visibleFromHere(8);
+    expect(track.hiddenSpans).toEqual([{start: 5, end: 7}]);
+    expect(track.trackedPositions.get(9)).toEqual({x: 9, y: 0});
+    expect(track.trackedPositions.get(12)).toEqual({x: 12, y: 0});
+    expect(track.manualKeyframes.has(9)).toBe(true);
+    expect(track.trackedPositions.has(6)).toBe(false);
+    expect(undoManager.undo()).toBe(true);
+    expect(track.trackedPositions.has(9)).toBe(false);
+    expect(track.manualKeyframes.has(9)).toBe(false);
+    expect(undoManager.redo()).toBe(true);
+    expect(track.manualKeyframes.has(9)).toBe(true);
+    // Undo of Clear Hidden/Visible covers the points again with their user marks.
+    track.hideFromHere(8);
+    expect(track.trackedPositions.coveredPoints.get(9)?.user).toBe(true);
+    controls.clearHiddenVisible.object.clearHiddenVisible();
+    expect(track.manualKeyframes.has(9)).toBe(true);
+    expect(undoManager.undo()).toBe(true);
+    expect(track.trackedPositions.coveredPoints.get(9)?.user).toBe(true);
+    expect(track.manualKeyframes.has(9)).toBe(false);
+    expect(undoManager.undo()).toBe(true);      // back before this Hidden From Here
+    // A clear of points clears the covered points too, so 6 does not come back.
+    track.clearAutoPoints();
+    controls.clearHiddenVisible.object.clearHiddenVisible();
+    expect(track.trackedPositions.has(6)).toBe(false);
+    expect(track.manualKeyframes.has(9)).toBe(true);
+});
+
+test('Start Point Track on a stabilized picture turns stabilization off first, with a message', () => {
+    const {tracking, videoView, enable} = load();
+    const {showViewMessage} = require('../src/ViewMessage');
+    enable();
+    const track = tracking.getObjectTracker();
+    const vd = videoView.videoData;
+    Object.assign(vd, {stabilizationEnabled: true, stabilizationData: new Map([[0, {x: 1, y: 2}]]),
+        stabilizationReferencePoint: {x: 1, y: 2}, setStabilizationEnabled(on) { this.stabilizationEnabled = on; }});
+    jest.spyOn(track, 'runFastTrackingLoop').mockResolvedValue();
+    track.startTracking();
+    expect(track.tracking).toBe(true);
+    expect(vd.stabilizationEnabled).toBe(false);
+    expect(showViewMessage).toHaveBeenLastCalledWith(videoView, 'tracking.stabilizeToggle.offForTracking');
+    track.stopTracking();
+});
+
+test('Enable Stabilization after more tracking uses the track as it is now', () => {
+    const {tracking, controls, videoView, enable} = load();
+    enable();
+    const track = tracking.getObjectTracker();
+    const vd = videoView.videoData;
+    Object.assign(vd, {stabilizationEnabled: false, stabilizationDirectOffset: false, stabilizationAffine: null,
+        stabilizationData: new Map([[2, {x: 10, y: 20}]]), stabilizationReferencePoint: {x: 10, y: 20},
+        setStabilizationEnabled(on) { this.stabilizationEnabled = on; },
+        setStabilizationData(points, reference) { this.stabilizationData = new Map(points); this.stabilizationReferencePoint = reference; }});
+    track.trackedPositions.set(2, {x: 10, y: 20});
+    track.trackedPositions.set(3, {x: 12, y: 21});
+    controls.toggleStabilization.object.toggleStabilization();
+    expect(vd.stabilizationEnabled).toBe(true);
+    expect([...vd.stabilizationData.keys()]).toEqual([2, 3]);
+});
+
+test('Reset All Point Track asks, then deletes all points and hidden sections in one undo step', async () => {
+    const {tracking, controls, enable} = load();
+    const {undoManager} = require('../src/UndoManager');
+    const {showConfirm} = require('../src/showError');
+    enable();
+    const track = tracking.getObjectTracker();
+    track.trackedPositions.set(2, {x: 10, y: 20});
+    track.trackedPositions.set(3, {x: 11, y: 21});
+    track.trackedPositions.set(15, {x: 30, y: 40});
+    track.manualKeyframes.add(15);
+    track.setHiddenSpans([{start: 5, end: 8}]);
+    const reset = () => controls.resetAllPointTrack.object.resetAllPointTrack();
+    expect(controls.resetAllPointTrack.action).toBe('stop');
+
+    showConfirm.mockResolvedValueOnce(false);
+    await reset();
+    expect(showConfirm).toHaveBeenLastCalledWith('tracking.resetAll.confirm',
+        expect.objectContaining({yesLabel: 'tracking.resetAll.yes'}));
+    expect(track.hiddenSpans).toHaveLength(1);
+    expect(track.trackedPositions.get(2)).toEqual({x: 10, y: 20});
+
+    showConfirm.mockResolvedValueOnce(true);
+    await reset();
+    expect(track.hiddenSpans).toEqual([]);
+    expect(track.manualKeyframes.size).toBe(0);
+    for (const f of [2, 3, 15]) expect(track.trackedPositions.has(f)).toBe(false);
+
+    expect(undoManager.undo()).toBe(true);
+    expect(track.hiddenSpans).toEqual([{start: 5, end: 8}]);
+    expect(track.trackedPositions.get(2)).toEqual({x: 10, y: 20});
+    expect(track.manualKeyframes.has(15)).toBe(true);
+    expect(undoManager.redo()).toBe(true);
+    expect(track.hiddenSpans).toEqual([]);
+
+    // Only the seed point is left, so there is nothing to lose and it does not ask.
+    showConfirm.mockClear();
+    await reset();
+    expect(showConfirm).not.toHaveBeenCalled();
+});
+
+test('Reset All Point Track stops a run before it counts the points and asks', async () => {
+    const {tracking, controls, enable} = load();
+    const {showConfirm} = require('../src/showError');
+    enable();
+    const track = tracking.getObjectTracker();
+    track.trackedPositions.set(2, {x: 10, y: 20});
+    track.manualKeyframes.add(2);
+    track.tracking = true;
+    const stop = jest.spyOn(track, 'stopTracking').mockImplementation(() => { track.tracking = false; });
+    let runningAtQuestion = null;
+    showConfirm.mockImplementationOnce(async () => { runningAtQuestion = track.tracking; return false; });
+    await controls.resetAllPointTrack.object.resetAllPointTrack();
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(runningAtQuestion).toBe(false);
+    // Keep: the points stay, and the run stays stopped.
+    expect(track.manualKeyframes.has(2)).toBe(true);
+    expect(track.tracking).toBe(false);
 });

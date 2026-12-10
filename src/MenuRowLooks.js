@@ -22,7 +22,8 @@
 //
 //   A button with a tinted fill that says what kind of action it is: green starts a process
 //   that takes time (a search, a fit, an analysis, a render), red stops one, and yellow resets
-//   or clears its results. The colors are design tokens (--sitrec-action-*, extra.css.js), with
+//   or clears its results. Red also marks a reset that deletes all of a tool's work, such as
+//   Reset All Point Track, apart from the yellow ones that clear one part of it. The colors are design tokens (--sitrec-action-*, extra.css.js), with
 //   a set for each theme. MenuMirror's syncTwin and the native controls follow the tint.
 //
 //   A button that is Start and Stop by turns gives a function of its name instead:

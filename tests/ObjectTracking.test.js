@@ -618,7 +618,8 @@ test('timeline distinguishes estimates from detections and user observations', (
     t.trackedPositions.markUnmeasured(3);
     t.trackedPositions.set(4, {x: 12, y: 20, estimated: 'linear'});
     t.manualKeyframes.add(4);
-    expect(t.getCacheStatusArray().slice(1, 5)).toEqual([1, 3, 0, 2]);
+    // Frame 3, where the object was not found, is on the line between 2 and 4.
+    expect(t.getCacheStatusArray().slice(1, 5)).toEqual([1, 3, 4, 2]);
 });
 
 test('the timeline marks interpolated frames, and Go to Next Untracked finds each gap', () => {
@@ -626,9 +627,10 @@ test('the timeline marks interpolated frames, and Go to Next Untracked finds eac
     t.tracking = false;
     for (const f of [2, 3, 4, 8, 9, 12]) t.trackedPositions.set(f, {x: 10 * f, y: 5});
     t.trackedPositions.markUnmeasured(10);
-    // 5–7 are on the line from 4 to 8. 10 and 11 have no position: the object was not found on 10.
-    expect(t.getCacheStatusArray().slice(0, 14)).toEqual([0, 0, 1, 1, 1, 4, 4, 4, 1, 1, 0, 0, 1, 0]);
-    expect([4, 5, 10, 11, 0].map(f => t.frameStatus(f))).toEqual([1, 4, 0, 0, 0]);
+    // 5–7 are on the line from 4 to 8, and 10–11 on the line from 9 to 12: a frame where the
+    // object was not found (10) is the same as a frame that was never tracked.
+    expect(t.getCacheStatusArray().slice(0, 14)).toEqual([0, 0, 1, 1, 1, 4, 4, 4, 1, 1, 4, 4, 1, 0]);
+    expect([4, 5, 10, 11, 0].map(f => t.frameStatus(f))).toEqual([1, 4, 4, 4, 0]);
     try {
         Sit.aFrame = 2; Sit.bFrame = 12;
         par.frame = 2;
@@ -779,6 +781,19 @@ test("after a gap the peak search restarts where the object was last seen", () =
     expect(t.predictPosition(40)).toEqual({x: 150, y: 50});    // long loss: last seen, no velocity
     // Beyond the look-back window the search still continues from the last sighting.
     expect(t.predictPosition(300)).toEqual({x: 150, y: 50});
+});
+
+test("the peak prediction does not reach back across a hidden section", () => {
+    const {t} = makeTracker();
+    t.trackedPositions.clear();
+    for (let f = 100; f <= 168; f++) t.trackedPositions.set(f, {x: 100 + f, y: 50});
+    t.setHiddenSpans([{start: 169, end: 222}]);
+    t.trackedPositions.set(223, {x: 1800, y: 50});
+    // Only the point after the section counts: no velocity across the camera change.
+    expect(t.predictPosition(224)).toEqual({x: 1800, y: 50});
+    // With no point after the section, there is no prediction at all.
+    t.trackedPositions.delete(223);
+    expect(t.predictPosition(224)).toBeNull();
 });
 
 test("one wrong measurement next to the latest does not set the search direction", () => {

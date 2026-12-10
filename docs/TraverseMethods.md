@@ -108,7 +108,7 @@ Ground Range is used directly as an along-LOS distance, as selected; no ground-t
 
 ### How LOS Works
 
-The **LOS Source** control in the Traverse menu selects the rays that the methods use. The options include Camera Center, Camera + Object Track (**Traverse → Manual Tracking**) and Camera + Point Track (Point Track in the Video menu).
+The **LOS Source** control in the Traverse menu selects the rays that the methods use. The options include Camera Center, Camera + Object Track (**Traverse → Manual Tracking**) and Camera + Point Track (Point Track in the Video menu). With Camera + Point Track, a frame with no point of the point track has no observed ray: a frame of a hidden section, a frame between two points, or a frame past either end of the track (see [Point Tracking](PointTrack.md#from-a-point-track-to-a-line-of-sight)). The methods put the object on a straight line across those frames. The Global Fits, and the fits of Analyze Traverse Methods, leave those frames out; the Analyze Traverse methods that place the object at a range along each line of sight still put a point on them.
 
 Every LOS node provides per-frame data:
 - **position**: the camera location in ECEF (meters)

@@ -89,9 +89,13 @@ test('frames with no position still stop the analysis, with the reason', () => {
     poll();
     expect(view.analysis.message).toBe('pointFrequency.unpositioned {"count":3,"total":439}');
     expect(startTonalAnalysis).not.toHaveBeenCalled();
-    // The object was not found on a frame of a gap: nothing joins the points on each side.
+    // A frame where the object was not found is on the line across its gap, as an empty frame is.
     abFrameRange.mockReturnValue({frame0: 522, frame1: 957});
     positions.unmeasuredFrames = new Set([929]);
+    poll();
+    expect(view.analysis.message).toBe('');
+    // A hidden frame in a gap: nothing joins the points on each side.
+    positions.hiddenSpans = [{start: 929, end: 929}];
     poll();
     expect(view.analysis.message).toBe('pointFrequency.unpositioned {"count":5,"total":436}');
 });

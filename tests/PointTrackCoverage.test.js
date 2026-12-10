@@ -29,13 +29,17 @@ test('user points and estimated points keep their own status', () => {
     expect([measured, user, estimated, interpolated, none].map(isTrackedStatus)).toEqual([true, true, false, false, false]);
 });
 
-test('a frame where the object was not found stops interpolation across its whole interval', () => {
+test('a frame where the object was not found is interpolated; a hidden frame stops the whole interval', () => {
     const positions = track(0, 9, [3, 4, 5, 7]);
     positions.unmeasuredFrames = new Set([4]);
+    expect(lostBetween(positions, 2, 6)).toBe(false);
+    expect(trackFrameStatus(positions, null, 10)).toEqual([measured, measured, measured, interpolated, interpolated,
+        interpolated, measured, interpolated, measured, measured]);
+    positions.hiddenSpans = [{start: 4, end: 4}];
     expect(lostBetween(positions, 2, 6)).toBe(true);
     expect(lostBetween(positions, 6, 8)).toBe(false);
-    expect(trackFrameStatus(positions, null, 10)).toEqual([measured, measured, measured, none, none, none, measured,
-        interpolated, measured, measured]);
+    expect(trackFrameStatus(positions, null, 10)).toEqual([measured, measured, measured, none, TRACK_FRAME.hidden, none,
+        measured, interpolated, measured, measured]);
 });
 
 test('the status array is cut at the number of frames', () => {

@@ -79,7 +79,7 @@ export class CNodeLOSFitWindTracer extends CNodeTrack {
         this._windSignature = signature;
         if (prior) options.windPrior = prior;
 
-        const result = fitWindTracer(dataset, options);
+        const result = fitWindTracer(dataset, options, dataset.excluded);
         if (!result) { this._fallbackTrack("the fit did not converge"); return; }
 
         this.solvedParams = result.params;

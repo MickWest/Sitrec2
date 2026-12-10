@@ -997,7 +997,8 @@ export class CNodeFrameSlider extends CNode {
         // on a long video, still shows between its neighbours.
         const statusOverlay = this.cacheOverlay ?? this.statusOverlay;
         if (statusOverlay && statusOverlay.length > 0) {
-            const colours = {1: '#00ff00', 2: '#ff00ff', 3: '#ffb347', 4: '#ff4040'};
+            // 5 is a hidden section of a point track (HIDDEN_COLOR in PointTrackCoverage).
+            const colours = {5: '#8f9bb8', 1: '#00ff00', 2: '#ff00ff', 3: '#ffb347', 4: '#ff4040'};
             for (const value of Object.keys(colours).map(Number)) {
             const minLength = value === 4 ? 2 : 1;
             ctx.strokeStyle = colours[value];

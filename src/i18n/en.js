@@ -1250,10 +1250,41 @@ const en = {
         },
         goToNextUntracked: {
             label: "Go to Next Untracked",
-            tooltip: "Go to the next frame, from the In frame to the Out frame, that has no tracked point. A tracked point is one that the tracker detected or that you placed. A frame without one is interpolated (red on the timeline and on the trail), estimated (amber) or missing.\nPress again for the next gap. After the last gap it goes back to the first.\nTo track the frames, put the cursor on the object and press Start Point Track, or place points by hand. Frequency Analysis measures a frame with no tracked point on the interpolated track line, and shows a warning.",
+            tooltip: "Go to the next frame, from the In frame to the Out frame, that has no tracked point. A tracked point is one that the tracker detected or that you placed. A frame without one is interpolated (red on the timeline and on the trail), estimated (amber), or before or after the track. This includes a frame where the tracker did not find the object.\nPress again for the next gap. After the last gap it goes back to the first.\nTo track the frames, put the cursor on the object and press Start Point Track, or place points by hand. Frequency Analysis measures an interpolated frame on the track line and an estimated frame at its point, and shows a warning.",
             none: "Every frame from In to Out has a tracked point",
             run: "Frames {{first}} to {{last}} have no tracked point ({{count}} frames)",
             one: "Frame {{frame}} has no tracked point",
+        },
+        hidden: {
+            label: "Hidden From Here",
+            tooltip: "Mark the object as not visible from the current frame: it is off screen, or the camera is changing modes. The hidden section runs to the next hidden section or to the end of the clip; go to the first frame where the object is visible again and press Visible From Here to end it.\nHidden frames have no point, and the track is not interpolated across them. The points that were on them are kept aside: Visible From Here and Clear Hidden/Visible bring them back. A running track stops at a hidden section, or goes on by itself from a point you placed on the first frame after it. The traverse methods and fits ignore the line of sight on hidden frames.\nHidden frames are gray on the timeline. Clearing points does not remove hidden sections: Clear Hidden/Visible and Reset All Point Track do.",
+            hiddenFrom: "Hidden from frame {{start}} to {{end}}. Press Visible From Here where the object is visible again",
+            already: "Frame {{start}} to {{end}} is already hidden",
+            cannotStart: "Frames {{start}} to {{end}} are hidden. Start on frame {{next}} or later",
+            stopped: "Stopped at the hidden section {{start}} to {{end}}. Put the cursor on the object at frame {{next}} and press Start Point Track. A point you place there before you track lets the track go on by itself",
+            stoppedAtEnd: "Stopped at the hidden section {{start}} to {{end}}, which reaches the Out frame",
+            cursorLabel: "{{frame}}: hidden ({{start}} to {{end}})",
+            noPoint: "Frame {{frame}} is in the hidden section {{start}} to {{end}}, so it takes no point. Press Visible From Here first if you can see the object",
+        },
+        visible: {
+            label: "Visible From Here",
+            tooltip: "End the hidden section that holds the current frame: the object is visible again from this frame. At the first frame of a hidden section, the whole section is removed. The points that the section had covered on those frames come back.",
+            shortened: "Hidden from frame {{start}} to {{end}}",
+            removed: "Hidden section removed",
+            notHidden: "Frame {{frame}} is not hidden",
+        },
+        clearHidden: {
+            label: "Clear Hidden/Visible",
+            tooltip: "Remove every hidden section, so that no frame is marked as hidden. The points that the sections covered come back. The other frames that were hidden have no points, so they show as untracked. Undo restores the sections.",
+            removed: "Hidden sections removed: {{count}}",
+            none: "There are no hidden sections",
+        },
+        resetAll: {
+            label: "Reset All Point Track",
+            tooltip: "Delete the whole point track: the automatic points, the points you placed by hand, the hidden sections, and the stabilization made from the track. A running track stops first, also when you then keep the track. The tracking settings do not change. Asks first when the track has more than one point. Undo restores the track.",
+            confirm: "Delete the whole point track?\n\nAutomatic points: {{points}}\nPoints you placed by hand: {{userPoints}}\nHidden sections: {{sections}}\n\nThe tracking settings do not change. Undo restores the track.",
+            yes: "Delete All",
+            no: "Keep",
         },
         useMask: {
             label: "Use Mask",
@@ -1278,7 +1309,8 @@ const en = {
         stabilizeToggle: {
             enableLabel: "Enable Stabilization",
             disableLabel: "Disable Stabilization",
-            tooltip: "Turn the stabilized display on or off. The stabilization data is kept.\nPress Stabilize first to make the data.",
+            tooltip: "Turn the stabilized display on or off. The stabilization data is kept.\nPress Stabilize first to make the data.\nMore point tracking (Start Point Track, holding ; or ', or Shift-click) turns it off, because Point Track must see the original picture.",
+            offForTracking: "Stabilization is off now: Point Track must see the original picture. Enable Stabilization turns it on again.",
         },
         stabilizeCenters: {
             label: "Stabilize Centers",
@@ -1306,7 +1338,7 @@ const en = {
         },
         trackingMethod: {
             label: "Tracking Method",
-            tooltip: "How the tracker finds the object in each frame:\nMotion (Background): what moves differently from the background. Suits small objects over terrain, sea or sky. Press Analyse Object after you choose it.\nTemplate Match: the image patch inside Track Radius. Suits objects with visible structure.\nOptical Flow: follows corner points inside Track Radius.\nCenter on Bright / Dark / Color: the center of the pixels that pass Brightness Threshold, or that are near Tracking Color.\nHigh Peak / Low Peak: the brightest or darkest spot of about Feature Size. Suit lights at night.\nA change while Start Point Track runs clears the whole track.",
+            tooltip: "How the tracker finds the object in each frame:\nMotion (Background): what moves differently from the background. Suits small objects over terrain, sea or sky. Press Analyse Object after you choose it.\nTemplate Match: the image patch inside Track Radius. Suits objects with visible structure.\nOptical Flow: follows corner points inside Track Radius.\nCenter on Bright / Dark / Color: the center of the pixels that pass Brightness Threshold, or that are near Tracking Color.\nHigh Peak / Low Peak: the brightest or darkest spot of about Feature Size. Suit lights at night.\nA change while Start Point Track runs clears all the points. The hidden sections stay.",
         },
         clearUserPoints: {
             label: "Clear User Points",
@@ -3303,7 +3335,7 @@ const en = {
         perMinuteUnit: "flashes/min",
         perMinute: "Flashes per minute",
         perMinuteTooltip: "Show frequencies as flashes per minute (Hz × 60) instead of Hz. The axis covers the same range.",
-        unpositioned: "No Point Track position on {{count}} of {{total}} frames from In to Out: they are before or after the track, or the object was not found there. Track them or narrow In/Out",
+        unpositioned: "No Point Track position on {{count}} of {{total}} frames from In to Out: they are before or after the track, in a hidden section, or between a hidden section and the nearest point. Track them or narrow In/Out",
         interpolated: "WARNING: no tracked point on {{count}} of {{total}} frames (gaps: {{runs}}, longest: {{longest}} frames). Those frames are measured on the interpolated track line, so their samples can be wrong.",
         interpolatedTrial: "Trial beside the gaps: a straight line across as many tracked frames is off the track by up to {{error}} px (aperture radius {{radius}} px). Go to Next Untracked finds the frames.",
         interpolatedMove: "The track moves up to {{move}} px across a gap (aperture radius {{radius}} px). Go to Next Untracked finds the frames.",

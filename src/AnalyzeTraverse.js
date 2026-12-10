@@ -55,9 +55,11 @@ import {
     constAirSpeedTrack,
     fitPlausibleBestRange,
     EARTH_RADIUS_M,
+    excludedFrames,
     KNOTS_TO_MS,
     meanAngularError,
     METERS_PER_NM,
+    observedMask,
     trackMetrics,
     trackMetricsForValidRun,
     traverseMinSpeed,
@@ -2435,6 +2437,14 @@ async function runTraverseAnalysisWithCurrentAngles() {
         overlay.setStatus("Building LOS dataset...");
         await yieldToDOM();
         const {dataset, originLat, originLon} = buildAnalysisDataset(losNode, analysisWindNode, anchorDist, analysisFrames);
+        // Frames of a point track with no point (a hidden section, a gap
+        // between points, past an end): the LOS there is a placeholder. The
+        // fits and the LOS error leave those frames out (dataset.unobserved).
+        if (dataset.unobserved) {
+            const hidden = excludedFrames(dataset).size;
+            console.log(`Traverse analysis: ${hidden} of ${dataset.n} frames have no point in the point track; `
+                + `the fits and the LOS error use the other ${dataset.n - hidden}.`);
+        }
         const angularSettings = currentAngularSizeSettings(losNode, analysisFrames);
         if (angularSettings) {
             dataset.angularSize = angularSettings.observations;
@@ -2637,8 +2647,12 @@ async function runTraverseAnalysisWithCurrentAngles() {
             // Average the truth track's own residual over ONLY its valid frames —
             // the up-to-1% held/clamped frames outside its coverage are not part
             // of the reference comparison.
+            // Hidden sections of a point track have no observed sightline, so
+            // they are left out too (observedMask).
+            const observed = observedMask(dataset);
+            const residualMask = observed ? Uint8Array.from(truth.valid, (v, f) => v && observed[f] ? 1 : 0) : truth.valid;
             const truthResidualDeg = validFrac > 0.99
-                ? meanAngularError(dataset, truth.track, truth.valid) * 180 / Math.PI
+                ? meanAngularError(dataset, truth.track, residualMask) * 180 / Math.PI
                 : NaN;
 
             for (const h of hypotheses) {

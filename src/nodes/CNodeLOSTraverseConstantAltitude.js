@@ -8,6 +8,7 @@ import {assert} from "../assert";
 import {showError} from "../showError";
 import {Globals, Sit} from "../Globals";
 import {ECEFToLLA_radii} from "../LLA-ECEF-ENU";
+import {bridgeUnobservedFrames} from "../LOSUnobserved";
 
 // Intersect ray with ellipsoid of semi-axes (a, a, b) centered at origin.
 // Returns nearest positive-t intersection point, or null.
@@ -143,6 +144,7 @@ export class CNodeLOSTraverseConstantAltitude extends CNodeTrack {
             this.array.push(result)
         }
 
+        bridgeUnobservedFrames(this.array, this.in.LOS);
     }
 
 }

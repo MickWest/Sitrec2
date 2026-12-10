@@ -160,7 +160,7 @@ export class CNodeLOSFitPhysics extends CNodeTrack {
             try {
                 // Range floor on the CV seed so the smoother cannot collapse onto
                 // the sensor path (see the gallery's KS_SEED_MIN_RANGE / TA-03).
-                const ks = fitKalmanFilter({...dataset, minRange: 500}, new Set(), {});
+                const ks = fitKalmanFilter({...dataset, minRange: 500}, dataset.excluded, {});
                 let ksFinite = !!(ks && ks.positions);
                 if (ksFinite) for (let i = 0; i < ks.positions.length; i++) {
                     if (!Number.isFinite(ks.positions[i])) { ksFinite = false; break; }
@@ -204,7 +204,7 @@ export class CNodeLOSFitPhysics extends CNodeTrack {
 
         this._computing = true;
         try {
-            const result = await fitPhysicsModel(dataset, new Set(), model, options);
+            const result = await fitPhysicsModel(dataset, dataset.excluded, model, options);
             if (!result) {
                 // keep serving the placeholder/stale track — clearing here
                 // would crash synchronous downstream consumers

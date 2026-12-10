@@ -5,6 +5,7 @@ import {Ray} from "three";
 import {CNodeTrack} from "./CNodeTrack";
 import {Vector3} from "three";
 import {DebugArrowAB} from "../threeExt";
+import {bridgeUnobservedFrames} from "../LOSUnobserved";
 
 export class CNodeLOSTraverseCloseToTarget extends CNodeTrack {
     constructor(v) {
@@ -50,6 +51,7 @@ export class CNodeLOSTraverseCloseToTarget extends CNodeTrack {
             this.array.push(result)
         }
 
+        bridgeUnobservedFrames(this.array, this.in.LOS);
     }
 
 }

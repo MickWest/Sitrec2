@@ -448,6 +448,9 @@ export function makeWindTracerContext(dataset, opts = {}, rangeGuess = null) {
  */
 export function solveWindTracerAnchor(dataset, displacement, ctx) {
     const {sensorPos: S, camUp: U, camRight: R, count: N} = dataset;
+    // dataset.observed (1 = an observed frame) leaves the other frames out of
+    // the solve and of the RMS. They still get a residual, for the output.
+    const observed = dataset.observed ?? null;
     const {M, PHI, L, rFix} = ctx;
     const App = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
     const bp = [0, 0, 0];
@@ -457,6 +460,7 @@ export function solveWindTracerAnchor(dataset, displacement, ctx) {
     const vb = M ? new Float64Array(M) : null;
 
     for (let i = 0; i < N; i++) {
+        if (observed && !observed[i]) continue;
         const bi = i * 3, ri = rFix[i];
         for (let which = 0; which < 2; which++) {
             const E = which === 0 ? R : U;
@@ -516,9 +520,11 @@ export function solveWindTracerAnchor(dataset, displacement, ctx) {
     const resid = new Float64Array(N * 2);
     const residRaw = new Float64Array(N * 2);
     const pointing = M ? new Float64Array(N * 2) : null;
-    let sse = 0, sseRaw = 0, maxPoint = 0;
+    let sse = 0, sseRaw = 0, maxPoint = 0, count = 0;
     for (let i = 0; i < N; i++) {
         const bi = i * 3;
+        const use = !observed || !!observed[i];
+        if (use) count++;
         const px = P0[0] + displacement[bi] - S[bi];
         const py = P0[1] + displacement[bi + 1] - S[bi + 1];
         const pz = P0[2] + displacement[bi + 2] - S[bi + 2];
@@ -529,7 +535,7 @@ export function solveWindTracerAnchor(dataset, displacement, ctx) {
             const E = which === 0 ? R : U;
             const a = (E[bi] * px + E[bi + 1] * py + E[bi + 2] * pz) / ri;
             residRaw[i * 2 + which] = a;
-            sseRaw += a * a;
+            if (use) sseRaw += a * a;
             let c = a;
             if (M) {
                 const coef = which === 0 ? cA : cB;
@@ -541,14 +547,15 @@ export function solveWindTracerAnchor(dataset, displacement, ctx) {
                 c -= s;
             }
             resid[i * 2 + which] = c;
-            sse += c * c;
+            if (use) sse += c * c;
         }
-        if (M) maxPoint = Math.max(maxPoint, Math.hypot(pa, pb));
+        if (M && use) maxPoint = Math.max(maxPoint, Math.hypot(pa, pb));
     }
+    if (!count) return null;
     return {
-        P0, cA, cB, r, resid, residRaw, pointing,
-        rmsDeg: Math.sqrt(sse / N) * DEG,
-        rmsRawDeg: Math.sqrt(sseRaw / N) * DEG,
+        P0, cA, cB, r, resid, residRaw, pointing, count,
+        rmsDeg: Math.sqrt(sse / count) * DEG,
+        rmsRawDeg: Math.sqrt(sseRaw / count) * DEG,
         maxPointingDeg: maxPoint * DEG,
     };
 }
@@ -586,7 +593,7 @@ export function windTracerCost(dataset, theta, ctx, opts = {}) {
     // than they should be — measured on Aguadilla, that pulled the fitted wind
     // from 21 kt down to 7 kt purely on the light-wind preference.
     const sigMeas = opts.sigmaMeasDeg ?? 0.05;
-    let cost = dataset.count * (inner.rmsDeg / sigMeas) ** 2;
+    let cost = inner.count * (inner.rmsDeg / sigMeas) ** 2;
     if (inner.cA) {
         const sig = (opts.sigmaPointDeg ?? 0.4) / DEG;
         let pen = 0;
@@ -596,7 +603,7 @@ export function windTracerCost(dataset, theta, ctx, opts = {}) {
         cost += pen;
     }
     cost += windTracerPriors(theta, opts);
-    return {cost: cost / dataset.count, inner, displacement};
+    return {cost: cost / inner.count, inner, displacement};
 }
 
 /** Nelder-Mead. Deterministic; no random restarts. */
@@ -681,12 +688,22 @@ function strideDataset(dataset, stride) {
     const t = new Float64Array(n);
     for (let i = 0; i < n; i++) t[i] = dataset.times[i * stride];
     out.times = t;
+    if (dataset.observed) out.observed = Uint8Array.from({length: n}, (_, i) => dataset.observed[i * stride]);
     return out;
 }
 
-export function fitWindTracer(dataset, options = {}) {
+export function fitWindTracer(dataset, options = {}, excluded = null) {
+    // Frames whose LOS is not an observation (excluded, dataset-relative, as
+    // the other fits take it) stay in the time base and get a position, but
+    // the solve and the cost leave them out.
+    if (excluded?.size) {
+        const observed = new Uint8Array(dataset.count).fill(1);
+        for (const i of excluded) if (i >= 0 && i < dataset.count) observed[i] = 0;
+        dataset = {...dataset, observed};
+    }
     const {count: N, times} = dataset;
-    if (N < 8) return null;
+    const active = dataset.observed ? dataset.observed.reduce((a, v) => a + v, 0) : N;
+    if (active < 8) return null;
     // Aim for roughly this many samples in the search. Below a few hundred the
     // wind rose starts to alias the operator wobble into the physics.
     const targetSamples = options.searchSamples ?? 1500;
@@ -918,7 +935,7 @@ export function fitWindTracer(dataset, options = {}) {
     }
 
     return {
-        positions, residuals, activeCount: N,
+        positions, residuals, activeCount: active,
         params: buildReport(dataset, theta, inner, ctx, defs, pinInfo),
     };
 }
