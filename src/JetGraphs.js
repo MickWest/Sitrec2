@@ -275,7 +275,7 @@ export function AddSpeedGraph(v) {
                 color: "green",
             }),
 
-            // black = object obsolute 3D speed
+            // black = object absolute 3D speed
             compare: new CNodeGraphSeries({
                 id: "graphObjectSpeed"+source,
                 // Munge node to convert a traverse track to speed
