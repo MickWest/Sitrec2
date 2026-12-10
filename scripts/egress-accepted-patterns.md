@@ -483,25 +483,31 @@ entry here: an id, what the code does, where the data goes, the release, and its
   or a file name in the line, a log that is sent without the user's action, or the same values in
   a request to any host is a finding.
 
-### `bundled-global-templates` — accepted 2.216.0
+### `bundled-global-templates` — accepted 2.216.0, limits corrected after 2.216.0
 - **Code:** `scripts/bundleTemplates.js`, run by `BundledTemplatesPlugin` in `webpack.common.js`
   at each build, and read by `src/SitchTemplates.js` (`fetchBundledTemplates`) and
   `src/BundledTemplateFiles.js`. The build reads the global template list from
   `metadata.php?templates=1` of `SITREC_TEMPLATE_SOURCE` (default: the main site), and copies
-  each template on it into `bundled-templates/` beside `index.html`: its sitch file, its
-  screenshot, and each stored file that it loads, up to 25 MB each. An installation that does
-  not save to S3 (serverless, desktop, or a server with its own storage) then shows the copy.
+  each template on it into `bundled-templates/` beside `index.html`: its sitch file, with no
+  size limit, and its screenshot and each stored file that the sitch loads (a `sitrec://`
+  reference in its loaded files), up to 25 MB each. An installation that does not save to S3
+  (serverless, desktop, or a server with its own storage) then shows the copy.
 - **Data:** the global templates only: sitches that an administrator published on that list,
-  which anyone can already read without login (`published-sitch-lists`). The build sends one
-  list request with the ETag of the last list, and one request for each changed file; it sends
-  no user data. An online build copies only the templates on the list at that time, and removes
-  the cached files that no template uses. A build that cannot read the list uses its last cached
-  copy. A template taken off the list stays in the builds that were made before; later builds
-  leave it out.
-- **Limits:** the published global templates, in every build except the secure build, and none
-  when `SITREC_TEMPLATE_SOURCE` is empty. A sitch that is not on the published list, a private
-  or unpublished file, a file over the size limit, user data in a build request, or a copy in the
-  secure build is a finding.
+  which anyone can already read without login (`published-sitch-lists`). A stored file that a
+  template loads is named by its full storage key inside that published sitch, and the storage
+  key is the access right to the file, so anyone who reads the template can already fetch the
+  file; the copy gives no new access. The build sends one list request with the ETag of the
+  last list, and one request for each changed file; it sends no user data. An online build
+  copies only the templates on the list at that time, and removes the cached files that no
+  template uses. A build that cannot read the list uses its last cached copy. A template taken
+  off the list stays in the builds that were made before; later builds leave it out.
+- **Limits:** the published global templates, and the stored files that their sitches name, in
+  every build except the secure build, and none when `SITREC_TEMPLATE_SOURCE` is empty. A sitch
+  that is not on the published list, a stored file that no published template names, a
+  screenshot or referenced stored file over 25 MB, user data in a build request, or a copy in the
+  secure build is a finding. (The 2.216.0 check found that the first wording of this entry
+  excluded files that a template names by key and put a size limit on the sitch file. The code
+  does neither; the wording now says what the code does.)
 
 ## Refused — never covered by an entry
 
