@@ -23,7 +23,9 @@ beforeEach(() => {
     canvas.width = 380; canvas.height = 340;
     Object.defineProperties(canvas, {clientWidth: {value: 380}, clientHeight: {value: 340}});
     canvas.getBoundingClientRect = () => ({left: 0, top: 0, width: 380, height: 340});
-    canvas.getContext = () => new Proxy({}, {get: (target, key) => target[key] ?? (() => {})});
+    // Every context method is a no-op, except measureText: the editor sizes its labels with it
+    canvas.getContext = () => new Proxy({measureText: text => ({width: String(text).length * 6})},
+        {get: (target, key) => target[key] ?? (() => {})});
     started = jest.fn(); ended = jest.fn();
     editor = new MetaBezierCurveEditor({canvas, independentAxis: "y", minX: 0, maxX: 30, minY: 0, maxY: 1000,
         xStep: 5, yStep: 200, xLabel: "Temperature", yLabel: "Height", onChange: jest.fn(),

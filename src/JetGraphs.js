@@ -228,6 +228,8 @@ export function AddSpeedGraph(v) {
 
             lines: lines,
 
+            showKey: true,
+
         },
         inputs: {
 
@@ -249,6 +251,7 @@ export function AddSpeedGraph(v) {
                     }
                 }),
                 name: "Horizontal Air Speed",
+                keyName: "Air",
                 color: "blue",
             }),
 
@@ -272,6 +275,7 @@ export function AddSpeedGraph(v) {
                     }
                 }),
                 name: "Horizontal Ground Speed",
+                keyName: "Ground",
                 color: "green",
             }),
 
@@ -290,6 +294,7 @@ export function AddSpeedGraph(v) {
                     }
                 }),
                 name: "Object Speed",
+                keyName: "3D",
                 color: "black",
             }),
 
@@ -313,6 +318,7 @@ export function AddSpeedGraph(v) {
                     }
                 }),
                 name: "Vertical Speed",
+                keyName: "Vertical",
                 color: "#800000",
             }),
 

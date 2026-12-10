@@ -177,6 +177,34 @@ test("header drag uses release coordinates and interruption does not close the w
     removeDraggable(root);
 });
 
+test("an interrupted resize keeps its size; it is not a cancel", () => {
+    root.style.cssText = "left:10px;top:20px;width:200px;height:150px";
+    const end = jest.fn();
+    makeResizable(root, {handles: "e", onResizeEnd: end});
+    const handle = root._resizeHandles.e; handle.getBoundingClientRect = () => ({...rect, width: 10});
+    pointer(handle, "pointerdown", 210); pointer(document, "pointermove", 280);
+    window.dispatchEvent(new Event("resize"));
+    expect(root.style.width).toBe("270px");
+    expect(end).toHaveBeenCalledTimes(1);
+    expect(end.mock.calls[0][1].cancelled).toBe(false);
+    removeResizable(root);
+});
+
+test("an interrupted drag keeps its position; only Escape cancels it", () => {
+    root.style.cssText = "left:10px;top:20px";
+    const end = jest.fn();
+    makeDraggable(root, {onDragEnd: end});
+    pointer(root, "pointerdown"); pointer(document, "pointermove", 100);
+    window.dispatchEvent(new Event("blur"));
+    expect(root.style.left).toBe("60px");
+    expect(end.mock.calls[0][1]).toMatchObject({cancelled: false, interrupted: true});
+    pointer(root, "pointerdown"); pointer(document, "pointermove", 120);
+    document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
+    expect(root.style.left).toBe("60px");
+    expect(end.mock.calls[1][1]).toMatchObject({cancelled: true, interrupted: false});
+    removeDraggable(root);
+});
+
 test("a shared seam keeps both edges coupled and Escape restores both views", () => {
     const a = {id: "a", visible: true, leftPx: 0, topPx: 0, widthPx: 200, heightPx: 150,
         width: .5, height: 1, left: 0, top: 0, containerWidth: () => 400, containerHeight: () => 150,

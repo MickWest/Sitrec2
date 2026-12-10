@@ -22,6 +22,8 @@ export class CNodeGraphSeries extends CNode {
         this.lines = v.lines
         this.min = v.min
         this.max = v.max
+        // The text for this series in the graph key (editorConfig.showKey). Default: name.
+        this.keyName = v.keyName ?? this.name
     }
 
     getValueFrame(f) {

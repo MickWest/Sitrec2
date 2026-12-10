@@ -19,7 +19,6 @@ import {createLookViewToolbar, createMainViewToolbar} from "../CViewToolbar";
 import {getObjectMoveMode, setObjectMoveMode} from '../ObjectMoveModes';
 import {setTooltip} from "../Tooltips";
 import {FRIENDLY_VIEW_NAMES, populateViewUIBarIcons, populateViewUIBarMenu} from "../ViewUIBarMenus";
-import {isKeyHeld} from "../KeyBoardHandler";
 import {par} from "../par";
 import {getDocumentTitle} from "../utils";
 import {t} from "../i18n";
@@ -250,12 +249,10 @@ class CNodeView extends CNode {
                         const view = data.viewInstance;
                         if (!view.draggable) return false;
                         if (view.dockedSidebar) return true;
-                        // If dragKey is set, use that instead of shiftDrag
-                        if (view.dragKey) {
-                            if (!isKeyHeld(view.dragKey)) return false;
-                        } else if (view.shiftDrag && !event.shiftKey) {
-                            return false;
-                        }
+                        // The key (dragKey, or Shift) is needed only to START the move:
+                        // makeDraggable checks it on pointerdown. Do not check it again here.
+                        // A false return puts the view back at its start, so a key let go
+                        // a moment before the mouse button made the view jump back.
                         return view._applyDragMove(data, event);
                     },
                     onDragEnd: (event, data) => {
@@ -1626,8 +1623,12 @@ class CNodeView extends CNode {
         const moved = this._dragDisplacement || 0;
         this._dragDisplacement = 0;
 
+        // Docking, undocking and tiling need a deliberate drop. An interrupted drag keeps
+        // its position (see makeDraggable), but it does not change where the view lives.
+        const dropped = !data.cancelled && !data.interrupted;
+
         if (this.dockedSidebar) {
-            if (!data.cancelled && !this.isEventInDockSidebar(event, this.dockedSidebar)) {
+            if (dropped && !this.isEventInDockSidebar(event, this.dockedSidebar)) {
                 this.undockFromSidebar(event);
             } else {
                 this.updateDockedWH();
@@ -1645,7 +1646,7 @@ class CNodeView extends CNode {
         // dropped over a tile's EDGE band (the blue preview was showing), split that tile to
         // insert it — the inverse of detach. dockViewAt no-ops for a central (no-snap) drop, so
         // the view stays free-floating there. Takes precedence over sidebar docking.
-        if (!data.cancelled && moved >= HEADER_DRAG_MOVE_THRESHOLD && LayoutMan.active && !LayoutMan.hasLeaf(this.id)
+        if (dropped && moved >= HEADER_DRAG_MOVE_THRESHOLD && LayoutMan.active && !LayoutMan.hasLeaf(this.id)
             && event && event.clientX !== undefined) {
             if (LayoutMan.dockViewAt(this.id, event.clientX, event.clientY)) {
                 this.setResizeHandlesVisible(false);   // tiled views resize via the seams
@@ -1653,7 +1654,7 @@ class CNodeView extends CNode {
             }
         }
 
-        if (!this.dockable || data.cancelled) return;
+        if (!this.dockable || !dropped) return;
 
         // Docking requires a DELIBERATE drag, not a click that happens to land near an edge.
         if (moved < HEADER_DRAG_DOCK_THRESHOLD) return;

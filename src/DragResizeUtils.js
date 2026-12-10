@@ -600,13 +600,14 @@ export function makeDraggable(element, options = {}) {
 
     };
 
-    // Pointer interaction interrupted (OS / browser / touch takeover): per the Pointer Events
-    // spec no pointerup follows, so without this the drag is left half-finished — isDragging
-    // stuck true, document listeners orphaned, and onDragEnd never fired (so a consumer's drag
-    // flag, e.g. CNodeView._headerDragging, stays stuck → bar permanently shown). End the drag
-    // like pointerup, but WITHOUT the closeOnDragOffTop close action (a cancel is an abort, not
-    // a deliberate drop), and always fire onDragEnd so consumers can clean up.
-    const onPointerCancel = (e) => {
+    // The drag ended without a pointerup. Escape (rollback) cancels it: the router has already
+    // put the element back, and onDragEnd gets cancelled: true. Any other end (a window resize
+    // or blur, a lost pointer capture, a missed pointerup) interrupts it: the element stays
+    // where the pointer took it, and onDragEnd gets interrupted: true. Before, an interruption
+    // was a cancel too, so the view jumped back to its start.
+    // Either way there is no closeOnDragOffTop action (that needs a deliberate drop), and
+    // onDragEnd always fires so consumers can clean up (e.g. CNodeView._headerDragging).
+    const onPointerCancel = (e, rollback) => {
         if (!isDragging) return;
         isDragging = false;
         isViewDragging = false;
@@ -619,7 +620,8 @@ export function makeDraggable(element, options = {}) {
                 top: parseInt(element.style.top),
                 element,
                 viewInstance: element._dragData?.viewInstance,
-                cancelled: true,
+                cancelled: rollback,
+                interrupted: !rollback,
             });
         }
         updateAllHandlePositions();
@@ -632,7 +634,7 @@ export function makeDraggable(element, options = {}) {
         hitTest: e => isEventInExcludedElement(e) || (options.shiftKey && !e.shiftKey)
             || (options.requiredKey && !isKeyHeld(options.requiredKey)) ? null : {},
         begin: onPointerDown, move: onPointerMove,
-        end: (e, reason) => reason === "released" ? onPointerUp(e) : onPointerCancel(e),
+        end: (e, reason) => reason === "released" ? onPointerUp(e) : onPointerCancel(e, reason === "rollback"),
         snapshot: () => ({left: element.style.left, top: element.style.top}),
         restore: state => {
             Object.assign(element.style, state);
@@ -820,8 +822,9 @@ export function makeResizable(element, options = {}) {
         
         const onPointerMove = (e) => {
             if (!isResizing || e.pointerId !== pointerId) return;
+            // The button is up but no pointerup came: end the resize at the size it has now
             if (e.type === 'pointermove' && e.buttons === 0) {
-                finishResize(e, true);
+                finishResize(e, false);
                 return;
             }
             
@@ -984,7 +987,11 @@ export function makeResizable(element, options = {}) {
             view: viewInstance, model: viewInstance ?? element, content: false, profile: "layout",
             intent: {priority: 110, zIndex: viewInstance?.zIndex ?? 0},
             begin: onPointerDown, move: onPointerMove,
-            end: (e, reason) => finishResize(e, reason !== "released"),
+            // Only Escape (rollback) cancels a resize; the router has already restored the
+            // element. An interruption (window resize or blur, lost pointer capture) keeps
+            // the size the element has now. Before, it was a cancel, and the view jumped
+            // back to its old size.
+            end: (e, reason) => finishResize(e, reason === "rollback"),
             snapshot: () => ({width: element.style.width, height: element.style.height,
                 left: element.style.left, top: element.style.top}),
             restore: state => {

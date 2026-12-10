@@ -15,6 +15,9 @@ export class CNodeCurveEditorView extends CNodeViewCanvas2D {
     constructor(v) {
         v.isGraphView = true; // so it ends up in the right menu
         v.menuName = v.menuName ?? v.editorConfig.yLabel
+        // The key is at the top of the graph, under the header bar, so by default
+        // the bar of a graph with a key is not pinned. A saved sitch keeps its own setting.
+        if (v.editorConfig.showKey && v.pinHeader === undefined) v.pinHeader = false;
         super(v);
         this.isGraphView = true;
         v.editorConfig.view = this;

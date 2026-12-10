@@ -11,6 +11,21 @@ import {assert} from "./assert";
 import {Sit, UndoManager, setRenderOne} from "./Globals";
 import {findStep} from "./utils";
 
+// The graph key (showKey), in canvas pixels. It is in rows above the graph area.
+const KEY_FONT = "12px Arial";
+const KEY_TOP = 7;          // from the top of the canvas to the first row
+const KEY_ROW_HEIGHT = 16;
+const KEY_SAMPLE = 16;      // length of the line sample in each entry
+const KEY_SAMPLE_GAP = 4;   // from the sample to its text
+const KEY_ENTRY_GAP = 12;   // between entries in a row
+const KEY_PAD = 4;          // from the canvas sides
+const KEY_MIN_PLOT_HEIGHT = 40; // extra key rows may not make the plot shorter than this
+
+// The rotated y-axis label.
+const Y_LABEL_FONT_SIZE = 20;
+const Y_LABEL_MIN_FONT_SIZE = 8;
+const Y_LABEL_PAD = 4;      // from the canvas top and bottom
+
 //const result = regression.polynomial([[0, 1], [32, 67], [12, 79]], {order:2});
 //const gradient = result.equation[0];
 //const yIntercept = result.equation[1];
@@ -323,6 +338,10 @@ class MetaBezierCurveEditor {
 
         this.compareNode = p.compareNode;
 
+        // Show a key of the compare series above the graph
+        this.showKey = p.showKey ?? false;
+        this.keyRows = [];
+
         this.dynamicY = p.dynamicY
         this.dynamicX = p.dynamicX
 
@@ -376,12 +395,14 @@ class MetaBezierCurveEditor {
             // clientWidth/clientHeight give us the displayed size in CSS pixels
             let canvasWidth = this.c.clientWidth;
             let canvasHeight = this.c.clientHeight;
-            
+
             // If clientWidth is 0 or invalid, fall back to canvas.width / devicePixelRatio
             if (canvasWidth === 0 || canvasHeight === 0) {
                 canvasWidth = this.c.width / this.devicePixelRatio;
                 canvasHeight = this.c.height / this.devicePixelRatio;
             }
+
+            this.keyRows = [];
 
             if (this.fillCanvas) {
                 this.g = {
@@ -408,8 +429,18 @@ class MetaBezierCurveEditor {
 
                 const leftMargin = 70;
                 const rightMargin = 30;
-                const topMargin = 30;
                 const bottomMargin = 50;
+
+                // The key goes in the top margin. Each row after the first makes the margin taller.
+                // A key whose extra rows would leave the plot less than KEY_MIN_PLOT_HEIGHT is not
+                // shown: on a small graph (e.g. six series at the minimum view size) the plot height
+                // would otherwise be zero or negative.
+                this.keyRows = this.layoutKey(canvasWidth);
+                const extraKeyHeight = Math.max(0, this.keyRows.length - 1) * KEY_ROW_HEIGHT;
+                const plotHeight = canvasHeight - (30 + extraKeyHeight + bottomMargin + 1)
+                    - (this.xLabel2 !== undefined ? 20 : 0);
+                if (extraKeyHeight > 0 && plotHeight < KEY_MIN_PLOT_HEIGHT) this.keyRows = [];
+                const topMargin = 30 + Math.max(0, this.keyRows.length - 1) * KEY_ROW_HEIGHT;
 
                 this.g = {
                     x: leftMargin,
@@ -567,6 +598,90 @@ class MetaBezierCurveEditor {
     T(color) {
         const view = this.p.view;
         return view?.themeColor ? view.themeColor(color) : color;
+    }
+
+    // Put the key entries into rows that fit across the canvas.
+    // Returns [{entries: [{node, label, w}], w}], or [] when there is no key.
+    layoutKey(canvasWidth) {
+        if (!this.showKey || !this.compareNode?.length) return [];
+        const ctx = this.c.getContext("2d");
+        ctx.font = KEY_FONT;
+        const maxWidth = canvasWidth - 2 * KEY_PAD;
+        const rows = [];
+        let row = null;
+        for (const node of this.compareNode) {
+            const label = node.keyName ?? node.name;
+            if (label === undefined) continue;
+            const w = KEY_SAMPLE + KEY_SAMPLE_GAP + ctx.measureText(label).width;
+            // An entry that is too wide for any row still gets a row of its own.
+            if (!row || row.w + KEY_ENTRY_GAP + w > maxWidth) {
+                row = {entries: [], w: -KEY_ENTRY_GAP};
+                rows.push(row);
+            }
+            row.entries.push({node, label, w});
+            row.w += KEY_ENTRY_GAP + w;
+        }
+        return rows;
+    }
+
+    // Draw the key rows above the graph area
+    drawKey(ctx, canvasWidth) {
+        if (!this.keyRows.length) return;
+        ctx.save();
+        // A series that goes above the graph area must not run through the key
+        ctx.fillStyle = this.T("white");
+        ctx.fillRect(0, 0, canvasWidth, KEY_TOP + this.keyRows.length * KEY_ROW_HEIGHT);
+        ctx.font = KEY_FONT;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.lineWidth = 2;
+        const centerX = this.g.x + this.g.w / 2;
+        this.keyRows.forEach((row, i) => {
+            const y = KEY_TOP + (i + 0.5) * KEY_ROW_HEIGHT;
+            // Center the row on the graph area, but keep it in the canvas
+            let x = Math.min(centerX - row.w / 2, canvasWidth - KEY_PAD - row.w);
+            x = Math.max(x, KEY_PAD);
+            for (const entry of row.entries) {
+                ctx.strokeStyle = this.T(entry.node.color);
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.lineTo(x + KEY_SAMPLE, y);
+                ctx.stroke();
+                ctx.fillStyle = this.T("black");
+                ctx.fillText(entry.label, x + KEY_SAMPLE + KEY_SAMPLE_GAP, y);
+                x += entry.w + KEY_ENTRY_GAP;
+            }
+        });
+        ctx.restore();
+    }
+
+    // Draw the y-axis label up the left side, centered on the graph area.
+    // A label that is longer than the space is drawn smaller, so no part is cut off.
+    // The space is the canvas height, less the key at the top (its white band covers the label).
+    drawYLabel(ctx, canvasHeight) {
+        const top = this.keyRows.length ? KEY_TOP + this.keyRows.length * KEY_ROW_HEIGHT : Y_LABEL_PAD;
+        const bottom = canvasHeight - Y_LABEL_PAD;
+        const space = bottom - top;
+        let size = Y_LABEL_FONT_SIZE;
+        ctx.font = `${size}px Arial`;
+        let length = ctx.measureText(this.yLabel).width;
+        if (length > space) {
+            size = Math.max(Y_LABEL_MIN_FONT_SIZE, Math.floor(size * space / length));
+            ctx.font = `${size}px Arial`;
+            length = ctx.measureText(this.yLabel).width;
+        }
+        // Move the label down or up if one end is off the canvas
+        const half = length / 2;
+        let centerY = this.g.y + this.g.h / 2;
+        if (length >= space) {
+            centerY = (top + bottom) / 2;
+        } else {
+            centerY = Math.min(Math.max(centerY, top + half), bottom - half);
+        }
+        ctx.textAlign = "center";
+        ctx.rotate(-Math.PI / 2);
+        ctx.fillText(this.yLabel, -centerY, 20);
+        ctx.rotate(+Math.PI / 2);
     }
 
     drawPoint(p, color) {
@@ -749,12 +864,7 @@ class MetaBezierCurveEditor {
 
         }
 
-        ctx.font = "20px Arial";
-
-        ctx.textAlign = "center";
-        ctx.rotate(-Math.PI / 2);
-        ctx.fillText(this.yLabel, -this.g.h / 2, 20);
-        ctx.rotate(+Math.PI / 2);
+        this.drawYLabel(ctx, canvasHeight);
 
         // possible second x axis label.
         if (this.xLabel2 !== undefined) {
@@ -927,6 +1037,7 @@ class MetaBezierCurveEditor {
             this.drawLines(this.lines)
         }
 
+        this.drawKey(ctx, canvasWidth);
 
         ctx.textAlign = "center";
         if (this.p.xLabelDelta && first !== undefined && last !== undefined) {
