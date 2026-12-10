@@ -9,6 +9,31 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.216.0 (2026-12-10)
+
+### New Features
+- **Sort Order** (File → Template Options): sets the place of a global template on the start screen. In the sitch browser, the Global Templates and Local Templates views show the templates in this order, and you can drag a template to move it. An administrator orders the global templates; each user orders their own local templates.
+- **Templates without S3**: each build now includes a copy of the global templates, so an installation that does not save to S3, such as the serverless build and the desktop app, opens on the template screen.
+- **Hidden From Here** / **Visible From Here** (Point Track): mark the frames where the object cannot be seen. A hidden section holds no points; a running track stops at it, or goes on from a user point on the first frame after it. Visible From Here brings back the points the section covered.
+- **Shift-click** on the video puts a Point Track user point at the click.
+- **Clear Hidden/Visible** removes all hidden sections, and **Reset All Point Track** deletes the whole point track.
+
+### Improvements
+- **Speed graph key**: the speed graph now has a key at the top that names each line: 3D, Ground, Vertical and Air. The header bar of a graph with a key is not pinned by default, so it does not hide the key.
+- The y-axis label of each graph is now centered on the plot, and a long label gets a smaller font.
+- Frames where the tracker did not find the object are now treated like untracked frames: the track crosses them in a straight line, and the cursor no longer stops on them.
+- The traverse methods and fits now use only frames that have a point; hidden frames, frames between points and frames past either end of the track are not observations.
+
+### Bug Fixes
+- Fixed a graph y-axis label that was cut off at the top.
+- Fixed views that sometimes went back to their old position and size after a move or resize, for example when the window size changed. Now only Escape cancels a move or resize.
+- Fixed a view moved with Q that went back to its start when Q was released before the mouse button.
+- Fixed Point Track measuring the stabilized picture when stabilization was on, which put new points in the wrong place. More point tracking now turns stabilization off first, with a message.
+- Fixed clearing the point track also turning off Motion Analysis stabilization.
+- Fixed the Motion Analysis stabilization button keeping the wrong label after Point Track turned stabilization off.
+- Fixed point tracks not being restored after a reload when the selected track had no points.
+- Fixed video renders broken by a view size of 480 being rounded to 479.
+
 ## Version 2.215.1 (2026-12-09)
 
 ### Security

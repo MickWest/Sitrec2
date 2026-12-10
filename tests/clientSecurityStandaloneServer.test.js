@@ -22,9 +22,9 @@ function freePort() {
     });
 }
 
-function get(host, port) {
+function get(host, port, timeout = 3000) {
     return new Promise((resolve) => {
-        http.get({host, port, path: '/debug/status', timeout: 3000}, res => {
+        http.get({host, port, path: '/debug/status', timeout}, res => {
             res.resume();
             resolve(res.statusCode);
         }).on('error', err => resolve(err.code)).on('timeout', function () {
@@ -89,6 +89,9 @@ function get(host, port) {
     test('SITREC_HOST opens it to the network, with a warning', async () => {
         const {port, output} = await start({SITREC_HOST: '0.0.0.0'});
         expect(output).toMatch(/WARNING: listening on 0\.0\.0\.0/);
-        if (lanAddress) expect(await get(lanAddress, port)).toBe(200);
-    }, 20000);
+        // Load allowance: this request takes a few milliseconds alone (the whole test about
+        // 160 ms), but under the full parallel suite it once took longer than 3 s. A 200 comes
+        // back as soon as the server answers, so the longer limit costs nothing when it passes.
+        if (lanAddress) expect(await get(lanAddress, port, 30000)).toBe(200);
+    }, 60000);
 });

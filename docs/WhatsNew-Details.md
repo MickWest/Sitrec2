@@ -9,6 +9,33 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.216.0 (2026-12-10)
+
+### New Features
+- Template Options has a new Sort Order control. The template list (`metadata/templates.json`) is the only record of a global template's order; the typed value waits in `templateOptions.pendingSortOrder` until Save as Template writes it, and a sortOrder in an older template file is ignored. Dragging in the sitch browser renumbers the list in steps of 100 through a new "order" change in `metadata.php`, which renumbers only entries already on the list. Local template order is kept in the user's label file as `localTemplateSortOrders`, and saves are sent one at a time in action order. (2d3002ed; src/CSitchBrowser.js, src/SitchTemplates.js, src/TemplateOptions.js, src/TemplateOptionsMenu.js, sitrecServer/metadata.php)
+- `scripts/bundleTemplates.js` copies the template list, the sitches, their pictures and their sitrec:// files into `bundled-templates/` at build time, with a same-source cache in `build-cache/` and a time limit on each download. `SitrecObjectResolver` uses the copy when the page does not use the server or the server fails. The copy adds about 5.6 MB to a build. (2d3002ed; scripts/bundleTemplates.js, src/BundledTemplateFiles.js, src/SitrecObjectResolver.js, webpack.common.js)
+- Hidden sections: `PointTrackHidden.js` holds the section helpers, and `TrackPositionMap` keeps `hiddenSpans` and `coveredPoints`. Both are saved (`hiddenSpans`, `hiddenPoints`) and included in undo and the VFR frame remap. A hidden section is an end of the track for interpolation, and the search prediction does not look back across it. (c0a841d3; src/PointTrackHidden.js, src/CObjectTracking.js, src/i18n/en.js, docs/PointTrack.md)
+- Shift-click on the video places a user point and drags it on; on a stabilized picture it turns stabilization off first. Shift is left to the header and tools above it. (c0a841d3; src/CObjectTracking.js, src/GestureActions.js)
+- Clear Hidden/Visible removes every section and keeps the points; Reset All Point Track asks for confirmation and deletes automatic points, user points, hidden sections and the stabilization made from the track. Undo restores both. (c0a841d3; src/CObjectTracking.js, src/i18n/en.js)
+
+### Improvements
+- `MetaCurveEdit` draws a key in rows above the plot; a key that needs too many rows on a small graph is not shown, and the plot keeps its height. A graph with a key does not pin its header bar by default. (4de1fcd8; src/MetaCurveEdit.js, src/JetGraphs.js, src/nodes/CNodeGraphSeries.js)
+- The y-axis label is centered on the plot, stays in the canvas, and shrinks its font when long. (4de1fcd8; src/MetaCurveEdit.js)
+- `interpolatePosition(map, frame, missed)`: missed frames are now interpolated like untracked ones; only the run's search seed uses them. (c0a841d3; src/PointTrackSmoothing.js, src/CObjectTracking.js)
+- `CNodeAutoTrackLOS.unobservedSpans()` returns every run of frames with no point; those frames get a placeholder LOS flagged unobserved. `LOSUnobserved.js` bridges them for the step methods, the LOS and analysis datasets exclude them, and the Wind Tracer fit takes an observed mask. Range-along-LOS traverse methods still place a point on each placeholder but leave it out of their error figures. (c0a841d3; src/nodes/CNodeAutoTrackLOS.js, src/LOSUnobserved.js, src/LOSFitting.js, src/WindTracerFit.js, src/TraverseAnalysis.js)
+
+### Bug Fixes
+- Same change as above: the y-axis label is no longer cut off at the top. (4de1fcd8; src/MetaCurveEdit.js)
+- `makeDraggable` and `makeResizable` treated an "interrupted" gesture end (window blur or resize, hidden page, lost pointer capture) as a cancel and restored the start rectangle. They now keep the current rectangle; only "rollback" (Escape) restores it. An interrupted move does not dock, undock or tile a view. (4de1fcd8; src/DragResizeUtils.js, src/nodes/CNodeView.js)
+- The Q-move `onDrag` checked the key on each move and returned false when it was up, which put the view back. The key is now checked only on pointerdown. (4de1fcd8; src/nodes/CNodeView.js)
+- Point Track measured the stabilized picture; Start Point Track, holding ; or ', and Shift-click now turn stabilization off first and say so. (c0a841d3; src/CObjectTracking.js, src/CVideoData.js)
+- Clearing the point track no longer turns off Motion Analysis stabilization, and that button's label now updates when Point Track turns stabilization off. (c0a841d3; src/CMotionAnalysisUI.js, src/CVideoData.js)
+- Point tracks are now restored after a reload when the selected track has no points. (c0a841d3; src/CObjectTracking.js)
+- `CNodeView` no longer rounds a layout size of 480 down to 479, which broke video renders. (c0a841d3; src/nodes/CNodeView.js)
+
+### Documentation
+- docs/PointTrack.md has a new section, "When the object cannot be seen". (c0a841d3; docs/PointTrack.md)
+
 ## Version 2.215.1 (2026-12-09)
 
 ### Security

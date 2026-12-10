@@ -149,17 +149,24 @@ entry here: an id, what the code does, where the data goes, the release, and its
   another destination, a fetch without that search, or the tool open to a visitor with no login
   is a finding.
 
-### `published-sitch-lists` — accepted 2.193.0 (contract widened)
+### `published-sitch-lists` — accepted 2.193.0 (contract widened), widened 2.216.0
 - **Code:** `sitrecServer/metadata.php` (`updateFeatured`, `updateTemplates`, `?featured=1`,
   `?templates=1`) and `sitrecServer/getsitches.php` (`isPublishedSitch`). An administrator puts a
   saved sitch on one of two shared lists: the featured sitches (`metadata/featured.json`) or the
   global templates (`metadata/templates.json`). Anyone can read the two lists without login, and
-  also the list of saved versions of a sitch that is on one of them.
+  also the list of saved versions of a sitch that is on one of them. Since 2.216.0 an
+  administrator can drag a global template to a new place in the sitch browser
+  (`src/CSitchBrowser.js`, `_setGlobalTemplateOrder`); the browser then sends the new order of
+  the list (name, owner id and sort order of each entry) to `updateTemplates`.
 - **Data:** for each sitch on a list: its name, the id of its owner, its date, its screenshot
-  reference and the addresses of all of its saved versions, to any visitor.
+  reference and the addresses of all of its saved versions, to any visitor. Each entry of the
+  templates list also has its sort order: a whole number (100, 200, 300...) that sets the order
+  in which the start screen shows the templates. Only an administrator sets it. It is a setting
+  of the list, not data of a user.
 - **Limits:** these two lists only, and only an administrator can write them. A write by another
-  user, a third list, more fields in an entry, or the version list of a sitch that is on no list
-  given to a caller who is not its owner or an administrator, is a finding.
+  user, a third list, more fields in an entry (other than the sort order, on the templates list
+  only), or the version list of a sitch that is on no list given to a caller who is not its owner
+  or an administrator, is a finding.
 
 ### `point-track-csv-filename` — accepted 2.195.0
 - **Code:** `src/pointFrequency/CNodePointTrackFrequencyGraphView.js`, the Export CSV button of
@@ -463,6 +470,38 @@ entry here: an id, what the code does, where the data goes, the release, and its
   that the security policy blocked (2.215.1), so it holds no file name. A
   request to another host, a run without the user's action, or a body with a position, a user file
   name, sitch content or typed text is a finding.
+
+### `traverse-unobserved-frames-log` — accepted 2.216.0
+- **Code:** `src/AnalyzeTraverse.js` (the traverse analysis run). When the lines of sight come
+  from a point track that has frames with no point (a hidden section, a gap between two points,
+  or frames past either end of the track), the run writes one console line:
+  `Traverse analysis: N of M frames have no point in the point track; the fits and the LOS error
+  use the other K.`
+- **Data:** three frame counts. No position, time, track name, file name or typed text. The
+  console line goes into Help > Export Debug Log, a local file download that the user starts.
+- **Limits:** the frame counts in this console line only. A position, a frame time, a track name
+  or a file name in the line, a log that is sent without the user's action, or the same values in
+  a request to any host is a finding.
+
+### `bundled-global-templates` — accepted 2.216.0
+- **Code:** `scripts/bundleTemplates.js`, run by `BundledTemplatesPlugin` in `webpack.common.js`
+  at each build, and read by `src/SitchTemplates.js` (`fetchBundledTemplates`) and
+  `src/BundledTemplateFiles.js`. The build reads the global template list from
+  `metadata.php?templates=1` of `SITREC_TEMPLATE_SOURCE` (default: the main site), and copies
+  each template on it into `bundled-templates/` beside `index.html`: its sitch file, its
+  screenshot, and each stored file that it loads, up to 25 MB each. An installation that does
+  not save to S3 (serverless, desktop, or a server with its own storage) then shows the copy.
+- **Data:** the global templates only: sitches that an administrator published on that list,
+  which anyone can already read without login (`published-sitch-lists`). The build sends one
+  list request with the ETag of the last list, and one request for each changed file; it sends
+  no user data. An online build copies only the templates on the list at that time, and removes
+  the cached files that no template uses. A build that cannot read the list uses its last cached
+  copy. A template taken off the list stays in the builds that were made before; later builds
+  leave it out.
+- **Limits:** the published global templates, in every build except the secure build, and none
+  when `SITREC_TEMPLATE_SOURCE` is empty. A sitch that is not on the published list, a private
+  or unpublished file, a file over the size limit, user data in a build request, or a copy in the
+  secure build is a finding.
 
 ## Refused — never covered by an entry
 
