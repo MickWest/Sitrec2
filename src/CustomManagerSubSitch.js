@@ -582,6 +582,10 @@ export const subSitchMethods = {
     },
 
     serializeSubSitches() {
+        // Only setup() makes the chapters, and setup() runs only for a custom or a modded
+        // sitch. The empty start sitch (?action=browse) is neither, but the end of its
+        // load still writes the chapter baseline. With no chapters, write no chapter data.
+        if (!this.subSitches) return undefined;
         this.saveCurrentSubSitch();
         return {
             subSitches: this.subSitches,
