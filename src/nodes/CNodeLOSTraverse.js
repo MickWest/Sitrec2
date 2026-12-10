@@ -4,6 +4,7 @@
 import {metersFromMiles, unitsToMeters} from "../utils";
 import {CNodeTrack} from "./CNodeTrack";
 import {Sit} from "../Globals";
+import {bridgeUnobservedFrames} from "../LOSUnobserved";
 
 export class CNodeLOSTraverse extends CNodeTrack {
     constructor(v) {
@@ -68,6 +69,7 @@ export class CNodeLOSTraverse extends CNodeTrack {
                 dist += distStep
             }
         }
+        bridgeUnobservedFrames(this.array, this.in.LOS);
     }
 
 }

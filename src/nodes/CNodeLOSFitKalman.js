@@ -49,7 +49,7 @@ export class CNodeLOSFitKalman extends CNodeTrack {
         if (this.in.processNoise) options.processNoise = Math.pow(10, this.in.processNoise.v0);
         if (this.in.measurementNoise) options.measurementNoise = Math.pow(10, this.in.measurementNoise.v0);
 
-        const result = fitKalmanFilter(dataset, new Set(), options);
+        const result = fitKalmanFilter(dataset, dataset.excluded, options);
         if (!result) return;
 
         this.array = unpackFitPositions(result.positions, dataset.count, originLat, originLon, frame0, this.frames);

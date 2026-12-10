@@ -2,6 +2,7 @@ import {CNodeTrack} from "./CNodeTrack";
 import {EventManager} from "../CEventManager";
 import {Globals, guiMenus, markSitchDirty, TrackManager} from "../Globals";
 import {misbRangeSources, rangeSamplesForFrames} from "../MISBRange";
+import {bridgeUnobservedFrames} from "../LOSUnobserved";
 
 const RANGE_SOURCE_TOOLTIP = "MISB range field that the Use Range method uses as the distance, in meters, along the current LOS (line of sight).\n" +
     "Ground Range is used as it is. It is not converted to slant range.\n" +
@@ -125,6 +126,7 @@ export class CNodeLOSTraverseUseRange extends CNodeTrack {
                 rangeHeld: samples?.[f].held ?? false,
             };
         });
+        bridgeUnobservedFrames(this.array, this.in.LOS);
         this._needsRecalculate = false;
         this.show(this.visible);
     }

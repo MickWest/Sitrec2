@@ -2,6 +2,7 @@ import {PhysicsModel} from "./PhysicsModel";
 import {SkyLanternModel} from "./SkyLanternModel";
 import {SuppliedWindModel} from "./SuppliedWindModel";
 import {fitPhysicsModel} from "./LOSFitting";
+import {excludedFrames} from "./TraverseAnalysis";
 import {localFitCompletionWarnings} from "./TraverseRanking";
 import {WIND_SEARCH_LIMIT_MS, WIND_PRIOR_SIGMA_MS, windPriorCost} from "./TraverseWind";
 
@@ -103,10 +104,13 @@ export async function fitBalloon(physicsDataset, dataset, {seedTrack = null, mod
     }
     let referenceResidualDeg = 0;
     if (seedTrack) {
+        // Over the observed frames only (dataset.unobserved: a hidden section).
+        const observed = dataset.n - excludedFrames(dataset).size;
         for (let f = 0; f < dataset.n; f++) {
+            if (dataset.unobserved?.[f]) continue;
             const b = f * 3, x = seedTrack[b] - dataset.S[b], y = seedTrack[b + 1] - dataset.S[b + 1], z = seedTrack[b + 2] - dataset.S[b + 2];
             const dx = dataset.D[b], dy = dataset.D[b + 1], dz = dataset.D[b + 2];
-            referenceResidualDeg += Math.atan2(Math.hypot(y * dz - z * dy, z * dx - x * dz, x * dy - y * dx), x * dx + y * dy + z * dz) * 180 / Math.PI / dataset.n;
+            referenceResidualDeg += Math.atan2(Math.hypot(y * dz - z * dy, z * dx - x * dz, x * dy - y * dx), x * dx + y * dy + z * dz) * 180 / Math.PI / Math.max(1, observed);
         }
     }
     const candidates = [];
@@ -134,7 +138,7 @@ export async function fitBalloon(physicsDataset, dataset, {seedTrack = null, mod
             overrides.vSink = Math.max(0.5, -finalVz);
             overrides.tBurn = duration * 0.4; overrides.tauCool = Math.max(10, duration / 4);
         }
-        const fit = await fitPhysicsModel(physicsDataset, new Set(), model, {
+        const fit = await fitPhysicsModel(physicsDataset, excludedFrames(dataset), model, {
             ...options, gpu: false, // these reduced models have no matching GPU kernel
             optimizer: best ? "nm" : options.optimizer ?? "de",
             paramOverrides: overrides, paramLocks: {...balloonStageLocks(stage), ...options.paramLocks},

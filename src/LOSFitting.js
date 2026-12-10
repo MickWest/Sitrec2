@@ -1965,9 +1965,14 @@ export function buildLOSDataset(losNode, frame0 = 0, frame1 = (losNode.frames ??
     // default that quietly licenses any residual.
     const vFOV = new Float64Array(n).fill(NaN);
     const times = new Float64Array(n);
+    // Dataset-relative frames whose LOS is not an observation; the fits take
+    // this as their `excluded` set.
+    const excluded = new Set();
 
     for (let i = 0; i < n; i++) {
         const los = losNode.v(frame0 + i);
+        // A hidden section of a point track: a placeholder ray, not an observation.
+        if (los.unobserved) excluded.add(i);
         const posENU = ECEF2ENU_radii(los.position, originLat, originLon);
         sensorPos[i * 3] = posENU.x;
         sensorPos[i * 3 + 1] = posENU.y;
@@ -2014,7 +2019,7 @@ export function buildLOSDataset(losNode, frame0 = 0, frame1 = (losNode.frames ??
     }
 
     return {
-        dataset: {sensorPos, losDir, camUp, camRight, vFOV, times, count: n, maxRange: null, frame0, frame1},
+        dataset: {sensorPos, losDir, camUp, camRight, vFOV, times, count: n, maxRange: null, frame0, frame1, excluded},
         originLat,
         originLon,
     };
@@ -2139,7 +2144,13 @@ function _symmetricEigenvalues(A, m) {
  * "good"; treat it as a one-way warning (see the header note).
  */
 export function assessLinearFitConditioning(dataset, options = {}) {
-    const excluded = options.excluded ?? null;
+    // The frames whose LOS is not an observation: options.excluded, or the
+    // dataset's own (buildLOSDataset `excluded`, or the analysis `unobserved` mask).
+    let excluded = options.excluded ?? dataset.excluded ?? null;
+    if (!excluded && dataset.unobserved) {
+        excluded = new Set();
+        for (let i = 0; i < dataset.unobserved.length; i++) if (dataset.unobserved[i]) excluded.add(i);
+    }
     const sensorPos = dataset.sensorPos ?? dataset.S;
     const losDir = dataset.losDir ?? dataset.D;
     const count = dataset.count ?? dataset.n ?? 0;

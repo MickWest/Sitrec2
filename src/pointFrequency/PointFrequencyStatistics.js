@@ -214,7 +214,8 @@ export function frequencySampling(source, indices) {
 // untracked: the brightness can be measured there, but the place is a guess.
 // Such a frame gets its target at that position, and the plan describes those
 // frames in `untracked`, so that the graph can warn about them. A frame with
-// no position at all (outside the track, or where the object was not found)
+// no position at all (outside the track, in a hidden section, or between a
+// hidden section and the nearest point: a section is an end of the track)
 // stops the analysis; the error then has the number of those frames in
 // `unpositioned`.
 export function captureFrequencyTargets({frame0, frame1, positions, rawPositions = positions, width, height, radius, displayIndex}) {
@@ -228,7 +229,6 @@ export function captureFrequencyTargets({frame0, frame1, positions, rawPositions
     for (let frame = frame0; frame <= frame1; frame++) {
         const index = displayIndex(frame);
         selected.add(index);
-        if (rawPositions?.unmeasuredFrames?.has(frame)) continue;
         const kind = status[frame];
         const measured = isTrackedStatus(kind) ? targetAt(positions?.get(frame)) : null;
         if (measured) { targets[index] ??= measured; continue; }

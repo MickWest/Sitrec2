@@ -53,6 +53,7 @@ import {angularSizeFitEnabled, angularSizeFitSummary, angularSizeFitCost, angula
  */
 
 import {
+    excludedFrames,
     fitAircraft,
     fitConstAltitude,
     fitHorizontalConstantSpeed,
@@ -220,7 +221,7 @@ export function prepareSweep(dataset, overrides = null) {
     // degenerate into noise. (Only the Monte Carlo fits use these; the
     // alternating fit derives and then freely moves its own ranges.)
     let seedMedian = null;
-    const cv = fitConstantVelocity(ds, new Set());
+    const cv = fitConstantVelocity(ds, excludedFrames(dataset));
     if (cv) {
         const rangeEstimates = new Float32Array(dataset.n);
         for (let i = 0; i < dataset.n; i++) {
@@ -269,7 +270,7 @@ export async function sweepPolynomialOrders(dataset, report, {mcOrderSweep = fal
             try {
                 // A short clip can't support the higher orders (needs order + 1
                 // points); the fit returns null rather than guessing.
-                res = variant.fit(ds, new Set(), {...opts, order});
+                res = variant.fit(ds, excludedFrames(dataset), {...opts, order});
             } catch (e) {
                 res = null;
             }
@@ -341,14 +342,14 @@ export async function buildSolutionFamilies({
                 const m = makeModel();
                 const overrides = seed?.solved
                     ? {...seed.solved} : (seedTrack ? seededOverrides(m) : null);
-                return balloonFamilyFit(await fitPhysicsModel(physicsDS, new Set(), m, {
+                return balloonFamilyFit(await fitPhysicsModel(physicsDS, excludedFrames(dataset), m, {
                     ...physicsOpts, optimizer: "nm", maxIter: 600,
                     ...(overrides ? {paramOverrides: overrides} : {}),
                     paramLocks: {...balloonStageLocks(stage), initialRange: rangeM},
                 }));
             },
             basinProbe: async (rangeM) => balloonFamilyFit(
-                await fitPhysicsModel(physicsDS, new Set(), makeModel(), {
+                await fitPhysicsModel(physicsDS, excludedFrames(dataset), makeModel(), {
                     ...physicsOpts, dePop: 24, deGens: 40,
                     paramLocks: {...balloonStageLocks(stage), initialRange: rangeM},
                 })),
@@ -365,13 +366,13 @@ export async function buildSolutionFamilies({
             anchorFit: quadFamilyFit(quad),
             modelLoM: rd.min, modelHiM: rd.max,
             fitAt: async (rangeM, seed) => quadFamilyFit(
-                await fitPhysicsModel(physicsDS, new Set(), analysisQuadcopterModel(), {
+                await fitPhysicsModel(physicsDS, excludedFrames(dataset), analysisQuadcopterModel(), {
                     ...physicsOpts, optimizer: "nm", maxIter: 600, fitMaxDt: 0.5,
                     ...(seed?.solved ? {paramOverrides: {...seed.solved}} : {}),
                     paramLocks: {initialRange: rangeM},
                 })),
             basinProbe: async (rangeM) => quadFamilyFit(
-                await fitPhysicsModel(physicsDS, new Set(), analysisQuadcopterModel(), {
+                await fitPhysicsModel(physicsDS, excludedFrames(dataset), analysisQuadcopterModel(), {
                     ...physicsOpts, dePop: 24, deGens: 40, fitMaxDt: 0.5,
                     paramLocks: {initialRange: rangeM},
                 })),
@@ -711,7 +712,7 @@ export async function runTraverseBattery({
     };
     const constantVelocity = await runUnit("gfCV", (unitFailures) => {
         try {
-            const fit = fitConstantVelocity(directDS, new Set());
+            const fit = fitConstantVelocity(directDS, excludedFrames(dataset));
             if (!fit) unitFailures.push({method: "Global Fit: Constant Velocity", error: "fit returned no solution"});
             return fit;
         } catch (e) {
@@ -722,7 +723,7 @@ export async function runTraverseBattery({
     });
     const constantAcceleration = await runUnit("gfCA", (unitFailures) => {
         try {
-            const fit = fitConstantAcceleration(directDS, new Set());
+            const fit = fitConstantAcceleration(directDS, excludedFrames(dataset));
             if (!fit) unitFailures.push({method: "Global Fit: Constant Acceleration", error: "fit returned no solution"});
             return fit;
         } catch (e) {
@@ -772,7 +773,7 @@ export async function runTraverseBattery({
             // with Math.pow(10, v0) (see CNodeLOSFitKalman._doCompute), which is
             // why the caller resolves them rather than this module reading nodes.
             // Undefined leaves fitKalmanFilter on its own 1e-4 / 1.0 defaults.
-            return fitKalmanFilter({...physicsDS, minRange: KS_SEED_MIN_RANGE}, new Set(), {
+            return fitKalmanFilter({...physicsDS, minRange: KS_SEED_MIN_RANGE}, excludedFrames(dataset), {
                 processNoise: kalmanNoise ? kalmanNoise("kalmanProcessNoise") : undefined,
                 measurementNoise: kalmanNoise ? kalmanNoise("kalmanMeasurementNoise") : undefined,
             });
@@ -837,7 +838,7 @@ export async function runTraverseBattery({
             if (seed && seedTrack) model.seedFromTrack(seedTrack, physicsDS);
             const fixed = new SuppliedWindModel(model, dataset);
             const overrides = seed ? seededOverrides(model) : null;
-            const fit = await fitPhysicsModel(physicsDS, new Set(), fixed, {
+            const fit = await fitPhysicsModel(physicsDS, excludedFrames(dataset), fixed, {
                 ...physicsOpts,
                 ...(model instanceof QuadcopterModel ? {fitMaxDt: 0.5} : {}),
                 ...(overrides ? {paramOverrides: overrides} : {}),
@@ -880,7 +881,7 @@ export async function runTraverseBattery({
             // the whole analysis (TA-25). The final full-resolution trajectory still
             // integrates at the model's own maxDt.
             const quadOptions = {...physicsOpts, fitMaxDt: 0.5};
-            fit = await fitPhysicsModel(physicsDS, new Set(), analysisQuadcopterModel(),
+            fit = await fitPhysicsModel(physicsDS, excludedFrames(dataset), analysisQuadcopterModel(),
                 gpu ? {...quadOptions, gpu} : quadOptions);
         } catch (e) {
             rethrowIfCancelled(e);
@@ -946,7 +947,7 @@ export async function runTraverseBattery({
             // deciding factor anyway (see balloonConsistency ranking). Safe:
             // NM is monotonic from the seed, so it can never return worse than
             // the seed — a corkscrew (huge residual) can't appear.
-            fit = await fitPhysicsModel(physicsDS, new Set(), m,
+            fit = await fitPhysicsModel(physicsDS, excludedFrames(dataset), m,
                 {...physicsOpts, paramOverrides, optimizer: "nm",
                     fitMaxDt: 1.0, maxIter: 400});
             if (fit) {
@@ -1029,7 +1030,7 @@ export async function runTraverseBattery({
         monteCarlo[id] = await runUnit(id, async unitFailures => {
             try {
                 await progress(i / mcPlan.length);
-                const result = await fitMonteCarloGPU({...dataset, ...monteCarloData}, new Set(), {
+                const result = await fitMonteCarloGPU({...dataset, ...monteCarloData}, excludedFrames(dataset), {
                     preset: id, shouldCancel: cancelled,
                     onProgress: fraction => progress((i + fraction) / mcPlan.length),
                 });

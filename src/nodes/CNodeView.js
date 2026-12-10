@@ -65,6 +65,12 @@ const HEADER_DRAG_DETACH_THRESHOLD = 30;
 // SETTLE ms — whichever comes first. See _armHeaderReveal.
 const HEADER_REVEAL_DWELL_MS = 250;
 const HEADER_REVEAL_SETTLE_MS = 100;
+// Whole pixels from a fraction of the container. setFromDiv stores a size as
+// pixels / container, and the product can come back a little under the whole
+// number it started from (480 / 537 * 537 = 479.99999999999994). A plain floor
+// then loses a pixel, for about one container size in ten.
+const layoutPixels = value => Math.floor(value + 1e-6);
+
 function friendlyViewName(v, id) {
     if (FRIENDLY_VIEW_NAMES[id]) return FRIENDLY_VIEW_NAMES[id];
     if (v && v.menuName) return v.menuName;
@@ -1129,15 +1135,15 @@ class CNodeView extends CNode {
         {
             // height is a multiple of width pixels
             // keeping constant aspect ratio
-            this.widthPx = Math.floor(this.containerWidth() * widthFraction);
-            this.heightPx = Math.floor(this.containerWidth() * widthFraction * -heightFraction);
+            this.widthPx = layoutPixels(this.containerWidth() * widthFraction);
+            this.heightPx = layoutPixels(this.containerWidth() * widthFraction * -heightFraction);
         } else if (widthFraction < 0) {
-            this.heightPx = Math.floor(this.containerHeight() * heightFraction);
-            this.widthPx = Math.floor(this.containerHeight() * heightFraction * -widthFraction);
+            this.heightPx = layoutPixels(this.containerHeight() * heightFraction);
+            this.widthPx = layoutPixels(this.containerHeight() * heightFraction * -widthFraction);
         }
         else {
-            this.widthPx = Math.floor(this.containerWidth() * widthFraction);
-            this.heightPx = Math.floor(this.containerHeight() * heightFraction);
+            this.widthPx = layoutPixels(this.containerWidth() * widthFraction);
+            this.heightPx = layoutPixels(this.containerHeight() * heightFraction);
         }
 
         // Auto-suspend/resume center sidebar when mainView layout changes

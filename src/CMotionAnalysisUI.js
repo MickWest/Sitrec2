@@ -55,6 +55,7 @@ import {
     setMenuItemLabel,
 } from "./CMotionAnalysis";
 import {yieldToBrowser} from "./YieldToBrowser";
+import {EventManager} from "./CEventManager";
 
 // Panorama constants (shared with the class's export flow below).
 // Browser 2D-canvas size limits. A panorama from a large 2D camera sweep can grow
@@ -2287,6 +2288,16 @@ export function addMotionAnalysisMenu() {
         .name(mt("menu.panorama.stabilize.label"))
         .tooltip(mt("menu.panorama.stabilize.tooltip"))
         .perm();
+    // Another tool can turn the video's stabilization off (Point Track does, before
+    // more tracking). Then the label must not stay at Disable: one press of it would
+    // turn the stabilization on. The listeners go when a new sitch loads.
+    EventManager.addEventListener("videoStabilizationChanged", () => {
+        const videoData = NodeMan.get("video", false)?.videoData;
+        if (stabilizationEnabled && !videoData?.stabilizationEnabled) {
+            stabilizationEnabled = false;
+            setMenuItemLabel(stabilizeMenuItem, "menu.panorama.stabilize.label");
+        }
+    });
 
     const defenceParams = {
         get technique() { return defenceTechnique; }, set technique(v) { defenceTechnique = v; },

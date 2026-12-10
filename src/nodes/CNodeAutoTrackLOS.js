@@ -16,6 +16,7 @@ import {assert} from "../assert";
 import {extractFOV} from "./CNodeControllerVarious";
 import {getObjectTracker} from "../CObjectTracking";
 import {videoPixelRay} from "../VideoPixelRay";
+import {hiddenSpanAt} from "../PointTrackHidden";
 
 export class CNodeAutoTrackLOS extends CNode {
     constructor(v) {
@@ -50,29 +51,69 @@ export class CNodeAutoTrackLOS extends CNode {
         return vv.originalVideoWidth > 0 && vv.originalVideoHeight > 0;
     }
 
-    getValueFrame(f) {
-        const cameraLOSNode = this.in.cameraLOSNode;
-        const fovNode = this.in.fovNode;
-        const los = cameraLOSNode.getValueFrame(f);
+    // The frames that getValueFrame gives an unobserved LOS for, as sorted runs
+    // [{start, end}] (both ends inclusive) that do not touch: every frame of the
+    // point track with no point. That is a hidden frame, a frame between two
+    // points (interpolated: a missed or a deleted point), a frame beside a hidden
+    // section, and a frame before the first point or after the last. The
+    // position on such a frame is a guess, and a fit that takes a guess as an
+    // observation fits the guess: a 10-frame straight extension gave 13-20 m of
+    // error, against 2.6 m with those frames left out. Only measured, user and
+    // estimated points are observations. There are none when the LOS falls back
+    // to the camera LOS (no tracker, no points, no video geometry).
+    // LOSUnobserved.js reads this without evaluating any frame.
+    unobservedSpans() {
+        const tracker = getObjectTracker();
+        if (!tracker || !this.getVideoView() || !this.hasVideoGeometry()) return [];
+        const positions = tracker.trackedPositions;
+        if (!positions?.size) return [];
+        const frames = this.frames;
+        const cache = this._unobserved;
+        if (cache?.positions === positions && cache.revision === positions.revision && cache.frames === frames) {
+            return cache.spans;
+        }
+        const spans = [];
+        let start = null;
+        for (let f = 0; f < frames; f++) {
+            if (!positions.has(f)) { if (start === null) start = f; }
+            else if (start !== null) { spans.push({start, end: f - 1}); start = null; }
+        }
+        if (start !== null) spans.push({start, end: frames - 1});
+        this._unobserved = {positions, revision: positions.revision, frames, spans};
+        return spans;
+    }
 
+    getValueFrame(f) {
         const videoView = this.getVideoView();
         const tracker = getObjectTracker();
 
         // Fall back to the plain camera LOS if prerequisites aren't met.
         // This keeps the option usable even before the user has started tracking.
         if (!tracker || !videoView || !this.hasVideoGeometry()) {
-            return los;
+            return this.in.cameraLOSNode.getValueFrame(f);
         }
+
+        // A frame with no point (unobservedSpans) is not an observation.
+        const run = hiddenSpanAt(this.unobservedSpans(), Math.floor(f));
+        if (run) return this.unobservedLOS(f, run, tracker, videoView);
+        return this.trackedLOS(f, tracker, videoView) ?? this.in.cameraLOSNode.getValueFrame(f);
+    }
+
+    // The ray through the tracked pixel on frame f, or null when the frame has
+    // no position or the camera LOS has no image axes. Position and heading are
+    // new objects; the camera LOS node's own values are not changed.
+    trackedLOS(f, tracker, videoView) {
+        const los = this.in.cameraLOSNode.getValueFrame(f);
 
         // Auto tracker output stays in original source pixels, regardless of
         // the playback cap or analysis resolution.
         const pos = tracker.getInterpolatedPosition(Math.floor(f));
-        if (!pos) return los;
+        if (!pos) return null;
 
-        const vFOV = extractFOV(fovNode.getValueFrame(f));
+        const vFOV = extractFOV(this.in.fovNode.getValueFrame(f));
 
         // If the camera LOS didn't supply up/right (some LOS sources don't), we can't build the ray.
-        if (!los.up || !los.right || !los.heading) return los;
+        if (!los.up || !los.right || !los.heading) return null;
 
         los.heading = videoPixelRay(los, vFOV, pos.x, pos.y,
             videoView.originalVideoWidth, videoView.originalVideoHeight,
@@ -87,6 +128,31 @@ export class CNodeAutoTrackLOS extends CNode {
         assert(!isNaN(los.heading.x) && !isNaN(los.heading.y) && !isNaN(los.heading.z),
             "CNodeAutoTrackLOS:getValueFrame: los.heading is NaN at frame " + f);
 
+        return los;
+    }
+
+    // A frame in the run {start, end} of frames with no point (a hidden section,
+    // a gap between points, or the frames past an end). It carries `unobserved: true`:
+    // the traverse methods and fits leave it out. Every LOS consumer still gets
+    // a finite ray, so the heading is a placeholder, not a measurement: the
+    // direction moves at an even rate from the tracked ray just before the
+    // section to the one just after it (normalized linear interpolation), or
+    // holds the one side that has a ray, or is the camera boresight. The
+    // position is the camera position on this frame.
+    unobservedLOS(f, {start, end}, tracker, videoView) {
+        const los = this.in.cameraLOSNode.getValueFrame(f);
+        const before = start > 0 ? this.trackedLOS(start - 1, tracker, videoView) : null;
+        const after = end + 1 < this.frames ? this.trackedLOS(end + 1, tracker, videoView) : null;
+        if (before || after) {
+            const part = before && after ? (f - (start - 1)) / (end + 1 - (start - 1)) : before ? 0 : 1;
+            const from = (before ?? after).heading, to = (after ?? before).heading;
+            const heading = from.clone().lerp(to, part);
+            if (heading.lengthSq() > 1e-12) los.heading = heading.normalize();
+            los.up = undefined;
+            los.right = undefined;
+        }
+        los.angularSize = null;
+        los.unobserved = true;
         return los;
     }
 }

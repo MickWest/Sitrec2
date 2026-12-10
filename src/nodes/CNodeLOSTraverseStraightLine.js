@@ -7,6 +7,7 @@ import {assert} from "../assert";
 import {V3} from "../threeUtils";
 import {getLocalNorthVector, getLocalUpVector} from "../SphericalMath";
 import {Sit} from "../Globals";
+import {bridgeUnobservedFrames} from "../LOSUnobserved";
 
 export class CNodeLOSTraverseStraightLine extends CNodeTrack {
     constructor(v) {
@@ -115,6 +116,7 @@ export class CNodeLOSTraverseStraightLine extends CNodeTrack {
             this.array.push(result)
         }
 
+        bridgeUnobservedFrames(this.array, this.in.LOS);
     }
 
 }

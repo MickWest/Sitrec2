@@ -3,6 +3,7 @@
 // consumers recalculate. A generation token prevents obsolete fits being applied.
 import {CNodeTrack} from "./CNodeTrack";
 import {abFrameRange, buildAnalysisDataset} from "../TraverseAnalysisData";
+import {excludedFrames} from "../TraverseAnalysis";
 import {unpackFitPositions} from "../LOSFitting";
 import {fitMonteCarloGPU} from "../gpu/MonteCarloLOS";
 import {MONTE_CARLO_IDS, monteCarloName} from "../MonteCarloLOS";
@@ -96,7 +97,7 @@ export class CNodeLOSFitMonteCarloGPU extends CNodeTrack {
             this._status("Fitting — temporary 1 km path");
             const {frame0, frame1} = abFrameRange(this.frames);
             const {dataset, originLat, originLon} = buildAnalysisDataset(this.in.LOS, null, undefined, {frame0, frame1});
-            const result = await fitMonteCarloGPU(dataset, new Set(), {
+            const result = await fitMonteCarloGPU(dataset, excludedFrames(dataset), {
                 preset: this.preset, shouldCancel: stale,
                 onProgress: fraction => { if (!stale()) this._status(`Fitting ${Math.round(100 * fraction)}% — temporary 1 km path`); },
             });

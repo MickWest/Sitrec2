@@ -6,6 +6,7 @@ import {GlobalScene} from "../LocalFrame";
 import {CNodeTrack} from "./CNodeTrack";
 import {intersectSphere2, V3} from "../threeUtils";
 import {Sit} from "../Globals";
+import {bridgeUnobservedFrames} from "../LOSUnobserved";
 
 export class CNodeLOSTraverseConstantSpeed extends CNodeTrack {
     constructor(v) {
@@ -215,6 +216,7 @@ export class CNodeLOSTraverseConstantSpeed extends CNodeTrack {
             this.array.push(result)
         }
 
+        bridgeUnobservedFrames(this.array, this.in.LOS);
     }
 
 }

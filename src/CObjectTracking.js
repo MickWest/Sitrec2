@@ -2,7 +2,7 @@ import {GlobalDateTimeNode, Globals, guiMenus, NodeMan, setRenderOne, Sit, unreg
 import {acquirePlaybackControl, par} from "./par";
 import {getCV, loadOpenCV} from "./openCVLoader";
 import {getJsfeat, loadJsfeat} from "./jsfeatLoader";
-import {applyAffine, interpolatePosition, viewStabilizationMatrix} from "./CVideoData";
+import {applyAffine, interpolatePosition, invertAffine, viewStabilizationMatrix} from "./CVideoData";
 import {EventManager} from "./CEventManager";
 import {isKeyHeld, KeyMan} from "./KeyBoardHandler";
 import {isAltRequired, registerBareKeyOwner} from "./AltShortcuts";
@@ -22,9 +22,10 @@ import {MotionTrackingRegime} from './MotionTrackingRegime';
 import {addVideoAnalysisResolutionMenu, beginVideoAnalysis} from './VideoAnalysisResolution';
 import {normalizeTrackSmoothing, smoothPointTrack, TrackPositionMap} from './PointTrackSmoothing';
 import {
-    ESTIMATED_COLOR, INTERPOLATED_COLOR, isTrackedStatus, lostBetween, nextUntrackedFrame, sortedTrackFrames,
-    TRACK_FRAME, trackFrameStatus,
+    ESTIMATED_COLOR, HIDDEN_COLOR, INTERPOLATED_COLOR, isUntrackedStatus, lostBetween, nextUntrackedFrame,
+    sortedTrackFrames, TRACK_FRAME, trackFrameStatus,
 } from './PointTrackCoverage';
+import {hiddenBetween, hiddenRunAt, hideFromFrame, isHiddenFrame, serializeHiddenSpans, showFromFrame} from './PointTrackHidden';
 import {showViewMessage} from './ViewMessage';
 import {registerFrameRemap, remapFrameEntries} from './VFRTimeline';
 import {addPointTrackFrequencyMenu, getPointTrackFrequencyAperture, getPointTrackFrequencyView,
@@ -349,20 +350,46 @@ export class ObjectTracker {
         // up - the press moved or resized the view instead. Header icons and open menus still
         // keep their presses, because they stop pointerdown before it reaches the router.
         this.unregisterGrabInteraction = registerSurfaceInteraction(view.div, {
-            view, model: this, content: false, profile: "video",
+            view, model: this, content: false, profile: "pointTrack",
             intent: {priority: 120},
             // Step aside for the view-edit key, as the view's own handler does (CMouseHandler).
             enabled: () => this.enabled && this.editable && !(view.dragKey && isKeyHeld(view.dragKey)),
-            hitTest: e => this.grabAt(e.clientX, e.clientY) ? {} : null,
+            // Shift-click anywhere on the picture puts the cursor there, also
+            // inside the cursor's circle and on a cross. It has a low priority,
+            // so the tools that use Shift on the video keep it: the mask
+            // rectangle (90) and the manual tracking handles (70).
+            hitTest: e => e.shiftKey ? (this.videoPointAt(e.clientX, e.clientY) ? {priority: 50} : null)
+                : this.grabAt(e.clientX, e.clientY) ? {} : null,
             begin: e => {
-                const grab = this.grabAt(e.clientX, e.clientY);
-                if (!grab) return false;
+                const place = e.shiftKey ? this.videoPointAt(e.clientX, e.clientY) : null;
+                const grab = e.shiftKey ? null : this.grabAt(e.clientX, e.clientY);
+                if (!grab && !place) return false;
+                // A hidden frame takes no point: say so, or the drag looks broken.
+                const hidden = hiddenRunAt(this.hiddenSpans, Math.floor(par.frame));
+                if (hidden) showViewMessage(view, t("tracking.hidden.noPoint", {...hidden, frame: Math.floor(par.frame)}));
                 mouse.newPosition(e, true);
                 this.isDragging = true;
-                this.draggingKeyframe = grab.keyframe;
                 this.dragEdit = new PointTrackEdit(this);
-                this.lastMouseX = grab.vX;
-                this.lastMouseY = grab.vY;
+                if (grab) {
+                    this.draggingKeyframe = grab.keyframe;
+                    this.lastMouseX = grab.vX;
+                    this.lastMouseY = grab.vY;
+                    return;
+                }
+                // Shift-click: a user point at the click, as if the cursor had
+                // been dragged there. The press then drags it on. On a
+                // stabilized picture the point is the one shown under the click,
+                // and stabilization goes off, so the drag is on the frame's own
+                // picture.
+                this.stopStabilizationForTracking();
+                this.draggingKeyframe = null;
+                this.dragEdit.touch(this, Math.floor(par.frame));
+                this.placeUserPoint(place.vX, place.vY);
+                // The drag moves the point by the mouse's own motion: start from
+                // the screen position, not from the point (they differ by the
+                // stabilization shift that was on).
+                [this.lastMouseX, this.lastMouseY] = this.videoCoordsAt(e.clientX, e.clientY);
+                this.updateSliderStatus();
             },
             move: e => {
                 mouse.newPosition(e);
@@ -382,11 +409,7 @@ export class ObjectTracker {
                         this.trackedPositions.set(this.draggingKeyframe, pos);
                     }
                 } else {
-                    this.trackX += dx;
-                    this.trackY += dy;
-                    const frame = Math.floor(par.frame);
-                    this.trackedPositions.set(frame, {x: this.trackX, y: this.trackY});
-                    this.manualKeyframes.add(frame);
+                    this.placeUserPoint(this.trackX + dx, this.trackY + dy);
                 }
                 this.updateSliderStatus();
             },
@@ -424,6 +447,9 @@ export class ObjectTracker {
             if (data.event?.repeat) return;
             const key = data.key.toLowerCase();
             if (key === 'backspace' || key === 'delete') {
+                // The crosses are not drawn on a stabilized picture, and the mouse
+                // is over the moved picture: there is nothing to pick.
+                if (this.isStabilized()) return;
                 const x = mouse.x;
                 const y = mouse.y;
                 const [vX, vY] = this.videoView.canvasToVideoCoordsOriginal(x, y);
@@ -442,6 +468,7 @@ export class ObjectTracker {
                 // Point Track keeps the bare keys.
                 && !(isAltRequired() && data.event?.altKey)
                 && !this.holdLoopActive && !this.tracking) {
+                this.stopStabilizationForTracking();
                 this.holdLoopActive = true;
                 this.runHoldLoop(key === "'" ? 'forward' : 'backward').catch(error => {
                     console.error('Point tracking failed', error);
@@ -499,8 +526,12 @@ export class ObjectTracker {
                 const cur = Math.floor(par.frame);
 
                 if (direction === 'forward') {
-                    const nf = cur + 1;
+                    let nf = cur + 1;
                     if (nf > lastFrame) break;
+                    if (this.isHiddenFrame(nf)) {
+                        nf = this.resumeAfterHidden(nf, lastFrame, frame => { par.frame = frame; });
+                        if (nf === null) break;
+                    }
                     par.frame = nf;
                     // force=true so we re-run the algorithm even if the new
                     // frame already has a stale stored position.
@@ -619,6 +650,12 @@ export class ObjectTracker {
     
     startTracking() {
         if (!this.enabled || !this.editable || this.tracking || this.holdLoopActive) return;
+        const run = hiddenRunAt(this.hiddenSpans, Math.floor(par.frame));
+        if (run) {
+            showViewMessage(this.videoView, t("tracking.hidden.cannotStart", {...run, next: run.end + 1}));
+            return;
+        }
+        this.stopStabilizationForTracking();
         this.playbackControl = acquirePlaybackControl(() => this.stopTracking());
         if (!this.playbackControl) return;
         this.runEdit = new PointTrackEdit(this, true);
@@ -682,6 +719,15 @@ export class ObjectTracker {
         for (let frame = startFrame; frame <= bFrame; frame++) {
             if (!running()) break;
 
+            // A hidden section: go on from a user point just after it, or stop.
+            if (this.isHiddenFrame(frame)) {
+                const next = this.resumeAfterHidden(frame, bFrame, f => {
+                    if (this.playbackControl) this.playbackControl.setFrame(f); else par.frame = f;
+                });
+                if (next === null) break;
+                frame = next;
+            }
+
             // Set current frame
             if (this.playbackControl) this.playbackControl.setFrame(frame);
             else par.frame = frame; // Hold-key / standalone tracking callers.
@@ -713,6 +759,8 @@ export class ObjectTracker {
     // frame that cannot be measured is handled the same way in each. Returns
     // false only when stillRunning() turned false during the wait.
     async trackStep(videoData, frame, stillRunning, force = false) {
+        // Nothing is measured on a hidden frame.
+        if (this.isHiddenFrame(frame)) return true;
         // Skip held (synthesized duplicate) frames: identical pixels as the
         // prior canonical V, so template-matching would produce the same answer
         // at the same wall-clock budget. Carry the previous tracked position
@@ -826,9 +874,60 @@ export class ObjectTracker {
     // the head ({keyframe: null}), or nothing (null). vX / vY are the point in original-video
     // coordinates. Edit Head Only skips the keyframe test entirely, so an old keyframe lying
     // near the cursor cannot take the drag.
-    grabAt(clientX, clientY) {
+    // The point under a screen position, in original video pixels.
+    videoCoordsAt(clientX, clientY) {
         const rect = this.videoView.canvas.getBoundingClientRect();
-        const [vX, vY] = this.videoView.canvasToVideoCoordsOriginal(clientX - rect.left, clientY - rect.top);
+        return this.videoView.canvasToVideoCoordsOriginal(clientX - rect.left, clientY - rect.top);
+    }
+
+    // The point on the frame's own picture under a screen position, or null
+    // when the position is not on the picture. On a stabilized picture it is
+    // the point that stabilization draws there.
+    videoPointAt(clientX, clientY) {
+        let [vX, vY] = this.videoCoordsAt(clientX, clientY);
+        if (this.isStabilized()) ({x: vX, y: vY} = this.unstabilizedPoint(par.frame, {x: vX, y: vY}));
+        const {width, height} = this.getImageDimensions();
+        return vX >= 0 && vY >= 0 && vX < width && vY < height ? {vX, vY} : null;
+    }
+
+    // True while the video view shows the stabilized picture. That picture is
+    // moved, so Point Track does not draw its cursor, trail or crosses on it.
+    isStabilized() {
+        const vd = this.videoView?.videoData;
+        return !!(vd?.stabilizationEnabled && vd.stabilizationData && vd.stabilizationReferencePoint);
+    }
+
+    // More point tracking turns stabilization off first, and says so. A run
+    // (Start Point Track, or holding ; or ') reads the picture that the view
+    // shows, so on a stabilized picture its points would be in the wrong
+    // place. Enable Stabilization turns it on again.
+    stopStabilizationForTracking() {
+        if (!this.isStabilized()) return false;
+        this.videoView.videoData.setStabilizationEnabled(false);
+        stabilizeToggleMenuItem?.name(t("tracking.stabilizeToggle.enableLabel"));
+        // Motion Analysis keeps its own label for its own stabilization.
+        EventManager.dispatchEvent("videoStabilizationChanged", {videoData: this.videoView.videoData});
+        showViewMessage(this.videoView, t("tracking.stabilizeToggle.offForTracking"));
+        setRenderOne(true);
+        return true;
+    }
+
+    // The cursor goes to (x, y), and the current frame gets a user point there:
+    // what a drag of the cursor and a shift-click do. A hidden frame holds no
+    // point (PointTrackHidden.js): the cursor moves, but nothing is stored.
+    placeUserPoint(x, y) {
+        this.trackX = x;
+        this.trackY = y;
+        const frame = Math.floor(par.frame);
+        if (this.isHiddenFrame(frame)) return;
+        this.trackedPositions.set(frame, {x, y});
+        this.manualKeyframes.add(frame);
+    }
+
+    grabAt(clientX, clientY) {
+        // The cursor and the crosses are not drawn on a stabilized picture.
+        if (this.isStabilized()) return null;
+        const [vX, vY] = this.videoCoordsAt(clientX, clientY);
         const keyframe = this.editHeadOnly ? null : this.findClickedKeyframe(vX, vY);
         if (keyframe !== null) return {keyframe, vX, vY};
         if (this.isWithinTrackPoint(vX, vY)) return {keyframe: null, vX, vY};
@@ -1101,9 +1200,11 @@ export class ObjectTracker {
     predictPosition(frame, maxLook = 60, maxCoast = 10) {
 
         // Velocity over about five frames, not one: a single wrong measurement next to the
-        // latest one must not set the direction of the whole search.
+        // latest one must not set the direction of the whole search. The look-back stops at
+        // a hidden section: a point from before a camera change says nothing about after it.
         let recent = null, older = null;
         for (let f = frame - 1; f >= frame - maxLook; f--) {
+            if (this.isHiddenFrame(f)) break;
             const p = this.trackedPositions.get(f);
             if (!p || p.estimated) continue;
             if (!recent) recent = {frame: f, x: p.x, y: p.y};
@@ -1117,7 +1218,7 @@ export class ObjectTracker {
             // rather than stopping the search altogether.
             let lastFrame = -Infinity;
             for (const [f, p] of this.trackedPositions) if (f < frame && f > lastFrame && !p.estimated) lastFrame = f;
-            if (lastFrame === -Infinity) return null;
+            if (lastFrame === -Infinity || hiddenBetween(this.hiddenSpans, lastFrame, frame)) return null;
             const p = this.trackedPositions.get(lastFrame);
             return {x: p.x, y: p.y};
         }
@@ -2148,6 +2249,8 @@ export class ObjectTracker {
     // re-deciding per frame lets a wrong choice win occasionally and fragments
     // the result.
     async analyseObject(onProgress) {
+        // It reads the picture at the cursor, so it needs the original picture too.
+        this.stopStabilizationForTracking();
         const session = beginVideoAnalysis(this.videoView?.videoData);
         this.analysingObject = true;
         try {
@@ -2559,8 +2662,7 @@ export class ObjectTracker {
         const [x0, y0] = this.videoView.videoToCanvasCoordsOriginal(0, 0);
         const [x1, y1] = this.videoView.videoToCanvasCoordsOriginal(1, 0);
         const scale = Math.hypot(x1 - x0, y1 - y0);
-        const missing = !this.trackedPositions.has(Math.floor(par.frame)) &&
-            this.trackedPositions.unmeasuredFrames?.has(Math.floor(par.frame));
+        const missing = this.isHiddenFrame(par.frame);
         // Red where the cursor is on the line between two points, not on a point.
         const interpolated = !this.tracking && this.frameStatus(par.frame) === TRACK_FRAME.interpolated;
         const trackColor = missing ? '#aaaaaa' : interpolated ? INTERPOLATED_COLOR : this.tracking ? '#00ff00' : '#ffff00';
@@ -2612,6 +2714,19 @@ export class ObjectTracker {
         return {x, y};
     }
 
+    // The reverse: the point on the frame's own picture that stabilization
+    // draws at `point`.
+    unstabilizedPoint(frame, point) {
+        const video = this.videoView.videoData;
+        const width = video?.originalVideoWidth || video?.videoWidth;
+        const height = video?.originalVideoHeight || video?.videoHeight;
+        const m = viewStabilizationMatrix(this.videoView, frame, width, height);
+        const inverse = m && invertAffine(m);
+        if (!inverse) return point;
+        const [x, y] = applyAffine(inverse, point.x, point.y);
+        return {x, y};
+    }
+
     drawFrequencyAperture(ctx, frame) {
         const aperture = getPointTrackFrequencyAperture(this.trackId);
         if (!aperture) return;
@@ -2643,8 +2758,8 @@ export class ObjectTracker {
     // measured points on successive frames has the given color and width. A
     // segment across frames that have no point is red and wider: the track is
     // interpolated there. A segment to or from a point that the tracker
-    // estimated is amber. Across frames where the object was not found there
-    // is no line. `alpha` is for the red and the amber.
+    // estimated is amber. Across a hidden section there is no line. `alpha`
+    // is for the red and the amber.
     strokeTrackLine(ctx, vertices, positions, {color, width, alpha = 1}) {
         const kinds = vertices.map((to, i) => {
             if (!i) return null;
@@ -2800,7 +2915,7 @@ export class ObjectTracker {
         }
 
         const videoData = this.videoView?.videoData;
-        const stabEnabled = videoData?.stabilizationEnabled && videoData?.stabilizationData && videoData?.stabilizationReferencePoint;
+        const stabEnabled = this.isStabilized();
 
         // Intentionally hide tracking cursor after stabilization is applied,
         // since the overlay would be misaligned with the stabilized video.
@@ -2827,26 +2942,25 @@ export class ObjectTracker {
         const [cx, cy] = this.videoView.videoToCanvasCoordsOriginal(this.trackX + stabOffset.x, this.trackY + stabOffset.y);
 
         const pointFrame = Math.floor(frame);
-        const unavailable = !this.trackedPositions.has(pointFrame) &&
-            this.trackedPositions.unmeasuredFrames?.has(pointFrame);
+        const hiddenRun = hiddenRunAt(this.hiddenSpans, pointFrame);
         const estimated = this.trackedPositions.get(pointFrame)?.estimated;
         // No point on this frame: the cursor is on the line between two points.
         const interpolated = !this.tracking && this.frameStatus(pointFrame) === TRACK_FRAME.interpolated;
         const canvasRadius = this.drawTrackingCircles(ctx, cx, cy);
 
         ctx.font = '12px monospace';
-        ctx.fillStyle = unavailable || estimated ? ESTIMATED_COLOR : interpolated ? INTERPOLATED_COLOR
-            : this.tracking ? '#00ff00' : '#ffff00';
+        ctx.fillStyle = hiddenRun ? HIDDEN_COLOR : estimated ? ESTIMATED_COLOR
+            : interpolated ? INTERPOLATED_COLOR : this.tracking ? '#00ff00' : '#ffff00';
         // The frame number rather than a state word: which frame you are looking
         // at is what you actually need when reading a track back, and the colour
         // already says whether tracking is running.
-        ctx.fillText(unavailable ? `${pointFrame}: target not found; drag marker to re-seed` :
+        ctx.fillText(hiddenRun ? t("tracking.hidden.cursorLabel", {frame: pointFrame, ...hiddenRun}) :
             `${this.trackName ? this.trackName + ': ' : ''}${pointFrame} (${Math.round(this.trackX)}, ${Math.round(this.trackY)})${estimated ? ' estimated' : interpolated ? ' interpolated' : ''}`,
-            unavailable ? 12 : cx + canvasRadius + 10, unavailable ? 24 : cy);
+            hiddenRun ? 12 : cx + canvasRadius + 10, hiddenRun ? 24 : cy);
         if (this.tracking && this.trackingMethod === 'motion') {
             const background = this.motionRegime.state === 'unknown'
                 ? 'registration unavailable' : this.motionRegime.state;
-            ctx.fillText(`Background: ${background}`, 12, unavailable ? 42 : 24);
+            ctx.fillText(`Background: ${background}`, 12, hiddenRun ? 42 : 24);
         }
         
         // Edit Head Only fades back everything a drag can no longer reach, so
@@ -2924,9 +3038,12 @@ export class ObjectTracker {
         this.drawFrequencyAperture(ctx, frame);
     }
     
-    clearTrack() {
+    // Delete every point. The hidden sections stay, unless `hidden` is true:
+    // Reset All Point Track deletes them too, in the same undo step.
+    clearTrack({hidden = false} = {}) {
         const edit = new PointTrackEdit(this, true);
         this.trackedPositions.clear();
+        if (hidden) this.trackedPositions.setHiddenSpans([]);
         this.manualKeyframes.clear();
         this.resetMotionHistory();
         // Recenter the cursor to the middle of the (original-coords) video so
@@ -2940,9 +3057,11 @@ export class ObjectTracker {
         this.updateSliderStatus();
         
         const videoData = this.videoView?.videoData;
-        undoManager.group("Clear point track", () => {
-            this.finishPointEdit(edit, "Clear tracked points");
-            if (videoData && !videoData.stabilizationAffine) {
+        undoManager.group(hidden ? "Reset point track" : "Clear point track", () => {
+            this.finishPointEdit(edit, hidden ? "Reset point track" : "Clear tracked points");
+            // Only the stabilization made from a point track (as refreshSmoothedOutput
+            // tells it): Motion Analysis (direct offsets) and Star Tracker (maps) keep theirs.
+            if (videoData && !videoData.stabilizationAffine && !videoData.stabilizationDirectOffset) {
                 const points = videoData.stabilizationData;
                 const reference = videoData.stabilizationReferencePoint;
                 const direct = videoData.stabilizationDirectOffset;
@@ -2976,6 +3095,7 @@ export class ObjectTracker {
         for (const f of this.trackedPositions.unmeasuredFrames || []) {
             if (f >= currentFrame && f <= bFrame) this.trackedPositions.unmeasuredFrames.delete(f);
         }
+        this.trackedPositions.forgetCovered(f => f >= currentFrame && f <= bFrame);
         this.updateSliderStatus();
         setRenderOne(true);
         if (!this.runEdit && !this.holdLoopActive) this.finishPointEdit(edit, "Clear tracked range");
@@ -2985,7 +3105,103 @@ export class ObjectTracker {
     set trackedPositions(positions) {
         this._trackedPositions = positions instanceof TrackPositionMap ? positions : new TrackPositionMap(positions);
         if (positions?.unmeasuredFrames) this._trackedPositions.unmeasuredFrames = new Set(positions.unmeasuredFrames);
+        if (positions?.hiddenSpans) this._trackedPositions.setHiddenSpans(positions.hiddenSpans);
+        if (positions?.coveredPoints && positions !== this._trackedPositions) {
+            for (const [frame, kept] of positions.coveredPoints) this._trackedPositions.setCovered(frame, kept);
+        }
         this._smoothedCache = null;
+    }
+
+    // Hidden sections (PointTrackHidden.js): where the person says the object
+    // cannot be seen. They are kept with the positions, so that interpolation,
+    // smoothing, stabilization and the timeline all see them.
+    get hiddenSpans() { return this.trackedPositions.hiddenSpans ?? []; }
+
+    isHiddenFrame(frame) {
+        return isHiddenFrame(this.trackedPositions.hiddenSpans, frame);
+    }
+
+    // Replace the sections. The points inside them are kept aside, user points
+    // too (TrackPositionMap.coveredPoints); the points of frames that are
+    // shown again come back, with their user-point marks.
+    setHiddenSpans(spans) {
+        const back = this.trackedPositions.setHiddenSpans(spans, this.manualKeyframes);
+        for (const frame of [...this.manualKeyframes]) if (this.isHiddenFrame(frame)) this.manualKeyframes.delete(frame);
+        for (const frame of back) this.manualKeyframes.add(frame);
+    }
+
+    // A run (tracking or the ' key) has come to a hidden frame. When a user
+    // point is on the first frame after the hidden section, the run goes on
+    // from it, as if Start had been pressed there: the background samples and
+    // templates from before the section do not apply after a camera change.
+    // Returns that frame, or null when the run must stop. Then the playhead
+    // goes to that frame, ready for the cursor, and the video says why.
+    resumeAfterHidden(frame, lastFrame, setFrame) {
+        const run = hiddenRunAt(this.hiddenSpans, frame);
+        const next = run.end + 1;
+        if (next <= lastFrame && this.isUserPoint(next)) {
+            setFrame(next);
+            this.initializeTracker();
+            this.lastTrackedFrame = next;
+            return next;
+        }
+        if (next <= lastFrame) this.lastTrackedFrame = next;
+        showViewMessage(this.videoView, next <= lastFrame
+            ? t("tracking.hidden.stopped", {...run, next})
+            : t("tracking.hidden.stoppedAtEnd", run));
+        return null;
+    }
+
+    // Hidden From Here: the frames from this one on are hidden, up to the next
+    // hidden section or the end of the clip. Visible From Here then ends it.
+    // Returns the new section, or {already} when the frame is hidden.
+    hideFromHere(frame = Math.floor(par.frame)) {
+        if (this.tracking || this.holdLoopActive) return null;
+        const spans = hideFromFrame(this.hiddenSpans, frame, Sit.frames - 1);
+        if (!spans) return {already: hiddenRunAt(this.hiddenSpans, frame)};
+        const edit = new PointTrackEdit(this, true);
+        this.setHiddenSpans(spans);
+        this.afterHiddenChange();
+        this.finishPointEdit(edit, "Hidden from here");
+        return {span: spans.find(span => span.start === Math.floor(frame))};
+    }
+
+    // Visible From Here: the hidden section that holds this frame ends just
+    // before it; at its first frame the section goes. Returns {span} (the
+    // shortened section, or null when it went), or {notHidden: true}.
+    visibleFromHere(frame = Math.floor(par.frame)) {
+        if (this.tracking || this.holdLoopActive) return null;
+        const f = Math.floor(frame);
+        const spans = showFromFrame(this.hiddenSpans, f);
+        if (!spans) return {notHidden: true};
+        const edit = new PointTrackEdit(this, true);
+        this.setHiddenSpans(spans);
+        this.afterHiddenChange();
+        this.finishPointEdit(edit, "Visible from here");
+        return {span: spans.find(span => span.end === f - 1) ?? null};
+    }
+
+    // Clear Hidden/Visible: every hidden section goes, and the points that the
+    // sections covered come back. The other frames that were hidden have no
+    // points, so they show as untracked.
+    // Returns the number of sections removed, or null during a run.
+    clearHiddenSpans() {
+        if (this.tracking || this.holdLoopActive) return null;
+        const count = this.hiddenSpans.length;
+        if (!count) return 0;
+        // Bulk: the points that come back, user marks included, are part of the undo.
+        const edit = new PointTrackEdit(this, true);
+        this.setHiddenSpans([]);
+        this.afterHiddenChange();
+        this.finishPointEdit(edit, "Clear hidden sections");
+        return count;
+    }
+
+    afterHiddenChange() {
+        this.resetMotionHistory();
+        this.refreshSmoothedOutput();
+        this.updateSliderStatus();
+        setRenderOne(true);
     }
 
     getOutputPositions() {
@@ -2998,8 +3214,12 @@ export class ObjectTracker {
         return this._smoothedCache.positions;
     }
 
+    // The start of the search on the next frame of a run. It is the only
+    // reader of the missed frames: from one, the search starts where the
+    // object was last seen (predictPosition, or the cursor for Motion), not
+    // on a line across the gap.
     getRawInterpolatedPosition(frame) {
-        return interpolatePosition(this.trackedPositions, frame);
+        return interpolatePosition(this.trackedPositions, frame, this.trackedPositions.unmeasuredFrames);
     }
 
     getInterpolatedPosition(frame) {
@@ -3036,6 +3256,7 @@ export class ObjectTracker {
     // The same status for one frame, without the cost of the whole array.
     frameStatus(frame) {
         const f = Math.floor(frame), point = this.trackedPositions.get(f);
+        if (this.isHiddenFrame(f)) return TRACK_FRAME.hidden;
         if (point) {
             return this.manualKeyframes.has(f) ? TRACK_FRAME.user
                 : point.estimated ? TRACK_FRAME.estimated : TRACK_FRAME.measured;
@@ -3060,7 +3281,7 @@ export class ObjectTracker {
         const frame = nextUntrackedFrame(status, Math.floor(par.frame), first, last);
         if (frame === null) return null;
         let end = frame;
-        while (end < last && !isTrackedStatus(status[end + 1])) end++;
+        while (end < last && isUntrackedStatus(status[end + 1])) end++;
         par.frame = frame;
         par.paused = true;
         setRenderOne(2);
@@ -3077,6 +3298,7 @@ export class ObjectTracker {
         const edit = new PointTrackEdit(this, true);
         for (const f of Array.from(this.manualKeyframes)) this.trackedPositions.delete(f);
         this.manualKeyframes.clear();
+        this.trackedPositions.forgetCovered((f, kept) => kept.user);
         this.updateSliderStatus();
         setRenderOne(true);
         if (!this.runEdit && !this.holdLoopActive) this.finishPointEdit(edit, "Clear manual track points");
@@ -3087,6 +3309,7 @@ export class ObjectTracker {
         for (const f of Array.from(this.trackedPositions.keys())) {
             if (!this.manualKeyframes.has(f)) this.trackedPositions.delete(f);
         }
+        this.trackedPositions.forgetCovered((f, kept) => !kept.user);
         this.trackedPositions.unmeasuredFrames?.clear();
         if (this.motionTracker) this.motionTracker.reset();
         this.motionAnchors = [];
@@ -3547,7 +3770,9 @@ async function clearFromHere() {
     if (!tracker) return;
     const from = Math.floor(par.frame);
     const to = Sit.bFrame ?? (Sit.frames - 1);
-    const placed = [...tracker.manualKeyframes].filter((f) => f >= from && f <= to).length;
+    // The user points that hidden sections cover count too: the clear deletes them.
+    const placed = [...tracker.manualKeyframes].filter((f) => f >= from && f <= to).length
+        + [...tracker.trackedPositions.coveredPoints].filter(([f, kept]) => kept.user && f >= from && f <= to).length;
     if (placed > 0) {
         const ok = await showConfirm(
             `Delete the tracked points from frame ${from} to ${to}, including the ${placed} `
@@ -3556,6 +3781,65 @@ async function clearFromHere() {
         if (!ok || objectTracker !== tracker) return;
     }
     tracker.clearFromHere(from, to);
+}
+
+// Hidden From Here / Visible From Here. The video says what changed, so that
+// a press that changes nothing does not look broken.
+function hideFromHere() {
+    const tracker = objectTracker;
+    if (!tracker || tracker.tracking || tracker.holdLoopActive) return;
+    const result = tracker.hideFromHere();
+    if (!result) return;
+    showViewMessage(tracker.videoView, result.already
+        ? t("tracking.hidden.already", result.already) : t("tracking.hidden.hiddenFrom", result.span));
+}
+
+function visibleFromHere() {
+    const tracker = objectTracker;
+    if (!tracker || tracker.tracking || tracker.holdLoopActive) return;
+    const frame = Math.floor(par.frame);
+    const result = tracker.visibleFromHere(frame);
+    if (!result) return;
+    showViewMessage(tracker.videoView, result.notHidden ? t("tracking.visible.notHidden", {frame})
+        : result.span ? t("tracking.visible.shortened", result.span) : t("tracking.visible.removed"));
+}
+
+function clearHiddenVisible() {
+    const tracker = objectTracker;
+    if (!tracker || tracker.tracking || tracker.holdLoopActive) return;
+    const count = tracker.clearHiddenSpans();
+    if (count === null) return;
+    showViewMessage(tracker.videoView, count
+        ? t("tracking.clearHidden.removed", {count}) : t("tracking.clearHidden.none"));
+}
+
+// Reset All Point Track: every point, every hidden section and the
+// stabilization from the track go; the settings stay. A run stops before the
+// question, because it writes points while it goes: the counts in the question
+// must not change behind it. It asks when there is more than the one seed
+// point that a reset leaves.
+async function resetAllPointTrack() {
+    const tracker = objectTracker;
+    if (!tracker || tracker.holdLoopActive) return;
+    const stopRun = () => {
+        if (!tracker.tracking) return;
+        tracker.stopTracking();
+        startMenuItem?.name(t("tracking.start.label"));
+    };
+    stopRun();
+    // The points that hidden sections cover count too: the reset deletes them.
+    const covered = [...tracker.trackedPositions.coveredPoints.values()];
+    const userPoints = tracker.manualKeyframes.size + covered.filter(kept => kept.user).length;
+    const points = [...tracker.trackedPositions.keys()].filter(f => !tracker.manualKeyframes.has(f)).length
+        + covered.filter(kept => !kept.user).length;
+    const sections = tracker.hiddenSpans.length;
+    if (userPoints > 0 || sections > 0 || points > 1) {
+        const ok = await showConfirm(t("tracking.resetAll.confirm", {points, userPoints, sections}),
+            {title: t("tracking.resetAll.label"), yesLabel: t("tracking.resetAll.yes"), noLabel: t("tracking.resetAll.no")});
+        if (!ok || objectTracker !== tracker || tracker.holdLoopActive) return;
+    }
+    stopRun();   // a run started while the question was open
+    tracker.clearTrack({hidden: true});
 }
 
 // Go to Next Untracked. The video says which frames the playhead is now at, or
@@ -3623,7 +3907,16 @@ function toggleStabilization() {
     }
 
     const newState = !videoData.stabilizationEnabled;
-    videoData.setStabilizationEnabled(newState);
+    // Point Track's own stabilization (no direct offsets, no per-frame maps) is
+    // kept up to date only while it is on (refreshSmoothedOutput). Switching it
+    // on again, as the message after more point tracking says to, must use the
+    // track as it is now, not as it was when the stabilization went off.
+    if (newState && !videoData.stabilizationDirectOffset && !videoData.stabilizationAffine
+        && objectTracker.trackedPositions.size) {
+        applyTrackStabilization(videoData, videoData.stabilizeCenters, false);
+    } else {
+        videoData.setStabilizationEnabled(newState);
+    }
 
     if (stabilizeToggleMenuItem) {
         stabilizeToggleMenuItem.name(t(newState ? "tracking.stabilizeToggle.disableLabel" : "tracking.stabilizeToggle.enableLabel"));
@@ -3876,7 +4169,11 @@ export function addObjectTrackingMenu() {
         enableTracking: toggleEnableTracking,
         startTracking: toggleStartTracking,
         goToNextUntracked: goToNextUntracked,
+        hideFromHere: hideFromHere,
+        visibleFromHere: visibleFromHere,
+        clearHiddenVisible: clearHiddenVisible,
         clearFromHere: clearFromHere,
+        resetAllPointTrack: resetAllPointTrack,
         clearTrack: clearTrack,
         stabilizeVideo: stabilizeVideo,
         toggleStabilization: toggleStabilization,
@@ -3900,6 +4197,21 @@ export function addObjectTrackingMenu() {
         .tooltip(t("tracking.goToNextUntracked.tooltip"))
         .perm();
 
+    trackingFolder.add(menuActions, 'hideFromHere')
+        .name(t("tracking.hidden.label"))
+        .tooltip(t("tracking.hidden.tooltip"))
+        .perm();
+
+    trackingFolder.add(menuActions, 'visibleFromHere')
+        .name(t("tracking.visible.label"))
+        .tooltip(t("tracking.visible.tooltip"))
+        .perm();
+
+    trackingFolder.add(menuActions, 'clearHiddenVisible').asAction("reset")
+        .name(t("tracking.clearHidden.label"))
+        .tooltip(t("tracking.clearHidden.tooltip"))
+        .perm();
+
     trackingFolder.add(menuActions, 'clearFromHere').asAction("reset")
         .name(t("tracking.clearFromHere.label"))
         .tooltip(t("tracking.clearFromHere.tooltip"))
@@ -3912,7 +4224,9 @@ export function addObjectTrackingMenu() {
         async clearUserPoints() {
             if (!objectTracker) return;
             const tracker = objectTracker;
-            const count = tracker.manualKeyframes.size;
+            // The user points that hidden sections cover count too: the clear deletes them.
+            const count = tracker.manualKeyframes.size
+                + [...tracker.trackedPositions.coveredPoints.values()].filter(kept => kept.user).length;
             if (count === 0) return;
             const ok = await showConfirm(
                 `Delete the ${count} point${count === 1 ? "" : "s"} you placed by hand? `
@@ -3934,6 +4248,12 @@ export function addObjectTrackingMenu() {
     trackingFolder.add(clearActions, 'clearAutoPoints').asAction("reset")
         .name(t("tracking.clearAutoPoints.label"))
         .tooltip(t("tracking.clearAutoPoints.tooltip"))
+        .perm();
+
+    // Red: it deletes all the work on the track, not only one kind of point.
+    trackingFolder.add(menuActions, 'resetAllPointTrack').asAction("stop")
+        .name(t("tracking.resetAll.label"))
+        .tooltip(t("tracking.resetAll.tooltip"))
         .perm();
 
     trackingFolder.add(menuActions, 'stabilizeVideo')
@@ -4403,7 +4723,14 @@ function serializePointTracker(objectTracker) {
         showMaxKeyframes: objectTracker.showMaxKeyframes,
         editHeadOnly: objectTracker.editHeadOnly,
         trackedPositions: Array.from(objectTracker.trackedPositions.entries()),
-        unmeasuredFrames: Array.from(objectTracker.trackedPositions.unmeasuredFrames || []),
+        // The frames where the object was not found are not saved: they are
+        // the same as frames that were never tracked (an old save's list is ignored).
+        // Sections where the object cannot be seen, as [first, last] frames.
+        hiddenSpans: serializeHiddenSpans(objectTracker.hiddenSpans),
+        // The points those sections cover, as [frame, point, user]: Visible
+        // From Here brings them back after a reload too.
+        hiddenPoints: Array.from(objectTracker.trackedPositions.coveredPoints,
+            ([frame, kept]) => [frame, kept.point, kept.user ? 1 : 0]),
         // Which frames were placed manually (vs auto-tracked) — drives the
         // keyframe overlay (magenta circles) and the "delete keyframe under
         // cursor" hit-test.
@@ -4494,8 +4821,14 @@ function restorePointTracker(objectTracker, data, videoData) {
                 ...(p.estimated ? {estimated: p.estimated} : {})}])
         );
     }
-    objectTracker.trackedPositions.unmeasuredFrames = new Set(data.unmeasuredFrames ?? []);
+    objectTracker.trackedPositions.unmeasuredFrames?.clear();
     objectTracker.manualKeyframes = new Set(data.manualKeyframes ?? []);
+    objectTracker.setHiddenSpans(data.hiddenSpans ?? []);
+    for (const [frame, p, user] of data.hiddenPoints ?? []) {
+        if (!objectTracker.isHiddenFrame(frame)) continue;
+        objectTracker.trackedPositions.setCovered(frame, {point: {x: p.x, y: p.y,
+            ...(p.estimated ? {estimated: p.estimated} : {})}, user: !!user});
+    }
 
     // Tracker tracks the original video size for the "video changed?" check
     const origW = videoData.originalVideoWidth || videoData.videoWidth || 0;
@@ -4527,14 +4860,19 @@ registerFrameRemap("pointTracking", (remap, {from, to}) => {
     const saved = Sit.autoTracking;
     for (const track of saved ? [saved, ...(saved.tracks ?? [])] : []) {
         if (Array.isArray(track.trackedPositions)) track.trackedPositions = [...remapFrameEntries(track.trackedPositions, remap)];
-        if (Array.isArray(track.unmeasuredFrames)) track.unmeasuredFrames = track.unmeasuredFrames.map(remap);
         if (Array.isArray(track.manualKeyframes)) track.manualKeyframes = track.manualKeyframes.map(remap);
+        if (Array.isArray(track.hiddenSpans)) track.hiddenSpans = track.hiddenSpans.map(([start, end]) => [remap(start), remap(end)]);
+        if (Array.isArray(track.hiddenPoints)) track.hiddenPoints = track.hiddenPoints.map(([frame, p, user]) => [remap(frame), p, user]);
     }
     for (const tracker of pointTracks) {
         const positions = remapFrameEntries(tracker.trackedPositions, remap);
         positions.unmeasuredFrames = new Set([...(tracker.trackedPositions.unmeasuredFrames ?? [])].map(remap));
+        const hidden = tracker.hiddenSpans.map(({start, end}) => ({start: remap(start), end: remap(end)}));
+        const covered = [...tracker.trackedPositions.coveredPoints].map(([frame, kept]) => [remap(frame), kept]);
         tracker.trackedPositions = positions;
         tracker.manualKeyframes = new Set([...tracker.manualKeyframes].map(remap));
+        tracker.setHiddenSpans(hidden);
+        for (const [frame, kept] of covered) tracker.trackedPositions.setCovered(frame, kept);
         if (Number.isFinite(tracker.lastTrackedFrame)) tracker.lastTrackedFrame = remap(tracker.lastTrackedFrame);
         tracker.resetMotionHistory();
         tracker.updateSliderStatus();

@@ -218,6 +218,7 @@ field, the shortcut edits the text. Leave the field to use scene history.
 | `'` (hold) | Advance frame by frame, tracking as it goes | Point Track |
 | `;` (hold) | **Rewind, deleting tracked positions as it goes.** Not backward tracking — use it to undo a bad run | Point Track |
 | `Delete` / `Backspace` | Delete the keyframe under the mouse | Point Track |
+| `Shift` + click | Move the cursor to the click and place a user point there; hold to drag it on. On a stabilized picture it also turns stabilization off | Point Track |
 | `Delete` / `Backspace` | Delete the building, cloud layer or ground overlay being edited | Buildings, clouds, overlays |
 | `S` `P` `B` `L` `A` `R` `E` `T` `I` `X` | Select, Pencil, Brush, Line, Arrow, Rectangle, Ellipse, Text, Image, Eraser tool | Annotations, in **Edit Mode** |
 | `J` / `K` | Previous / next keyframe | Horizon Extractor |

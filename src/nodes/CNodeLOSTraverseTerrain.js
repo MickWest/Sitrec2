@@ -6,6 +6,7 @@ import {vdump} from "../utils";
 import {V3} from "../threeUtils";
 import * as LAYER from "../LayerMasks";
 import {CNodeTrack} from "./CNodeTrack";
+import {bridgeUnobservedFrames} from "../LOSUnobserved";
 
 export class CNodeLOSTraverseTerrain extends CNodeTrack {
     constructor(v) {
@@ -88,6 +89,7 @@ export class CNodeLOSTraverseTerrain extends CNodeTrack {
         console.log ("max Jump = "+maxJump)
         interpolateSteppedPositions(this.array, this.frames, step)
 
+        bridgeUnobservedFrames(this.array, this.in.LOS);
     }
 }
 

@@ -46,7 +46,7 @@ export class CNodeLOSFitMonteCarlo2 extends CNodeTrack {
         const {dataset, originLat, originLon} = buildLOSDataset(this.in.LOS, frame0, frame1);
 
         const options = {};
-        const cvResult = fitConstantVelocity(dataset, new Set());
+        const cvResult = fitConstantVelocity(dataset, dataset.excluded);
         if (cvResult) {
             const rangeEstimates = new Float32Array(dataset.count);
             for (let i = 0; i < dataset.count; i++) {
@@ -64,7 +64,7 @@ export class CNodeLOSFitMonteCarlo2 extends CNodeTrack {
         if (this.in.losUncertaintyDeg) options.losUncertaintyDeg = this.in.losUncertaintyDeg.v0;
         if (this.in.order) options.order = this.in.order.v0;
 
-        const result = fitMonteCarlo2(dataset, new Set(), options);
+        const result = fitMonteCarlo2(dataset, dataset.excluded, options);
         if (!result) return;
 
         this.array = unpackFitPositions(result.positions, dataset.count, originLat, originLon, frame0, this.frames);

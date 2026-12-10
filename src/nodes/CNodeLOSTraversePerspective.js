@@ -1,5 +1,6 @@
 import {CNodeTrack} from "./CNodeTrack";
 import {assert} from "../assert";
+import {bridgeUnobservedFrames} from "../LOSUnobserved";
 
 export class CNodeLOSTraversePerspective extends CNodeTrack {
     constructor(v) {
@@ -31,6 +32,7 @@ export class CNodeLOSTraversePerspective extends CNodeTrack {
                 position.add(heading);
                 this.array.push({position: position});
             }
+            bridgeUnobservedFrames(this.array, this.in.LOS);
             return;
         }
 
@@ -145,5 +147,6 @@ export class CNodeLOSTraversePerspective extends CNodeTrack {
 
             this.array.push({position: position});
         }
+        bridgeUnobservedFrames(this.array, this.in.LOS);
     }
 }

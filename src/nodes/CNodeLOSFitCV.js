@@ -42,7 +42,7 @@ export class CNodeLOSFitCV extends CNodeTrack {
         // gallery fits — and hold the endpoint positions outside it.
         const {frame0, frame1} = abFrameRange(this.frames);
         const {dataset, originLat, originLon} = buildLOSDataset(this.in.LOS, frame0, frame1);
-        const result = fitConstantVelocity(dataset, new Set());
+        const result = fitConstantVelocity(dataset, dataset.excluded);
         if (!result) return;
 
         this.array = unpackFitPositions(result.positions, dataset.count, originLat, originLon, frame0, this.frames);

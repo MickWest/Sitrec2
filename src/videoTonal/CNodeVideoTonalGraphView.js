@@ -93,7 +93,7 @@ export class CNodeVideoTonalGraphView extends CNodeCustomGraphView {
         const targets = new Array(frames).fill(null);
         let any = false;
         for (const [f, point] of positions) {
-            if (positions.unmeasuredFrames?.has(f) || !Number.isFinite(point?.x) || !Number.isFinite(point?.y)) continue;
+            if (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)) continue;
             const index = displayIndexForFrame(video, f);
             if (index < 0 || index >= frames || targets[index]) continue;
             targets[index] = {u: point.x / width, v: point.y / height,
