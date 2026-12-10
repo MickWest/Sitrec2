@@ -2101,19 +2101,36 @@ export class CCustomManager {
         setRenderOne(true);
     }
 
+    // The look view's control is NOT the bare gate, because there the gate alone says nothing
+    // useful. A track is drawn in the main view by default, but in the look view only when its
+    // own "Show in look view" is on, which is off by default. A gate that started on would light
+    // the button over a look view with no tracks in it. So the control READS on only while the
+    // look view actually draws a track, and turning it on when it would still draw none also
+    // turns on "Show in look view" for every showing track. Turning it off is the gate alone,
+    // so off and on again still brings back exactly the tracks there were.
+    //
+    // The tracks are found by what is drawn (the layer test the right-click picker uses), not
+    // by the per-track flags, because some tracks are put in the look view by their sitch
+    // (the Nimitz trails) and have no such flag.
     get showTracksLook() {
-        return Globals.showTracksLook !== false;
+        if (Globals.showTracksLook === false) return false;
+        const camera = NodeMan.get("lookView", false)?.camera;
+        if (!camera) return false;
+        return this._getDisplayTracks().some(track => track.group?.visible
+            && (track.group.layers.mask & camera.layers.mask) !== 0);
     }
 
     set showTracksLook(on) {
         Globals.showTracksLook = !!on;
+        if (on && !this.showTracksLook) this.syncTracksInLook(true);
         setRenderOne(true);
     }
 
     // The Show Tracks gate for one view. Only the main and look views have a Show Tracks
-    // button, so every other 3D view always draws its tracks.
+    // button, so every other 3D view always draws its tracks. The GATE, not the look view's
+    // control above: that one asks this view what it draws.
     showTracksIn(view) {
-        if (view.id === "lookView") return this.showTracksLook;
+        if (view.id === "lookView") return Globals.showTracksLook !== false;
         if (view.id === "mainView") return this.showTracks;
         return true;
     }
@@ -2159,11 +2176,6 @@ export class CCustomManager {
         setRenderOne(true);
     }
 
-    // "Show in look view" over every track that is SHOWING, set to match "Show Tracks in Look" —
-    // what the look view's Show Tracks button does on top of toggling it. A track hidden by its
-    // own checkbox is left alone: it is not drawn in any view, so there is nothing to say yet
-    // about which views it would be drawn in, and saying it anyway would quietly rewrite a
-    // setting the user cannot even see at the time.
     // The satellite tracks (Satellites → Satellite to Track and Track 2) are display tracks that
     // TrackManager does not hold, so the look-view track controls reach them through this list.
     satelliteDisplayTracks() {
@@ -2171,10 +2183,17 @@ export class CCustomManager {
             .map(id => NodeMan.get(id, false)).filter(Boolean);
     }
 
-    syncTracksInLook() {
-        const on = this.showTracksLook;
+    // "Show in look view" over every track that is SHOWING, set to match "Show Tracks in Look"
+    // (Contents → Match Look View to Show Tracks), or to `on` when the caller says which. A track hidden by its own checkbox is left alone: it is not drawn in any
+    // view, so there is nothing to say yet about which views it would be drawn in, and saying it
+    // anyway would quietly rewrite a setting the user cannot even see at the time.
+    //
+    // As a menu action, lil-gui calls this with no argument, so `on` takes its default.
+    syncTracksInLook(on = this.showTracksLook) {
         for (const display of this.satelliteDisplayTracks()) {
-            if (display.visible) display.showInLook = on;
+            if (!display.visible) continue;
+            display.showInLook = on;
+            display.applyLookLayer();
         }
         TrackManager.iterate((id, trackOb) => {
             const display = trackOb.trackDisplayNode ?? trackOb.displayTrack;
@@ -2190,8 +2209,6 @@ export class CCustomManager {
                 display.setLayerBit?.(LAYER.LOOK, on);
             }
         });
-        // "All Tracks in Look" is an override rather than a fourth flag, so it gets the last word.
-        this.refreshLookViewTracks();
         setRenderOne(true);
     }
 
@@ -2587,16 +2604,11 @@ export class CCustomManager {
         alert(`Screenshot generation complete!\n\nAdded: ${results.added.length}\n\nSee console for details.`);
     }
 
+    // Put each track's "Show in look view" into its LOOK layer bit, for every track that keeps
+    // the flag on a node: the imported tracks (CNodeTrackGUI) and the two satellite tracks.
     refreshLookViewTracks() {
-        // intere over all nodes, and find all CNodeTrackGUI, and call setTrackVisibility
         NodeMan.iterate((id, node) => {
-            if (node instanceof CNodeTrackGUI) {
-                if (Globals.showAllTracksInLook) {
-                    node.setTrackVisibility(true);
-                } else {
-                    node.setTrackVisibility(node.showTrackInLook);
-                }
-            }
+            if (node instanceof CNodeTrackGUI) node.setTrackVisibility(node.showTrackInLook);
         });
         for (const display of this.satelliteDisplayTracks()) display.applyLookLayer();
         setRenderOne(true)

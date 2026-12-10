@@ -148,7 +148,7 @@ function collectRegistrations() {
 function iconActionSlots() {
     return Object.keys(VIEW_UIBAR_ICONS)
         .flatMap(viewIconItems)
-        .flatMap(item => [item.double, item.press])
+        .map(item => item.double)
         .filter(Boolean);
 }
 
@@ -161,9 +161,8 @@ describe("registry vs. registrations", () => {
         // rather than call counts is the real invariant — one call site can serve several views
         // when the view id is an expression (`this.id`, `this.overlayView.id`).
         const scanned = new Set(registrations.map(r => r.slot));
-        // Menu rows, plus the ACTION slots that only an icon's gesture reaches — a double click,
-        // or the extra action one view hangs on a single click. Those are published the same way
-        // and would otherwise look like orphans.
+        // Menu rows, plus the ACTION slots that only an icon's gesture reaches — a double click.
+        // Those are published the same way and would otherwise look like orphans.
         const listed = new Set([
             ...allItems.map(i => i.slot),
             ...iconActionSlots(),
@@ -252,9 +251,9 @@ describe("populateViewUIBarMenu", () => {
         populateViewUIBarMenu(view);
         expect(view.uiBar.titleMenu.controllers).toHaveLength(0);
 
-        const state = {allTracks: false};
-        source_shared("lookView", "allTracks", source(state, "allTracks"));
-        expect(rowNames(view.uiBar.titleMenu)).toEqual(["All Tracks"]);
+        const state = {latLonGrid: false};
+        source_shared("lookView", "latLonGrid", source(state, "latLonGrid"));
+        expect(rowNames(view.uiBar.titleMenu)).toEqual(["Lat/Lon Grid"]);
     });
 
     test("rows land in registry order however late their controls turn up", () => {
@@ -264,11 +263,11 @@ describe("populateViewUIBarMenu", () => {
         populateViewUIBarMenu(view);
 
         const state = {a: false, b: false, c: false};
-        source_shared("lookView", "allTracks", source(state, "a"));      // registry #4
-        source_shared("lookView", "labels", source(state, "b"));         // registry #2
-        source_shared("lookView", "measurements", source(state, "c"));   // registry #1
+        source_shared("lookView", "latLonGrid", source(state, "a"));     // after Labels
+        source_shared("lookView", "labels", source(state, "b"));         // after Measurements
+        source_shared("lookView", "measurements", source(state, "c"));   // before both
 
-        expect(rowNames(view.uiBar.titleMenu)).toEqual(["Measurements", "Labels", "All Tracks"]);
+        expect(rowNames(view.uiBar.titleMenu)).toEqual(["Measurements", "Labels", "Lat/Lon Grid"]);
     });
 
     test("grouped items go into their folder, and empty folders stay hidden", () => {

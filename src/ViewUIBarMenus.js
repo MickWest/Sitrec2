@@ -137,7 +137,6 @@ export const VIEW_UIBAR_MENUS = {
         {slot: "vbCircle", name: "V/B Circle"},
         {slot: "labels", name: "Labels"},
         {slot: "features", name: "Pins"},
-        {slot: "allTracks", name: "All Tracks"},
         {slot: "latLonGrid", name: "Lat/Lon Grid"},
         {slot: "showTracks", name: "Show Tracks"},
         {slot: "extendToGround", name: "Extend Tracks to Ground", shared: true},
@@ -451,21 +450,17 @@ const COMMON_3D_ICONS = [
 // is still written once — the two bars are read as a pair, and a button in both has to be in the
 // same place in both.
 //
-// Show Tracks is the one such button. Each bar drives its own view's gate (Show Tracks in Main,
-// Show Tracks in Look), and a plain click just toggles it. What differs is the blunter thing each
-// view wants next to it:
-//   Main — a DOUBLE click also puts every track's own checkbox back on, which the gate cannot do.
-//   Look — a click also sets "Show in look view" on every showing track to match the gate, since
-//          over there the question the button answers is what the LOOK view draws.
+// Show Tracks is the one such button. Each bar drives its own view's Show Tracks (in Main, in
+// Look), and a plain click toggles it, leaving each track's own setting alone. Only the main view
+// adds a gesture: a DOUBLE click also puts every track's own checkbox back on, which the gate
+// cannot do. The look view needs none, because turning its Show Tracks on when the look view
+// would draw no track already turns on "Show in look view" for the showing tracks
+// (CCustomManager.showTracksLook).
 const ICON_OVERRIDES = {
     mainView: {
         showTracks: {double: "showEveryTrack",
             tip: "Show Tracks — every track in this view, leaving each track's own setting alone;"
                 + " double-click to switch every track back on as well"},
-    },
-    lookView: {
-        showTracks: {press: "syncTracksInLook",
-            tip: "Show Tracks — every track in this view, and show the ones that are on in this view too"},
     },
 };
 
@@ -500,9 +495,6 @@ export function viewIconItems(viewId) {
  *   shared — the slot is a sharedMenuKey, one control behind every view's copy of the button.
  *   double — slot of a shared ACTION control to run on a DOUBLE click. The single click still
  *            does the ordinary thing; the double is the blunter version of it.
- *   press  — slot of a shared ACTION control to run straight AFTER the single click, where one
- *            view needs the same control to mean a little more than it does on the other bar.
- *            Usually set per view in ICON_OVERRIDES rather than here.
  *   slider — the slot is a NUMBER control, and the button is its on/off switch with the control's
  *            slider on hover (CUIBar.addSliderIcon): a click takes it to 0 and back to the last
  *            value it had; hovering drops the slider down under the button. Needs `tip`.
@@ -605,7 +597,6 @@ export function populateViewUIBarIcons(view) {
             value: item.value,
             peek: item.peek,
             doubleKey: item.double === undefined ? undefined : sharedMenuKey(item.double),
-            pressKey: item.press === undefined ? undefined : sharedMenuKey(item.press),
             label: rowLabel(view.id, item.slot),
             tooltip: item.tip === undefined ? undefined : iconTip(item),
             left: true,

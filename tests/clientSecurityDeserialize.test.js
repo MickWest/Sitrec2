@@ -56,6 +56,7 @@ function harness() {
     const manager = {
         ...context.methods,
         refreshLookViewTracks() {}, applyTrackLimit() {}, markChapterBaseline() {},
+        syncTracksInLook: jest.fn(),
         deserializeMods: jest.fn(async () => true),
     };
     return {manager, Globals, settings, context, mainView};
@@ -100,6 +101,19 @@ describe('restoring a saved sitch\'s globals', () => {
         await manager.finishDeserialization({globals: {showTracks: false}}, 1);
         expect(Globals.showTracks).toBe(false);
         expect(Globals.showTracksLook).toBe(false);
+    });
+
+    test('a save with the retired All Tracks in Look on turns on each track\'s own flag', async () => {
+        const {manager, Globals} = harness();
+        await manager.finishDeserialization({globals: {showAllTracksInLook: true}}, 1);
+        expect(manager.syncTracksInLook).toHaveBeenCalledWith(true);
+        expect(Globals.showAllTracksInLook).toBeUndefined();
+    });
+
+    test('a save with the retired All Tracks in Look off changes nothing', async () => {
+        const {manager} = harness();
+        await manager.finishDeserialization({globals: {showAllTracksInLook: false}}, 1);
+        expect(manager.syncTracksInLook).not.toHaveBeenCalled();
     });
 
     describe('the intro of a template, at the end of the load', () => {

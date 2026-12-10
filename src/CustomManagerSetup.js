@@ -1915,9 +1915,9 @@ export const setupMethods = {
 
         // The Show Tracks gates, one PER VIEW: each is mirrored onto its own view's header bar,
         // so the button on the main view hides tracks in the main view only, and the one on the
-        // look view in the look view only. The bars also add a gesture each: the main view's
-        // button offers Show Every Track on a double click, and the look view's also syncs
-        // "Show in look view" — see ICON_OVERRIDES in src/ViewUIBarMenus.js.
+        // look view in the look view only. The main view's button also offers Show Every Track
+        // on a double click — see ICON_OVERRIDES in src/ViewUIBarMenus.js. The look one reads on
+        // only while the look view draws a track (CCustomManager.showTracksLook).
         //
         // Created Look first; the second controller joins it in the shared M/L row.
         if (Globals.showTracksLook === undefined) Globals.showTracksLook = true;
@@ -1940,8 +1940,9 @@ export const setupMethods = {
             .shareAs(viewMenuKey("mainView", "showTracks"))
             .asViewCheckbox("mainView", t("viewMenus.showTracks"));
 
-        // The two blunter things the header-bar buttons reach for. Real rows with real labels,
-        // because a gesture that exists only on a button is one nobody can find.
+        // The two blunter things: Show Every Track, which the main view's button reaches for on a
+        // double click (a real row, because a gesture that exists only on a button is one nobody
+        // can find), and Match Look View to Show Tracks, which is a menu row only.
         guiMenus.contents.add(this, "showEveryTrack")
             .name(t("custom.showHide.showEveryTrack.label"))
             .moveToFirst()
@@ -1951,21 +1952,13 @@ export const setupMethods = {
         guiMenus.contents.add(this, "syncTracksInLook")
             .name(t("custom.showHide.syncTracksInLook.label"))
             .moveToFirst()
-            .tooltip(t("custom.showHide.syncTracksInLook.tooltip"))
-            .shareAs(sharedMenuKey("syncTracksInLook"));
+            .tooltip(t("custom.showHide.syncTracksInLook.tooltip"));
 
         guiMenus.contents.add(this, "clearAllExtendToGround")
             .name(t("custom.showHide.clearAllExtendToGround.label"))
             .moveToFirst()
             .tooltip(t("custom.showHide.clearAllExtendToGround.tooltip"))
             .shareAs(sharedMenuKey("clearExtendToGround"));
-
-        if (Globals.showAllTracksInLook === undefined)
-            Globals.showAllTracksInLook = false;
-        guiMenus.showhide.add(Globals, "showAllTracksInLook").name(t("custom.showHide.showAllTracksInLook.label")).tooltip(t("custom.showHide.showAllTracksInLook.tooltip")).onChange(() => {
-            this.refreshLookViewTracks();
-
-        }).listen().shareAs(viewMenuKey("lookView", "allTracks"));
 
         // The satellite tracks have no track GUI, so give each its own "Show in look view" row.
         // Added before a save is applied, so the saved value restores into it.

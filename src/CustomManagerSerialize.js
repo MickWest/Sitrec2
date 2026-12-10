@@ -140,7 +140,6 @@ const RESTORABLE_GLOBALS = {
     showTimeZones: "boolean",
     objectScale: "number",
     objectScaleMain: "number",
-    showAllTracksInLook: "boolean",
     showTracks: "boolean",
     showTracksLook: "boolean",
     limitTracksInOut: "boolean",
@@ -637,7 +636,6 @@ export const serializeMethods = {
             "showTimeZones",            // Time > Show Time Zones (TimeZoneBorders.js)
             "objectScale",
             "objectScaleMain",
-            "showAllTracksInLook",
             "showTracks",               // Show Tracks in Main (CCustomManager.showTracks) — name kept for older saves
             "showTracksLook",           // Show Tracks in Look (CCustomManager.showTracksLook)
             "limitTracksInOut",         // draw tracks over In..Out only, without the raw data tracks
@@ -1933,6 +1931,9 @@ export const serializeMethods = {
             // otherwise overwrite anything on Globals: lifecycle state (loadGeneration would
             // defeat every stale-load guard above), Globals.settings or Globals.env.
             for (const key in sitchData.globals) {
+                // Retired: "All Tracks in Look" (Show menu). Converted below, once the tracks'
+                // own flags are back.
+                if (key === "showAllTracksInLook") continue;
                 const value = sitchData.globals[key];
                 const type = Object.hasOwn(RESTORABLE_GLOBALS, key) ? RESTORABLE_GLOBALS[key] : null;
                 if (typeof value !== type || (type === "number" && !Number.isFinite(value))) {
@@ -1952,6 +1953,11 @@ export const serializeMethods = {
         // it draws (CNodeDisplayTrack.applyVisibility). The per-view Show Tracks gates are
         // applied at render time and need nothing here.
         this.applyTrackGate?.();
+
+        // "All Tracks in Look" drew every track in the look view whatever its own "Show in look
+        // view" was. It is gone, so a save that had it on gets each showing track's own flag on
+        // instead, which draws the same tracks.
+        if (sitchData.globals?.showAllTracksInLook === true) this.syncTracksInLook(true);
 
         // and Sit
         if (sitchData.Sit) {

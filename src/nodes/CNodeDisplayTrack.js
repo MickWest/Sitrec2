@@ -531,10 +531,10 @@ export class CNodeDisplayTrack extends CNode3DGroup {
         this.addSimpleSerial("showInLook");
     }
 
-    // Draw in the look view when this track's own "Show in look view" is on, or when
-    // "All Tracks in Look" is. The look view's Show Tracks gate still applies at render time.
+    // Draw in the look view when this track's own "Show in look view" is on. The look view's
+    // Show Tracks gate still applies at render time.
     applyLookLayer() {
-        this.setLayerBit(LAYER.LOOK, !!(Globals.showAllTracksInLook || this.showInLook));
+        this.setLayerBit(LAYER.LOOK, !!this.showInLook);
         setRenderOne(true);
     }
 

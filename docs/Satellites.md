@@ -433,7 +433,7 @@ Each satellite track has a **Show in look view** checkbox, off by default, in it
 Contents menu, as other tracks do. The folders are named **Satellite** and
 **Satellite 2**, the names that the two tracks have in the camera and target track lists, and
 they appear when the satellite is in the loaded data. The look
-view's **Show Tracks** button and **Show → All Tracks in Look** include the satellite tracks too.
+view's **Show Tracks** button includes the satellite tracks too.
 
 ---
 
