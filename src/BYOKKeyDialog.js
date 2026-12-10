@@ -22,6 +22,7 @@ import {
     setProviderEnabled,
 } from './BYOKKeyStore';
 import {isUsableEndpointURL, resolveEndpoint} from './CDirectLLMClient';
+import {endpointAuthHeaders} from './BYOKModelCatalog';
 import {
     LIMIT_DEFS, PROVIDER_CATEGORIES, providersByCategory, visibleProviders,
 } from './BYOKProviders';
@@ -113,14 +114,10 @@ function selectField(options, value, onChange) {
 async function testEndpoint(url, format, apiKey) {
     if (!isUsableEndpointURL(url)) return {ok: false, text: 'Not a usable http(s) address.'};
     const resolved = resolveEndpoint(url, format);
-    const headers = {};
-    if (apiKey) {
-        headers['Authorization'] = `Bearer ${apiKey}`;
-        headers['x-api-key'] = apiKey;
-    }
     let res;
     try {
-        res = await fetch(resolved.modelsURL, {headers});
+        // The same request the catalogue makes, so a Test that passes means the list loads.
+        res = await fetch(resolved.modelsURL, {headers: endpointAuthHeaders(format, apiKey)});
     } catch (e) {
         return {ok: false, text: `Could not reach ${resolved.modelsURL}. Either nothing is `
             + `listening there, or the server is not allowing requests from `
@@ -170,6 +167,11 @@ export async function showKeyDialog(onKeysChanged = null) {
     const overlay = el('div', 'position:fixed; top:0; left:0; width:100%; height:100%;'
         + 'background:rgba(0,0,0,0.5); z-index:10000; display:flex; align-items:center;'
         + 'justify-content:center;');
+    // The InteractionRouter gives a press to the 3D view under the pointer by position
+    // alone. Without this mark, a press on anything that is not a button or an input (a
+    // row head, its expand arrow) started a camera gesture: the view took pointer capture,
+    // and the row's click never fired. It also lets the wheel scroll the dialog.
+    overlay.dataset.interactionNative = "true";
     const modal = el('div', 'background:white; border-radius:8px; padding:14px 16px;'
         + 'width:80vw; max-width:720px; max-height:86vh; overflow-y:auto;'
         + 'box-shadow:0 4px 20px rgba(0,0,0,0.3); font-family:Arial, sans-serif;'

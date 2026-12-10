@@ -109,6 +109,20 @@ function resolveEndpointURLs(rawURL, format) {
     return {modelsURL: `${base}/models`, base};
 }
 
+// The credential header for a user-named server's model list (the catalogue, and the
+// dialog's Test): the SAME header its chat requests send for that format, and no other.
+//
+// Every request header is a term the server's CORS preflight has to allow, and one it does
+// not list blocks the whole request before it is sent. Both headers used to be sent "in
+// case": Ollama allows Authorization but not x-api-key, so any key at all, even a
+// placeholder, broke the model list and Test while the chat itself would have worked. A
+// gateway that guards its model list with a different header from its chat now answers
+// 401, which Test reports as a key problem rather than as an unreachable server.
+export function endpointAuthHeaders(format, apiKey) {
+    if (!apiKey) return {};
+    return format === 'anthropic' ? {'x-api-key': apiKey} : {'Authorization': `Bearer ${apiKey}`};
+}
+
 // ─── In-memory state ──────────────────────────────────────────────────────────────────
 // Read synchronously by getCatalogModels() and catalogPricesFor(), both of which sit on
 // paths (dropdown rebuild, per-turn usage pricing) that cannot await.
@@ -219,15 +233,7 @@ async function fetchCustomModels(apiKey) {
     if (!endpoint?.url) return [];
     const resolved = resolveEndpointURLs(endpoint.url, endpoint.format);
     if (!resolved) return [];
-    const headers = {};
-    if (apiKey) {
-        // Send BOTH shapes. The endpoint's format tells us which chat protocol it speaks,
-        // but its model list is OpenAI-shaped either way and gateways differ over which
-        // header guards it; an unexpected one is ignored.
-        headers['Authorization'] = `Bearer ${apiKey}`;
-        headers['x-api-key'] = apiKey;
-    }
-    const res = await fetch(resolved.modelsURL, {headers});
+    const res = await fetch(resolved.modelsURL, {headers: endpointAuthHeaders(endpoint.format, apiKey)});
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
     // Ollama's native /api/tags uses {models:[{name}]}; accept it too, since a user may

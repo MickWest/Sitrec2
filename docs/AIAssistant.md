@@ -210,7 +210,7 @@ reply — and picks the cheapest. Use it if you have no reason to prefer a parti
 appear, what a custom endpoint needs, and what happens to your key are all covered in
 [Your API Keys](APIKeys.md). By default the list shows only each provider's newest model family
 for your own keys; tick **Enable old AI models** in the AI Settings folder to list the older
-generations too.
+generations too. A custom endpoint's list is not filtered: it shows every model the server reports.
 
 **AI Effort** applies to your own key or custom endpoint. It sets how much the model thinks
 before it answers. Higher effort is slower and uses more tokens. The default is Medium.

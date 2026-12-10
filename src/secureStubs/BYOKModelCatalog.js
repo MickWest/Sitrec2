@@ -31,6 +31,11 @@ export async function probeEndpointResidency() {
     return {supported: false, resident: false};
 }
 
+// No endpoint is ever configured here, so there is never a credential to send.
+export function endpointAuthHeaders() {
+    return {};
+}
+
 export async function refreshModelCatalog() {
     return EMPTY_CATALOG;
 }

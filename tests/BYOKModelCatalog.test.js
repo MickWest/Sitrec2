@@ -29,8 +29,8 @@ jest.mock('../src/BYOKKeyStore', () => ({
 import {indexedDBManager} from '../src/IndexedDBManager';
 import {getEndpoint, getKey, isProviderEnabled} from '../src/BYOKKeyStore';
 import {
-    KIND_VOICE, catalogPricesFor, effortLevelsFor, filterToCurrentGeneration, getCatalogModels,
-    primeModelCatalog, probeEndpointResidency, refreshModelCatalog,
+    KIND_VOICE, catalogPricesFor, effortLevelsFor, endpointAuthHeaders, filterToCurrentGeneration,
+    getCatalogModels, primeModelCatalog, probeEndpointResidency, refreshModelCatalog,
 } from '../src/BYOKModelCatalog';
 
 beforeEach(() => {
@@ -381,6 +381,32 @@ describe('custom endpoint models', () => {
 
         await refreshModelCatalog({force: true});
         expect(getCatalogModels('custom')).toBeNull();
+    });
+
+    // Regression guard. Every request header is a term the server's CORS preflight must
+    // allow. Ollama 0.40.21 answers the preflight with
+    //   Access-Control-Allow-Headers: Authorization,Content-Type,User-Agent,Accept,...
+    // and no x-api-key, so sending both credential shapes "in case" made the browser block
+    // the model list (and the dialog's Test) for anyone who set a key.
+    test.each([
+        ['openai', {'Authorization': 'Bearer secret-token'}],
+        ['anthropic', {'x-api-key': 'secret-token'}],
+    ])('a %s-format model list sends only the header its chat sends', async (format, expected) => {
+        getKey.mockImplementation(async p => (p === 'custom' ? 'secret-token' : null));
+        getEndpoint.mockImplementation(p => (p === 'custom'
+            ? {url: 'http://127.0.0.1:11434/v1', format} : null));
+        global.fetch = jest.fn(async () => ({ok: true, status: 200,
+            json: async () => ({data: [{id: 'llama3.2:3b'}]})}));
+
+        await refreshModelCatalog({force: true});
+
+        const call = fetch.mock.calls.find(([u]) => u === 'http://127.0.0.1:11434/v1/models');
+        expect(call[1].headers).toEqual(expected);
+    });
+
+    test('with no key, the model list sends no credential header at all', () => {
+        expect(endpointAuthHeaders('openai', '')).toEqual({});
+        expect(endpointAuthHeaders('anthropic', null)).toEqual({});
     });
 });
 

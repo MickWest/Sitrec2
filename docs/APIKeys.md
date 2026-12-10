@@ -52,6 +52,9 @@ Keys live in your browser's **IndexedDB**, in a database named `SitrecDB`, in th
 `settings` object store, under names prefixed `byok_` — for example `byok_anthropic`,
 `byok_openrouter`, or `byok_google-maps`.
 
+The address of a custom endpoint (see "Your own server" below) is in the same store, under
+the name `sitrecByokEndpoints`. It is stored as plain text. It is not obscured like a key.
+
 IndexedDB is **origin-scoped**. An origin is the scheme and site name of a web address, such as
 `https://www.metabunk.org`. Data saved by that origin can only be read by pages served from it.
 An origin is the whole site, not one path, so every page on the site shares this storage,
@@ -247,7 +250,8 @@ resets them.
 ## Removing a key
 
 Open **Sitrec → Settings → API Keys…** and press **Clear** on that provider. The stored value is
-deleted from IndexedDB immediately.
+deleted from IndexedDB immediately. On the **Custom endpoint** row, **Clear** deletes the address
+and the key together.
 
 Clearing the browser's site data for Sitrec removes all of them at once, along with your
 other Sitrec settings.
@@ -303,7 +307,8 @@ a key, and at most once a day otherwise.
 models**, below Voice Model in Settings → AI Settings, to see the rest. Sitrec works out what "newest"
 means from the version numbers the provider reports, so a family released tomorrow is current the day it appears. A model
 you have already selected stays in the list either way, so turning the option off never
-moves you to a different model.
+moves you to a different model. A custom endpoint is not filtered: its list shows every model
+the server reports, so this option has no effect on it.
 
 **Cost for those models** is estimated from a public price list published by OpenRouter,
 which covers the same upstream models. It is fetched without any key. Where a model is not on
@@ -321,8 +326,8 @@ the **Custom endpoint** row to open it, then enter three things:
 - **Address.** Where the API lives, for example `http://localhost:11434/v1` for Ollama,
   `http://localhost:1234/v1` for LM Studio, or `https://llm.internal.example/v1` for a
   gateway. The `http://` examples fail on `www.metabunk.org`: see below. A base address is
-  enough; the exact call paths are shown underneath so you can
-  see what Sitrec will request. If your server mounts the API somewhere unusual, paste the
+  enough. The chat address and the model-list address that Sitrec will use are shown
+  underneath. If your server mounts the API somewhere unusual, paste the
   full path to the completions endpoint and that is used as given. The address is saved when
   you leave the box or press Enter.
 - **Format.** The wire protocol the server speaks, not the vendor. Most self-hosted
@@ -346,6 +351,24 @@ For Ollama that means setting `OLLAMA_ORIGINS` to include the address shown in t
 before starting it; other servers have an equivalent setting. This is a property of every
 browser, not something Sitrec can work around.
 
+The server must also allow the request headers that Sitrec sends. These are the requests:
+
+| Request | Method and address | Headers |
+|---|---|---|
+| Chat, OpenAI-compatible | `POST <address>/chat/completions` | `Content-Type`; `Authorization: Bearer <key>` if a key is set |
+| Chat, Anthropic-compatible | `POST <address>/messages` | `Content-Type`, `anthropic-version`; `x-api-key` if a key is set |
+| Model list, and **Test** | `GET <address>/models` | the same key header as the chat request for that format, if a key is set; no headers without a key |
+| Is the model loaded? (before each message) | `GET <host>/api/ps` | no headers |
+
+If you entered the full path to the completions endpoint, the chat request goes to that path,
+and the model list goes to the same path with `/chat/completions` (or `/messages`) replaced by
+`/models`. For the last request, `<host>` is the address without its final `/v1` or `/api`:
+`http://localhost:11434/v1` gives `http://localhost:11434/api/ps`.
+
+If a server permits the origin but not one of these headers, the browser blocks the request
+before it is sent, and Sitrec reports that it could not reach the server. On a gateway, add the
+headers to its `Access-Control-Allow-Headers` setting.
+
 **On `www.metabunk.org`, the address must start with `https://`.** That site's security policy
 blocks every plain `http://` address, including `localhost`, whatever your server allows. To use
 a local model there, give it an `https://` address that your browser trusts.
@@ -355,6 +378,29 @@ plain `http://` from a secure page to this machine (`localhost` or `127.0.0.1`),
 address on your network written as an IP number or a `.local` name. Any other address needs
 `https://`. Chrome asks for your permission before a public page can reach your machine or your
 network. Allow it, or the request fails.
+
+**The model must support tool calls, and it needs a large context window.** The assistant
+works by calling Sitrec's tools, and each request defines more than a hundred of them. The
+first request of a conversation is about 18,000 tokens: the system instructions and the tool
+definitions. Each message, reply and tool result adds to that. The context window must hold
+all of it, so set it to 32,768 tokens or more. Ollama's default is 4,096 tokens, which is too
+small. Set `OLLAMA_CONTEXT_LENGTH=32768` before you start Ollama, or make a copy of the model
+from a Modelfile with `PARAMETER num_ctx 32768`. The OpenAI-compatible address that Sitrec
+uses cannot change the context size for each request.
+
+**The first reply can take minutes.** Before a local server can answer, it must load the model
+and then process the whole prompt. On an M-series Mac with a 27-billion-parameter model, a
+first short question took about three minutes, and later replies took about three seconds.
+Greetings such as "hello" are answered by Sitrec itself and never reach the model, so test
+with a real question. Before
+each message, Sitrec asks the server whether the model is loaded (the `/api/ps` request in the
+table above). If it is not loaded, the **Thinking…** line says that the first reply may take a
+few minutes. Only Ollama answers this request. Another server answers with an error, or the
+browser blocks the request. Sitrec then shows no warning, but the browser console can show the
+error.
+
+Sitrec waits up to 10 minutes for each reply from a custom endpoint, at every **AI Effort**
+level. After that it stops the request and shows an error.
 
 Two consequences of running your own model are worth stating plainly: **the conversation
 still leaves the browser**, to your server, with the same system instructions, tool
