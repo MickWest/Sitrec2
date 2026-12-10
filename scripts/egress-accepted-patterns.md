@@ -445,18 +445,22 @@ entry here: an id, what the code does, where the data goes, the release, and its
   a file name or file content in either line, a log or report that is sent without the user's
   action, or the same values in a request to any host is a finding.
 
-### `diagnose-system-issues-requests` — accepted 2.215.0 (contracts widened)
+### `diagnose-system-issues-requests` — accepted 2.215.0, widened 2.215.1 (contracts widened)
 - **Code:** `src/diagnostics/SystemDiagnostics.js`. When the user runs Help > Diagnose System
   Issues, the check requests the build's own files, asks `config_paths.php?DIAGNOSE` (POST) whether
   the files that failed are on the server's disk, and asks `chatbot.php?fetchModels=1` whether the
-  assistant answers.
+  assistant answers. It also makes the two startup requests again, `rehost.php?getuser=1` (the
+  sign-in check) and `getsitches.php` (the sitch list), to see whether they answer now. Like at
+  startup, they carry the account cookie and nothing else.
 - **Data:** to the same origin only: the build folder of the page, and the names of Sitrec's own
   code and data files that failed to load. No position, time, sitch content, user file or typed
   text is in a body. Like every same-origin request of the page, they carry the page URL in the
   `Referer` header; the server already has that URL from the request for the page itself, and the
   part after `#` is never sent.
 - **Limits:** these same-origin requests, started by the user's run of the check. The contracts of
-  `config_paths.php` and `chatbot.php` in `scripts/egress-allowlist.json` say exactly this. A
+  `config_paths.php`, `chatbot.php`, `rehost.php` and `getsitches.php` in
+  `scripts/egress-allowlist.json` say exactly this. The report keeps only the origin of an address
+  that the security policy blocked (2.215.1), so it holds no file name. A
   request to another host, a run without the user's action, or a body with a position, a user file
   name, sitch content or typed text is a finding.
 

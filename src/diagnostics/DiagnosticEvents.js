@@ -23,15 +23,21 @@ export function cleanTileAddress(url) {
     }
 }
 
-// What a policy block names, for the report. A tile address can hold a key (in the query) and a
-// position (in the numbers), so an address keeps only its origin and its path without numbers.
-// A blob: or data: address has no meaning outside this page, so only its kind is kept. A
-// keyword such as "eval" or "inline" stays as it is.
+// What a policy block names, for the report. An address keeps only its origin: its query can
+// hold a key, the numbers of its path a position, and its path the name of a file that the user
+// uploaded. A blob: or data: address has no meaning outside this page, so only its kind is kept.
+// A keyword such as "eval" or "inline" stays as it is.
 export function cleanBlockedAddress(text) {
     const value = String(text || "");
     if (/^(blob|data):/i.test(value)) return `${value.split(":")[0].toLowerCase()}: address`;
     if (/^[a-z][a-z-]*$/i.test(value)) return value;
-    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return cleanTileAddress(value) || "(address)";
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
+        try {
+            return new URL(value).origin;
+        } catch {
+            return "(address)";
+        }
+    }
     return "(address)";
 }
 

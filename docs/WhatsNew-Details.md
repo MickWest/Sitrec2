@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.215.1 (2026-12-09)
+
+### Security
+- `cleanBlockedAddress` now reduces an address named by a security-policy block to its origin only. Before, it kept the path without its numbers, and that path could hold the name of a file that the user uploaded. The egress record `diagnose-system-issues-requests` and its allowlist contracts now also list the sign-in check and sitch-list requests that the check makes again, and the install guide states the new limit. (src/diagnostics/DiagnosticEvents.js; scripts/egress-accepted-patterns.md; scripts/egress-allowlist.json; docs/dev/Installing-and-configuring.md; tests/DiagnosticReport.test.js)
+
 ## Version 2.215.0 (2026-12-09)
 
 ### New Features

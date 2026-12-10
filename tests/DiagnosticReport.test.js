@@ -138,9 +138,11 @@ describe("A tile address in the report", () => {
 });
 
 describe("An address that the security policy blocked", () => {
-    test("keeps no key and no position", () => {
+    test("keeps no key, no position and no file name: only the origin", () => {
         expect(cleanBlockedAddress("https://api.mapbox.com/v4/mapbox.satellite/12/654/1583@2x.jpg90?access_token=pk.SECRET"))
-            .toBe("https://api.mapbox.com/v#/mapbox.satellite/#/#/#@#x.jpg#");
+            .toBe("https://api.mapbox.com");
+        expect(cleanBlockedAddress("https://bucket.example.test/uploads/1a2b3c/My Flight.kml"))
+            .toBe("https://bucket.example.test");
         expect(cleanBlockedAddress("blob:https://example.test/0b1c")).toBe("blob: address");
         expect(cleanBlockedAddress("data:image/png;base64,AAAA")).toBe("data: address");
         expect(cleanBlockedAddress("eval")).toBe("eval");

@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.215.1 (2026-12-09)
+
+### Security
+- **Diagnose System Issues** (Help → Diagnose System Issues): the report now keeps only the site of an address that the security policy blocked, so it holds no key, no position and no file name.
+
 ## Version 2.215.0 (2026-12-09)
 
 ### New Features

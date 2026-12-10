@@ -1375,7 +1375,8 @@ file content and returns no path, no version and no setting value.
 
 The check sends requests only to the site itself. The report holds the page address without
 its query, the browser name and the build. A tile address loses its query and all its numbers,
-so the report holds no key and no position.
+and an address that the security policy blocked keeps only its origin, so the report holds no
+key, no position and no file name.
 
 ### Behind a reverse proxy that terminates TLS
 
