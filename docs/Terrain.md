@@ -86,8 +86,9 @@ There are **five** surfaces in play:
    **buildings and trees** and is a different surface again. Cesium OSM tiles add buildings
    only, on top of the terrain.
 5. **The drawn terrain mesh** — (3) sampled at the mesh vertices. Its detail depends on camera
-   distance, the Map Type's maximum zoom and **Tile Segments** (Sitrec → Settings → Performance
-   Tweaks). On a peak seen from far away it can sit tens of meters or more below (3).
+   distance, the Map Type's maximum zoom, and **Tile Segments** and **Tile Detail** (Sitrec →
+   Settings → Performance Tweaks). On a peak seen from far away it can sit tens of meters or more
+   below (3).
 
 This table gives the surface behind the numbers you read:
 
@@ -400,10 +401,14 @@ Each cell is one tile, and a smaller cell is a tile at a higher zoom. A mark sit
 ## Settings that change elevation without looking like they do
 
 - **Performance Preset** (Sitrec → Settings → Performance Preset) and **Max Details** (Sitrec →
-  Settings → Performance Tweaks) cap the maximum elevation zoom. With the standard sources, the
-  cap has an effect only on Potato (zoom 10, about 117 m posts at 40° N), or with a Max Details
-  below the source's maximum zoom. Switching to Potato for frame rate silently changes every
-  ground elevation, every AGL readout and every terrain intersection.
+  Settings → Performance Tweaks) cap the maximum elevation zoom. The lowest preset value is 15
+  (Minimal and Software). That is the maximum zoom of the standard elevation sources (AWS
+  Terrarium 15, National Map 14), so no preset changes the elevations from them. A Max Details
+  below the source's maximum zoom, or a custom elevation source with a maximum zoom above 15,
+  silently changes every ground elevation, every AGL readout and every terrain intersection. The
+  **Software** preset, which Sitrec also uses by itself on a software renderer, makes the
+  drawn mesh (5) coarser with its Tile Segments and Tile Detail, so a point picked on the ground
+  can move.
 
 ---
 

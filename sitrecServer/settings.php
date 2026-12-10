@@ -102,6 +102,17 @@ function sanitizeSettings($settings) {
         $sanitized['tileSegments'] = max(16, min(256, $tileSegments));
     }
 
+    if (isset($settings['tileDetail'])) {
+        // Tile Detail steps, mirrored from TILE_DETAIL_VALUES in src/SettingsManager.js.
+        $td = floatval($settings['tileDetail']);
+        $best = 1.0; $bestErr = INF;
+        foreach ([1.0, 0.7, 0.5, 0.35] as $v) {
+            $err = abs($v - $td);
+            if ($err < $bestErr) { $bestErr = $err; $best = $v; }
+        }
+        $sanitized['tileDetail'] = $best;
+    }
+
     if (isset($settings['renderScale'])) {
         $rs = floatval($settings['renderScale']);
         $allowed = [1.0, 0.85, 0.7, 0.5, 0.35];
@@ -122,7 +133,10 @@ function sanitizeSettings($settings) {
 
     if (isset($settings['performancePreset'])) {
         $p = strval($settings['performancePreset']);
-        if (in_array($p, ['Quality', 'Balanced', 'Fast', 'Potato', 'Custom'])) {
+        // Mirrored from PERFORMANCE_PRESET_NAMES in src/PerformancePresets.js. 'Potato' is the old
+        // name of 'Minimal' (RENAMED_PERFORMANCE_PRESETS): it stays allowed, so that the browser
+        // can rename it and apply the Minimal values when it loads it.
+        if (in_array($p, ['Quality', 'Balanced', 'Fast', 'Minimal', 'Software', 'Custom', 'Potato'])) {
             $sanitized['performancePreset'] = $p;
         }
     }
@@ -136,6 +150,14 @@ function sanitizeSettings($settings) {
         if ($chatModel === '' || preg_match('/^[a-zA-Z0-9_-]+:[a-zA-Z0-9._-]+(?:[\/:][a-zA-Z0-9._-]+)*$/', $chatModel)) {
             $sanitized['chatModel'] = $chatModel;
         }
+    }
+
+    if (isset($settings['atmosphere']) && is_bool($settings['atmosphere'])) {
+        $sanitized['atmosphere'] = $settings['atmosphere'];
+    }
+
+    if (isset($settings['startupStarsMain']) && is_bool($settings['startupStarsMain'])) {
+        $sanitized['startupStarsMain'] = $settings['startupStarsMain'];
     }
 
     if (isset($settings['enableOldAIModels']) && is_bool($settings['enableOldAIModels'])) {

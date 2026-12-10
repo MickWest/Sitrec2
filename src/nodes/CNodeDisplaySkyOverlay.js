@@ -255,6 +255,13 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
         return this._constellationLabels;
     }
 
+    // Stars and Planets in this overlay's view. The video overlay is drawn with the look camera,
+    // so its names follow the look view; its catalog points have their own V box.
+    get showStarsHere() {
+        const suffix = this.isVideo || this.overlayView.id !== "mainView" ? "Look" : "Main";
+        return this.nightSky[`showStars${suffix}`] !== false;
+    }
+
     get showDeepSkyObjects() {
         const suffix = this.isVideo ? "Video" : this.overlayView.id === "mainView" ? "Main" : "Look";
         return !!this.nightSky[`showDeepSkyObjects${suffix}`];
@@ -262,8 +269,8 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
 
     renderCanvas(frame) {
         super.renderCanvas(frame);
-        const showStarNames = this.showStarNames && this.nightSky.showStars !== false;
-        const showPoints = this.isVideo && this.nightSky.showStarsVideo && this.nightSky.showStars !== false;
+        const showStarNames = this.showStarNames && this.showStarsHere;
+        const showPoints = this.isVideo && this.nightSky.showStarsVideo;
         if (!(showStarNames || showPoints || this.showDeepSkyObjects || this.showSatelliteNames
             || this.showConstellationNames || this.showHorizonCompassRibbon
             || (!this.isVideo && registeredLabels.size))) return;

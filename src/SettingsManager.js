@@ -9,6 +9,10 @@ import {assert} from "./assert";
 import {getEnvBool} from "./envUtils";
 import {primeKeyCache} from "./BYOKKeyStore";
 import {prefetchedJSON} from "./release/startupPrefetch";
+import {PERFORMANCE_PRESET_NAMES, PERFORMANCE_PRESETS, RENAMED_PERFORMANCE_PRESETS, settingsToStore} from "./PerformancePresets";
+
+// Tile Detail steps (Performance Tweaks), mirrored in sitrecServer/settings.php.
+export const TILE_DETAIL_VALUES = [1, 0.7, 0.5, 0.35];
 
 // The longest "SITREC_ ENV Override" text that is kept. Mirrored in sitrecServer/settings.php.
 export const ENV_OVERRIDE_MAX_LENGTH = 20000;
@@ -70,6 +74,15 @@ export function sanitizeSettings(settings) {
         sanitized.tileSegments = Math.max(16, Math.min(256, Math.round(tileSegments)));
     }
 
+    if (settings.tileDetail !== undefined) {
+        const td = Number(settings.tileDetail);
+        // Snap to the nearest step
+        if (Number.isFinite(td)) {
+            sanitized.tileDetail = TILE_DETAIL_VALUES.reduce((best, v) =>
+                Math.abs(v - td) < Math.abs(best - td) ? v : best, 1);
+        }
+    }
+
     if (settings.renderScale !== undefined) {
         const allowed = [1, 0.85, 0.7, 0.5, 0.35];
         const rs = Number(settings.renderScale);
@@ -90,10 +103,13 @@ export function sanitizeSettings(settings) {
         if (allowed.includes(s)) sanitized.msaaSamples = s;
     }
 
+    // A preset saved under an old name loads as the renamed preset, with its values (below).
+    const savedPreset = String(settings.performancePreset);
+    const renamedPreset = Object.hasOwn(RENAMED_PERFORMANCE_PRESETS, savedPreset)
+        ? RENAMED_PERFORMANCE_PRESETS[savedPreset] : null;
     if (settings.performancePreset !== undefined) {
-        const allowed = ["Quality", "Balanced", "Fast", "Potato", "Custom"];
-        const p = String(settings.performancePreset);
-        if (allowed.includes(p)) sanitized.performancePreset = p;
+        const p = renamedPreset ?? savedPreset;
+        if (PERFORMANCE_PRESET_NAMES.includes(p)) sanitized.performancePreset = p;
     }
     
     if (settings.videoMaxSize !== undefined) {
@@ -124,6 +140,14 @@ export function sanitizeSettings(settings) {
         if (chatModel === '' || /^[a-zA-Z0-9_-]+:[a-zA-Z0-9._-]+(?:[/:][a-zA-Z0-9._-]+)*$/.test(chatModel)) {
             sanitized.chatModel = chatModel;
         }
+    }
+
+    if (settings.atmosphere !== undefined && typeof settings.atmosphere === "boolean") {
+        sanitized.atmosphere = settings.atmosphere;
+    }
+
+    if (settings.startupStarsMain !== undefined && typeof settings.startupStarsMain === "boolean") {
+        sanitized.startupStarsMain = settings.startupStarsMain;
     }
 
     if (settings.enableOldAIModels !== undefined && typeof settings.enableOldAIModels === "boolean") {
@@ -227,6 +251,8 @@ export function sanitizeSettings(settings) {
         && settings.envOverride.length <= ENV_OVERRIDE_MAX_LENGTH) {
         sanitized.envOverride = settings.envOverride;
     }
+
+    if (renamedPreset) Object.assign(sanitized, PERFORMANCE_PRESETS[renamedPreset]);
 
     return sanitized;
 }
@@ -453,7 +479,7 @@ export async function initializeSettings() {
     if (!Globals.settings) {
         Globals.settings = {
             // Defaults below intentionally match the "Balanced" performance
-            // preset (see PERFORMANCE_PRESETS in CustomSupport.js) so that
+            // preset (see PERFORMANCE_PRESETS in PerformancePresets.js) so that
             // performancePreset: "Balanced" is consistent on first load.
             // If you change either, change both — otherwise the preset
             // dropdown will display "Balanced" while the actual knob values
@@ -461,6 +487,9 @@ export async function initializeSettings() {
             maxDetails: 20,         // matches Balanced
             fpsLimit: 30,           // matches Balanced
             tileSegments: 32,       // matches Balanced
+            tileDetail: 1,          // matches Balanced (1, 0.7, 0.5, 0.35)
+            atmosphere: true,       // matches Balanced: look-view sky gradient and haze allowed
+            startupStarsMain: true, // matches Balanced: stars and planets in a new sitch's main view
             videoMaxSize: "720P",   // matches Balanced (None / 1080P / 720P / 480P / 360P)
             renderScale: 0.85,      // matches Balanced (0.25–1, 1=native)
             msaaSamples: 2,         // matches Balanced (0, 2, 4, 8)
@@ -517,14 +546,8 @@ export async function initializeSettings() {
         // saved/cookied performance preferences. Force the Balanced preset's knobs
         // explicitly so a drifted default, a pre-set Globals.settings, or a changed
         // per-user preset can never alter regression output.
-        // KEEP IN SYNC with PERFORMANCE_PRESETS.Balanced in CustomSupport.js.
         Globals.settings.performancePreset = "Balanced";
-        Globals.settings.renderScale = 0.85;
-        Globals.settings.msaaSamples = 2;
-        Globals.settings.fpsLimit = 30;
-        Globals.settings.tileSegments = 32;
-        Globals.settings.maxDetails = 20;
-        Globals.settings.videoMaxSize = "720P";
+        Object.assign(Globals.settings, PERFORMANCE_PRESETS.Balanced);
         Globals.settings.showAttribution = false;
         Globals.settings.theme = "";
         Globals.lastSettingsJSON = JSON.stringify(sanitizeSettings(Globals.settings));
@@ -585,7 +608,9 @@ export async function saveSettings() {
         return true;
     }
 
-    const settings = Globals.settings;
+    // On a software renderer the page runs with lower render settings that are not saved
+    // (PerformancePresets.js): this gives the user's own values while those are in force.
+    const settings = settingsToStore(Globals.settings);
     const currentJSON = JSON.stringify(sanitizeSettings(settings));
 
     if (currentJSON === Globals.lastSettingsJSON) {

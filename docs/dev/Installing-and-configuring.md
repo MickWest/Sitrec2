@@ -1346,7 +1346,7 @@ server's answer, the state of the file on the server's disk, and the features th
 | Server | PHP runs and gives the configuration. The difference between the clocks, the upload, cache and short-link folders, the PHP extensions that the enabled features need, sign-in, the sitch list, and the AI assistant when it is enabled. |
 | Map and elevation | The tiles that failed since the page loaded, with the likely cause. The check requests no tiles, so a source that has tiles for some places only gives no false alarm. |
 | Security policy | It starts a worker and a `blob:` worker, compiles WebAssembly, compiles code in the page and in a worker, shows `blob:` and `data:` images, and reads a `blob:` address. It lists the blocks that the Content-Security-Policy made since the page loaded. |
-| Browser | WebGL 2, a software renderer, video decoding, browser storage, HTTPS. |
+| Browser | WebGL 2, a software renderer, video decoding, browser storage, HTTPS. When the browser hides the GPU name, the report gives a note (`GPU-HIDDEN`), because the check cannot tell a GPU from a software renderer. |
 
 When a code file fails, the browser cannot see why. So the check asks the server
 (`sitrecServer/config_paths.php?DIAGNOSE`) if the file is on its disk and if it can read it:

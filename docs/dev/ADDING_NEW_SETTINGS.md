@@ -37,7 +37,7 @@ builds the Settings menu. Feature code should read the initialized value; it sho
 `initializeSettings()` itself.
 
 If the setting is one of the performance controls, also keep the defaults and the `Balanced`
-entry in `PERFORMANCE_PRESETS` in `src/CustomSupport.js` consistent.
+entry in `PERFORMANCE_PRESETS` in `src/PerformancePresets.js` consistent.
 
 ## 2. Add Browser-Side Sanitization
 

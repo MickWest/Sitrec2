@@ -52,6 +52,25 @@ test("software rendering shows an accessible notice with its benchmark link", ()
     expect(dismiss).toBeDefined();
 });
 
+test("says that the page uses lower render settings only when they were lowered", () => {
+    updateWarning({}, software("Example software adapter"), benchmarkURL);
+    const lowered = visiblePanel().querySelector("[data-gpu-lowered]");
+    expect(lowered.hidden).toBe(true);
+
+    // The same notice after PerformancePresets.js lowered the settings of the page.
+    jest.resetModules();
+    document.body.replaceChildren();
+    jest.doMock("../src/PerformancePresets", () => ({
+        softwareRendererDowngrade: () => ({changes: [{key: "renderScale", from: 0.85, to: 0.5}]}),
+    }));
+    require("../src/i18n").setLanguage("en");
+    require("../src/SoftwareRenderingWarning").updateSoftwareRenderingWarning({}, software("Example software adapter"), benchmarkURL);
+    const shown = visiblePanel().querySelector("[data-gpu-lowered]");
+    expect(shown.hidden).toBe(false);
+    expect(shown.textContent).toContain("elevations and AGL readouts do not change");
+    jest.dontMock("../src/PerformancePresets");
+});
+
 test("repeated updates and two affected views share one panel", () => {
     const main = {}, look = {};
     updateWarning(main, software("Example software adapter"), benchmarkURL);

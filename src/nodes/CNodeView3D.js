@@ -46,6 +46,7 @@ import {worldUnitsPerPixel, offsetWorldPointPixels} from "../ViewUtils";
 import {DRAG} from "../mouseMoveView";
 import {GPUMemoryMonitor} from "../GPUMemoryMonitor";
 import {debugLogViewLabel, logRendererGPU, WEBGL_POWER_PREFERENCE} from "../RendererGPUInfo";
+import {lowerForSoftwareRenderer} from "../PerformancePresets";
 import {removeSoftwareRenderingWarning, updateSoftwareRenderingWarning} from "../SoftwareRenderingWarning";
 import {
     Camera,
@@ -1260,8 +1261,14 @@ export class CNodeView3D extends CNodeViewCanvas {
         return this.renderer?.xr?.isPresenting ?? (this.renderer?.xr?.getSession?.() != null);
     }
 
+    // Atmosphere (Performance Tweaks) off turns the look view's sky gradient and haze off for
+    // speed, without a change to this view's own atmosphere settings.
+    get atmosphereAllowed() {
+        return Globals.settings?.atmosphere !== false;
+    }
+
     get effectiveAtmosphereHaze() {
-        return this.atmosphereEnabled && this.atmosphereHaze;
+        return this.atmosphereEnabled && this.atmosphereHaze && this.atmosphereAllowed;
     }
 
     get supportsVisibleAtmosphere() {
@@ -1270,7 +1277,7 @@ export class CNodeView3D extends CNodeViewCanvas {
 
     get effectiveSkyGradient() {
         return this.supportsVisibleAtmosphere && this.atmosphereEnabled && this.skyGradient
-            && GlobalDaySkyScene === undefined;
+            && this.atmosphereAllowed && GlobalDaySkyScene === undefined;
     }
 
     get effectiveAerialPerspective() {
@@ -1837,7 +1844,12 @@ export class CNodeView3D extends CNodeViewCanvas {
         try {
             this.renderer = new WebGLRenderer({
                 powerPreference: WEBGL_POWER_PREFERENCE,
-                antialias: true,
+                // No antialiasing on the canvas. The scene has its own MSAA (msaaSamples) in
+                // its render targets, and all that is drawn straight to the canvas is
+                // full-view quads (copy to screen, ridgeline, fisheye mask), whose edges MSAA
+                // does not touch. A multisampled canvas only cost memory and a resolve on
+                // each frame; the fast regression suite gives the same pixels without it.
+                antialias: false,
                 canvas: this.canvas,
                 logarithmicDepthBuffer: true,
             });
@@ -1850,8 +1862,11 @@ export class CNodeView3D extends CNodeViewCanvas {
             return;
         }
 
-        updateSoftwareRenderingWarning(this.renderer, logRendererGPU(this.renderer, this.id),
-            SITREC_SHARE_APP + "tools/benchmark.html");
+        // On a software renderer, lower the render settings for this page before this view
+        // reads them below (pixel ratio, render targets). Terrain detail does not change.
+        const gpu = logRendererGPU(this.renderer, this.id);
+        if (gpu.softwareRendererDetected) lowerForSoftwareRenderer(this);
+        updateSoftwareRenderingWarning(this.renderer, gpu, SITREC_SHARE_APP + "tools/benchmark.html");
 
         if (!isLocal) {
             console.warn("Disabling shader error checking for production performance");
@@ -2023,8 +2038,11 @@ export class CNodeView3D extends CNodeViewCanvas {
 
         this._onContextRestored = () => {
             console.warn(`[WebGL] Context restored on view "${debugLogViewLabel(this.id)}"`);
-            updateSoftwareRenderingWarning(this.renderer, logRendererGPU(this.renderer, this.id, "restored"),
-                SITREC_SHARE_APP + "tools/benchmark.html");
+            // A context can come back on a software renderer. This view applies the settings
+            // below (applyPerformanceSettings), so the downgrade skips it.
+            const gpu = logRendererGPU(this.renderer, this.id, "restored");
+            if (gpu.softwareRendererDetected) lowerForSoftwareRenderer(this);
+            updateSoftwareRenderingWarning(this.renderer, gpu, SITREC_SHARE_APP + "tools/benchmark.html");
             this.contextLost = false;
 
             // A decoded PSF lives in a render target, and a render target has no source data
@@ -3030,7 +3048,8 @@ export class CNodeView3D extends CNodeViewCanvas {
                 NodeMan.get("theEclipse", true)?.syncToObserver(this.camera.position);
             }
             
-            if (Globals.renderDebugFlags.dbg_updateStarScales) {
+            // Not for a view that does not show the stars (Stars and Planets M/L).
+            if (Globals.renderDebugFlags.dbg_updateStarScales && nightSkyNode.starsVisibleTo(this.camera)) {
                 nightSkyNode.starField.updateStarScales(this)
             }
             

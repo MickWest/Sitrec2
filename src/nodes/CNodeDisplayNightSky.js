@@ -28,6 +28,7 @@ import {disableFreeLook} from "../FreeLookGuard";
 // npm install three-text2d --save-dev
 // https://github.com/gamestdio/three-text2d
 //import { MeshText2D, textAlign } from 'three-text2d'
+import {newSitchStarsMain} from "../StartupDefaults";
 import * as LAYER from "../LayerMasks";
 import {par} from "../par";
 
@@ -916,18 +917,14 @@ export class CNodeDisplayNightSky extends CNode3DGroup {
         // deferred file — see ExtraFiles.js).
         this.rebuildConstellationLines();
 
-        // Keep the saved key for older sitches; it now controls planets as well.
-        this.showStars = (v.showStars !== undefined) ? v.showStars : true;
-        this.starsAndPlanetsGUI.add(this, "showStars").listen().onChange(() => {
-            setRenderOne(true);
-            this.updateVis()
-        }).name(t("nightSky.renderStars.label")).tooltip(t("nightSky.renderStars.tooltip")).asFolderToggle();
-        this.addSimpleSerial("showStars")
-        const videoStars = this.starsAndPlanetsGUI.add(this, "showStarsVideo").listen().name("Stars and Planets in Video")
-            .asViewCheckbox("video", "Stars and Planets").shareAs(viewMenuKey("video", "starsAndPlanets"))
-            .tooltip("Overlay catalog star and planet positions on the video using the look camera.")
-            .onChange(() => setRenderOne(true));
-        if (!Sit.isCustom) videoStars.hide();
+        // Stars and planets, with the Sun and Moon, per view: M and L on the folder title, and V
+        // for the video overlay. showStarsMain/showStarsLook replace the old single showStars
+        // (restoreCelestialViewVisibility).
+        const starsVisibility = this.addCelestialViewPair(this.starsAndPlanetsGUI, "showStars",
+            t("nightSky.renderStars.label"), "starsAndPlanets", t("nightSky.renderStars.tooltip"),
+            () => { this.updateVis(); setRenderOne(true); }, "showStarsVideo");
+        starsVisibility.video?.tooltip(t("nightSky.renderStarsVideo.tooltip"));
+        starsVisibility.main.asFolderToggle({paired: true});
 
         const deepSkyGUI = this.celestialGUI.addFolder("Deep-Sky Objects").close();
         const deepSkyVisibility = this.addCelestialViewPair(deepSkyGUI, "showDeepSkyObjects", "Deep-Sky Objects",
@@ -1273,6 +1270,9 @@ export class CNodeDisplayNightSky extends CNode3DGroup {
             this[`${key}Main`] = v[`${key}Main`] ?? legacyMain ?? this[`${key}Main`] ?? fallbackMain;
             this[`${key}Look`] = v[`${key}Look`] ?? legacyLook ?? this[`${key}Look`] ?? fallbackLook;
         };
+        // Stars and Planets: old saves have one switch, showStars, for both views. A new
+        // sitch takes the main view's value from Stars in New Sitch Main (StartupDefaults.js).
+        pair("showStars", v.showStars, v.showStars, newSitchStarsMain(), true);
         pair("showConstellations", v.showConstellations, v.showConstellations, true);
         const legacyNames = v.showConstellationNames ?? v.showConstellations;
         pair("showConstellationNames", legacyNames, legacyNames, this.showConstellationsMain, this.showConstellationsLook);
@@ -1436,9 +1436,26 @@ export class CNodeDisplayNightSky extends CNode3DGroup {
     }
 
     updateStarPlanetVisibility() {
-        this.starsAndPlanetsGroup.visible = this.showStars;
+        const mask = LAYER.perViewLayerMask(this.showStarsMain, this.showStarsLook);
         // The Sun and Moon have a separate daytime render pass.
-        this.celestialDaySphere.visible = this.showStars;
+        for (const group of [this.starsAndPlanetsGroup, this.celestialDaySphere]) {
+            group.visible = mask !== 0;
+            group.layers.mask = mask;
+            propagateLayerMaskObject(group);
+        }
+    }
+
+    // Whether a camera sees the stars and planets: the view's checkbox, through the layer mask.
+    starsVisibleTo(camera) {
+        return this.starsAndPlanetsGroup.visible && camera.layers.test(this.starsAndPlanetsGroup.layers);
+    }
+
+    // Stars in New Sitch Main (Performance Tweaks) sets the main view's Stars and Planets.
+    setStarsMain(show) {
+        if (this.showStarsMain === show) return;
+        this.showStarsMain = show;
+        this.updateVis();
+        setRenderOne(true);
     }
 
     celestialVectorMask(name) {

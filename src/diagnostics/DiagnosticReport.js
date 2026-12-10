@@ -276,10 +276,11 @@ export function formatReport(header, findings) {
             if (f.fix) lines.push(...wrap(`Fix: ${f.fix}`, 3));
         });
     };
+    // "No problems found." comes first, so that notes read as notes and not as the result.
+    if (!problems.length && !warnings.length) lines.push("", "No problems found.");
     section("PROBLEMS", problems, "error");
     section("WARNINGS", warnings, "warn");
     section("NOTES", notes, "info");
-    if (!problems.length && !warnings.length) lines.push("", "No problems found.");
     if (oks.length) {
         lines.push("", "PASSED");
         const areas = new Map();

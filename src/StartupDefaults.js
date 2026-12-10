@@ -57,10 +57,24 @@ export function setSitchStartLocation(lat, lon, alt) {
  * Call after the CSituation is built and before setup runs. Anything more explicit -
  * a ?latlon= parameter, a dropped track - is applied after this and so wins.
  */
+// A new "custom" sitch, not yet established. A saved sitch is also name:"custom", so the name
+// alone is not enough - anything loaded from a file or a share link has already marked the
+// sitch established.
+export function isNewCustomSitch() {
+    return Sit?.name === "custom" && !Globals.sitchEstablished;
+}
+
+/**
+ * Whether the main view shows Stars and Planets when the night sky node is made: in a new
+ * custom sitch, the Stars in New Sitch Main setting (Performance Tweaks, startupStarsMain);
+ * in every other sitch, on. A saved sitch then restores its own value.
+ */
+export function newSitchStarsMain() {
+    return isNewCustomSitch() ? Globals.settings?.startupStarsMain !== false : true;
+}
+
 export function applyStartupDefaults() {
-    // A saved sitch is also name:"custom", so the name alone is not enough - anything
-    // loaded from a file or a share link has already marked the sitch established.
-    if (Sit.name !== "custom" || Globals.sitchEstablished) return;
+    if (!isNewCustomSitch()) return;
 
     const settings = Globals.settings;
     if (!settings) return;

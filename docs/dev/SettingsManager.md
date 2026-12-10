@@ -71,8 +71,9 @@ persisted keys retain their defaults.
 
 ## Save Behavior
 
-`saveSettings()` takes no arguments; it reads `Globals.settings`. It sanitizes the object and
-compares the JSON with `Globals.lastSettingsJSON`. An unchanged object returns `true` without a
+`saveSettings()` takes no arguments; it reads `Globals.settings` through `settingsToStore()`
+(`src/PerformancePresets.js`). It sanitizes the object and compares the JSON with
+`Globals.lastSettingsJSON`. An unchanged object returns `true` without a
 write, and regression mode also returns `true` without writing.
 
 For changed settings:
@@ -83,6 +84,18 @@ For changed settings:
   server write is followed by a cookie backup.
 - If the server write is unavailable or fails, or the user is anonymous, the code calls the
   cookie helper and returns `true`.
+
+On a software renderer, `lowerForSoftwareRenderer()` (`src/PerformancePresets.js`) lowers each
+setting of the **Software** preset (`renderScale`, `msaaSamples`, `fpsLimit`,
+`tileSegments`, `tileDetail`, `atmosphere`, `startupStarsMain`, `maxDetails`, `videoMaxSize`) to the preset's value
+for the page, and never raises a lower value. Every preset sets every Performance Tweak, and
+`tests/PerformancePresets.test.js` fails if one does not. Its `maxDetails` of 15 is the maximum
+zoom of the standard elevation sources, so elevations and AGL readouts from them do not change;
+`tileSegments` and `tileDetail` change only the drawn mesh and the points picked on it.
+While the lowered values are in force, `settingsToStore()` gives the user's own
+performance values, so the lowering is never stored and never reaches server settings on
+another computer. After the user changes any performance setting, the settings that the user
+sees are saved. Regression runs keep their fixed values.
 
 Every helper still honors its feature flag. Consequently, `saveSettings()` returning `true`
 means the save path completed or no write was needed; it is not proof that a disabled fallback
@@ -154,9 +167,12 @@ The defaults below are defined in `initializeSettings()`. Accepted values are de
 | `maxDetails` | Number, clamped to 5-30 | `20` | Terrain detail cap |
 | `fpsLimit` | `60`, `30`, `20`, or `15` | `30` | Render-loop frame-rate cap |
 | `tileSegments` | Rounded number, clamped to 16-256 | `32` | Terrain mesh segments per tile |
+| `tileDetail` | Nearest of `1`, `0.7`, `0.5`, `0.35` | `1` | Scales the terrain map tiles' error target: lower draws fewer, coarser tiles |
+| `atmosphere` | Boolean only | `true` | `false` turns the look view's sky gradient and haze off, whatever the sitch sets |
+| `startupStarsMain` | Boolean only | `true` | Stars and planets in the main view of a new sitch (`newSitchStarsMain()` in `StartupDefaults.js`); a change by the user also sets them in the open sitch (`applyStarsInNewSitchMain()`) |
 | `renderScale` | Nearest of `1`, `0.85`, `0.7`, `0.5`, `0.35` | `0.85` | Offscreen render resolution scale |
 | `msaaSamples` | `0`, `2`, `4`, or `8` | `2` | Multisample antialiasing samples |
-| `performancePreset` | `Quality`, `Balanced`, `Fast`, `Potato`, or `Custom` | `Balanced` | Named bundle of performance values |
+| `performancePreset` | `Quality`, `Balanced`, `Fast`, `Minimal`, `Software`, or `Custom` (a saved `Potato`, the old name of `Minimal`, loads as `Minimal`) | `Balanced` | Named bundle of performance values |
 | `videoMaxSize` | `None`, `1080P`, `720P`, `480P`, or `360P` | `720P` | Maximum decoded video size |
 | `lastBuildingRotation` | Numeric radians | `0` | Last building rotation |
 | `chatModel` | Empty or a validated `provider:model` identifier | `""` | Text assistant model |
@@ -170,7 +186,7 @@ The defaults below are defined in `initializeSettings()`. Accepted values are de
 | `envOverride` | Text of 20,000 characters or fewer | `""` | The user's SITREC_ ENV Override (see below) |
 
 The performance defaults intentionally match `PERFORMANCE_PRESETS.Balanced` in
-`src/CustomSupport.js`. Regression mode explicitly repeats that preset so screenshots are not
+`src/PerformancePresets.js`. Regression mode applies that preset so screenshots are not
 affected by a user's saved performance preferences.
 
 ### New-Sitch Startup Preferences

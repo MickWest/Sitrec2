@@ -1,10 +1,11 @@
 /** @jest-environment jsdom */
-import {Group, Object3D} from "three";
+import {Camera, Group, Object3D} from "three";
+import * as LAYER from "../src/LayerMasks";
 import {CNodeDisplayNightSky} from "../src/nodes/CNodeDisplayNightSky";
 import {CStarField} from "../src/nodes/CStarField";
 import {setFileManager, setNodeMan, setSit, Sit} from "../src/Globals";
 
-test("the master hides both render passes and remains off when the star cloud is rebuilt", () => {
+test("Main and Look hide both render passes per view, also when the star cloud is rebuilt", () => {
     const nodes = new Map();
     setFileManager({removeExportButton() {}});
     setNodeMan({
@@ -25,7 +26,8 @@ test("the master hides both render passes and remains off when the star cloud is
         for (let current = object; current; current = current.parent) if (!current.visible) return false;
         return true;
     };
-    sky.showStars = false;
+    sky.showStarsMain = false;
+    sky.showStarsLook = false;
     sky.updateStarPlanetVisibility();
     expect(drawn(stars.lightCloud.points)).toBe(false);
     expect(drawn(planet)).toBe(false);
@@ -39,10 +41,26 @@ test("the master hides both render passes and remains off when the star cloud is
     stars.createStarCloud(stars.scene);
     expect(drawn(stars.lightCloud.points)).toBe(false);
 
-    sky.showStars = true;
+    sky.showStarsMain = true;
+    sky.showStarsLook = true;
     sky.updateStarPlanetVisibility();
     expect(drawn(stars.lightCloud.points)).toBe(true);
     expect(drawn(planet)).toBe(true);
     expect(drawn(moon)).toBe(true);
+
+    // Look only: the main camera does not see the stars, the planets or the Moon; the look
+    // camera does. A rebuilt cloud takes the same layers.
+    const mainCamera = new Camera(), lookCamera = new Camera();
+    mainCamera.layers.mask = LAYER.MASK_MAINRENDER;
+    lookCamera.layers.mask = LAYER.MASK_LOOKRENDER;
+    sky.showStarsMain = false;
+    sky.updateStarPlanetVisibility();
+    stars.createStarCloud(stars.scene);
+    for (const object of [stars.lightCloud.points, planet, moon]) {
+        expect(mainCamera.layers.test(object.layers)).toBe(false);
+        expect(lookCamera.layers.test(object.layers)).toBe(true);
+    }
+    expect(sky.starsVisibleTo(mainCamera)).toBe(false);
+    expect(sky.starsVisibleTo(lookCamera)).toBe(true);
     stars.dispose();
 });

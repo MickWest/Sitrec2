@@ -18,7 +18,8 @@ import {describeTileFailure} from "../errorHints";
 import {buildAssetURL} from "../release/assetURL";
 import {cleanBuild} from "../release/channelModel";
 import {isLocal, isSecureBuild, isServerless, SITREC_APP, SITREC_SERVER, SITREC_SHARE_APP} from "../configUtils";
-import {isSoftwareRenderer} from "../RendererGPUInfo";
+import {isSoftwareRenderer, readRendererIdentity} from "../RendererGPUInfo";
+import {softwareRendererDowngrade} from "../PerformancePresets";
 import {Globals, NodeMan} from "../Globals";
 import {getEnv, getEnvBool} from "../envUtils";
 import {PLOTLY_SCRIPT} from "../analysis/charts/PlotlyLoader";
@@ -487,14 +488,25 @@ async function checkPolicyAndBrowser(results) {
                 summary: "The GPU driver reset or ran out of memory. The views stay blank.",
                 fix: "Reload the page. Close other tabs that use 3D graphics."}));
         } else {
-            const debug = gl.getExtension("WEBGL_debug_renderer_info");
-            const name = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-            const vendor = debug ? gl.getParameter(debug.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
+            const {rendererName: name, vendorName: vendor, identity} = readRendererIdentity(gl);
+            const lowered = softwareRendererDowngrade();
             if (isSoftwareRenderer(name, vendor)) results.push(finding("GPU-SOFTWARE", "warn", browser, "3D graphics run without a GPU", {
-                summary: "The browser draws with a software renderer, so Sitrec is very slow.",
+                summary: "The browser draws with a software renderer, so Sitrec is very slow."
+                    + (lowered ? " This page uses the Software performance preset; saved settings do not change." : ""),
                 fix: "Turn on hardware acceleration in the browser settings, or update the graphics driver.",
-                detail: [`Renderer: ${name}`, `Vendor:   ${vendor}`]}));
-            else results.push(passed(browser, "WebGL 2"));
+                detail: [`Renderer: ${name}`, `Vendor:   ${vendor}`,
+                    lowered ? `Lowered:  ${lowered.changes.map(c => `${c.key} ${c.from} -> ${c.to}`).join(", ")}` : null]}));
+            else {
+                results.push(passed(browser, "WebGL 2"));
+                // A name that is not a software renderer proves a GPU only when it is the real
+                // name. A hidden name proves nothing, so it is a note, not a pass.
+                if (identity === "unmasked") results.push(passed(browser, "hardware graphics"));
+                else results.push(finding("GPU-HIDDEN", "info", browser, "GPU not identified: the browser hides its name", {
+                    summary: "This check cannot tell whether 3D graphics run on a GPU or in software.",
+                    fix: "If Sitrec is very slow, turn on hardware acceleration in the browser settings.",
+                    detail: [`Renderer: ${name ?? "none"} (${identity})`, `Vendor:   ${vendor ?? "none"}`,
+                        "Means:    Privacy settings or browser hardening can hide the GPU name (the WEBGL_debug_renderer_info extension)."]}));
+            }
         }
     } catch { /* a 3D view that cannot be read is not a finding of its own */ }
 

@@ -148,44 +148,14 @@ import {Color, Vector3} from "three";
 import {setupMethods} from "./CustomManagerSetup";
 import {subSitchMethods} from "./CustomManagerSubSitch";
 import {mirrorMethods} from "./CustomManagerMirror";
+import {applyPerformancePreset, applyRenderPerformanceSettings, applyStarsInNewSitchMain,
+    PERFORMANCE_PRESET_NAMES} from "./PerformancePresets";
 import {menuMethods} from "./CustomManagerMenus";
 import {serializeMethods} from "./CustomManagerSerialize";
 
-// Bulk knob set for the Performance Preset dropdown. Tuned for integrated GPUs
-// and 16 GB hi-DPI laptops: render-scale shrinks the squared per-pixel work,
-// reduced MSAA cuts the multisample resolve, and lower terrain detail/segments
-// cut both CPU traversal and GPU vertex work. Lines retain their configured
-// display width and smooth coverage at every preset, including without MSAA.
-const PERFORMANCE_PRESETS = {
-    Quality:  { renderScale: 1,    msaaSamples: 4, fpsLimit: 60, tileSegments: 64, maxDetails: 25, videoMaxSize: "1080P" },
-    Balanced: { renderScale: 0.85, msaaSamples: 2, fpsLimit: 30, tileSegments: 32, maxDetails: 20, videoMaxSize: "720P" },
-    Fast:     { renderScale: 0.7,  msaaSamples: 0, fpsLimit: 30, tileSegments: 16, maxDetails: 15, videoMaxSize: "480P" },
-    Potato:   { renderScale: 0.5,  msaaSamples: 0, fpsLimit: 20, tileSegments: 16, maxDetails: 10, videoMaxSize: "360P" },
-};
-
-export function applyPerformancePreset(name) {
-    const p = PERFORMANCE_PRESETS[name];
-    if (!p) return; // "Custom" or unknown — leave settings alone
-    Object.assign(Globals.settings, p);
-    notifyVideoResolutionSettingsChanged();
-}
-
-// Push the current renderScale + msaaSamples into every CNodeView3D so changes
-// take effect without reloading the page. The renderer keeps its WebGL context;
-// only the offscreen render targets are recreated (cheap).
-export function applyRenderPerformanceSettings() {
-    NodeMan.iterate((id, node) => {
-        if (typeof node?.applyPerformanceSettings === "function") {
-            node.applyPerformanceSettings();
-        }
-    });
-    // Also refresh terrain so a tileSegments/maxDetails change in a preset
-    // takes effect immediately rather than waiting for the next pan.
-    const terrainUI = NodeMan.get("terrainUI", false);
-    if (terrainUI && typeof terrainUI.doRefresh === "function") {
-        terrainUI.doRefresh();
-    }
-}
+// The preset table and these two functions live in PerformancePresets.js, which the 3D view
+// and SettingsManager also import. They stay exported here for existing callers.
+export {applyPerformancePreset, applyRenderPerformanceSettings};
 
 export class CCustomManager {
     constructor() {
@@ -645,13 +615,15 @@ export class CCustomManager {
         // Bulk preset that drives the render-perf knobs in Performance Tweaks
         // below. Selecting Custom is also what every individual onChange does,
         // so the preset just shows "Custom" once any sub-setting is hand-tuned.
-        settingsFolder.add(Globals.settings, "performancePreset",
-            ["Quality", "Balanced", "Fast", "Potato", "Custom"])
+        settingsFolder.add(Globals.settings, "performancePreset", PERFORMANCE_PRESET_NAMES)
             .name(t("custom.settings.performancePreset.label"))
             .tooltip(t("custom.settings.performancePreset.tooltip"))
             .onChange((value) => {
+                const starsMain = Globals.settings.startupStarsMain;
                 applyPerformancePreset(value);
                 applyRenderPerformanceSettings();
+                // Only a preset that changes Stars in New Sitch Main changes the open sitch's stars.
+                if (Globals.settings.startupStarsMain !== starsMain) applyStarsInNewSitchMain();
                 this.saveGlobalSettings(true);
             })
             .listen();
@@ -711,6 +683,48 @@ export class CCustomManager {
                 if (terrainUI) {
                     terrainUI.doRefresh();
                 }
+            })
+            .listen();
+
+        // Tile Detail — how fine the terrain map tiles are drawn (the texture map's error
+        // target). Fewer, coarser tiles mean fewer draw calls, the largest cost with a software
+        // renderer. The elevation map keeps its own detail, so elevations do not change.
+        tweaksFolder.add(Globals.settings, "tileDetail", {
+            "100%": 1,
+            "70%": 0.7,
+            "50%": 0.5,
+            "35%": 0.35,
+        })
+            .name(t("custom.settings.tileDetail.label"))
+            .tooltip(t("custom.settings.tileDetail.tooltip"))
+            .onChange(() => {
+                Globals.settings.performancePreset = "Custom";
+                this.saveGlobalSettings(true);
+                NodeMan.get("terrainUI", false)?.requestSubdivisionPass?.();
+            })
+            .listen();
+
+        // Atmosphere — the look view's sky gradient and distance haze. Off is faster on a slow
+        // or software renderer; the sitch's own atmosphere settings do not change.
+        tweaksFolder.add(Globals.settings, "atmosphere")
+            .name(t("custom.settings.atmosphere.label"))
+            .tooltip(t("custom.settings.atmosphere.tooltip"))
+            .onChange(() => {
+                Globals.settings.performancePreset = "Custom";
+                this.saveGlobalSettings(true);
+                setRenderOne(true);
+            })
+            .listen();
+
+        // Stars in New Sitch Main — the main view's Show > Celestial > Stars and Planets, now and
+        // in every new sitch (StartupDefaults.newSitchStarsMain). A saved sitch keeps its own.
+        tweaksFolder.add(Globals.settings, "startupStarsMain")
+            .name(t("custom.settings.startupStarsMain.label"))
+            .tooltip(t("custom.settings.startupStarsMain.tooltip"))
+            .onChange(() => {
+                Globals.settings.performancePreset = "Custom";
+                applyStarsInNewSitchMain();
+                this.saveGlobalSettings(true);
             })
             .listen();
 

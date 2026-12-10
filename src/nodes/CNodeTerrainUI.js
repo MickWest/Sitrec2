@@ -2427,7 +2427,9 @@ export class CNodeTerrainUI extends CNode {
                     if (this.terrainNode.maps[this.mapType].map !== undefined) {
                         const mapDef = this.mapSources[this.mapType];
                         const baseTarget = mapDef?.errorTargetPixels ?? this.textureErrorTarget;
-                        const textureTarget = baseTarget / this.textureDetail;
+                        // Tile Detail (Performance Tweaks) scales it for every sitch: fewer,
+                        // coarser map tiles. The elevation map above keeps its own target.
+                        const textureTarget = baseTarget / (this.textureDetail * (Globals.settings?.tileDetail ?? 1));
 
                         for (const view of views) {
                             if (view && view.visible) {

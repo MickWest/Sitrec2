@@ -11,6 +11,8 @@ Enable Lighting → Atmosphere. It is on by default for new custom sitches on de
 
 With Daylight Sky off, or at night, Sitrec draws no sky gradient, and Distance haze fades surfaces to a dim gray.
 
+Sitrec → Settings → Performance Tweaks → **Atmosphere** turns the sky gradient and the haze off in every sitch, for speed, without a change to these Lighting settings. The **Software** performance preset turns it off, so a computer that draws 3D graphics without a GPU shows a plain sky and no haze.
+
 Use `Atmo Visibility (km)` (in the same subfolder, 1-500 km, default 250 km) to set the haze. It is the range where a dark target keeps 2% contrast in uniform sea-level air. Smaller values give thicker haze. Approximate guide:
 
 - `5 km`: heavy haze or mist. Fog means a surface visibility below 1 km. The 1 km minimum of this control is about 0.77 km [meteorological optical range](#physical-basis), so it cannot reach thicker fog.

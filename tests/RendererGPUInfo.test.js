@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import {debugLogViewLabel, isSoftwareRenderer, logRendererGPU} from "../src/RendererGPUInfo";
+import {debugLogViewLabel, isSoftwareRenderer, logRendererGPU, readRendererIdentity} from "../src/RendererGPUInfo";
 
 const debugInfo = {UNMASKED_RENDERER_WEBGL: 1, UNMASKED_VENDOR_WEBGL: 2};
 let gl, renderer, log;
@@ -101,6 +101,15 @@ test.each(["missing extension", "extension query rejected", "unmasked query reje
         expect(log.mock.calls[0][0]).toContain(
             'renderer (masked; hardware identity unavailable)="WebKit WebGL"; vendor="WebKit"');
     });
+
+test("readRendererIdentity tells a real GPU name from a hidden one, as the log does", () => {
+    // Help > Diagnose System Issues gives a note, not a pass, for a hidden name.
+    expect(readRendererIdentity(gl)).toEqual({rendererName: "ANGLE (Example Discrete GPU)", vendorName: "Example GPU vendor", identity: "unmasked"});
+    gl.getExtension.mockReturnValue(null);
+    expect(readRendererIdentity(gl)).toEqual({rendererName: "WebKit WebGL", vendorName: "WebKit", identity: "masked; hardware identity unavailable"});
+    gl.getParameter.mockImplementation(() => { throw new Error("Restricted"); });
+    expect(readRendererIdentity(gl).identity).toBe("unavailable");
+});
 
 test("unavailable context or renderer queries never prevent startup", () => {
     renderer.getContext.mockImplementationOnce(() => { throw new Error("Context unavailable"); });

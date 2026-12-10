@@ -6,6 +6,7 @@ import {guiMenus, setRenderOne} from "../Globals";
 import {CNodeGUIValue} from "./CNodeGUIValue";
 import {isKeyHeld} from "../KeyBoardHandler";
 import {viewMenuKey} from "../ViewUIBarMenus";
+import {overlayPixelRatio} from "../PerformancePresets";
 
 // Largest possible RGB distance, sqrt(3 * 255^2) — the 100% end of Key Tolerance.
 const MAX_RGB_DISTANCE = Math.sqrt(3 * 255 * 255);
@@ -316,8 +317,10 @@ export class CNodeViewCanvas extends CNodeView {
         // Logical dimensions (widthPx, heightPx) stay the same for coordinate calculations
         // Physical canvas size is scaled for better resolution
         if (this.canvas) {
-            this.canvas.width = this.widthPx * this.devicePixelRatio;
-            this.canvas.height = this.heightPx * this.devicePixelRatio;
+            // Rounded: a fractional ratio would otherwise give a size that the canvas
+            // truncates, and ensureContextScaled would then resize it on every frame.
+            this.canvas.width = Math.round(this.widthPx * this.devicePixelRatio);
+            this.canvas.height = Math.round(this.heightPx * this.devicePixelRatio);
             // Scale the 2D context so drawing commands work with logical coordinates
             // Setting canvas.width/height automatically resets the transform and clears the canvas
             if (this.ctx) {
@@ -352,6 +355,7 @@ class CNodeViewCanvas2D extends CNodeViewCanvas {
         super(v)
 
         this.ctx = this.canvas.getContext('2d')
+        this.trackDrawing(this.ctx)
         this.ctx.font = '36px serif'
         this.ctx.fillStyle = '#FF00FF'
         this.ctx.strokeStyle = '#FF00FF'
@@ -368,14 +372,26 @@ class CNodeViewCanvas2D extends CNodeViewCanvas {
         this._lastScaledHeight = 0;
     }
 
+    // Backing pixels per CSS pixel of this canvas. The value set is the display's ratio. A 2D
+    // overlay on a software renderer uses fewer (overlayPixelRatio in PerformancePresets.js);
+    // a change takes effect at the next render, through ensureContextScaled().
+    set devicePixelRatio(ratio) {
+        this._displayPixelRatio = ratio;
+    }
+
+    get devicePixelRatio() {
+        const display = this._displayPixelRatio ?? (window.devicePixelRatio || 1);
+        return this.overlayView ? overlayPixelRatio(display) : display;
+    }
+
     // Helper method: ensures canvas dimensions and context scaling match current display requirements
     // This should be called before direct drawing operations when the context needs to be scaled
     // It will only re-scale if canvas dimensions have actually changed
     ensureContextScaled() {
         if (!this.widthPx || !this.heightPx) return;
 
-        const requiredWidth = this.widthPx * this.devicePixelRatio;
-        const requiredHeight = this.heightPx * this.devicePixelRatio;
+        const requiredWidth = Math.round(this.widthPx * this.devicePixelRatio);
+        const requiredHeight = Math.round(this.heightPx * this.devicePixelRatio);
 
         if (this.canvas.width !== requiredWidth || this.canvas.height !== requiredHeight) {
             this.canvas.width = requiredWidth;
@@ -389,6 +405,25 @@ class CNodeViewCanvas2D extends CNodeViewCanvas {
             // to div.clientWidth before adjustSize runs, so editor.dirty
             // never gets set on the adjustSize path either).
             if (this.editor) this.editor.dirty = true;
+        }
+    }
+
+    // Record when anything is drawn on the canvas, so that autoClear can skip the clear of a
+    // canvas that is already empty. Any 2D operation, also clearRect on an empty canvas, makes
+    // the browser upload and composite the canvas again; on a software renderer that is CPU
+    // time. An overlay that draws nothing (no labels, no stars) then costs nothing.
+    // getContext('2d') gives the same object to every caller, so every drawing call is seen.
+    trackDrawing(ctx) {
+        this._drawnSinceClear = true;   // unknown at the start
+        for (const name of ["fillRect", "strokeRect", "fillText", "strokeText", "fill", "stroke",
+            "drawImage", "putImageData"]) {
+            const draw = ctx[name];
+            if (typeof draw !== "function") continue;
+            const view = this;
+            ctx[name] = function (...args) {
+                view._drawnSinceClear = true;
+                return draw.apply(this, args);
+            };
         }
     }
 
@@ -415,9 +450,11 @@ class CNodeViewCanvas2D extends CNodeViewCanvas {
             //    This handles cases where canvas was just resized or context needs re-scaling
             this.ensureContextScaled()
 
-            // autoClear clears to transparent before rendering
-            if (this.autoClear) {
+            // autoClear clears to transparent before rendering, if anything was drawn since the
+            // last clear (trackDrawing)
+            if (this.autoClear && this._drawnSinceClear) {
                 this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                this._drawnSinceClear = false;
             }
 
             // autoFill fills with a solid color (after clear if both are set)

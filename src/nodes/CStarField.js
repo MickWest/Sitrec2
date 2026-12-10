@@ -212,6 +212,10 @@ export class CStarField {
             scene: scene,
         });
 
+        // A rebuilt cloud takes its group's per-view layers (Show > Celestial > Stars and
+        // Planets, M and L), as the first one got them from CNodeDisplayNightSky.updateVis.
+        if (scene?.layers && this.lightCloud.points) this.lightCloud.points.layers.mask = scene.layers.mask;
+
         let lightIndex = 0;
         for (let i = 0; i < this.BSC_NumStars; i++) {
             const mag = this.BSC_MAG[i];

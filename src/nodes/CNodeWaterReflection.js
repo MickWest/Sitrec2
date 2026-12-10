@@ -885,7 +885,7 @@ export class CNodeWaterReflection extends CNode {
             q.x.toFixed(7), q.y.toFixed(7), q.z.toFixed(7), q.w.toFixed(7),
             Math.round(p.x / 1000), Math.round(p.y / 1000), Math.round(p.z / 1000),
             skyFactor.toFixed(4), this.starBoost, this.moonBoost, this.cubeResolution,
-            Sit.starScale, nightSky.showStars,
+            Sit.starScale, nightSky.showStarsLook,
         ].join(",");
         if (key === this._captureKey) return true;
         this._captureKey = key;

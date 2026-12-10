@@ -162,11 +162,15 @@ test("single-variable sweeps hold all other reference workload controls fixed", 
 });
 
 test("standalone presets stay aligned with Sitrec's actual user settings", () => {
-    const source = fs.readFileSync(path.join(root, "src/CustomSupport.js"), "utf8");
+    const source = fs.readFileSync(path.join(root, "src/PerformancePresets.js"), "utf8");
     const literal = source.match(/const PERFORMANCE_PRESETS = (\{[\s\S]*?\n\});/)?.[1];
     expect(literal).toBeDefined();
     const presets = vm.runInNewContext(`(${literal})`, {});
-    const expected = Object.fromEntries(Object.entries(presets).map(([name, preset]) => [name, {
+    // The synthetic workload does not model Tile Detail, so the page copies only the presets
+    // that leave it at 1. Software depends on it, and is not benchmarked.
+    const modelled = Object.entries(presets).filter(([, preset]) => preset.tileDetail === 1);
+    expect(Object.keys(presets).filter(name => presets[name].tileDetail !== 1)).toEqual(["Software"]);
+    const expected = Object.fromEntries(modelled.map(([name, preset]) => [name, {
         scale: preset.renderScale, samples: preset.msaaSamples, fps: preset.fpsLimit,
         segments: preset.tileSegments, maxDetails: preset.maxDetails, video: preset.videoMaxSize,
     }]));

@@ -48,7 +48,8 @@ body:not(.has-results):not(.running) .hardware h3{grid-column:1/-1;margin:0}body
 </div>
 <script>
 "use strict";
-// Keep these values in sync with PERFORMANCE_PRESETS in src/CustomSupport.js.
+// Keep these values in sync with PERFORMANCE_PRESETS in src/PerformancePresets.js. The Software
+// preset is left out: it depends on Tile Detail, which this workload does not model.
 const VERSION = "1.0.0";
 const PRESETS = {
 	Quality: {
@@ -75,12 +76,12 @@ const PRESETS = {
 		maxDetails: 15,
 		video: "480P",
 	},
-	Potato: {
+	Minimal: {
 		scale: 0.5,
 		samples: 0,
-		fps: 20,
+		fps: 30,
 		segments: 16,
-		maxDetails: 10,
+		maxDetails: 15,
 		video: "360P",
 	},
 };
@@ -2716,13 +2717,13 @@ function recommendation(report = app.report) {
 		);
 	const reasons = [];
 	const candidate = custom || winner;
-	const presetName = winner?.preset || "Potato";
+	const presetName = winner?.preset || "Minimal";
 	if (!candidate)
 		return {
 			status: "inconclusive",
 			title: "Start conservatively",
 			summary:
-				"No tested combination met the pacing and headroom checks. Try Potato, inspect the active GPU and repeat with other demanding apps closed.",
+				"No tested combination met the pacing and headroom checks. Try Minimal, inspect the active GPU and repeat with other demanding apps closed.",
 			preset: null,
 			settings: null,
 			reasons: [
@@ -2808,7 +2809,7 @@ function recommendation(report = app.report) {
 		summary: displayLimited
 			? `The browser delivered ${fmt(report.baseline.observedHz)} Hz, so ${report.options.targetFPS} fps could not be validated. The settings below passed their own lower target; this does not establish a GPU limit.`
 			: custom
-				? `Use ${winner ? winner.preset : "Potato"} as a starting preset, then set these Performance Tweaks. This combination was tested together.`
+				? `Use ${winner ? winner.preset : "Minimal"} as a starting preset, then set these Performance Tweaks. This combination was tested together.`
 				: gpuMeasured
 					? "This preset passed pacing and measured CPU/GPU headroom checks. Use the isolated sweeps to adjust it for demanding scenes."
 					: "This preset passed frame pacing and CPU checks. GPU headroom is unknown because elapsed GPU timings were unavailable.",

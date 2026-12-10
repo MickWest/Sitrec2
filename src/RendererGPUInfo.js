@@ -28,13 +28,15 @@ export function isSoftwareRenderer(rendererName, vendorName = "") {
         (/\bwarp\b/i.test(rendererName) && /\bmicrosoft\b/i.test(`${vendorName} ${rendererName}`));
 }
 
-// Read the view's existing context only at creation/restoration. Privacy settings
-// may hide the hardware identity or reject queries; diagnostics must not stop rendering.
-export function logRendererGPU(renderer, viewId, event = "created") {
+// The renderer and vendor names of a context, and what they are: "unmasked" (the real GPU
+// name), "masked; hardware identity unavailable" (the browser hides the GPU and gives a
+// general name), or "unavailable". Privacy settings may hide the hardware identity or reject
+// queries, so this never throws. The debug log line and Help > Diagnose System Issues both
+// use it, so the two always agree.
+export function readRendererIdentity(gl) {
     let rendererName, vendorName;
     let identity = "unavailable";
     try {
-        const gl = renderer.getContext();
         let debugInfo;
         try {
             debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
@@ -50,6 +52,19 @@ export function logRendererGPU(renderer, viewId, event = "created") {
             vendorName = readStringParameter(gl, gl.VENDOR);
             if (rendererName) identity = "masked; hardware identity unavailable";
         }
+    } catch {
+        // A lost or unavailable context must not make GPU diagnostics fatal.
+    }
+    return {rendererName, vendorName, identity};
+}
+
+// Read the view's existing context only at creation/restoration; diagnostics must not stop
+// rendering.
+export function logRendererGPU(renderer, viewId, event = "created") {
+    let rendererName, vendorName;
+    let identity = "unavailable";
+    try {
+        ({rendererName, vendorName, identity} = readRendererIdentity(renderer.getContext()));
     } catch {
         // A lost or unavailable context must not make GPU diagnostics fatal.
     }

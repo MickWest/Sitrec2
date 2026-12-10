@@ -186,8 +186,10 @@ describe("The report text", () => {
         }
     });
 
-    test("says so when nothing is wrong", () => {
+    test("says so when nothing is wrong, before any notes", () => {
         expect(formatReport(header, [passed("Browser", "WebGL 2")])).toMatch(/No problems found\./);
+        const withNote = formatReport(header, [finding("GPU-HIDDEN", "info", "Browser", "GPU not identified", {summary: "Cannot tell."})]);
+        expect(withNote).toMatch(/\n\nNo problems found\.\n\nNOTES\nI1 GPU-HIDDEN {2}GPU not identified\n/);
     });
 });
 

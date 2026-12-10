@@ -499,7 +499,7 @@ azimuth, in degrees.
 
 The rest of **Show → Celestial** is about the stars, the planets and the Earth's shadow:
 direction vectors to the Sun, Moon and planets, **Equatorial Grid in Main** and **Equatorial Grid
-in Look**, **Constellation Lines**, **Asterism Style**, **Render Stars and Planets**, **Show Earth's Shadow**
+in Look**, **Constellation Lines**, **Asterism Style**, **Stars and Planets** (in Main and in Look), **Show Earth's Shadow**
 and **Show Moon's Shadow**. The Earth's shadow is useful with satellites: it shows the region of
 space where satellites are in darkness.
 

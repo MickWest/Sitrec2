@@ -1,4 +1,5 @@
 import {t} from "./i18n";
+import {softwareRendererDowngrade} from "./PerformancePresets";
 
 // Keep the warning while ANY active view uses a software renderer. A hardware
 // view must not hide a warning raised by another view. No polling or frame work.
@@ -38,6 +39,11 @@ function renderWarning() {
         const advice = document.createElement("p");
         advice.textContent = t("softwareRenderingWarning.advice");
         advice.style.cssText = "margin:0 0 10px;";
+        // The lower render settings of this page (PerformancePresets.js), when there are any.
+        const lowered = document.createElement("p");
+        lowered.dataset.gpuLowered = "";
+        lowered.textContent = t("softwareRenderingWarning.lowered");
+        lowered.style.cssText = "margin:0 0 10px;";
         const renderer = document.createElement("div");
         renderer.dataset.gpuRenderer = "";
         renderer.style.cssText = "font:12px/1.5 monospace;overflow-wrap:anywhere;margin-bottom:12px;";
@@ -59,11 +65,12 @@ function renderWarning() {
             renderWarning();
         });
         actions.append(benchmark, dismiss);
-        notice.append(title, message, advice, renderer, actions);
+        notice.append(title, message, advice, lowered, renderer, actions);
         document.body.appendChild(notice);
     }
     notice.querySelector("[data-gpu-renderer]").textContent =
         t("softwareRenderingWarning.renderer", {renderer: info.rendererName});
+    notice.querySelector("[data-gpu-lowered]").hidden = !softwareRendererDowngrade();
     const link = notice.querySelector("[data-gpu-benchmark]");
     link.hidden = !benchmarkURL;
     if (benchmarkURL) link.href = benchmarkURL;
