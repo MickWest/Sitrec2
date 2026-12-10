@@ -76,7 +76,7 @@ import {isAdmin, isConsole, isLocal, isServerless, SITREC_APP, SITREC_SHARE_APP,
 import {TSParser} from "./TSParser";
 import {NITFParser} from "./NITFParser";
 import {showError, showErrorOnce, showConfirm} from "./showError";
-import {findTemplateByName} from "./SitchTemplates";
+import {findTemplateByName, hasServerBackedSaves, usesBundledTemplates} from "./SitchTemplates";
 import {prepareTemplateSitch} from "./TemplateOptions";
 import {asyncOperationRegistry} from "./AsyncOperationRegistry";
 import {ECEFToLLAVD_radii} from "./LLA-ECEF-ENU";
@@ -158,7 +158,8 @@ export class CFileManager extends CManager {
         if (!isConsole) {
             this.guiFolder = guiMenus.file;
             this.guiFolder.add(this, "newSitch").name(t("file.newSitch.label")).perm().tooltip(t("file.newSitch.tooltip"));
-            // A template is a saved sitch on the server, so this item needs the sitch browser.
+            // The template screen is in the overlay of the sitch browser. A build with no
+            // server saves has it too, for the build's copy of the global templates.
             if (this.ensureSitchBrowser()) {
                 this.guiFolder.add(this, "newSitchFromTemplate").name(t("file.newSitchFromTemplate.label")).perm()
                     .tooltip(t("file.newSitchFromTemplate.tooltip"));
@@ -600,11 +601,13 @@ export class CFileManager extends CManager {
     }
 
     hasServerBackedSaves() {
-        return (getEnvBool("SAVE_TO_SERVER", process.env.SAVE_TO_SERVER) || getEnvBool("SAVE_TO_S3", process.env.SAVE_TO_S3)) && !isServerless;
+        return hasServerBackedSaves();
     }
 
+    // The overlay of the sitch browser also has the template screen. With no server
+    // saves it still has the build's copy of the global templates to show.
     ensureSitchBrowser() {
-        if (!this.hasServerBackedSaves()) return null;
+        if (!this.hasServerBackedSaves() && !usesBundledTemplates()) return null;
         if (!this.sitchBrowser) {
             this.sitchBrowser = new CSitchBrowser(this);
             if (Globals.sitchBrowserWillOpen) {
@@ -1187,31 +1190,75 @@ export class CFileManager extends CManager {
             const response = await fetch(await resolveURLForFetch(reference));
             if (!response.ok) throw new Error(`Sitch load failed: HTTP ${response.status}`);
             const sitch = textSitchToObject(await response.text());
-            if (!await approveSitchChannel(sitch, {sourceRef: reference})) return false;
-            this.clearLocalSitchContext();
-            this.localSaveTargetArmed = false;
-            this.sourceUserID = sourceUserID;
-            this.loadURL = reference;
-            if (asTemplate) {
-                // A saved sitch has its name in two places: at the top level, and in
-                // the "Sit" block that deserialize applies after the sitch is set up.
-                delete sitch.sitchName;
-                if (sitch.Sit) delete sitch.Sit.sitchName;
-                sitch.templateSource = {name, userID: Number(sourceUserID) || getEffectiveUserID()};
-                prepareTemplateSitch(sitch, name);
-                // The new sitch is not a version of the template, so it lists none.
-                this.loadName = "-";
-                this.updateVersionsDropdown([]);
-            } else {
-                this.loadName = name;
-                this.updateVersionsDropdown(versions);
-            }
-            setNewSitchObject(sitch);
-            return true;
+            return await this.openFetchedSitch(sitch, {
+                name, reference, sourceUserID, versions,
+                template: asTemplate ? {userID: Number(sourceUserID) || getEffectiveUserID()} : null,
+            });
         } catch (error) {
             showError("Could not open the saved sitch.", error);
             return false;
         }
+    }
+
+    /**
+     * Open a template from the build's copy of the global templates
+     * (fetchBundledTemplates in SitchTemplates.js). It opens in the same way as a template
+     * from the server: with no name, so the next Save asks for one.
+     * @param {{name: string, userID: number, sitchUrl: string}} template
+     * @returns {Promise<boolean>} true when the template is on its way to the screen. On false,
+     * the reason is on the screen already.
+     */
+    async loadBundledTemplate(template) {
+        try {
+            const response = await fetch(template.sitchUrl);
+            if (!response.ok) throw new Error(`Template load failed: HTTP ${response.status}`);
+            const sitch = textSitchToObject(await response.text());
+            // The copy is not on this server, so it has no reference here and no versions.
+            return await this.openFetchedSitch(sitch, {
+                name: template.name, reference: null, sourceUserID: null, versions: [],
+                template: {userID: template.userID},
+            });
+        } catch (error) {
+            showError(`Could not open the template "${template.name}".`, error);
+            return false;
+        }
+    }
+
+    /**
+     * The common end of loadSavedFile and loadBundledTemplate: open a sitch that was read.
+     * @param {object} sitch - from textSitchToObject
+     * @param {object} source
+     * @param {string} source.name - the saved name of the sitch
+     * @param {?string} source.reference - where it was read from, for its versions and its share link
+     * @param {?number} source.sourceUserID - the owner, when it is another user
+     * @param {Array} source.versions - for the versions menu
+     * @param {?{userID: number}} source.template - not null to open the sitch as a template.
+     *     It then has no name, so the next Save asks for one and does not write to the
+     *     template. `Sit.templateSource` records the template that it came from.
+     * @returns {Promise<boolean>} false when the user stopped the load
+     */
+    async openFetchedSitch(sitch, {name, reference, sourceUserID, versions, template}) {
+        if (!await approveSitchChannel(sitch, {sourceRef: reference})) return false;
+        this.clearLocalSitchContext();
+        this.localSaveTargetArmed = false;
+        this.sourceUserID = sourceUserID;
+        this.loadURL = reference;
+        if (template) {
+            // A saved sitch has its name in two places: at the top level, and in
+            // the "Sit" block that deserialize applies after the sitch is set up.
+            delete sitch.sitchName;
+            if (sitch.Sit) delete sitch.Sit.sitchName;
+            sitch.templateSource = {name, userID: template.userID};
+            prepareTemplateSitch(sitch, name);
+            // The new sitch is not a version of the template, so it lists none.
+            this.loadName = "-";
+            this.updateVersionsDropdown([]);
+        } else {
+            this.loadName = name;
+            this.updateVersionsDropdown(versions);
+        }
+        setNewSitchObject(sitch);
+        return true;
     }
 
     /**
@@ -1233,6 +1280,7 @@ export class CFileManager extends CManager {
             showError(`There is no template with the name "${name}".`);
             return false;
         }
+        if (template.bundled) return this.loadBundledTemplate(template.bundled);
         // As the sitch browser does: no owner for one of the user's own sitches.
         const sourceUserID = template.userID === getEffectiveUserID() ? null : template.userID;
         return this.loadSavedFile(template.name, sourceUserID, {asTemplate: true});

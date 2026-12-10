@@ -149,6 +149,87 @@ function s3ConfiguredEndpointHost() { return ''; }
         expect(await templateNames()).toEqual(['Starlink Flares']);
     });
 
+    const sortOrders = async () => (await request('metadata.php?templates=1', {headers: ANONYMOUS})).json.sitches
+        .map(entry => [entry.name, entry.sortOrder]);
+
+    test('a list from before sort orders gets 100, 200... from its order, and keeps them after a removal', async () => {
+        fs.mkdirSync(path.join(uploads, 'metadata'), {recursive: true});
+        fs.writeFileSync(path.join(uploads, 'metadata', 'templates.json'), JSON.stringify({sitches: [
+            {name: 'Video Analysis', userID: OWNER, date: ''}, {name: 'Starlink Flares', userID: OWNER, date: ''}]}));
+        expect(await sortOrders()).toEqual([['Video Analysis', 100], ['Starlink Flares', 200]]);
+        // The GET only reads.
+        expect(storedList('templates').sitches.some(entry => 'sortOrder' in entry)).toBe(false);
+
+        // A change stores them, from the places before the removal, so the start screen does not change.
+        await changeTemplates({remove: [{name: 'Video Analysis', userID: OWNER}]});
+        expect(storedList('templates').sitches).toMatchObject([{name: 'Starlink Flares', sortOrder: 200}]);
+        expect(await sortOrders()).toEqual([['Starlink Flares', 200]]);
+    });
+
+    test('a new template goes 100 after the highest, rounded up, unless the request gives a sort order', async () => {
+        await changeTemplates({add: [{name: 'Video Analysis', userID: OWNER}, {name: 'Starlink Flares', userID: OWNER}]});
+        expect(await sortOrders()).toEqual([['Video Analysis', 100], ['Starlink Flares', 200]]);
+        await changeTemplates({remove: [{name: 'Starlink Flares', userID: OWNER}]});
+        await changeTemplates({add: [{name: 'Video Analysis', userID: OWNER, sortOrder: 250}]});
+        await changeTemplates({add: [{name: 'Starlink Flares', userID: OWNER}]});
+        expect(await sortOrders()).toEqual([['Video Analysis', 250], ['Starlink Flares', 400]]);
+        await changeTemplates({add: [{name: 'Not Published', userID: OWNER, sortOrder: 50}]});
+        expect(await sortOrders()).toEqual([['Video Analysis', 250], ['Starlink Flares', 400], ['Not Published', 50]]);
+    });
+
+    test('an addition of an entry that is there changes only its sort order, and only to a number', async () => {
+        await changeTemplates({add: [{name: 'Video Analysis', userID: OWNER}, {name: 'Starlink Flares', userID: OWNER}]});
+        await changeTemplates({add: [{name: 'Video Analysis', userID: OWNER, sortOrder: '350'}]});
+        expect(await sortOrders()).toEqual([['Video Analysis', 350], ['Starlink Flares', 200]]);
+        for (const sortOrder of ['first', null, 1e12]) {
+            await changeTemplates({add: [{name: 'Video Analysis', userID: OWNER, sortOrder}]});
+        }
+        expect(await sortOrders()).toEqual([['Video Analysis', 350], ['Starlink Flares', 200]]);
+        // The featured list has no sort orders.
+        await request('metadata.php', {method: 'POST', headers: ADMIN,
+            body: {updateFeatured: true, sitches: [{name: 'Starlink Flares', userID: OWNER, sortOrder: 5}]}});
+        expect(storedList('featured').sitches[0]).not.toHaveProperty('sortOrder');
+        expect((await request('metadata.php?featured=1', {headers: ANONYMOUS})).json.sitches[0]).not.toHaveProperty('sortOrder');
+    });
+
+    test('a new order changes only the sort orders of entries on the list, and adds nothing', async () => {
+        await changeTemplates({add: [{name: 'Video Analysis', userID: OWNER}, {name: 'Starlink Flares', userID: OWNER}]});
+        await changeTemplates({remove: [{name: 'Video Analysis', userID: OWNER}]});
+        // A drag in a browser that still shows "Video Analysis": it must not come back.
+        const result = await changeTemplates({order: [
+            {name: 'Starlink Flares', userID: OWNER, sortOrder: 100},
+            {name: 'Video Analysis', userID: OWNER, sortOrder: 200},
+            {name: 'Not Published', userID: OWNER, sortOrder: 300},
+        ]});
+        expect(result.json.success).toBe(true);
+        expect(await sortOrders()).toEqual([['Starlink Flares', 100]]);
+        // A bad value changes nothing.
+        await changeTemplates({order: [{name: 'Starlink Flares', userID: OWNER, sortOrder: 'first'}]});
+        expect(await sortOrders()).toEqual([['Starlink Flares', 100]]);
+        // Only an administrator can send one.
+        expect((await changeTemplates({order: [{name: 'Starlink Flares', userID: OWNER, sortOrder: 900}]}, USER)).status).toBe(403);
+        expect(await sortOrders()).toEqual([['Starlink Flares', 100]]);
+    });
+
+    test("a user's label file keeps the order of their local templates, and only valid entries", async () => {
+        const labels = {
+            labels: [{name: 'Local Template', color: '#7cb342'}],
+            sitchLabels: {'Night Sky': ['Local Template'], 'Day Sky': ['Local Template']},
+            localTemplateSortOrders: {'Night Sky': 100, 'Day Sky': '200', '../x': 300, 'Bad': 'first', 'Far': 2e9},
+        };
+        expect((await request('metadata.php', {method: 'POST', headers: USER, body: labels})).json.success).toBe(true);
+        const stored = (await request('metadata.php', {headers: USER})).json;
+        // As for the labels, only the last part of a path stays: "../x" is the sitch "x".
+        const expected = {'Night Sky': 100, 'Day Sky': 200, 'x': 300};
+        expect(stored.localTemplateSortOrders).toEqual(expected);
+        // A screenshot bump rewrites the file, and keeps the order.
+        await request('metadata.php', {method: 'POST', headers: USER, body: {bumpScreenshotVersions: ['Night Sky']}});
+        expect((await request('metadata.php', {headers: USER})).json.localTemplateSortOrders).toEqual(expected);
+        // With none, it is an empty object, as the other maps are.
+        await request('metadata.php', {method: 'POST', headers: USER, body: {labels: [], sitchLabels: {}}});
+        expect((await request('metadata.php', {headers: USER})).text).toContain('"localTemplateSortOrders":{}');
+    });
+
     test('a user who is not an administrator cannot change the list', async () => {
         await changeTemplates({add: [{name: 'Video Analysis', userID: OWNER}]});
         const refused = await changeTemplates({add: [{name: 'Mine', userID: 42}], remove: [{name: 'Video Analysis', userID: OWNER}]}, USER);

@@ -119,7 +119,7 @@ function makeSection(title, templates, onOpenTemplate) {
  * Build the start screen.
  *
  * A template is {key, name, screenshotUrl}. The screen shows the templates in the
- * order of each array.
+ * order of each array: the caller sorts them (startScreenTemplates in SitchTemplates.js).
  *
  * @param {object} options
  * @param {Array<{key: string, name: string, screenshotUrl: ?string}>} options.globalTemplates
@@ -127,7 +127,7 @@ function makeSection(title, templates, onOpenTemplate) {
  * @param {string} [options.version] - build version text, shown at the top right
  * @param {function(object): void} options.onOpenTemplate - called with the template that was clicked
  * @param {function(): void} options.onNewSitch
- * @param {function(): void} options.onBrowse
+ * @param {?function(): void} options.onBrowse - null when there are no saved sitches to browse
  * @param {?function(): void} [options.onLogin] - null when there is no login to offer
  * @param {?function(): void} [options.onCancel] - null when there is nothing to go back to
  * @returns {HTMLElement}
@@ -164,8 +164,10 @@ export function buildTemplateScreen({
     Object.assign(actions.style, {display: "flex", flexWrap: "wrap", gap: "10px", marginTop: "18px"});
     actions.appendChild(makeButton("New Sitch",
         {background: "#2ea043", hoverBackground: "#3fb950", color: "#ffffff", border: "#3fb950"}, onNewSitch));
-    actions.appendChild(makeButton("Browse Sitches",
-        {background: "#2a2a3e", hoverBackground: "#3a3a5e", color: "#8ab4f8", border: "#8ab4f8"}, onBrowse));
+    if (onBrowse) {
+        actions.appendChild(makeButton("Browse Sitches",
+            {background: "#2a2a3e", hoverBackground: "#3a3a5e", color: "#8ab4f8", border: "#8ab4f8"}, onBrowse));
+    }
     if (onLogin) {
         actions.appendChild(makeButton("Login",
             {background: "#8ab4f8", hoverBackground: "#a6c8ff", color: "#0b1320", border: "#8ab4f8"}, onLogin));

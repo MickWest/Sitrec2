@@ -3,6 +3,7 @@ import path from 'node:path';
 import {parse} from '@babel/parser';
 import {collectActiveTrackSourceFileIDs, shouldSerializeLoadedFileEntry} from '../src/trackSourceUtils';
 import {CNodeDisplayWindField} from '../src/nodes/CNodeDisplayWindField';
+import {savedTemplateOptions} from '../src/TemplateOptions';
 
 // Run the real serializer with scene/UI managers stubbed, avoiding browser-only
 // worker imports. File selection and metadata generation are production code.
@@ -38,7 +39,7 @@ function save({local = false, custom = false, nodes = {}, sit = {}, savingTempla
         serializeVideoNoisePattern: empty,
         process: {env: {BUILD_VERSION_NUMBER: '2.156.2', BUILD_VERSION_STRING: 'test', VERSION: 'test'}},
         buildVersionNumber: () => 2156002,
-        currentBuild: null, collectActiveTrackSourceFileIDs, shouldSerializeLoadedFileEntry,
+        currentBuild: null, collectActiveTrackSourceFileIDs, shouldSerializeLoadedFileEntry, savedTemplateOptions,
         assert: (condition, message) => { if (!condition) throw new Error(message); },
     };
     const serializer = new Function(...Object.keys(bindings),
@@ -63,13 +64,16 @@ test('modified scenes retain working-folder asset paths in local saves', () => {
 });
 
 test('only Save as Template keeps the template options of a custom scene', () => {
-    const sit = {templateOptions: {analyzeImages: true, satellites: 'manual'}, templateSource: {name: 'Star Tracker'}};
+    const actions = {analyzeImages: true, satellites: 'manual'};
+    const sit = {templateOptions: {...actions, pendingSortOrder: 300}, templateSource: {name: 'Star Tracker'}};
     for (const local of [false, true]) {
         const ordinary = save({custom: true, local, sit});
         expect(ordinary).not.toHaveProperty('templateOptions');
         expect(ordinary).not.toHaveProperty('templateSource');
     }
-    expect(save({custom: true, sit, savingTemplate: true}).templateOptions).toEqual(sit.templateOptions);
+    // The sort order goes to the template list, not into the template file.
+    expect(save({custom: true, sit, savingTemplate: true}).templateOptions).toEqual(actions);
+    expect(sit.templateOptions.pendingSortOrder).toBe(300);
     // A reload in memory keeps an administrator's unsaved options, but not the template session.
     const reload = save({custom: true, sit, options: {keepTemplateOptions: true}});
     expect(reload.templateOptions).toEqual(sit.templateOptions);

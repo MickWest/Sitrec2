@@ -121,3 +121,6 @@ AGENTS.md
 
 # Output of tools/shf/stats/flare-stats.mjs (default --out directory)
 flare-stats-out/
+
+# The cache of the global templates that each build copies (scripts/bundleTemplates.js)
+/build-cache/

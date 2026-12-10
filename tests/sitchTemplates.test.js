@@ -13,6 +13,7 @@ jest.mock('../src/DragDropHandler', () => ({DragDropHandler: {}}));
 jest.mock('../src/WarGovUFOUtils', () => ({extractWarGovPRCode: text => text === 'PR050' ? text : null}));
 
 import {CSitchBrowser} from '../src/CSitchBrowser';
+import {forgetBundledTemplateIndex} from '../src/BundledTemplateFiles';
 import {Globals} from '../src/Globals';
 import {isAdmin} from '../src/configUtils';
 import {showError} from '../src/showError';
@@ -46,12 +47,14 @@ let posts, fileManager, previousUserID, previousFetch;
 // File > New Sitch from Template instead, and `fromFileOpen` is File > Server > Open.
 async function openBrowser({screen = 'templates', fromFileMenu = false, fromFileOpen = false,
                                globalTemplates = GLOBAL_TEMPLATES, metadata = OWN_METADATA,
-                               ownSitches = OWN_SITCHES, postResult = async () => json({success: true})} = {}) {
+                               ownSitches = OWN_SITCHES, postResult = async () => json({success: true}),
+                               bundled = {format: 1, sitches: []}} = {}) {
     global.fetch = jest.fn(async (url, options = {}) => {
         if (options.method === 'POST') {
             posts.push(JSON.parse(options.body));
             return postResult();
         }
+        if (url.includes('bundled-templates/templates.json')) return json(bundled);
         if (url.includes('getsitches.php')) return json(ownSitches);
         if (url.includes('metadata.php?featured')) return json({sitches: []});
         if (url.includes('metadata.php?templates')) return json({sitches: globalTemplates});
@@ -149,7 +152,12 @@ test('switching to the list drops a focused thumbnail-only search action', async
 
 beforeEach(() => {
     posts = [];
-    fileManager = {loadSavedFile: jest.fn(), refreshVersions: jest.fn(), userSaves: []};
+    fileManager = {loadSavedFile: jest.fn(), loadBundledTemplate: jest.fn(), refreshVersions: jest.fn(), userSaves: []};
+    // The main site: saves go to S3, so it shows its own global templates and no bundled ones.
+    // The tests of the other deployments ("bundled templates" below) change this.
+    process.env.SAVE_TO_S3 = 'true';
+    delete process.env.SAVE_TO_SERVER;
+    forgetBundledTemplateIndex();
     previousUserID = Globals.userID;
     previousFetch = global.fetch;
     Globals.userID = USER;
@@ -162,6 +170,8 @@ beforeEach(() => {
 afterEach(() => {
     setAddress('/');
     document.body.innerHTML = '';
+    delete process.env.SAVE_TO_S3;
+    delete process.env.SAVE_TO_SERVER;
     Globals.userID = previousUserID;
     global.fetch = previousFetch;
     jest.restoreAllMocks();
@@ -391,6 +401,73 @@ describe('the address of the sitch browser (?action=browse)', () => {
     });
 });
 
+describe('sort order, and the bundled templates of an installation with no S3', () => {
+    const BUNDLED = {format: 1, sitches: [
+        {name: 'Star Tracker', userID: 99999999, date: '2026-01-02 00:00:00', sortOrder: 150,
+            sitch: 'aaaaaaaaaaaaaaaa.json', screenshot: 'cccccccccccccccc.jpg'},
+        {name: 'Video', userID: 99999999, date: '2026-01-02 00:00:00', sortOrder: 10,
+            sitch: 'bbbbbbbbbbbbbbbb.json', screenshot: null},
+    ]};
+    const urls = () => global.fetch.mock.calls.map(([url]) => url);
+
+    test('the start screen shows the global templates in sort order, not in the order of the list', async () => {
+        await openBrowser({globalTemplates: [{...GLOBAL_TEMPLATES[0], sortOrder: 300}, {...GLOBAL_TEMPLATES[1], sortOrder: 100}]});
+        expect(cardNames('Global Templates')).toEqual(['Flares', 'Video']);
+        expect(urls().some(url => url.includes('bundled-templates'))).toBe(false);
+    });
+
+    test("a server that saves to its own disk also shows the bundled ones; its own template of a name comes first", async () => {
+        process.env.SAVE_TO_S3 = 'false';
+        process.env.SAVE_TO_SERVER = 'true';
+        const browser = await openBrowser({bundled: BUNDLED});
+
+        // The server's Video (100) and Flares (200), and the bundled Star Tracker (150).
+        // The bundled Video does not show: the server has a template of that name.
+        expect(cardNames('Global Templates')).toEqual(['Video', 'Star Tracker', 'Flares']);
+        expect(button('Browse Sitches')).toBeDefined();
+        expect(card('Star Tracker').querySelector('img').getAttribute('src'))
+            .toBe('https://example.test/bundled-templates/cccccccccccccccc.jpg');
+
+        card('Star Tracker').click();
+        expect(fileManager.loadBundledTemplate).toHaveBeenCalledWith(expect.objectContaining(
+            {name: 'Star Tracker', userID: 99999999, sitchUrl: 'https://example.test/bundled-templates/aaaaaaaaaaaaaaaa.json'}));
+        expect(fileManager.loadSavedFile).not.toHaveBeenCalled();
+        expect(browser.overlay).toBeNull();
+    });
+
+    test('with no server saves: only the bundled templates, no server request, and no way to log in or browse', async () => {
+        delete process.env.SAVE_TO_S3;
+        Globals.userID = 0;
+        fileManager.loginServer = jest.fn();
+        await openBrowser({bundled: BUNDLED});
+
+        expect(cardNames('Global Templates')).toEqual(['Video', 'Star Tracker']);
+        expect(urls()).toEqual(['https://example.test/bundled-templates/templates.json']);
+        expect(button('Browse Sitches')).toBeUndefined();
+        expect(button('Login')).toBeUndefined();
+        expect(button('New Sitch')).toBeDefined();
+    });
+
+    test('with no server saves and no template, the start is a new sitch', async () => {
+        delete process.env.SAVE_TO_S3;
+        global.fetch = jest.fn(async () => json({format: 1, sitches: []}));
+        const browser = new CSitchBrowser(fileManager);
+        const newSitch = jest.spyOn(browser, '_newSitch').mockImplementation(() => {});
+        const fetched = jest.spyOn(browser, 'fetchFromServer');
+        browser.open({screen: 'templates', browseIfNoTemplates: true});
+        await fetched.mock.results[0].value;
+
+        expect(newSitch).toHaveBeenCalledTimes(1);
+        expect(browser.overlay).toBeNull();
+    });
+
+    test('with no server saves, File > New Sitch from Template with no template says so', async () => {
+        delete process.env.SAVE_TO_S3;
+        await openBrowser({fromFileMenu: true});
+        expect(document.querySelector('[data-template-empty]')).not.toBeNull();
+    });
+});
+
 describe('File > New Sitch from Template', () => {
     test('shows the templates, and Cancel goes back to the open sitch', async () => {
         const browser = await openBrowser({fromFileMenu: true});
@@ -485,13 +562,63 @@ describe('templates in the sitch browser', () => {
         const browser = await openBrowser({screen: 'browse'});
 
         browser._addLabelToSitches([key('Normal')], 'Global Template');
-        expect(posts).toEqual([{updateTemplates: true, add: [{name: 'Normal', userID: USER}], remove: []}]);
+        // It goes last on the start screen: after the two templates at 100 and 200.
+        expect(posts).toEqual([{updateTemplates: true, add: [{name: 'Normal', userID: USER, sortOrder: 300}], remove: []}]);
         expect(browser._sitchHasLabel(key('Normal'), 'Global Template')).toBe(true);
 
         browser._removeLabelFromSitches([key('Video', ADMIN_USER)], 'Global Template');
+        // The changes go one at a time: the second waits for the first.
+        await browser._globalTemplateQueue;
         expect(posts[1]).toEqual({updateTemplates: true, add: [], remove: [{name: 'Video', userID: ADMIN_USER}]});
         // "Video" was in the list only as a global template, so it goes out of the list.
         expect(browser._getSitch(key('Video', ADMIN_USER))).toBeNull();
+    });
+
+    // The number after the labels of each card or row of a sitch, and whether it is the
+    // last item. null when there is no number. Every place that shows the sitch must agree.
+    const sortOrderShown = (browser, sitchKey) => {
+        const shown = [...browser.overlay.querySelectorAll('[data-label-chips]')]
+            .filter(chips => chips.dataset.labelChips === sitchKey)
+            .map(chips => {
+                const order = chips.querySelector('[data-template-sort-order]');
+                return order ? [order.textContent, chips.lastElementChild === order] : null;
+            });
+        expect(shown.length).toBeGreaterThan(0);
+        expect(new Set(shown.map(value => JSON.stringify(value))).size).toBe(1);
+        return shown[0];
+    };
+
+    test('an administrator sees the sort order of a global template after its labels', async () => {
+        isAdmin.mockReturnValue(true);
+        const browser = await openBrowser({screen: 'browse'});
+        browser.activeLabel = null;  // All
+        browser._refreshSharedState();
+
+        // The server's list has no stored values, so they come from the place in the list.
+        expect(sortOrderShown(browser, key('Flares'))).toEqual(['200', true]);
+        expect(sortOrderShown(browser, key('Normal'))).toBeNull();
+        // A local template shows its place among the user's local templates: with none
+        // stored, they are 100, 200... in name order.
+        expect(sortOrderShown(browser, key('Alpha Local'))).toEqual(['100', true]);
+        expect(sortOrderShown(browser, key('Zulu Local'))).toEqual(['200', true]);
+
+        // A new global template shows its number at once.
+        browser._addLabelToSitches([key('Normal')], 'Global Template');
+        expect(sortOrderShown(browser, key('Normal'))).toEqual(['300', true]);
+
+        browser.activeLabel = 'Global Template';
+        browser._refreshSharedState();
+        expect(sortOrderShown(browser, key('Video', ADMIN_USER))).toEqual(['100', true]);
+    });
+
+    test('a user who is not an administrator sees no sort order', async () => {
+        const browser = await openBrowser({screen: 'browse'});
+        browser.activeLabel = 'Global Template';
+        browser._refreshSharedState();
+
+        expect(sortOrderShown(browser, key('Flares'))).toBeNull();
+        expect(sortOrderShown(browser, key('Video', ADMIN_USER))).toBeNull();
+        expect(browser.overlay.querySelector('[data-template-sort-order]')).toBeNull();
     });
 
     test('a user who is not an administrator cannot change the global templates', async () => {
@@ -526,6 +653,243 @@ describe('templates in the sitch browser', () => {
         expect(posts[0].updateTemplates).toBeUndefined();
     });
 });
+
+describe('the order of the templates in the sitch browser', () => {
+    // On the server's list "Video" is first, but its sort order puts it after "Flares".
+    const REORDERED_LIST = [
+        {...GLOBAL_TEMPLATES[0], sortOrder: 300},
+        {...GLOBAL_TEMPLATES[1], sortOrder: 100},
+    ];
+    // The user put "Zulu Local" first.
+    const LOCAL_ORDER = {...OWN_METADATA, localTemplateSortOrders: {'Zulu Local': 100, 'Alpha Local': 200}};
+
+    const shownNames = (browser) => browser.filtered.map(sitch => sitch.name);
+    const showLabel = (browser, labelName) => {
+        browser.activeLabel = labelName;
+        browser._refreshSharedState();
+    };
+    const lastPost = () => posts[posts.length - 1];
+    const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    // The positions that a real browser would give: jsdom has no layout. Cards side by side
+    // in a grid, or rows one under the other.
+    const layOut = (browser, {rows = false} = {}) => {
+        const scroller = rows ? browser._listScrollContainer : browser._thumbScrollContainer;
+        scroller.getBoundingClientRect = () => ({left: 0, top: 0, right: 1000, bottom: 1000, width: 1000, height: 1000});
+        [...browser.overlay.querySelectorAll('[data-sitch-key]')].forEach((element, index) => {
+            const rect = rows
+                ? {left: 0, right: 900, top: index * 40, bottom: index * 40 + 36}
+                : {left: index * 216, right: index * 216 + 200, top: 0, bottom: 150};
+            element.getBoundingClientRect = () => ({...rect, width: rect.right - rect.left, height: rect.bottom - rect.top});
+        });
+    };
+    // A drag selects the sitch, and a redraw scrolls the selected sitch into view. jsdom has no layout.
+    beforeEach(() => { Element.prototype.scrollIntoView = () => {}; });
+    afterEach(() => { delete Element.prototype.scrollIntoView; });
+
+    const element = (browser, sitchKey) =>
+        [...browser.overlay.querySelectorAll('[data-sitch-key]')].find(item => item.dataset.sitchKey === sitchKey);
+    const pointer = (target, type, x, y) =>
+        target.dispatchEvent(new MouseEvent(type, {bubbles: true, button: 0, clientX: x, clientY: y}));
+
+    test('the two template views are in sort order, and not in the order of the sort control', async () => {
+        const browser = await openBrowser({screen: 'browse', globalTemplates: REORDERED_LIST, metadata: LOCAL_ORDER});
+        browser.sortColumn = 'date';
+        browser.sortAsc = false;
+
+        showLabel(browser, 'Global Template');
+        expect(shownNames(browser)).toEqual(['Flares', 'Video']);
+        // The sort control is not there: this user cannot change the order.
+        expect(browser.overlay.querySelector('[data-template-order-note]').textContent).toBe('Sort Order');
+        expect(browser.overlay.querySelector('select')).toBeNull();
+
+        showLabel(browser, 'Local Template');
+        expect(shownNames(browser)).toEqual(['Zulu Local', 'Alpha Local']);
+        expect(browser.overlay.querySelector('[data-template-order-note]').textContent)
+            .toBe('Sort Order: drag a sitch to move it');
+
+        // Other views keep the sort control.
+        showLabel(browser, null);
+        expect(browser.overlay.querySelector('[data-template-order-note]')).toBeNull();
+        expect(browser.overlay.querySelector('select')).not.toBeNull();
+    });
+
+    test('the start screen shows the local templates in their sort order', async () => {
+        await openBrowser({metadata: LOCAL_ORDER});
+        expect(cardNames('Local Templates')).toEqual(['Zulu Local', 'Alpha Local']);
+    });
+
+    test('an administrator drags a global template before another, and the list is numbered again', async () => {
+        isAdmin.mockReturnValue(true);
+        const browser = await openBrowser({screen: 'browse'});
+        showLabel(browser, 'Global Template');
+        expect(shownNames(browser)).toEqual(['Video', 'Flares']);
+        layOut(browser);
+
+        // Drag "Flares" (the second card) to the left half of "Video" (the first card).
+        pointer(element(browser, key('Flares')), 'pointerdown', 316, 75);
+        pointer(document, 'pointermove', 60, 75);
+        // A line in the middle of the gap before "Video" shows where it goes.
+        const marker = document.querySelector('[data-reorder-marker]');
+        expect(marker.style.left).toBe('-9.5px');
+        expect(marker.style.height).toBe('150px');
+        pointer(document, 'pointerup', 60, 75);
+
+        expect(document.querySelector('[data-reorder-marker]')).toBeNull();
+        // Only a new order: it cannot add back a template that someone removed meanwhile.
+        expect(lastPost()).toEqual({updateTemplates: true, add: [], remove: [], order: [
+            {name: 'Flares', userID: USER, sortOrder: 100},
+            {name: 'Video', userID: ADMIN_USER, sortOrder: 200},
+        ]});
+        expect(shownNames(browser)).toEqual(['Flares', 'Video']);
+        expect(cardNamesInBrowser(browser)).toEqual(['Flares', 'Video']);
+    });
+
+    test('a drop in the same place sends nothing', async () => {
+        isAdmin.mockReturnValue(true);
+        const browser = await openBrowser({screen: 'browse'});
+        showLabel(browser, 'Global Template');
+
+        browser._reorderTemplates([key('Video', ADMIN_USER)], {key: key('Flares'), after: false});
+        browser._reorderTemplates([key('Flares')], {key: key('Flares'), after: true});
+
+        expect(posts).toEqual([]);
+    });
+
+    test('a user who is not an administrator cannot change the order of the global templates', async () => {
+        const browser = await openBrowser({screen: 'browse'});
+        showLabel(browser, 'Global Template');
+        layOut(browser);
+
+        pointer(element(browser, key('Flares')), 'pointerdown', 316, 75);
+        pointer(document, 'pointermove', 60, 75);
+        expect(document.querySelector('[data-reorder-marker]')).toBeNull();
+        pointer(document, 'pointerup', 60, 75);
+        browser._reorderTemplates([key('Flares')], {key: key('Video', ADMIN_USER), after: false});
+
+        expect(posts).toEqual([]);
+        expect(shownNames(browser)).toEqual(['Video', 'Flares']);
+    });
+
+    test('when the server refuses a new order, the browser shows the order that the server has', async () => {
+        isAdmin.mockReturnValue(true);
+        const browser = await openBrowser({screen: 'browse', postResult: async () => json({error: 'Admin access required'}, 403)});
+        showLabel(browser, 'Global Template');
+
+        browser._reorderTemplates([key('Flares')], {key: key('Video', ADMIN_USER), after: false});
+        expect(shownNames(browser)).toEqual(['Flares', 'Video']);
+        await flush();
+
+        expect(showError).toHaveBeenCalledTimes(1);
+        expect(shownNames(browser)).toEqual(['Video', 'Flares']);
+    });
+
+    // A fake server that answers each POST only when the test says so.
+    const heldServer = () => {
+        const answers = [];
+        return {answers, postResult: () => new Promise(resolve => answers.push(resolve))};
+    };
+
+    test('two quick drags of global templates reach the server one at a time, each with the whole order', async () => {
+        isAdmin.mockReturnValue(true);
+        const server = heldServer();
+        const browser = await openBrowser({screen: 'browse', postResult: server.postResult});
+        showLabel(browser, 'Global Template');
+
+        browser._reorderTemplates([key('Flares')], {key: key('Video', ADMIN_USER), after: false});
+        browser._reorderTemplates([key('Video', ADMIN_USER)], {key: key('Flares'), after: false});
+        // The second waits for the first, so it cannot arrive first.
+        expect(posts.map(body => body.order)).toEqual([[
+            {name: 'Flares', userID: USER, sortOrder: 100},
+            {name: 'Video', userID: ADMIN_USER, sortOrder: 200},
+        ]]);
+
+        server.answers[0](json({error: 'Storage unavailable'}, 500));
+        await flush();
+        expect(posts[1].order).toEqual([
+            {name: 'Video', userID: ADMIN_USER, sortOrder: 100},
+            {name: 'Flares', userID: USER, sortOrder: 200},
+        ]);
+        server.answers[1](json({success: true}));
+        await browser._globalTemplateQueue;
+
+        expect(showError).toHaveBeenCalledTimes(1);
+        expect(shownNames(browser)).toEqual(['Video', 'Flares']);
+    });
+
+    test('when the save of a new local order fails, the browser says so and shows the saved order', async () => {
+        const browser = await openBrowser({screen: 'browse', metadata: LOCAL_ORDER,
+            postResult: async () => json({error: 'Metadata storage unavailable'}, 500)});
+        showLabel(browser, 'Local Template');
+        expect(shownNames(browser)).toEqual(['Zulu Local', 'Alpha Local']);
+
+        browser._reorderTemplates([key('Alpha Local')], {key: key('Zulu Local'), after: false});
+        expect(shownNames(browser)).toEqual(['Alpha Local', 'Zulu Local']);
+        await browser._metadataSaveQueue;
+
+        expect(showError).toHaveBeenCalledTimes(1);
+        expect(showError.mock.calls[0][0]).toBe('The order of your local templates could not be saved.');
+        expect(shownNames(browser)).toEqual(['Zulu Local', 'Alpha Local']);
+        expect(browser.localTemplateSortOrders).toEqual(LOCAL_ORDER.localTemplateSortOrders);
+    });
+
+    test('a failed local save that a later save replaces changes nothing on the screen', async () => {
+        const server = heldServer();
+        const browser = await openBrowser({screen: 'browse', metadata: LOCAL_ORDER, postResult: server.postResult});
+        showLabel(browser, 'Local Template');
+
+        browser._reorderTemplates([key('Alpha Local')], {key: key('Zulu Local'), after: false});
+        browser._reorderTemplates([key('Zulu Local')], {key: key('Alpha Local'), after: false});
+        expect(posts).toHaveLength(1);
+
+        server.answers[0](json({error: 'Metadata storage unavailable'}, 500));
+        await flush();
+        // The second save has the newest order, so the first failure needs no message.
+        expect(posts[1].localTemplateSortOrders).toEqual({'Zulu Local': 100, 'Alpha Local': 200});
+        server.answers[1](json({success: true}));
+        await browser._metadataSaveQueue;
+
+        expect(showError).not.toHaveBeenCalled();
+        expect(shownNames(browser)).toEqual(['Zulu Local', 'Alpha Local']);
+    });
+
+    test("a user drags a local template in the list view, and the order goes in the user's own file", async () => {
+        const browser = await openBrowser({screen: 'browse'});
+        browser.viewMode = 'list';
+        showLabel(browser, 'Local Template');
+        expect(shownNames(browser)).toEqual(['Alpha Local', 'Zulu Local']);
+        layOut(browser, {rows: true});
+
+        // Drag "Zulu Local" (the second row) to the top half of "Alpha Local" (the first row).
+        pointer(element(browser, key('Zulu Local')), 'pointerdown', 100, 58);
+        pointer(document, 'pointermove', 100, 10);
+        expect(document.querySelector('[data-reorder-marker]').style.top).toBe('-1.5px');
+        pointer(document, 'pointerup', 100, 10);
+
+        expect(lastPost().localTemplateSortOrders).toEqual({'Zulu Local': 100, 'Alpha Local': 200});
+        expect(lastPost().sitchLabels).toEqual(OWN_METADATA.sitchLabels);
+        expect(lastPost().updateTemplates).toBeUndefined();
+        expect(shownNames(browser)).toEqual(['Zulu Local', 'Alpha Local']);
+    });
+
+    test('a local template that loses its label loses its place, and a new local template goes last', async () => {
+        const browser = await openBrowser({screen: 'browse', metadata: LOCAL_ORDER});
+
+        browser._removeLabelFromSitches([key('Zulu Local')], 'Local Template');
+        expect(lastPost().localTemplateSortOrders).toEqual({'Alpha Local': 200});
+
+        browser._addLabelToSitches([key('Normal')], 'Local Template');
+        showLabel(browser, 'Local Template');
+        expect(shownNames(browser)).toEqual(['Alpha Local', 'Normal']);
+        expect(browser._localTemplateOrder().map(entry => entry.sortOrder)).toEqual([200, 300]);
+    });
+});
+
+// The names on the cards of the sitch browser, from left to right.
+function cardNamesInBrowser(browser) {
+    return [...browser.overlay.querySelectorAll('[data-sitch-card]')]
+        .map(card => card.dataset.inputRecordingPath.replace('Sitch browser/', ''));
+}
 
 describe('the right-click menu of the sitch browser', () => {
     const {InteractionRouter, INTERACTION} = require('../src/InteractionRouter');

@@ -1,5 +1,5 @@
 import {applyTemplateInference, beginTemplateSession, normalizeTemplateOptions,
-    noteTemplateLocationChange, prepareTemplateSitch, shouldAnalyzeTemplateMedia,
+    noteTemplateLocationChange, prepareTemplateSitch, savedTemplateOptions, shouldAnalyzeTemplateMedia,
     TEMPLATE_PRESETS, templateConstraints, templateOptions} from '../src/TemplateOptions';
 
 test('named legacy presets enable star analysis and keep the saved satellite setting', () => {
@@ -18,6 +18,34 @@ test('named legacy presets enable star analysis and keep the saved satellite set
     expect(normalizeTemplateOptions({analyzeImages: 'yes', satellites: 'execute', script: 'anything'}))
         .toMatchObject({analyzeImages: false, satellites: 'inherit'});
     expect(normalizeTemplateOptions({script: 'anything'})).not.toHaveProperty('script');
+});
+
+test('a pending sort order is a whole number, and is there only when it was set', () => {
+    expect(normalizeTemplateOptions({pendingSortOrder: 250})).toMatchObject({pendingSortOrder: 250});
+    expect(normalizeTemplateOptions({pendingSortOrder: 149.6}).pendingSortOrder).toBe(150);
+    for (const pendingSortOrder of [undefined, null, '300', NaN, Infinity, 2e9]) {
+        expect(normalizeTemplateOptions({pendingSortOrder})).not.toHaveProperty('pendingSortOrder');
+    }
+    expect(normalizeTemplateOptions(null, 'Star Tracker')).not.toHaveProperty('pendingSortOrder');
+    // A reload in memory (Reset Origin) keeps an administrator's unsaved value.
+    expect(prepareTemplateSitch({templateOptions: {pendingSortOrder: 700}}, 'Flares').pendingSortOrder).toBe(700);
+});
+
+test("an older template file's sort order is ignored: the template list has the place", () => {
+    // A drag in the sitch browser changes only the list. The number in the file is the
+    // place at that save, and Save as Template would put the template back there.
+    const options = prepareTemplateSitch({templateOptions: {sortOrder: 700, analyzeImages: true}}, 'Flares');
+    expect(options).not.toHaveProperty('sortOrder');
+    expect(options).not.toHaveProperty('pendingSortOrder');
+    expect(options.analyzeImages).toBe(true);
+});
+
+test('Save as Template writes the options without a sort order', () => {
+    const {pendingSortOrder, ...actions} = normalizeTemplateOptions({pendingSortOrder: 300, analyzeImages: true}, 'Flares');
+    expect(pendingSortOrder).toBe(300);
+    expect(savedTemplateOptions({...actions, pendingSortOrder})).toEqual(actions);
+    expect(savedTemplateOptions({sortOrder: 700, keepTime: true})).toEqual({keepTime: true});
+    expect(savedTemplateOptions(undefined)).toBeUndefined();
 });
 
 test('template load applies explicit options before old node settings and omits only satellite catalogs', () => {
