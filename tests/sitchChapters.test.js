@@ -230,6 +230,15 @@ test('recovery remains complete after visiting, leaving and serializing with fil
     m.deserializeSubSitches(saved); m.switchToSubSitch(1); m.switchToSubSitch(2);
     expect(node.value.zoom).toBe(11);
 });
+
+test('a sitch that never set up chapters (the empty start sitch) serializes no chapter data',()=>{
+    const {manager:m}=harness();
+    // setup() makes the chapters. A sitch that is neither custom nor modded never runs it,
+    // but the end of its load still serializes the sitch for the chapter baseline.
+    delete m.subSitches;
+    expect(m.serializeSubSitches()).toBeUndefined();
+    expect(JSON.parse(JSON.stringify({subSitchesData:m.serializeSubSitches()}))).toEqual({});
+});
 test('stale save wrapper completion cannot arm old targets, clear dirty state, or restore pause',async()=>{
     const {manager:m,Globals,par,context,finish}=saveWrapperHarness();
     const pending=m.saveSitchNamed('A',true,null,{name:'A.json'});
