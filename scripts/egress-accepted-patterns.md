@@ -428,6 +428,38 @@ entry here: an id, what the code does, where the data goes, the release, and its
   is sent without the user's export, or the same parameters in a request to any host is a
   finding.
 
+### `software-renderer-settings-log` — accepted 2.215.0
+- **Code:** `src/PerformancePresets.js` (`lowerForSoftwareRenderer`). When the page finds a
+  software renderer (no GPU), it lowers the render settings for that page and writes one console
+  line, `[WebGL] Software renderer: render settings lowered for this page (...)`, with each
+  lowered setting, its old value and its new value. Help > Diagnose System Issues shows the same
+  list in the `Lowered:` line of its `GPU-SOFTWARE` finding.
+- **Data:** the names and values of the performance settings in the Performance Preset and
+  Performance Tweaks (render scale, MSAA, frame rate limit, terrain tile settings, atmosphere,
+  stars in a new sitch's main view, Max Details, video resolution). They are settings of the
+  application, not content of the sitch. The console line goes into Help > Export Debug Log, a
+  local file download that the user starts. The Diagnose report leaves the page only when the
+  user copies it.
+- **Limits:** the performance settings that the software downgrade changes, in this console line
+  and this report line only. Another control value in the debug log (see "Refused"), a position,
+  a file name or file content in either line, a log or report that is sent without the user's
+  action, or the same values in a request to any host is a finding.
+
+### `diagnose-system-issues-requests` — accepted 2.215.0 (contracts widened)
+- **Code:** `src/diagnostics/SystemDiagnostics.js`. When the user runs Help > Diagnose System
+  Issues, the check requests the build's own files, asks `config_paths.php?DIAGNOSE` (POST) whether
+  the files that failed are on the server's disk, and asks `chatbot.php?fetchModels=1` whether the
+  assistant answers.
+- **Data:** to the same origin only: the build folder of the page, and the names of Sitrec's own
+  code and data files that failed to load. No position, time, sitch content, user file or typed
+  text is in a body. Like every same-origin request of the page, they carry the page URL in the
+  `Referer` header; the server already has that URL from the request for the page itself, and the
+  part after `#` is never sent.
+- **Limits:** these same-origin requests, started by the user's run of the check. The contracts of
+  `config_paths.php` and `chatbot.php` in `scripts/egress-allowlist.json` say exactly this. A
+  request to another host, a run without the user's action, or a body with a position, a user file
+  name, sitch content or typed text is a finding.
+
 ## Refused — never covered by an entry
 
 - **A URL parameter that can name any host** for the application to load (2.172.0,

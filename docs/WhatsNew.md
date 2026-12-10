@@ -9,6 +9,24 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.215.0 (2026-12-09)
+
+### New Features
+- **Diagnose System Issues** (Help → Diagnose System Issues…): checks this installation and this browser for problems that stop parts of Sitrec from working, such as missing or blocked code files, server folders, sign-in, failed map tiles and the security policy. It shows a report with a short code, the fault and what to do for each problem, which you can copy or write down. The report holds no key and no position.
+- **Software performance preset**: when the browser draws the 3D views without a GPU, Sitrec now uses the Software preset for that page, which is not saved. In a test with two 3D views, the frame rate went from about 7 to about 30 frames per second.
+- **Stars and Planets per view** (Show → Celestial → Stars and Planets): new M, L and V checkboxes show stars and planets in the main view, the look view and the video separately. An old sitch shows them in both views, as before.
+- **Tile Detail**, **Atmosphere** and **Stars in New Sitch Main** (Sitrec → Settings → Performance Tweaks): new settings for fewer, coarser terrain map tiles, for the sky gradient and haze in the look view, and for stars in the main view of each new sitch.
+
+### Improvements
+- An error "Loading chunk N failed" now ends with a line that points to Help → Diagnose System Issues….
+- Every performance preset now sets every Performance Tweak. Potato is now called Minimal, with 30 fps and Max Details 15; a saved Potato preset loads as Minimal.
+
+### Bug Fixes
+- Fixed the 2D overlays resizing on every frame on a display with a fractional pixel ratio, such as 125% scaling.
+
+### Security
+- The production container images now take the security updates of libc6 and openssl.
+
 ## Version 2.214.1 (2026-12-09)
 
 ### New Features

@@ -9,6 +9,28 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.215.0 (2026-12-09)
+
+### New Features
+- New Help → Diagnose System Issues… runs a system check in the user's own browser, with no developer tools and no file export, so it works on a locked-down computer. It checks build code and style files, library and data files, server folders and PHP extensions, sign-in, the sitch list, failed map and elevation tiles, the security policy and the browser; when a code file fails, the server says if the file is on its disk, which separates an incomplete deployment from a web server rule. Addresses in the report lose their query and tile numbers, and requests go only to the site itself. The server part is a DIAGNOSE branch in `config_paths.php` that answers only for files in the build's `app-chunks.json` or a fixed list; `channelBuild.js` now records which features load each chunk. (8edb54f4; src/diagnostics/SystemDiagnostics.js, src/diagnostics/DiagnosticReport.js, src/diagnostics/DiagnosticsDialog.js, sitrecServer/config_paths.php, scripts/channelBuild.js)
+- `src/PerformancePresets.js` holds the preset table and a once-per-page software downgrade that never raises a value and refreshes the terrain; `settingsToStore()` saves the user's own values while the lowered values are in force. On a software renderer the 2D overlays use the render scale, an empty overlay no longer clears its canvas each frame, and the 3D canvas has no antialiasing of its own (the scene uses MSAA in render targets). Measured 7 to 31 renders per second per view in headless Chrome with SwiftShader. (bdd862f3; src/PerformancePresets.js, src/SettingsManager.js, src/nodes/CNodeViewCanvas.js, src/nodes/CNodeView3D.js)
+- Stars per view use `perViewLayerMask`, as the constellation lines do; `showStarsMain` and `showStarsLook` replace `showStars`, and a view that does not see the stars skips `updateStarScales`. (bdd862f3; src/nodes/CNodeDisplayNightSky.js, src/nodes/CStarField.js, src/CustomSupport.js)
+- `tileDetail` divides the error target of the terrain map tiles in `CNodeTerrainUI` (the elevation map keeps its own); `atmosphere` gates `effectiveAtmosphereHaze` and `effectiveSkyGradient` without a change to the saved atmosphere settings; `startupStarsMain` sets the main view's stars in a new custom sitch, and a user change also sets them in the open sitch. (bdd862f3; src/nodes/CNodeTerrainUI.js, src/StartupDefaults.js, sitrecServer/settings.php)
+
+### Improvements
+- The "Loading chunk N failed" hint in `errorHints.js` now adds a line that points to the check (`diagnoseHint`). (8edb54f4; src/errorHints.js, src/StaleBuildRecovery.js)
+- Startup no longer asks the server for user settings when `SETTINGS_SERVER_ENABLED` is off, as the rest of the application already does. (8edb54f4; src/release/startupPrefetch.js)
+- Every preset sets every tweak. `sanitizeSettings()` renames a saved Potato to Minimal and applies the Minimal values; `settings.php` still accepts Potato. Max Details 15 is the maximum zoom of the standard elevation sources, so Minimal and Software do not change their elevations. (bdd862f3; src/PerformancePresets.js, sitrecServer/settings.php)
+
+### Bug Fixes
+- The 2D overlay canvases no longer resize on every frame at a fractional device pixel ratio. (bdd862f3; src/nodes/CNodeViewCanvas.js)
+
+### Security
+- Both production Dockerfiles now name libc6 and openssl, so the image build takes their security updates. (8edb54f4; Dockerfile, Dockerfile.release)
+
+### Documentation
+- New "Diagnose System Issues" sections in the user interface and installation guides; the egress notes now cover Export Reports in the Analyze Video FMV Data window. (8edb54f4; docs/UserInterface.md, docs/dev/Installing-and-configuring.md, scripts/egress-accepted-patterns.md)
+
 ## Version 2.214.1 (2026-12-09)
 
 ### New Features
