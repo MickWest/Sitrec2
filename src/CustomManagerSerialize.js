@@ -29,7 +29,7 @@ import {manualPowerLayerID} from "./PowerObjectLinks";
 import {applyViewingMenuLayout} from "./ViewingMenuLayout";
 import {checkAndOfferTLERefresh} from "./TLERefresh";
 import {showTemplateIntro, templateIntroText} from "./SitchTemplateInstructions";
-import {beginTemplateSession, templateOptions} from "./TemplateOptions";
+import {beginTemplateSession, savedTemplateOptions, templateOptions} from "./TemplateOptions";
 import {beginInitialCameraPosition} from "./InitialCameraPosition";
 import {isKeyHeld, toggler} from "./KeyBoardHandler";
 import {ECEFToLLAVD_radii, LLAToECEF} from "./LLA-ECEF-ENU";
@@ -222,8 +222,13 @@ export const serializeMethods = {
             delete out.templateSource;
             delete out.showSatelliteControls;
             delete out.starlinkViewing;
-            // Template options are saved only by Save as Template (saveSitchAsTemplate).
-            if (!keepTemplateOptions && !FileManager?.savingTemplate) delete out.templateOptions;
+            // Template options are saved only by Save as Template (saveSitchAsTemplate),
+            // and without the pending sort order, which goes to the template list. A reload
+            // in memory keeps all of them.
+            if (!keepTemplateOptions) {
+                if (FileManager?.savingTemplate) out.templateOptions = savedTemplateOptions(out.templateOptions);
+                else delete out.templateOptions;
+            }
         }
 
         // Serialize video state for any sitch with a video node

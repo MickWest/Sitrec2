@@ -33,6 +33,7 @@ const { rewriteMdLinks } = require('./scripts/docLinks');
 const {addHeadingIds} = require('./scripts/docHeadings');
 const {docPageTitle} = require('./scripts/docTitle');
 const {DocumentationIndexPlugin} = require('./scripts/buildDocumentationIndex');
+const {BundledTemplatesPlugin, DEFAULT_SOURCE: TEMPLATE_SOURCE} = require('./scripts/bundleTemplates');
 
 // A checkout with no tags -- a shallow CI clone, a `git archive` tarball, a fresh
 // clone fetched without tags -- has nothing for `git describe` to name. Unguarded,
@@ -205,6 +206,14 @@ module.exports = (env = {}) => ({
     plugins: [
         // Regenerated from this checkout on every build, including ship's production build.
         new DocumentationIndexPlugin(),
+
+        // A copy of the main site's global templates, for an installation that does not
+        // save to S3 (scripts/bundleTemplates.js). In every build, because a Docker image
+        // chooses S3 when it starts. The secure build has none: it depends on no other server.
+        new BundledTemplatesPlugin({
+            source: process.env.SITREC_TEMPLATE_SOURCE ?? TEMPLATE_SOURCE,
+            skip: process.env.IS_SECURE_BUILD === 'true' ? 'the secure build has no templates' : null,
+        }),
 
         // satellite.js 7 adds a WebAssembly "bulk propagation" API, and its main entry
         // re-exports it, so every `import * as satellite from "satellite.js"` reaches it.

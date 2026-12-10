@@ -9,6 +9,7 @@
  */
 import {SITREC_SERVER} from "./configUtils";
 import {withTestUser, Globals} from "./Globals";
+import {bundledObjectURL} from "./BundledTemplateFiles";
 
 const SITREC_REF_PREFIX = "sitrec://";
 const objectUrlCache = new Map();
@@ -270,6 +271,27 @@ export async function resolveSitrecReference(value, {force = false, signal} = {}
         return cached.data;
     }
 
+    // A file that a bundled template loads from the storage of the main site: the build
+    // has a copy (BundledTemplateFiles.js), and an installation that shows bundled
+    // templates cannot read that storage. When this page has read the index of the copy,
+    // the copy comes first, with no request. Otherwise the server comes first, and the
+    // copy is used only when the server cannot resolve the reference.
+    let bundledURL = await bundledObjectURL(canonicalRef, {read: false});
+    if (!bundledURL) {
+        try {
+            return await resolveOnServer(canonicalRef, cacheKey, signal);
+        } catch (error) {
+            if (signal?.aborted) throw error;
+            bundledURL = await bundledObjectURL(canonicalRef);
+            if (!bundledURL) throw error;
+        }
+    }
+    const data = {ref: canonicalRef, key: canonicalRef.slice(SITREC_REF_PREFIX.length), url: bundledURL, expiresAt: null};
+    setCacheEntry(cacheKey, data);
+    return data;
+}
+
+async function resolveOnServer(canonicalRef, cacheKey, signal) {
     const url = withTestUser(SITREC_SERVER + "object.php?ref=" + encodeURIComponent(canonicalRef));
     const response = await fetchObjectResolver(url, signal);
     if (!response.ok) {

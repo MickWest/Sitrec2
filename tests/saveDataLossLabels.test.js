@@ -56,6 +56,8 @@ const key = name => `${USER}:${name}`;
 
 beforeEach(() => {
     posts = [];
+    // A server with saves: the sitch browser reads the server lists only then.
+    process.env.SAVE_TO_S3 = 'true';
     previousUserID = Globals.userID;
     previousFetch = global.fetch;
     Globals.userID = USER;
@@ -65,6 +67,7 @@ beforeEach(() => {
     showPrompt.mockReset().mockResolvedValue('New');
 });
 afterEach(() => {
+    delete process.env.SAVE_TO_S3;
     Globals.userID = previousUserID;
     global.fetch = previousFetch;
     jest.restoreAllMocks();
@@ -117,6 +120,8 @@ describe('when the stored labels were read', () => {
 
         await browser._promptAddLabel([key('mine')]);
         await browser._deleteLabel('Work');
+        // The saves go one at a time: the second waits for the first.
+        await browser._metadataSaveQueue;
 
         expect(posts).toHaveLength(2);
         for (const body of posts) expect(body.screenshotVersions).toEqual(STORED.screenshotVersions);

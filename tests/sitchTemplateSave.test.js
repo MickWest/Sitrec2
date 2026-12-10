@@ -11,7 +11,10 @@ jest.mock('../src/SitchTemplates', () => ({
     ownTemplateLabels: jest.fn(),
     updateGlobalTemplates: jest.fn(),
     addLocalTemplateLabel: jest.fn(),
+    fetchStartScreenTemplates: jest.fn(),
     templateAddress: jest.requireActual('../src/SitchTemplates').templateAddress,
+    defaultTemplateSortOrder: jest.requireActual('../src/SitchTemplates').defaultTemplateSortOrder,
+    validSortOrder: jest.requireActual('../src/SitchTemplates').validSortOrder,
 }));
 jest.mock('../src/showError', () => ({showChoice: jest.fn(), showConfirm: jest.fn(), showError: jest.fn()}));
 jest.mock('../src/TextPrompt', () => ({promptForText: jest.fn()}));
@@ -26,11 +29,13 @@ import {Globals, setSit, Sit} from '../src/Globals';
 import {isAdmin} from '../src/configUtils';
 import {showChoice, showConfirm, showError} from '../src/showError';
 import {promptForText} from '../src/TextPrompt';
-import {addLocalTemplateLabel, ownTemplateLabels, updateGlobalTemplates} from '../src/SitchTemplates';
+import {addLocalTemplateLabel, fetchStartScreenTemplates, ownTemplateLabels, updateGlobalTemplates} from '../src/SitchTemplates';
 import {prepareTemplateSitch, normalizeTemplateOptions} from '../src/TemplateOptions';
 
 const USER = 42;
 const TEMPLATES = {'Flares': ['Global Template'], 'My Setup': ['Local Template']};
+// The global templates of the start screen, with their sort orders.
+const START_SCREEN = [{name: 'Video', userID: 1, sortOrder: 100}, {name: 'Flares', userID: USER, sortOrder: 200}];
 
 let manager, typedName, previousUserID;
 
@@ -60,6 +65,7 @@ beforeEach(() => {
     manager = createManager();
     isAdmin.mockReturnValue(true);
     ownTemplateLabels.mockReset().mockImplementation(async name => TEMPLATES[name] ?? []);
+    fetchStartScreenTemplates.mockReset().mockResolvedValue(START_SCREEN);
     updateGlobalTemplates.mockReset().mockResolvedValue(undefined);
     addLocalTemplateLabel.mockReset().mockResolvedValue(undefined);
     showChoice.mockReset();
@@ -277,7 +283,10 @@ describe('Save as Template', () => {
 
         expect(promptForText.mock.calls[0][0].defaultValue).toBe('Work');
         expect(manager.saveSitchNamed.mock.calls).toEqual([['Satellites']]);
-        expect(updateGlobalTemplates).toHaveBeenCalledWith({add: [{name: 'Satellites', userID: USER}]});
+        // It goes last on the start screen. The list keeps the place, and the sitch does not.
+        expect(updateGlobalTemplates).toHaveBeenCalledWith({add: [{name: 'Satellites', userID: USER, sortOrder: 300}]});
+        expect(Sit.templateOptions).not.toHaveProperty('pendingSortOrder');
+        expect(Sit.templateOptions).not.toHaveProperty('sortOrder');
         expect(addLocalTemplateLabel).not.toHaveBeenCalled();
         expect(Sit.sitchName).toBe('Satellites');
         // The label goes on after the sitch is in storage, so the list entry gets its screenshot.
@@ -295,6 +304,95 @@ describe('Save as Template', () => {
         expect(updateGlobalTemplates).not.toHaveBeenCalled();
     });
 
+    test('a sort order set in Template Options is used, and the list is not read for one', async () => {
+        setSit({sitchName: 'Work', templateOptions: {pendingSortOrder: 150}});
+        promptForText.mockResolvedValue('Satellites');
+        showChoice.mockResolvedValue('Global Template');
+
+        expect(await manager.saveSitchAsTemplate()).toBe(true);
+
+        expect(fetchStartScreenTemplates).not.toHaveBeenCalled();
+        expect(updateGlobalTemplates).toHaveBeenCalledWith({add: [{name: 'Satellites', userID: USER, sortOrder: 150}]});
+        // It is published, so it no longer waits in the sitch.
+        expect(Sit.templateOptions).not.toHaveProperty('pendingSortOrder');
+    });
+
+    test('a sort order set in Template Options waits in the sitch when the list is not changed', async () => {
+        setSit({sitchName: 'Work', templateOptions: {pendingSortOrder: 150}});
+        promptForText.mockResolvedValue('Satellites');
+        showChoice.mockResolvedValue('Global Template');
+        updateGlobalTemplates.mockRejectedValue(new Error('denied'));
+
+        expect(await manager.saveSitchAsTemplate()).toBe(false);
+
+        expect(Sit.templateOptions.pendingSortOrder).toBe(150);
+    });
+
+    test("a re-save keeps the template's place on the list, not the number in an older template file", async () => {
+        // The list says 200 (a drag in the sitch browser can change it). The file says 900.
+        setSit({templateSource: {name: 'Flares', userID: USER}, templateOptions: {sortOrder: 900}});
+        promptForText.mockImplementation(async ({defaultValue}) => defaultValue);
+
+        expect(await manager.saveSitchAsTemplate()).toBe(true);
+
+        expect(updateGlobalTemplates).toHaveBeenCalledWith({add: [{name: 'Flares', userID: USER, sortOrder: 200}]});
+    });
+
+    test('a sitch from a template of another user, saved with that name, takes the place of that template', async () => {
+        setSit({templateSource: {name: 'Video', userID: 1}});
+        promptForText.mockResolvedValue('Video');
+        showChoice.mockResolvedValue('Global Template');
+
+        expect(await manager.saveSitchAsTemplate()).toBe(true);
+
+        expect(updateGlobalTemplates).toHaveBeenCalledWith({add: [{name: 'Video', userID: USER, sortOrder: 100}]});
+    });
+
+    test('a sitch from a template, saved with a new name, goes last', async () => {
+        setSit({templateSource: {name: 'Video', userID: 1}});
+        promptForText.mockResolvedValue('My Video');
+        showChoice.mockResolvedValue('Global Template');
+
+        expect(await manager.saveSitchAsTemplate()).toBe(true);
+
+        expect(updateGlobalTemplates).toHaveBeenCalledWith({add: [{name: 'My Video', userID: USER, sortOrder: 300}]});
+    });
+
+    test('a local template does not read the global list: its place is in the user\'s own file, and a new one goes last', async () => {
+        setSit({sitchName: 'Work'});
+        promptForText.mockResolvedValue('Satellites');
+        showChoice.mockResolvedValue('Local Template');
+
+        expect(await manager.saveSitchAsTemplate()).toBe(true);
+
+        expect(fetchStartScreenTemplates).not.toHaveBeenCalled();
+        expect(Sit.templateOptions).not.toHaveProperty('sortOrder');
+    });
+
+    test('with no template list, a new global template is not saved', async () => {
+        setSit({sitchName: 'Work'});
+        promptForText.mockResolvedValue('Satellites');
+        showChoice.mockResolvedValue('Global Template');
+        fetchStartScreenTemplates.mockRejectedValue(new Error('offline'));
+
+        expect(await manager.saveSitchAsTemplate()).toBe(false);
+
+        expect(manager.saveSitchNamed).not.toHaveBeenCalled();
+        expect(showError).toHaveBeenCalledTimes(1);
+        expect(Sit.sitchName).toBe('Work');
+    });
+
+    test('tells the user when a template is saved but its place on the start screen is not', async () => {
+        setSit({templateSource: {name: 'Flares', userID: USER}});
+        promptForText.mockImplementation(async ({defaultValue}) => defaultValue);
+        updateGlobalTemplates.mockRejectedValue(new Error('denied'));
+
+        expect(await manager.saveSitchAsTemplate()).toBe(false);
+
+        expect(manager.saveSitchNamed).toHaveBeenCalledTimes(1);
+        expect(showError.mock.calls[0][0]).toContain('its place on the start screen');
+    });
+
     test('offers the template that the sitch came from, and saves a new version of it', async () => {
         setSit({templateSource: {name: 'Flares', userID: USER}});
         promptForText.mockImplementation(async ({defaultValue}) => defaultValue);
@@ -304,8 +402,8 @@ describe('Save as Template', () => {
         expect(showConfirm).toHaveBeenCalledTimes(1);
         expect(showChoice).not.toHaveBeenCalled();
         expect(manager.saveSitchNamed.mock.calls).toEqual([['Flares']]);
-        // It is a template already: the labels do not change.
-        expect(updateGlobalTemplates).not.toHaveBeenCalled();
+        // It is a template already: no label is added, and its entry keeps its place.
+        expect(updateGlobalTemplates).toHaveBeenCalledWith({add: [{name: 'Flares', userID: USER, sortOrder: 200}]});
         expect(addLocalTemplateLabel).not.toHaveBeenCalled();
     });
 
@@ -446,7 +544,7 @@ describe('a sitch opened as a template', () => {
     const source = fs.readFileSync(path.join(__dirname, '../src/CFileManager.js'), 'utf8');
     const declaration = parse(source, {sourceType: 'module'}).program.body
         .find(node => node.type === 'ExportNamedDeclaration' && node.declaration?.id?.name === 'CFileManager').declaration;
-    const methodSource = ['loadSavedFile', 'loadTemplateByName'].map(name => {
+    const methodSource = ['loadSavedFile', 'loadBundledTemplate', 'openFetchedSitch', 'loadTemplateByName'].map(name => {
         const method = declaration.body.body.find(node => node.key?.name === name);
         return source.slice(method.start, method.end);
     }).join('\n');
@@ -454,7 +552,7 @@ describe('a sitch opened as a template', () => {
     const VERSIONS = [{version: 'v1.js', ref: 'sitrec://7/Flares/v1.js'}, {version: 'v2.js', ref: 'sitrec://7/Flares/v2.js'}];
     let loaded, findTemplateByName, showError;
 
-    function createLoader() {
+    function createLoader({fetch: fetchImpl = null} = {}) {
         loaded = [];
         findTemplateByName = jest.fn(async name => ({name, userID: 7}));
         showError = jest.fn();
@@ -462,7 +560,7 @@ describe('a sitch opened as a template', () => {
             prepareTemplateSitch,
             findTemplateByName: (...args) => findTemplateByName(...args),
             // A saved sitch has its name two times: at the top level, and in the "Sit" block.
-            fetch: jest.fn(async () => ({ok: true, text: async () => JSON.stringify(
+            fetch: fetchImpl ?? jest.fn(async () => ({ok: true, text: async () => JSON.stringify(
                 {sitchName: 'Flares', isASitchFile: true, lat: 40, Sit: {satScale: 2, sitchName: 'Flares'}})})),
             resolveURLForFetch: async reference => reference,
             textSitchToObject: text => JSON.parse(text),
@@ -561,6 +659,38 @@ describe('a sitch opened as a template', () => {
             expect(await loader.loadTemplateByName('Flares')).toBe(false);
 
             expect(showError).toHaveBeenCalledTimes(1);
+            expect(loaded).toEqual([]);
+        });
+
+        // An installation with no S3 opens a global template from the copy in the build.
+        const BUNDLED = {name: 'Star Tracker', userID: 99999999, bundled: true,
+            sitchUrl: 'https://example.test/bundled-templates/aaaaaaaaaaaaaaaa.json'};
+
+        test('opens a bundled template from the copy in the build, as a template, with no server request', async () => {
+            const fetchSitch = jest.fn(async () => ({ok: true, text: async () => JSON.stringify(
+                {sitchName: 'Star Tracker', isASitchFile: true, lat: 40, Sit: {satScale: 2, sitchName: 'Star Tracker'}})}));
+            const loader = createLoader({fetch: fetchSitch});
+            findTemplateByName = jest.fn(async name => ({name, userID: 99999999, bundled: BUNDLED}));
+
+            expect(await loader.loadTemplateByName('Star Tracker')).toBe(true);
+
+            expect(fetchSitch).toHaveBeenCalledWith(BUNDLED.sitchUrl);
+            expect(loader.getVersions).not.toHaveBeenCalled();
+            expect(loaded).toEqual([{isASitchFile: true, lat: 40, Sit: {satScale: 2},
+                templateSource: {name: 'Star Tracker', userID: 99999999},
+                templateOptions: normalizeTemplateOptions(null, 'Star Tracker')}]);
+            // It is not on this server: no reference, and no versions.
+            expect(loader.loadURL).toBeNull();
+            expect(loader.loadName).toBe('-');
+            expect(loader.updateVersionsDropdown).toHaveBeenCalledWith([]);
+        });
+
+        test('a bundled template that does not load says so, and opens nothing', async () => {
+            const loader = createLoader({fetch: jest.fn(async () => ({ok: false, status: 404}))});
+
+            expect(await loader.loadBundledTemplate(BUNDLED)).toBe(false);
+
+            expect(showError.mock.calls[0][0]).toBe('Could not open the template "Star Tracker".');
             expect(loaded).toEqual([]);
         });
     });

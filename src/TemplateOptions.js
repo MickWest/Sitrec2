@@ -21,8 +21,34 @@ export function templatePresetName(name = '') {
     return name.trim().toLowerCase() === 'star tracker' ? 'Star Tracker' : 'No automatic actions';
 }
 
+// The largest sort order, plus or minus. metadata.php (TEMPLATE_SORT_LIMIT) ignores a
+// value past it, so the page must not accept one: the save would succeed and the list
+// would keep its old place.
+export const TEMPLATE_SORT_LIMIT = 1000000000;
+
+/**
+ * A sort order as a whole number, or null when the value is not a number in range. The
+ * same rule as templateSortOrderValue in metadata.php and validSortOrder in
+ * scripts/bundleTemplates.js.
+ * @param {*} value
+ * @returns {?number}
+ */
+export function validSortOrder(value) {
+    const number = (typeof value === 'string' && value.trim() !== '') ? Number(value) : value;
+    if (typeof number !== 'number' || !Number.isFinite(number) || Math.abs(number) > TEMPLATE_SORT_LIMIT) return null;
+    return Math.round(number);
+}
+
 // A template with no saved options takes its actions from its name, but keeps its
 // saved satellite setting. Only a preset applied from the menu sets 'manual'.
+//
+// `pendingSortOrder` (the place on the start screen, a whole number) is there only when an
+// administrator typed it in Template Options and has not yet published it with Save as
+// Template. It is not saved in the template: the template list has the place of each
+// template, and a drag in the sitch browser changes only the list. With none, Save as
+// Template uses the place on the list (defaultTemplateSortOrder in SitchTemplates.js).
+// A preset does not change it. Older template files can have a `sortOrder`, the place at
+// that save: it is ignored, or Save as Template would put the template back there.
 export function normalizeTemplateOptions(value, name = '') {
     const result = {...TEMPLATE_PRESETS[templatePresetName(name)], satellites: 'inherit'};
     if (!value || typeof value !== 'object' || Array.isArray(value)) return result;
@@ -30,7 +56,17 @@ export function normalizeTemplateOptions(value, name = '') {
         if (typeof DEFAULTS[key] === 'boolean' && typeof value[key] === 'boolean') result[key] = value[key];
     }
     if (['inherit', 'manual', 'automatic'].includes(value.satellites)) result.satellites = value.satellites;
+    const pending = typeof value.pendingSortOrder === 'number' ? validSortOrder(value.pendingSortOrder) : null;
+    if (pending !== null) result.pendingSortOrder = pending;
     return result;
+}
+
+// The template options that Save as Template writes into the template file: all except
+// the pending sort order, which goes to the template list (and an older file's sortOrder).
+export function savedTemplateOptions(options) {
+    if (!options || typeof options !== 'object') return options;
+    const {pendingSortOrder, sortOrder, ...saved} = options;
+    return saved;
 }
 
 export function templateOptions(sitch) {

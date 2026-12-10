@@ -27,14 +27,17 @@ import {
     supportsDirectoryPicker,
 } from "./CFileManagerUtils";
 import {promptForText} from "./TextPrompt";
-import {normalizeTemplateOptions} from "./TemplateOptions";
+import {normalizeTemplateOptions, templateOptions} from "./TemplateOptions";
 import {
     GLOBAL_TEMPLATE_LABEL,
     LOCAL_TEMPLATE_LABEL,
     addLocalTemplateLabel,
+    defaultTemplateSortOrder,
+    fetchStartScreenTemplates,
     ownTemplateLabels,
     templateAddress,
     updateGlobalTemplates,
+    validSortOrder,
 } from "./SitchTemplates";
 
 // Browser folder handles compare by identity (re-picking a folder just misses
@@ -443,6 +446,22 @@ export const saveMethods = {
             }
         }
 
+        // The place of a global template on the start screen. Template Options can set it.
+        // If it does not, the name keeps its place on the template list, and a new name
+        // goes last. The list is the record of the place: the template file has none.
+        const isGlobal = newLabel === GLOBAL_TEMPLATE_LABEL || existingLabels.includes(GLOBAL_TEMPLATE_LABEL);
+        let sortOrder = validSortOrder(templateOptions(Sit).pendingSortOrder);
+        if (isGlobal && sortOrder === null) {
+            try {
+                sortOrder = defaultTemplateSortOrder(await fetchStartScreenTemplates(),
+                    {name: templateName, userID: getEffectiveUserID(), templateSource: Sit.templateSource});
+            } catch (error) {
+                showError("The template list could not be read from the server, so the template was not saved.", error);
+                return false;
+            }
+            if (superseded()) return false;
+        }
+
         this.sourceUserID = null;
         Sit.sitchName = templateName;
         Sit.templateOptions = normalizeTemplateOptions(Sit.templateOptions, templateName);
@@ -460,13 +479,23 @@ export const saveMethods = {
         if (superseded()) return false;
 
         try {
-            if (newLabel === GLOBAL_TEMPLATE_LABEL) {
-                await updateGlobalTemplates({add: [{name: templateName, userID: getEffectiveUserID()}]});
-            } else if (newLabel === LOCAL_TEMPLATE_LABEL) {
+            if (newLabel === LOCAL_TEMPLATE_LABEL) {
                 await addLocalTemplateLabel(templateName);
+            } else if (isGlobal) {
+                // A new entry, or the sort order of the entry that is there. The start screen
+                // reads the sort order from the list, because it does not load the sitches.
+                await updateGlobalTemplates({add: [{name: templateName, userID: getEffectiveUserID(), sortOrder}]});
+                // The list has it now. A value kept in the sitch could go out of date: a drag
+                // in the sitch browser changes only the list.
+                if (!superseded()) {
+                    const {pendingSortOrder, ...published} = Sit.templateOptions;
+                    Sit.templateOptions = published;
+                }
             }
         } catch (error) {
-            showError(`The sitch "${templateName}" was saved, but it could not be made a template.`, error);
+            showError(newLabel
+                ? `The sitch "${templateName}" was saved, but it could not be made a template.`
+                : `The template "${templateName}" was saved, but its place on the start screen could not be changed.`, error);
             return false;
         }
         if (superseded()) return true;

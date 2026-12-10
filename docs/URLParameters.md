@@ -66,6 +66,10 @@ The new sitch has no name, and your work in it does not change the template.
 Sitrec writes this address into the address bar when you open a template. A link to it opens
 the same template for another user, if it is a global template.
 
+An installation that does not save to S3 opens the template from the copy in its build, at
+the version of that copy. See
+[Templates on an installation without S3](SavingAndLoading.md#templates-on-an-installation-without-s3).
+
 - The name must be exact, with the same capital letters. Write a space as `%20`.
 - Sitrec looks for a global template with that name first. If there is none and you are
   logged in, it looks in your own local templates.

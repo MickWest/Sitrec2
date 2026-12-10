@@ -53,14 +53,16 @@ A template is a saved sitch that is a start point for a task. It can have menus 
 
 #### The start screen
 
-When you open Sitrec with no sitch in the address, the start screen shows the templates. **Global Templates** come first, in the order in which the administrator added them. **Local Templates** come next, in name order, when you are logged in and have some.
+When you open Sitrec with no sitch in the address, the start screen shows the templates. **Global Templates** come first, in the order of their **Sort Order** (see [Template options](#template-options)). **Local Templates** come next, in your own order (see [The order of the templates](#the-order-of-the-templates)), when you are logged in and have some.
 
 - Click a template to open it.
 - **New Sitch** starts a blank sitch.
 - **Browse Sitches** shows the sitch browser, and sets the address to `?action=browse`. That address opens Sitrec at the sitch browser. The **Templates** button in the sitch browser goes back to the start screen.
 - **Login** shows when you are not logged in.
 
-When there is no template to show, Sitrec opens the sitch browser as the start screen.
+An installation that does not save sitches to a server has no **Browse Sitches** and no **Login**. See [Templates on an installation without S3](#templates-on-an-installation-without-s3).
+
+When there is no template to show, Sitrec opens the sitch browser as the start screen. An installation that does not save sitches to a server starts a blank sitch.
 
 When two users each have a global template with the same name, the start screen shows one card for that name: the template with the most recent save. The sitch browser shows each of them.
 
@@ -73,13 +75,21 @@ The address of that sitch is the template by name, for example `?template=Star%2
 The File menu has two items that start a new sitch:
 
 - **New Sitch (Empty)** starts a blank sitch. It reloads Sitrec.
-- **New Sitch from Template** shows the templates, on the same screen as the start screen. Click a template to open it as a new sitch. **Cancel** closes the screen, and the sitch that you had open stays open. If there are no templates, the screen says so. The File menu has this item only when the installation saves sitches to a server, because a template is a sitch on the server.
+- **New Sitch from Template** shows the templates, on the same screen as the start screen. Click a template to open it as a new sitch. **Cancel** closes the screen, and the sitch that you had open stays open. If there are no templates, the screen says so. The File menu has this item when the installation saves sitches to a server, or when its build has a copy of the global templates (see [Templates on an installation without S3](#templates-on-an-installation-without-s3)).
 
 #### Making a template
 
 To make one of your sitches a template, open the sitch browser, right-click the sitch and select **Local Template**. You can also drag the sitch to **Local Templates** in the sidebar. Clear the label to make it a normal sitch again. An administrator has **Global Template** in the same menu, and can drag a sitch to **Global Templates**.
 
 The sidebar links **Global Templates** and **Local Templates** show the templates. The label does not change the sitch file, and a link to a version of a template opens that version as a normal sitch.
+
+#### The order of the templates
+
+In the sitch browser, **Global Templates** and **Local Templates** show the templates in the same order as the start screen. To move a template, drag it in that view. A line shows where the template will go: between two thumbnails, or between two rows in the list. When you release it, Sitrec numbers all the templates of that type again, 100, 200, 300 and so on, in the new order. You can drag a group of selected templates, and they keep their order relative to each other. If the new order cannot be saved, Sitrec shows a message and the order that is saved.
+
+- You can change the order of your own local templates. The order is saved with your labels. A new local template goes last.
+- Only an administrator can change the order of the global templates. The change applies to the start screen of every user.
+- An administrator sees the sort order of each template after its labels.
 
 An administrator can also use **File → Server → Save as Template**. It asks for a name and for the type of template, saves the sitch, and adds the label. The address then is the template by name, `?template=<name>`.
 
@@ -117,10 +127,44 @@ their saved satellite setting.
   request**. The last option starts without the template's saved satellite catalogs;
   users can load a catalog later from Satellites. The Star Tracker and Satellite viewing
   presets in the menu use this option.
+- **Sort Order** is the place of a global template on the start screen. The lowest number
+  is first. Templates that have the same number stay in the order of the list. If you do
+  not type a number, **Save as Template** uses the number of that template name on the
+  list. A new name gets 100 more than the highest number, rounded up to a multiple of 100.
+  For example, after a template at 250, a new template gets 400. The menu shows the number
+  for the name of the sitch. For a sitch that you opened from a template, it shows the
+  number of that template, because **Save as Template** offers that name first. Type a
+  different number to move the template, then use **Save as Template**. Global templates
+  made before this option get 100, 200, 300 and so on, from their order in the list. A
+  preset does not change the sort order. To change the order of several templates, drag
+  them in the sitch browser (see [The order of the templates](#the-order-of-the-templates)).
+  The template list keeps the number, not the template file, so a later **Save as
+  Template** keeps the place that a drag gave. This number is for global templates only.
 
 These actions run when a new scene starts from a template or new media is imported
 into it. They do not change the published template until the administrator saves it.
 The automatic viewing location/time change can be undone.
+
+#### Templates on an installation without S3
+
+The global templates are on the main site, metabunk.org, which saves to S3 storage. Each
+build of Sitrec includes a copy of them. An installation that does not save sitches to S3
+uses that copy: a serverless build, the desktop app, and a server that saves to its own
+disk.
+
+- The start screen shows the templates of the copy, in the order of their **Sort Order**.
+- A server that saves to its own disk also shows its own global templates. When it has a
+  template with the same name as a template in the copy, it shows its own template.
+- The copy includes the satellite catalogs and other stored files that the templates load,
+  so the templates work with no connection to the main site.
+- A template from the copy opens as a new sitch, as other templates do. Its address is
+  `?template=<name>`.
+- The copy is the templates at the time of the build. To get changes to the templates,
+  use a newer build.
+
+An installation that saves to S3 does not use the copy. It shows its own global templates.
+To build without the copy, or to copy the templates of a different site, see
+[Installing and configuring](dev/Installing-and-configuring.md#templates-in-the-build).
 
 #### Instructions for a template
 

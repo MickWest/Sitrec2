@@ -21,9 +21,19 @@ import {
     GLOBAL_TEMPLATE_LABEL,
     LOCAL_TEMPLATE_COLOR,
     LOCAL_TEMPLATE_LABEL,
+    TEMPLATE_SORT_STEP,
+    fetchBundledTemplates,
     fetchGlobalTemplates,
-    latestTemplateOfEachName,
+    hasServerBackedSaves,
+    isTemplateLabel,
+    localTemplateOrder,
+    nextSortOrder,
+    reorderedSortOrders,
+    sortedBySortOrder,
+    startScreenTemplates,
     updateGlobalTemplates,
+    usesBundledTemplates,
+    withSortOrders,
 } from "./SitchTemplates";
 import {buildTemplateScreen} from "./SitchTemplateScreen";
 import {STARTUP_ACTION_BROWSE, startupActionFromSearch} from "./StartupActions";
@@ -44,6 +54,18 @@ const PERMANENT_LABELS = [
 // The labels with `global: true` are not in the user's own label file. Each is a
 // shared server list that an administrator writes and every user reads.
 const SHARED_LABELS = PERMANENT_LABELS.filter(label => label.global).map(label => label.name);
+
+// The space between two thumbnail cards, in CSS pixels. A drag to reorder templates draws
+// its marker in the middle of it.
+const THUMB_GRID_GAP = 16;
+const REORDER_MARKER_WIDTH = 3;
+
+/** True when two {sitchName: sortOrder} maps have the same names and numbers. */
+function sameSortOrders(a, b) {
+    const aKeys = Object.keys(a ?? {});
+    return aKeys.length === Object.keys(b ?? {}).length
+        && aKeys.every(name => Object.hasOwn(b, name) && b[name] === a[name]);
+}
 
 // Sentinel "selectedKey" for the synthetic war.gov PR action tile. Real sitch
 // keys are "<ownerUserID>:<name>", so this colon-less control string can never
@@ -74,7 +96,25 @@ export class CSitchBrowser {
         // A label save replaces the whole server file, so it starts from this.
         this._serverMetadata = null;
         this.featuredSitches = new Map(); // key -> {name, userID, screenshotUrl, date} (global, shared)
-        this.templateSitches = new Map(); // the global templates, same shape, in the server's order
+        this.templateSitches = new Map(); // the global templates, same shape and a sortOrder, in the server's order
+        // The order of the user's local templates, from their label file: {sitchName: sortOrder}.
+        // A local template that is not in it goes last (localTemplateOrder).
+        this.localTemplateSortOrders = {};
+        // The same, as the server has it: as read, or as sent by the last label save that worked.
+        // A failed save of a new order shows this one again.
+        this._savedLocalTemplateSortOrders = {};
+        // Changes to one server file go one at a time, in the order of the user's actions,
+        // so that an older change never arrives after a newer one.
+        this._metadataSaveQueue = Promise.resolve();
+        this._metadataSavesPending = 0;
+        this._globalTemplateQueue = Promise.resolve();
+        this._globalTemplateChangesPending = 0;
+        this._globalTemplateChangeFailed = false;
+        this._templatesBeforeChanges = null;
+        // The build's copy of the global templates, for an installation that does not save
+        // to S3 (fetchBundledTemplates). They show on the start screen only: they are not
+        // sitches of this server.
+        this.bundledTemplates = [];
         // Which screen the overlay shows: "browse" (the sitch browser) or "templates" (the start screen).
         this.screen = "browse";
         this.activeLabel = null; // sidebar filter, or null = All
@@ -228,6 +268,8 @@ export class CSitchBrowser {
                     // Only source of a date for sitches we don't own (and for every
                     // shared sitch when logged out), so date sorting works there.
                     date: entry.date ? String(entry.date) : "",
+                    // The global templates only: their place on the start screen.
+                    sortOrder: entry.sortOrder,
                 });
             }
         }
@@ -335,7 +377,10 @@ export class CSitchBrowser {
     fetchFromServer() {
         const sequence = ++this._loadSequence;
         this._featuredListRead = false;
-        const loggedIn = this._isLoggedIn();
+        // A build with no server saves (serverless or desktop) has no server lists. It
+        // has only the build's copy of the global templates.
+        const serverLists = hasServerBackedSaves();
+        const loggedIn = serverLists && this._isLoggedIn();
         const unavailable = [];
         const read = (name, request) => request.catch(error => {
             unavailable.push(name);
@@ -344,8 +389,9 @@ export class CSitchBrowser {
         });
 
         // Always fetch the two shared lists (no auth required)
-        const featuredP = read("featured sitches", this._fetchFeaturedData());
-        const templatesP = read("global templates", fetchGlobalTemplates());
+        const featuredP = serverLists ? read("featured sitches", this._fetchFeaturedData()) : Promise.resolve(null);
+        const templatesP = serverLists ? read("global templates", fetchGlobalTemplates()) : Promise.resolve([]);
+        const bundledP = usesBundledTemplates() ? read("bundled templates", fetchBundledTemplates()) : Promise.resolve([]);
 
         // Only fetch user sitches and metadata if logged in
         const sitchesP = loggedIn
@@ -359,8 +405,8 @@ export class CSitchBrowser {
                 .then(r => { if (!r.ok) throw new Error(`Server ${r.status}`); return r.json(); }))
             : Promise.resolve(null);
 
-        return Promise.all([sitchesP, metaP, featuredP, templatesP])
-            .then(([sitchData, serverMetadata, featuredData, globalTemplates]) => {
+        return Promise.all([sitchesP, metaP, featuredP, templatesP, bundledP])
+            .then(([sitchData, serverMetadata, featuredData, globalTemplates, bundledTemplates]) => {
                 if (sequence !== this._loadSequence) return;
                 this._unavailableLists = unavailable;
                 this._serverMetadata = serverMetadata;
@@ -386,9 +432,14 @@ export class CSitchBrowser {
                 this.userLabels = metaData.labels || [];
                 const sl = metaData.sitchLabels || {};
                 this.sitchLabels = Array.isArray(sl) ? {} : sl;
+                const localOrders = metaData.localTemplateSortOrders;
+                this.localTemplateSortOrders = (localOrders && typeof localOrders === "object" && !Array.isArray(localOrders))
+                    ? {...localOrders} : {};
+                this._savedLocalTemplateSortOrders = {...this.localTemplateSortOrders};
 
                 this._setFeaturedSitchesFromArray(featuredData?.sitches);
                 this.templateSitches = this._sharedMapFromArray(globalTemplates);
+                this.bundledTemplates = bundledTemplates ?? [];
 
                 this._syncSharedSitchesIntoList();
 
@@ -417,6 +468,9 @@ export class CSitchBrowser {
                 this._unavailableLists = ["sitch list"];
                 this.sitches = [];
                 this.templateSitches = new Map();
+                this.localTemplateSortOrders = {};
+                this._savedLocalTemplateSortOrders = {};
+                this.bundledTemplates = [];
                 this._ensurePermanentLabels();
                 this.applyFilterAndSort();
                 this.show();
@@ -455,7 +509,8 @@ export class CSitchBrowser {
     }
 
     // The sitches with a template label, for the start screen and the sidebar counts.
-    // Global templates keep the server's order. Local templates are in name order.
+    // Global templates keep the server's order: the start screen sorts them with the
+    // build's copies. Local templates are in their sort order.
     _templatesWithLabel(labelName) {
         const visible = sitch => this._sitchHasLabel(sitch, labelName)
             && !this._sitchHasLabel(sitch, "Deleted") && !this._sitchHasLabel(sitch, "Private");
@@ -464,13 +519,68 @@ export class CSitchBrowser {
                 .map(sitchKey => this._getSitch(sitchKey))
                 .filter(sitch => sitch && visible(sitch));
         }
-        return this.sitches.filter(visible)
-            .sort((first, second) => first.name.localeCompare(second.name, undefined, {numeric: true}));
+        return this._localTemplateOrder()
+            .map(entry => this._getSitch(entry.key))
+            .filter(sitch => sitch && visible(sitch));
+    }
+
+    // Every global template on the list, in sort order: [{key, sortOrder}]. Entries with
+    // the same sort order keep their order on the list.
+    _globalTemplateOrder() {
+        return sortedBySortOrder(withSortOrders([...this.templateSitches.entries()]
+            .map(([key, entry]) => ({key, sortOrder: entry.sortOrder}))));
+    }
+
+    // Every local template of the user, in sort order: [{key, name, sortOrder}]. Deleted
+    // and Private ones are in it too, so a new order keeps their place.
+    _localTemplateOrder() {
+        const keys = new Map(this.sitches
+            .filter(sitch => this._sitchHasLabel(sitch, LOCAL_TEMPLATE_LABEL))
+            .map(sitch => [sitch.name, sitch.key]));
+        return localTemplateOrder([...keys.keys()], this.localTemplateSortOrders)
+            .map(entry => ({...entry, key: keys.get(entry.name)}));
+    }
+
+    // The templates of one kind (a template label), in sort order.
+    _templateOrder(labelName) {
+        return labelName === GLOBAL_TEMPLATE_LABEL ? this._globalTemplateOrder() : this._localTemplateOrder();
+    }
+
+    // The sort order that shows after the labels of a template (administrators only), as
+    // {labelName, sortOrder}. In a template view it is the order of that view. Elsewhere it
+    // is the global one, else the local one. null for a sitch that is not a template.
+    _shownSortOrder(sitch) {
+        const labelNames = isTemplateLabel(this.activeLabel)
+            ? [this.activeLabel] : [GLOBAL_TEMPLATE_LABEL, LOCAL_TEMPLATE_LABEL];
+        const labelName = labelNames.find(name => this._sitchHasLabel(sitch, name));
+        const sortOrder = labelName ? this._templateOrder(labelName).find(entry => entry.key === sitch.key)?.sortOrder : undefined;
+        return Number.isFinite(sortOrder) ? {labelName, sortOrder} : null;
     }
 
     _hasTemplates() {
-        return this._templatesWithLabel(GLOBAL_TEMPLATE_LABEL).length > 0
+        return this.bundledTemplates.length > 0
+            || this._templatesWithLabel(GLOBAL_TEMPLATE_LABEL).length > 0
             || this._templatesWithLabel(LOCAL_TEMPLATE_LABEL).length > 0;
+    }
+
+    // The global templates of the start screen, in sort order: this server's, one card
+    // for each name, and the build's copies (startScreenTemplates). Each is
+    // {key, name, screenshotUrl, date, sortOrder}, and a bundled one has `bundled: true`.
+    _startScreenGlobalTemplates() {
+        const serverTemplates = this._templatesWithLabel(GLOBAL_TEMPLATE_LABEL).map(sitch => ({
+            key: sitch.key,
+            name: sitch.name,
+            screenshotUrl: sitch.screenshotUrl,
+            date: sitch.date,
+            sortOrder: this.templateSitches.get(sitch.key)?.sortOrder,
+        }));
+        const bundledTemplates = this.bundledTemplates.map(template => ({...template, key: "bundled:" + template.name}));
+        return startScreenTemplates(withSortOrders(serverTemplates), bundledTemplates);
+    }
+
+    // The same as the "New Sitch" button: a reload with a new, empty custom sitch.
+    _newSitch() {
+        window.location = SITREC_SHARE_APP + "?action=new";
     }
 
     _isFeatured(sitchOrKey) {
@@ -535,12 +645,19 @@ export class CSitchBrowser {
         }
 
         list = [...list];
-        list.sort((a, b) => {
-            const cmp = this.sortColumn === "name"
-                ? a.name.localeCompare(b.name)
-                : a.date.localeCompare(b.date);
-            return this.sortAsc ? cmp : -cmp;
-        });
+        if (isTemplateLabel(this.activeLabel)) {
+            // A template view shows the order of the start screen, which a drag changes.
+            const place = new Map(this._templateOrder(this.activeLabel).map((entry, index) => [entry.key, index]));
+            const last = Number.MAX_SAFE_INTEGER;
+            list.sort((a, b) => (place.get(a.key) ?? last) - (place.get(b.key) ?? last));
+        } else {
+            list.sort((a, b) => {
+                const cmp = this.sortColumn === "name"
+                    ? a.name.localeCompare(b.name)
+                    : a.date.localeCompare(b.date);
+                return this.sortAsc ? cmp : -cmp;
+            });
+        }
         const anchor = this.filtered[this._lastClickedIndex]?.key;
         this.filtered = list;
         const visible = new Set(list.map(sitch => sitch.key));
@@ -556,6 +673,17 @@ export class CSitchBrowser {
         if (this.overlay) this._removeOverlay();
         this.selectedKey = null;
         this.selection.clear();
+
+        // The start screen has no sidebar. At the start it also needs a template to show:
+        // with none, the sitch browser is the start screen, as it was before templates.
+        // A build with no server saves has no sitches to browse, so it starts a new sitch.
+        if (this.screen === "templates" && this.browseIfNoTemplates && !this._hasTemplates()) {
+            if (!hasServerBackedSaves()) {
+                this._newSitch();
+                return;
+            }
+            this.screen = "browse";
+        }
 
         // Hide floating/sidebar menus so they don't overlap the browser
         const overlay = document.createElement("div");
@@ -574,9 +702,6 @@ export class CSitchBrowser {
             fontFamily: "system-ui, -apple-system, sans-serif", color: "#e0e0e0",
         });
 
-        // The start screen has no sidebar. At the start it also needs a template to show:
-        // with none, the sitch browser is the start screen, as it was before templates.
-        if (this.screen === "templates" && this.browseIfNoTemplates && !this._hasTemplates()) this.screen = "browse";
         if (this.screen === "browse") {
             overlay.appendChild(this._buildSidebar());
         } else {
@@ -625,19 +750,23 @@ export class CSitchBrowser {
 
     // The start screen: the templates, and the ways to go to a different start.
     _buildTemplateScreen() {
-        const canLogin = !this._isLoggedIn() && typeof this.fileManager?.loginServer === "function";
-        // One card for each name: of global templates with the same name, the most recent save.
-        const globalTemplates = latestTemplateOfEachName(this._templatesWithLabel(GLOBAL_TEMPLATE_LABEL));
+        // A build with no server saves has no login and no saved sitches to browse.
+        const serverLists = hasServerBackedSaves();
+        const canLogin = serverLists && !this._isLoggedIn() && typeof this.fileManager?.loginServer === "function";
         // A sitch with the two labels shows one time, as a global template.
         const localTemplates = this._templatesWithLabel(LOCAL_TEMPLATE_LABEL)
             .filter(sitch => !this._sitchHasLabel(sitch, GLOBAL_TEMPLATE_LABEL));
         return buildTemplateScreen({
-            globalTemplates,
+            globalTemplates: this._startScreenGlobalTemplates(),
             localTemplates,
             version: process.env.BUILD_VERSION_STRING,
-            onOpenTemplate: (template) => { this.close(); this._loadSitch(template.key); },
-            onNewSitch: () => { window.location = SITREC_SHARE_APP + "?action=new"; },
-            onBrowse: () => { this._setScreen("browse"); this.show(); },
+            onOpenTemplate: (template) => {
+                this.close();
+                if (template.bundled) this.fileManager.loadBundledTemplate(template);
+                else this._loadSitch(template.key);
+            },
+            onNewSitch: () => this._newSitch(),
+            onBrowse: serverLists ? () => { this._setScreen("browse"); this.show(); } : null,
             onLogin: canLogin ? () => { this.close(); this.fileManager.loginServer(); } : null,
             onCancel: this.hideCancelButton ? null : () => this.close(),
         });
@@ -681,9 +810,7 @@ export class CSitchBrowser {
         });
         newSitchBtn.addEventListener("mouseenter", () => { newSitchBtn.style.backgroundColor = "#3fb950"; });
         newSitchBtn.addEventListener("mouseleave", () => { newSitchBtn.style.backgroundColor = "#2ea043"; });
-        newSitchBtn.addEventListener("click", () => {
-            window.location = SITREC_SHARE_APP + "?action=new";
-        });
+        newSitchBtn.addEventListener("click", () => this._newSitch());
         sidebar.appendChild(newSitchBtn);
 
         // Back to the start screen, when it has a template to show.
@@ -1524,6 +1651,13 @@ export class CSitchBrowser {
         Object.assign(searchBar.style, { padding: "12px 24px", borderBottom: "1px solid #333" });
         const searchInput = this._createSearchInput(() => this.renderRows(this._tbody));
         searchBar.appendChild(searchInput);
+        // A template view is always in sort order, so the columns do not sort it.
+        const templateOrder = isTemplateLabel(this.activeLabel);
+        if (templateOrder) {
+            Object.assign(searchBar.style, { display: "flex", gap: "16px", alignItems: "center" });
+            searchInput.style.flex = "1";
+            searchBar.appendChild(this._makeTemplateOrderNote());
+        }
         listArea.appendChild(searchBar);
 
         // Header row
@@ -1535,14 +1669,15 @@ export class CSitchBrowser {
         });
         const makeHdr = (text, column, flex) => {
             const cell = document.createElement("div");
-            cell.style.flex = flex; cell.style.cursor = "pointer"; cell.style.padding = "4px 0";
+            cell.style.flex = flex; cell.style.cursor = templateOrder ? "default" : "pointer"; cell.style.padding = "4px 0";
             const update = () => {
                 let arrow = "";
-                if (this.sortColumn === column) arrow = this.sortAsc ? " \u25B2" : " \u25BC";
+                if (this.sortColumn === column && !templateOrder) arrow = this.sortAsc ? " \u25B2" : " \u25BC";
                 cell.textContent = text + arrow;
             };
             update();
             cell.addEventListener("click", () => {
+                if (templateOrder) return;
                 if (this.sortColumn === column) this.sortAsc = !this.sortAsc;
                 else { this.sortColumn = column; this.sortAsc = column === "name"; }
                 this.applyFilterAndSort();
@@ -1650,6 +1785,7 @@ export class CSitchBrowser {
         this.filtered.forEach((sitch, idx) => {
             const row = document.createElement("div");
             row.dataset.inputRecordingPath = `Sitch browser/${sitch.name}`;
+            row.dataset.sitchKey = sitch.key;
             Object.assign(row.style, {
                 display: "flex", padding: "12px 0", borderBottom: "1px solid #2a2a3e",
                 cursor: "pointer", borderRadius: "4px", alignItems: "center",
@@ -1725,26 +1861,31 @@ export class CSitchBrowser {
         searchBar.appendChild(searchInput);
 
         // Sort
-        const sortLabel = document.createElement("div");
-        Object.assign(sortLabel.style, { fontSize: "12px", color: "#888", whiteSpace: "nowrap" });
-        sortLabel.textContent = "Sort:";
-        searchBar.appendChild(sortLabel);
+        if (isTemplateLabel(this.activeLabel)) {
+            // A template view is always in sort order.
+            searchBar.appendChild(this._makeTemplateOrderNote());
+        } else {
+            const sortLabel = document.createElement("div");
+            Object.assign(sortLabel.style, { fontSize: "12px", color: "#888", whiteSpace: "nowrap" });
+            sortLabel.textContent = "Sort:";
+            searchBar.appendChild(sortLabel);
 
-        const sortSelect = document.createElement("select");
-        Object.assign(sortSelect.style, { backgroundColor: "#2a2a3e", color: "#e0e0e0", border: "1px solid #444", borderRadius: "4px", padding: "4px 8px", fontSize: "12px" });
-        for (const [val, label] of [["date_desc", "Date (newest)"], ["date_asc", "Date (oldest)"], ["name_asc", "Name (A-Z)"], ["name_desc", "Name (Z-A)"]]) {
-            const opt = document.createElement("option");
-            opt.value = val; opt.textContent = label;
-            if (val === this.sortColumn + "_" + (this.sortAsc ? "asc" : "desc")) opt.selected = true;
-            sortSelect.appendChild(opt);
+            const sortSelect = document.createElement("select");
+            Object.assign(sortSelect.style, { backgroundColor: "#2a2a3e", color: "#e0e0e0", border: "1px solid #444", borderRadius: "4px", padding: "4px 8px", fontSize: "12px" });
+            for (const [val, label] of [["date_desc", "Date (newest)"], ["date_asc", "Date (oldest)"], ["name_asc", "Name (A-Z)"], ["name_desc", "Name (Z-A)"]]) {
+                const opt = document.createElement("option");
+                opt.value = val; opt.textContent = label;
+                if (val === this.sortColumn + "_" + (this.sortAsc ? "asc" : "desc")) opt.selected = true;
+                sortSelect.appendChild(opt);
+            }
+            sortSelect.addEventListener("change", () => {
+                const [col, dir] = sortSelect.value.split("_");
+                this.sortColumn = col; this.sortAsc = dir === "asc";
+                this.applyFilterAndSort();
+                this.renderThumbnails();
+            });
+            searchBar.appendChild(sortSelect);
         }
-        sortSelect.addEventListener("change", () => {
-            const [col, dir] = sortSelect.value.split("_");
-            this.sortColumn = col; this.sortAsc = dir === "asc";
-            this.applyFilterAndSort();
-            this.renderThumbnails();
-        });
-        searchBar.appendChild(sortSelect);
 
         // Column slider
         const colLabel = document.createElement("div");
@@ -1787,7 +1928,7 @@ export class CSitchBrowser {
         Object.assign(grid.style, {
             display: "grid",
             gridTemplateColumns: `repeat(${this.thumbColumns}, 1fr)`,
-            gap: "16px",
+            gap: THUMB_GRID_GAP + "px",
         });
         this._thumbGrid = grid;
         this.renderThumbnails();
@@ -1845,6 +1986,7 @@ export class CSitchBrowser {
         this.filtered.forEach((sitch, idx) => {
             const card = document.createElement("div");
             card.dataset.sitchCard = "1";
+            card.dataset.sitchKey = sitch.key;
             card.dataset.inputRecordingPath = `Sitch browser/${sitch.name}`;
             Object.assign(card.style, {
                 backgroundColor: "#1e1e2e", borderRadius: "8px",
@@ -2185,6 +2327,22 @@ export class CSitchBrowser {
             chip.title = labelName;
             container.appendChild(chip);
         }
+
+        // Administrators only: after the labels, the sort order of a template, which sets
+        // its place on the start screen.
+        const shown = this._canManageFeatured() ? this._shownSortOrder(sitch) : null;
+        if (shown) {
+            const global = shown.labelName === GLOBAL_TEMPLATE_LABEL;
+            const order = document.createElement("span");
+            order.dataset.templateSortOrder = String(shown.sortOrder);
+            Object.assign(order.style, {
+                padding: "1px 2px", fontSize: "10px", lineHeight: "16px",
+                color: global ? GLOBAL_TEMPLATE_COLOR : LOCAL_TEMPLATE_COLOR, whiteSpace: "nowrap",
+            });
+            order.textContent = String(shown.sortOrder);
+            order.title = global ? "Sort Order on the start screen" : "Sort Order of your local templates on the start screen";
+            container.appendChild(order);
+        }
         return container;
     }
 
@@ -2198,6 +2356,145 @@ export class CSitchBrowser {
             // Move children from the new container into the existing one
             while (fresh && fresh.firstChild) container.appendChild(fresh.firstChild);
         }
+    }
+
+    // ==================== TEMPLATE ORDER (drag to reorder) ====================
+
+    // Can this user change the order of the view's templates? The global list: administrators.
+    // Local templates: the user, whose own templates they are.
+    _canReorderTemplates() {
+        if (this.activeLabel === GLOBAL_TEMPLATE_LABEL) return this._canManageFeatured();
+        if (this.activeLabel === LOCAL_TEMPLATE_LABEL) return this._isLoggedIn();
+        return false;
+    }
+
+    // What a template view shows in place of the sort control.
+    _makeTemplateOrderNote() {
+        const note = document.createElement("div");
+        note.dataset.templateOrderNote = "1";
+        Object.assign(note.style, { fontSize: "12px", color: "#888", whiteSpace: "nowrap" });
+        note.textContent = this._canReorderTemplates() ? "Sort Order: drag a sitch to move it" : "Sort Order";
+        return note;
+    }
+
+    // Where a drop at this point puts the dragged sitches: {key, after, rect}, before or
+    // after the nearest card or row. null when the point is not over the list.
+    _reorderTargetAt(x, y) {
+        const list = this.viewMode === "list";
+        const scroller = list ? this._listScrollContainer : this._thumbScrollContainer;
+        const container = list ? this._tbody : this._thumbGrid;
+        if (!scroller || !container) return null;
+        const area = scroller.getBoundingClientRect();
+        if (x < area.left || x > area.right || y < area.top || y > area.bottom) return null;
+        let nearest = null;
+        let nearestDistance = Infinity;
+        for (const element of container.querySelectorAll("[data-sitch-key]")) {
+            const rect = element.getBoundingClientRect();
+            const dx = Math.max(rect.left - x, 0, x - rect.right);
+            const dy = Math.max(rect.top - y, 0, y - rect.bottom);
+            if (dx * dx + dy * dy < nearestDistance) {
+                nearest = {element, rect};
+                nearestDistance = dx * dx + dy * dy;
+            }
+        }
+        if (!nearest) return null;
+        const {element, rect} = nearest;
+        // The grid fills each row from left to right, so the right half of a card is "after" it.
+        const after = list ? y > rect.top + rect.height / 2 : x > rect.left + rect.width / 2;
+        return {key: element.dataset.sitchKey, after, rect};
+    }
+
+    // The line that shows where a drop puts the dragged sitches: between two rows, or in
+    // the middle of the gap between two cards.
+    _showReorderMarker(target) {
+        if (!target) {
+            this._hideReorderMarker();
+            return;
+        }
+        if (!this._reorderMarker) {
+            this._reorderMarker = document.createElement("div");
+            this._reorderMarker.dataset.reorderMarker = "1";
+            Object.assign(this._reorderMarker.style, {
+                position: "fixed", pointerEvents: "none", zIndex: "100000", borderRadius: "2px",
+                backgroundColor: this.activeLabel === GLOBAL_TEMPLATE_LABEL ? GLOBAL_TEMPLATE_COLOR : LOCAL_TEMPLATE_COLOR,
+            });
+            document.body.appendChild(this._reorderMarker);
+        }
+        const {rect, after} = target;
+        const half = REORDER_MARKER_WIDTH / 2;
+        if (this.viewMode === "list") {
+            Object.assign(this._reorderMarker.style, {
+                left: rect.left + "px", width: rect.width + "px", height: REORDER_MARKER_WIDTH + "px",
+                top: ((after ? rect.bottom : rect.top) - half) + "px",
+            });
+        } else {
+            const gap = THUMB_GRID_GAP / 2;
+            Object.assign(this._reorderMarker.style, {
+                top: rect.top + "px", height: rect.height + "px", width: REORDER_MARKER_WIDTH + "px",
+                left: ((after ? rect.right + gap : rect.left - gap) - half) + "px",
+            });
+        }
+    }
+
+    _hideReorderMarker() {
+        if (this._reorderMarker) {
+            this._reorderMarker.remove();
+            this._reorderMarker = null;
+        }
+    }
+
+    // Put the dragged templates before or after the target, then number every template of
+    // that kind 100, 200, 300... in the new order. A template that the view does not show
+    // (Deleted, Private, or not found by the search) keeps its place among the others.
+    _reorderTemplates(sitchKeys, target) {
+        const labelName = this.activeLabel;
+        if (!isTemplateLabel(labelName) || !this._canReorderTemplates()) return;
+        const ordered = this._templateOrder(labelName);
+        const reordered = reorderedSortOrders(ordered, sitchKeys, target);
+        if (!reordered) return;
+        const previous = new Map(ordered.map(entry => [entry.key, entry.sortOrder]));
+        if (reordered.every(entry => previous.get(entry.key) === entry.sortOrder)) return;
+        if (labelName === GLOBAL_TEMPLATE_LABEL) this._setGlobalTemplateOrder(reordered);
+        else this._setLocalTemplateOrder(reordered);
+    }
+
+    // The change has the whole new numbering, not only the numbers that changed. Then each
+    // change is complete by itself: if an earlier one fails, a later one still gives the
+    // server the order that this browser shows.
+    _setGlobalTemplateOrder(reordered) {
+        const previousTemplates = this._cloneFeaturedSitches(this.templateSitches);
+        const order = [];
+        for (const {key, sortOrder} of reordered) {
+            const entry = this.templateSitches.get(key);
+            if (!entry) continue;
+            entry.sortOrder = sortOrder;
+            order.push({name: entry.name, userID: entry.userID, sortOrder});
+        }
+        if (order.length === 0) return;
+        this._refreshSharedState();
+        this._sendGlobalTemplateChange({order}, previousTemplates, "The order of the global templates could not be changed.");
+    }
+
+    // The label file keeps the sort order of each local template. It is written whole, so
+    // the names of sitches that are no longer local templates go out of it. If the save
+    // fails, _saveMetadata shows an error and the order that the server has.
+    _setLocalTemplateOrder(reordered) {
+        if (!this._canEditLabels()) return;
+        this.localTemplateSortOrders = Object.fromEntries(reordered.map(entry => [entry.name, entry.sortOrder]));
+        this._saveMetadata();
+        this.applyFilterAndSort();
+        this.rebuildContent();
+    }
+
+    // After the last label save failed: if the order of the local templates is not the one
+    // the server has, show the server's order again, and say so.
+    _restoreSavedLocalTemplateOrder() {
+        const saved = this._savedLocalTemplateSortOrders ?? {};
+        if (sameSortOrders(this.localTemplateSortOrders, saved)) return;
+        this.localTemplateSortOrders = {...saved};
+        showError("The order of your local templates could not be saved.");
+        this.applyFilterAndSort();
+        if (this.overlay) this.rebuildContent();
     }
 
     // ==================== CUSTOM DRAG (no native DnD) ====================
@@ -2241,6 +2538,8 @@ export class CSitchBrowser {
     _startCustomDrag(e, sitchKey) {
         // Clean up any previous drag state (e.g. if pointerup was lost)
         if (this._dragGhost) { document.body.removeChild(this._dragGhost); this._dragGhost = null; }
+        this._hideReorderMarker();
+        this._reorderTarget = null;
 
         // If dragging an unselected item, select just it
         if (!this.selection.has(sitchKey)) {
@@ -2292,14 +2591,23 @@ export class CSitchBrowser {
             this._dragHoverTarget = hit;
             if (hit && hit.onEnter) hit.onEnter();
         }
+
+        // In a template view, a drop on the list moves the sitches to a new place in the order.
+        this._reorderTarget = (!hit && this._canReorderTemplates()) ? this._reorderTargetAt(e.clientX, e.clientY) : null;
+        this._showReorderMarker(this._reorderTarget);
     }
 
     _endCustomDrag(e) {
         document.body.style.userSelect = "";
         if (this._dragGhost) { document.body.removeChild(this._dragGhost); this._dragGhost = null; }
+        const reorderTarget = this._reorderTarget;
+        this._reorderTarget = null;
+        this._hideReorderMarker();
         if (this._dragHoverTarget) {
             if (this._dragHoverTarget.onDrop) this._dragHoverTarget.onDrop(this._dragNames || []);
             this._dragHoverTarget = null;
+        } else if (reorderTarget) {
+            this._reorderTemplates(this._dragNames || [], reorderTarget);
         }
         this._dragNames = null;
     }
@@ -2476,6 +2784,8 @@ export class CSitchBrowser {
                 this.sitchLabels[sitch.name] = this.sitchLabels[sitch.name].filter(l => l !== labelName);
                 changed.push(sitch.name);
                 if (this.sitchLabels[sitch.name].length === 0) delete this.sitchLabels[sitch.name];
+                // A local template that gets the label again goes last, as a new one does.
+                if (labelName === LOCAL_TEMPLATE_LABEL) delete this.localTemplateSortOrders[sitch.name];
             }
         }
         if (changed.length > 0) {
@@ -2498,6 +2808,8 @@ export class CSitchBrowser {
         if (!this._canManageFeatured()) return;
         const previousTemplates = this._cloneFeaturedSitches(this.templateSitches);
         const changedEntries = [];
+        // A new template goes last on the start screen, 100 after the last one.
+        let sortOrder = nextSortOrder([...this.templateSitches.values(), ...this.bundledTemplates]);
         for (const sitchKey of sitchKeys) {
             const sitch = this._getSitch(sitchKey);
             if (!sitch || this.templateSitches.has(sitch.key) === add) continue;
@@ -2507,25 +2819,53 @@ export class CSitchBrowser {
                     userID: sitch.ownerUserID,
                     screenshotUrl: sitch.screenshotUrl || null,
                     date: sitch.date || "",
+                    sortOrder,
                 });
+                changedEntries.push({name: sitch.name, userID: sitch.ownerUserID, sortOrder});
+                sortOrder += TEMPLATE_SORT_STEP;
             } else {
                 this.templateSitches.delete(sitch.key);
+                changedEntries.push({name: sitch.name, userID: sitch.ownerUserID});
             }
-            changedEntries.push({name: sitch.name, userID: sitch.ownerUserID});
         }
         if (changedEntries.length === 0) return;
 
         this._refreshSharedState();
-        updateGlobalTemplates(add ? {add: changedEntries} : {remove: changedEntries}).catch(err => {
-            showError("The global template list could not be changed.", err);
-            // Show what the server has. Its list can have changed since this one was read.
-            return fetchGlobalTemplates()
-                .then(globalTemplates => { this.templateSitches = this._sharedMapFromArray(globalTemplates); })
-                .catch(() => { this.templateSitches = previousTemplates; })
-                .then(() => this._refreshSharedState());
-        });
+        this._sendGlobalTemplateChange(add ? {add: changedEntries} : {remove: changedEntries},
+            previousTemplates, "The global template list could not be changed.");
     }
 
+    // Send a change of the global template list, which this browser shows already. The
+    // changes go one at a time, in order. If one fails, then when the last change is done,
+    // show what the server has: its list can have changed since this one was read. If that
+    // read also fails, show the list from before the first of these changes.
+    _sendGlobalTemplateChange(change, previousTemplates, errorMessage) {
+        if (this._globalTemplateChangesPending === 0) this._templatesBeforeChanges = previousTemplates;
+        this._globalTemplateChangesPending++;
+        const send = () => updateGlobalTemplates(change)
+            .then(() => true, err => {
+                showError(errorMessage, err);
+                return false;
+            })
+            .then(sent => {
+                if (!sent) this._globalTemplateChangeFailed = true;
+                if (this._globalTemplateChangesPending > 1 || !this._globalTemplateChangeFailed) return;
+                this._globalTemplateChangeFailed = false;
+                const before = this._templatesBeforeChanges;
+                return fetchGlobalTemplates()
+                    .then(globalTemplates => { this.templateSitches = this._sharedMapFromArray(globalTemplates); })
+                    .catch(() => { this.templateSitches = before; })
+                    .then(() => this._refreshSharedState());
+            })
+            .finally(() => { this._globalTemplateChangesPending--; });
+        // With nothing in the queue, send now (not one microtask later).
+        this._globalTemplateQueue = this._globalTemplateChangesPending === 1 ? send() : this._globalTemplateQueue.then(send, send);
+        return this._globalTemplateQueue;
+    }
+
+    // Save the user's label file. The body is made now, from what the browser shows, and the
+    // saves go one at a time in the same order, so the last save is always the newest state.
+    // Resolves to true when the server stored it.
     _saveMetadata(changedSitches) {
         // Carry over what the server stores besides labels (screenshotVersions),
         // which the POST would otherwise reset.
@@ -2533,20 +2873,28 @@ export class CSitchBrowser {
             ...this._serverMetadata,
             labels: this.userLabels,
             sitchLabels: this.sitchLabels,
+            localTemplateSortOrders: {...this.localTemplateSortOrders},
         };
         if (changedSitches && changedSitches.length > 0) {
             body.updateSitches = changedSitches;
         }
-        fetch(withTestUser(SITREC_SERVER + "metadata.php"), {
+        this._metadataSavesPending++;
+        const send = () => fetch(withTestUser(SITREC_SERVER + "metadata.php"), {
             method: "POST", mode: "cors",
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify(body),
-        }).then(r => {
-            if (!r.ok) console.error("metadata.php returned", r.status);
-            return r.json();
-        }).then(data => {
-            if (data.error) console.error("metadata save error:", data.error);
-        }).catch(err => console.error("Failed to save metadata:", err));
+        }).then(r => r.json().catch(() => ({})).then(data => {
+            if (!r.ok || data.error) throw new Error(data.error || `metadata.php returned ${r.status}`);
+            this._savedLocalTemplateSortOrders = body.localTemplateSortOrders;
+            return true;
+        })).catch(err => {
+            console.error("Failed to save metadata:", err);
+            // A later save in the queue sends the newest state anyway.
+            if (this._metadataSavesPending === 1) this._restoreSavedLocalTemplateOrder();
+            return false;
+        }).finally(() => { this._metadataSavesPending--; });
+        this._metadataSaveQueue = this._metadataSavesPending === 1 ? send() : this._metadataSaveQueue.then(send, send);
+        return this._metadataSaveQueue;
     }
 
     _saveFeatured(previousFeatured = null) {

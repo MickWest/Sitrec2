@@ -218,7 +218,7 @@ import {
 } from "./StartupActions";
 import {openBotBenchDialog} from "./analysis/BotBenchUI";
 import {removeTemplateIntro} from "./SitchTemplateInstructions";
-import {templateAddress} from "./SitchTemplates";
+import {hasServerBackedSaves, templateAddress, usesBundledTemplates} from "./SitchTemplates";
 
 // Initialize debug log capture BEFORE any console output
 debugLog.init();
@@ -754,12 +754,11 @@ const hasExplicitStartupRequest = isExplicitStartupAction(startupAction)
     || !!urlParams.get("handoff")
     || urlParams.get("fromapp") === "1";   // app handoff builds its own sitch — don't auto-open the sitch browser
 
-const hasServerBackedSaves = getEnvBool("SAVE_TO_SERVER", process.env.SAVE_TO_SERVER)
-    || getEnvBool("SAVE_TO_S3", process.env.SAVE_TO_S3);
-
+// The start screen shows the templates, or the saved sitches. A build with no server
+// saves (serverless or desktop) has no saved sitches, but it has the build's copy of
+// the global templates (usesBundledTemplates).
 const shouldAutoOpenBrowser = !isConsole
-    && hasServerBackedSaves
-    && !isServerless
+    && (hasServerBackedSaves() || usesBundledTemplates())
     && !Globals.regression
     && !hasExplicitStartupRequest;
 

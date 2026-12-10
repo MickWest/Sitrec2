@@ -10,7 +10,8 @@
  * Per-sitch metadata is also written to <userID>/<sitchName>/metadata.json
  * when labels are assigned.
  *
- * GET: Returns user metadata {labels: [...], sitchLabels: {...}}
+ * GET: Returns user metadata {labels: [...], sitchLabels: {...}, screenshotVersions: {...},
+ *      localTemplateSortOrders: {...}}
  * POST: Saves user metadata. If "updateSitches" array is provided, also writes per-sitch metadata.json for each.
  *
  * Two shared lists sit beside the per-user files. An administrator writes them and
@@ -134,12 +135,27 @@ function sanitizeMetadata($data) {
         }
     }
 
+    // The order of the user's local templates on the start screen: sitch name => sort
+    // order. A drag in the sitch browser sets it.
+    $sanitized['localTemplateSortOrders'] = [];
+    if (isset($data['localTemplateSortOrders']) && is_array($data['localTemplateSortOrders'])) {
+        foreach ($data['localTemplateSortOrders'] as $sitchName => $sortOrder) {
+            if (count($sanitized['localTemplateSortOrders']) >= MAX_SITCHES_WITH_LABELS) break;
+            if (!is_string($sitchName) || !isValidSitchName(basename($sitchName))) continue;
+            $value = templateSortOrderValue($sortOrder);
+            if ($value !== null) $sanitized['localTemplateSortOrders'][basename($sitchName)] = $value;
+        }
+    }
+
     // Force sitchLabels to encode as JSON object {} not array []
     if (empty($sanitized['sitchLabels'])) {
         $sanitized['sitchLabels'] = new \stdClass();
     }
     if (empty($sanitized['screenshotVersions'])) {
         $sanitized['screenshotVersions'] = new \stdClass();
+    }
+    if (empty($sanitized['localTemplateSortOrders'])) {
+        $sanitized['localTemplateSortOrders'] = new \stdClass();
     }
 
     return $sanitized;
@@ -259,8 +275,11 @@ function validSharedEntries($raw) {
     return $entries;
 }
 
-/** The {name, userID} pairs of a request, validated. Anything else in an entry is dropped. */
-function requestedSharedEntries($input) {
+/**
+ * The {name, userID} pairs of a request, validated. Anything else in an entry is dropped,
+ * except a valid sortOrder when $withSortOrder is true (the template list).
+ */
+function requestedSharedEntries($input, $withSortOrder = false) {
     $entries = [];
     if (!is_array($input)) return $entries;
     foreach ($input as $entry) {
@@ -268,10 +287,46 @@ function requestedSharedEntries($input) {
         $name = basename(strval($entry['name']));
         $uid = intval($entry['userID']);
         if ($uid > 0 && isValidSitchName($name)) {
-            $entries[] = ['name' => $name, 'userID' => $uid];
+            $valid = ['name' => $name, 'userID' => $uid];
+            $sortOrder = $withSortOrder ? templateSortOrderValue($entry['sortOrder'] ?? null) : null;
+            if ($sortOrder !== null) $valid['sortOrder'] = $sortOrder;
+            $entries[] = $valid;
         }
     }
     return $entries;
+}
+
+// The start screen shows the global templates in sort order, lowest first. The client
+// has the same rules (withSortOrders and nextSortOrder in src/SitchTemplates.js).
+define('TEMPLATE_SORT_STEP', 100);
+define('TEMPLATE_SORT_LIMIT', 1000000000);
+
+/** A sort order as a whole number, or null when the value is not a number in range. */
+function templateSortOrderValue($value) {
+    if (is_string($value)) $value = trim($value);
+    if (!is_int($value) && !is_float($value) && !(is_string($value) && is_numeric($value))) return null;
+    $number = (float)$value;
+    if (!is_finite($number) || abs($number) > TEMPLATE_SORT_LIMIT) return null;
+    return (int)round($number);
+}
+
+/**
+ * The entries, each with a sort order. An entry with no sort order is from a list that is
+ * older than sort orders: it gets 100 for its place in the list (100, 200, 300...).
+ */
+function withTemplateSortOrders($entries) {
+    foreach ($entries as $index => &$entry) {
+        $entry['sortOrder'] = templateSortOrderValue($entry['sortOrder'] ?? null) ?? ($index + 1) * TEMPLATE_SORT_STEP;
+    }
+    unset($entry);
+    return $entries;
+}
+
+/** The sort order for a new template: 100 more than the highest, rounded up to a multiple of 100. */
+function nextTemplateSortOrder($entries) {
+    if (count($entries) === 0) return TEMPLATE_SORT_STEP;
+    $highest = max(array_column($entries, 'sortOrder'));
+    return (int)(ceil(($highest + TEMPLATE_SORT_STEP) / TEMPLATE_SORT_STEP) * TEMPLATE_SORT_STEP);
 }
 
 // $screenshotName is the stored filename from featured.json. It is absent for
@@ -429,6 +484,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             global $useAWS;
             $s3Data = $useAWS ? startS3() : null;
             $storedEntries = validSharedEntries(readSharedList($sharedList, $s3Data));
+            // A list stored before sort orders gets them here, from the stored order. They
+            // are stored at the next change of the list (updateTemplates), not from this GET.
+            if ($sharedList === 'templates') $storedEntries = withTemplateSortOrders($storedEntries);
 
             // This path only ever reads. Entries stored before dates existed report an
             // empty date until the next featured-list edit, which rescans them all
@@ -438,7 +496,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             $sitches = [];
             foreach ($storedEntries as $entry) {
                 $version = isset($entry['screenshotVersion']) ? intval($entry['screenshotVersion']) : null;
-                $sitches[] = [
+                $sitch = [
                     'name' => $entry['name'],
                     'userID' => $entry['userID'],
                     // Avoid an S3 HEAD per sitch on the hot path. Missing screenshots are
@@ -449,6 +507,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                     // without it the sitch browser cannot sort Featured by date.
                     'date' => $entry['date'],
                 ];
+                if ($sharedList === 'templates') $sitch['sortOrder'] = $entry['sortOrder'];
+                $sitches[] = $sitch;
             }
 
             $payload = json_encode(['sitches' => $sitches]);
@@ -639,8 +699,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit();
             }
 
-            $toAdd = requestedSharedEntries($input['add'] ?? null);
+            $toAdd = requestedSharedEntries($input['add'] ?? null, true);
             $toRemove = requestedSharedEntries($input['remove'] ?? null);
+            // A new order (a drag in the sitch browser): it changes only the sort order of
+            // an entry that is in the list, so it cannot add back a removed template.
+            $toOrder = requestedSharedEntries($input['order'] ?? null, true);
             $removeKeys = [];
             foreach ($toRemove as $entry) {
                 $removeKeys[$entry['userID'] . ':' . $entry['name']] = true;
@@ -649,20 +712,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             global $useAWS;
             $s3Data = $useAWS ? startS3() : null;
 
-            // Keep the stored order: the start screen shows the templates in this order.
+            // Keep the stored order. Give each stored entry a sort order before an entry is
+            // removed, so that an entry with no stored sort order keeps the one that its
+            // place gave it (withTemplateSortOrders), and the start screen does not change.
             $sitches = [];
-            $present = [];
-            foreach (validSharedEntries(readSharedList('templates', $s3Data)) as $entry) {
+            $storedIndex = []; // key => index in $sitches
+            foreach (withTemplateSortOrders(validSharedEntries(readSharedList('templates', $s3Data))) as $entry) {
                 $key = $entry['userID'] . ':' . $entry['name'];
-                if (isset($removeKeys[$key]) || isset($present[$key])) continue;
-                $present[$key] = true;
+                if (isset($removeKeys[$key]) || isset($storedIndex[$key])) continue;
+                $storedIndex[$key] = count($sitches);
                 $sitches[] = $entry;
             }
+            foreach ($toOrder as $entry) {
+                $key = $entry['userID'] . ':' . $entry['name'];
+                if (isset($storedIndex[$key]) && isset($entry['sortOrder'])) {
+                    $sitches[$storedIndex[$key]]['sortOrder'] = $entry['sortOrder'];
+                }
+            }
+            // An entry that is in the list already keeps its place and takes the sort order
+            // of the request (Save as Template of a template). A new entry with no sort order
+            // goes last.
             $added = [];
+            $addedKeys = [];
             foreach ($toAdd as $entry) {
                 $key = $entry['userID'] . ':' . $entry['name'];
-                if (isset($present[$key])) continue;
-                $present[$key] = true;
+                if (isset($storedIndex[$key])) {
+                    if (isset($entry['sortOrder'])) $sitches[$storedIndex[$key]]['sortOrder'] = $entry['sortOrder'];
+                    continue;
+                }
+                if (isset($addedKeys[$key])) continue;
+                $addedKeys[$key] = true;
+                $entry['sortOrder'] = $entry['sortOrder'] ?? nextTemplateSortOrder(array_merge($sitches, $added));
                 $entry['screenshotVersion'] = 0;
                 $entry['date'] = '';
                 $added[] = $entry;

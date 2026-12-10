@@ -1274,6 +1274,17 @@ npm run deploy
 
 Both are resolved in `scripts/buildTarget.js`. Everything else in the checkout, including `config/config-install.js` and the main `config/shared.env`, is left untouched.
 
+### Templates in the build
+
+Each build includes a copy of the global templates of the main site, in `bundled-templates/` in the output. An installation that does not save sitches to S3 shows these templates on its start screen. See [Templates on an installation without S3](../SavingAndLoading.md#templates-on-an-installation-without-s3). An installation that saves to S3 does not use the copy.
+
+- The build reads the template list from the main site, then downloads each template, its screenshot, and the stored files that it loads, such as satellite catalogs. The copy is about 6 MB.
+- The build keeps the copy in `build-cache/bundled-templates/` (gitignored). The next build sends one request and downloads only the templates that changed. A file in the cache is checked against its SHA-256 hash before it is used.
+- If the main site does not answer, or stops in the middle of a file, the build uses the cached copy. With no cached copy, the build has no templates. In both cases the build continues and shows a warning. The build uses the cache only when it is from the same `SITREC_TEMPLATE_SOURCE`.
+- `SITREC_TEMPLATE_SOURCE`, in the environment or in `shared.env`, sets the site to copy from: the address of its `sitrecServer/` folder, for example `https://example.com/sitrec/sitrecServer/`. Set it to an empty value to build with no templates.
+- [The Secure Build](Secure-Build.md) has no templates.
+- Node.js does not send its own requests through a proxy set in `HTTPS_PROXY` unless `NODE_USE_ENV_PROXY=1` is set. Behind a proxy, build with `NODE_USE_ENV_PROXY=1 npm run build`.
+
 ### Production Server Requirements
 
 The production Docker images (`Dockerfile`, `Dockerfile.release`) include the dependencies below. Bare-metal / non-Docker deploys must install it manually on the server.

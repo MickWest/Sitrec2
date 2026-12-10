@@ -9,9 +9,23 @@
  *
  * The label is the only record that a sitch is a template. The sitch file does
  * not change when a sitch becomes a template or stops being one.
+ *
+ * The global templates are in the storage of the main site (S3). An installation
+ * that does not save to S3 cannot read them, so each build has a copy of them
+ * (scripts/bundleTemplates.js), and that installation shows the copy
+ * (usesBundledTemplates, fetchBundledTemplates).
+ *
+ * The start screen shows the global templates in sort order, lowest first. The
+ * sort order is a Template Option of the sitch, and Save as Template copies it to
+ * the entry in the global list, because the start screen reads only the list.
  */
-import {SITREC_SERVER} from "./configUtils";
+import {isServerless, SITREC_SERVER} from "./configUtils";
+import {getEnvBool} from "./envUtils";
 import {getEffectiveUserID, withTestUser} from "./Globals";
+import {bundledTemplatesBase, readBundledTemplateIndex, usesBundledTemplates} from "./BundledTemplateFiles";
+import {validSortOrder} from "./TemplateOptions";
+
+export {usesBundledTemplates};
 
 export const GLOBAL_TEMPLATE_LABEL = "Global Template";
 export const LOCAL_TEMPLATE_LABEL = "Local Template";
@@ -20,6 +34,112 @@ export const LOCAL_TEMPLATE_COLOR = "#7cb342";
 
 export function isTemplateLabel(labelName) {
     return labelName === GLOBAL_TEMPLATE_LABEL || labelName === LOCAL_TEMPLATE_LABEL;
+}
+
+/**
+ * Saves go to a Sitrec server, on its own disk or in S3. That server then keeps the
+ * lists of saved sitches, featured sitches and templates. False in a serverless or
+ * desktop build.
+ * @returns {boolean}
+ */
+export function hasServerBackedSaves() {
+    return (getEnvBool("SAVE_TO_SERVER", process.env.SAVE_TO_SERVER)
+        || getEnvBool("SAVE_TO_S3", process.env.SAVE_TO_S3)) && !isServerless;
+}
+
+// ==================== SORT ORDER ====================
+
+// The default sort orders are 100, 200, 300...: the gaps let a template go between two others.
+export const TEMPLATE_SORT_STEP = 100;
+
+// The rule for a sort order is in TemplateOptions.js, which imports nothing.
+export {validSortOrder};
+
+/**
+ * Copies of the entries, each with a sort order. An entry with no sort order is from a
+ * list that is older than sort orders: it gets 100 for its place in the list, so such a
+ * list gets 100, 200, 300... in its stored order. The server does the same
+ * (metadata.php, withTemplateSortOrders).
+ * @template T
+ * @param {T[]} entries
+ * @returns {Array<T & {sortOrder: number}>}
+ */
+export function withSortOrders(entries) {
+    return entries.map((entry, index) => ({
+        ...entry,
+        sortOrder: validSortOrder(entry.sortOrder) ?? (index + 1) * TEMPLATE_SORT_STEP,
+    }));
+}
+
+/**
+ * The sort order for a new template: 100 more than the highest, rounded up to a multiple
+ * of 100. So a new template goes last: after 300 it gets 400, and after 250 it also gets 400.
+ * @param {Array<{sortOrder?: number}>} entries - the templates that the start screen shows
+ * @returns {number}
+ */
+export function nextSortOrder(entries) {
+    const orders = withSortOrders(entries).map(entry => entry.sortOrder);
+    if (orders.length === 0) return TEMPLATE_SORT_STEP;
+    return Math.ceil((Math.max(...orders) + TEMPLATE_SORT_STEP) / TEMPLATE_SORT_STEP) * TEMPLATE_SORT_STEP;
+}
+
+/**
+ * The entries in sort order, lowest first. Entries with the same sort order keep their
+ * order in the array.
+ * @template T
+ * @param {Array<T & {sortOrder: number}>} entries - each with a sort order (withSortOrders)
+ * @returns {T[]} a new array
+ */
+export function sortedBySortOrder(entries) {
+    return [...entries].sort((first, second) => first.sortOrder - second.sortOrder);
+}
+
+/**
+ * The user's local templates in sort order, each with its sort order. The order is in the
+ * user's label file (localTemplateSortOrders), and a drag in the sitch browser sets it. A
+ * template with no stored value goes after the others, in name order, 100 apart. So before
+ * the first drag the local templates are 100, 200, 300... in name order, and a new local
+ * template goes last.
+ * @param {string[]} names - the names of the user's sitches that have the Local Template label
+ * @param {?Object<string, number>} stored - name -> sort order
+ * @returns {Array<{name: string, sortOrder: number}>}
+ */
+export function localTemplateOrder(names, stored) {
+    const byName = [...names].sort((first, second) => first.localeCompare(second, undefined, {numeric: true}));
+    const placed = [];
+    const unplaced = [];
+    for (const name of byName) {
+        const value = (stored && Object.hasOwn(stored, name)) ? validSortOrder(stored[name]) : null;
+        if (value === null) unplaced.push({name});
+        else placed.push({name, sortOrder: value});
+    }
+    let next = nextSortOrder(placed);
+    for (const entry of unplaced) {
+        entry.sortOrder = next;
+        next += TEMPLATE_SORT_STEP;
+    }
+    return sortedBySortOrder([...placed, ...unplaced]);
+}
+
+/**
+ * Move some entries before or after another entry, then number every entry 100, 200,
+ * 300... in the new order. The moved entries keep their order relative to each other.
+ * @template {{key: string}} T
+ * @param {T[]} ordered - every entry, in sort order
+ * @param {string[]} movedKeys
+ * @param {{key: string, after: boolean}} target - the entry to put them next to
+ * @returns {?Array<T & {sortOrder: number}>} every entry in its new order, with its new sort
+ *     order. null when nothing moves: the target is one of the moved entries, or is not in the list.
+ */
+export function reorderedSortOrders(ordered, movedKeys, {key, after}) {
+    const moved = new Set(movedKeys);
+    if (moved.has(key)) return null;
+    const movedEntries = ordered.filter(entry => moved.has(entry.key));
+    const rest = ordered.filter(entry => !moved.has(entry.key));
+    const index = rest.findIndex(entry => entry.key === key);
+    if (movedEntries.length === 0 || index < 0) return null;
+    rest.splice(after ? index + 1 : index, 0, ...movedEntries);
+    return rest.map((entry, place) => ({...entry, sortOrder: (place + 1) * TEMPLATE_SORT_STEP}));
 }
 
 // The time of the latest save of a template entry, or -Infinity when the entry has no date.
@@ -56,9 +176,9 @@ export function latestTemplateOfEachName(templates) {
 }
 
 /**
- * The global templates, in the order the server stores them.
- * Needs no login. Throws if the server does not return a list.
- * @returns {Promise<Array<{name: string, userID: number, screenshotUrl: string, date: string}>>}
+ * The global templates of this server, in the order the server stores them, each with
+ * a sort order. Needs no login. Throws if the server does not return a list.
+ * @returns {Promise<Array<{name: string, userID: number, screenshotUrl: string, date: string, sortOrder: number}>>}
  */
 export async function fetchGlobalTemplates() {
     const response = await fetch(SITREC_SERVER + "metadata.php?templates=1", {mode: "cors"});
@@ -67,7 +187,88 @@ export async function fetchGlobalTemplates() {
     // An answer with no list is not "no templates". The save check uses this list,
     // and it must not take a bad answer as permission to write.
     if (!Array.isArray(data?.sitches)) throw new Error("template list is not valid");
-    return data.sitches;
+    // A server older than sort orders sends none.
+    return withSortOrders(data.sitches);
+}
+
+/**
+ * The build's copy of the global templates (scripts/bundleTemplates.js), in sort order.
+ * Each entry has `bundled: true`, and the address of its sitch file in `sitchUrl`.
+ * Throws if the build has no readable copy.
+ * @returns {Promise<Array<{name: string, userID: number, screenshotUrl: ?string, date: string,
+ *     sortOrder: number, sitchUrl: string, bundled: true}>>}
+ */
+export async function fetchBundledTemplates() {
+    const base = bundledTemplatesBase();
+    const data = await readBundledTemplateIndex();
+    const entries = data.sitches
+        .filter(entry => typeof entry?.name === "string" && typeof entry.sitch === "string")
+        .map(entry => ({
+            name: entry.name,
+            userID: Number(entry.userID) || 0,
+            date: entry.date ? String(entry.date) : "",
+            sortOrder: entry.sortOrder,
+            // The files have names from their content (a hash), so the names need no encoding.
+            screenshotUrl: typeof entry.screenshot === "string" ? base + entry.screenshot : null,
+            sitchUrl: base + entry.sitch,
+            bundled: true,
+        }));
+    return sortedBySortOrder(withSortOrders(entries));
+}
+
+/**
+ * The global templates of the start screen, in sort order: this server's global
+ * templates, one for each name (latestTemplateOfEachName), then the build's copies
+ * that have a name the server does not have. A server's own template comes first
+ * because it is the template of that installation.
+ * @template T
+ * @param {Array<T & {name: string, date: string, sortOrder: number}>} serverTemplates
+ * @param {Array<T & {name: string, sortOrder: number}>} [bundledTemplates]
+ * @returns {T[]}
+ */
+export function startScreenTemplates(serverTemplates, bundledTemplates = []) {
+    // One card for each name, from each list: the copy has the same entries as the main
+    // site's list, which can have two templates of one name from different owners.
+    const server = latestTemplateOfEachName(serverTemplates);
+    const serverNames = new Set(server.map(template => template.name));
+    const bundled = latestTemplateOfEachName(bundledTemplates.filter(template => !serverNames.has(template.name)));
+    return sortedBySortOrder([...server, ...bundled]);
+}
+
+/**
+ * The global templates that the start screen of this installation shows, in sort order.
+ * Throws if the server does not answer. With no copy in the build, there are no bundled
+ * templates: that is not an error.
+ * @returns {Promise<Array<{name: string, userID: number, sortOrder: number, bundled?: true}>>}
+ */
+export async function fetchStartScreenTemplates() {
+    const [serverTemplates, bundledTemplates] = await Promise.all([
+        hasServerBackedSaves() ? fetchGlobalTemplates() : [],
+        usesBundledTemplates() ? fetchBundledTemplates().catch(error => {
+            console.warn("Could not read the bundled templates", error);
+            return [];
+        }) : [],
+    ]);
+    return startScreenTemplates(serverTemplates, bundledTemplates);
+}
+
+/**
+ * The sort order that a sitch gets when it is saved as a template, if Template Options
+ * does not give one. A template with a name that is on the list keeps the place of that
+ * name: of its own entry, else of the entry of a different owner, whose card it replaces
+ * on the start screen. A new name goes last (nextSortOrder).
+ *
+ * With no name yet (Template Options, for a sitch opened from a template), the name is
+ * the one that Save as Template offers first: the name of the source template.
+ * @param {Array<{name: string, userID: number, sortOrder: number}>} templates - fetchStartScreenTemplates()
+ * @param {{name: ?string, userID: number, templateSource?: ?{name: string}}} sitch
+ * @returns {number}
+ */
+export function defaultTemplateSortOrder(templates, {name, userID, templateSource = null}) {
+    const templateName = name || templateSource?.name;
+    const sameName = templates.filter(entry => entry.name === templateName);
+    const entry = sameName.find(template => Number(template.userID) === Number(userID)) ?? sameName[0];
+    return entry ? entry.sortOrder : nextSortOrder(templates);
 }
 
 /**
@@ -125,19 +326,22 @@ export function templateAddress(appAddress, templateSource) {
  * Find the template with this name, for "?template=<name>".
  *
  * A global template comes first, because the address must open the same sitch
- * for every user. Then come the current user's own local templates. The name
- * must be exact. Among global templates with the same name, the address opens
- * the entry that the template picker shows (latestTemplateOfEachName).
+ * for every user: the server's own, then the build's copy (bundled). Then come the
+ * current user's own local templates. The name must be exact. Among global
+ * templates with the same name, the address opens the entry that the template
+ * picker shows (startScreenTemplates).
  *
  * Throws if the server does not answer.
  * @param {string} name
- * @returns {Promise<?{name: string, userID: number}>} null when there is no template with this name
+ * @returns {Promise<?{name: string, userID: number, bundled?: object}>} null when there is no
+ *     template with this name. `bundled` is the entry of a bundled template (fetchBundledTemplates).
  */
 export async function findTemplateByName(name) {
     if (!name) return null;
-    const globalTemplates = latestTemplateOfEachName(await fetchGlobalTemplates());
-    const globalTemplate = globalTemplates.find(entry => entry.name === name);
+    const globalTemplate = (await fetchStartScreenTemplates()).find(entry => entry.name === name);
+    if (globalTemplate?.bundled) return {name, userID: globalTemplate.userID, bundled: globalTemplate};
     if (globalTemplate) return {name, userID: Number(globalTemplate.userID)};
+    if (!hasServerBackedSaves()) return null;
 
     const userID = getEffectiveUserID();
     if (!(userID > 0)) return null;
@@ -153,14 +357,23 @@ export async function findTemplateByName(name) {
 /**
  * Add entries to, and remove entries from, the global template list.
  * The server applies the change to its stored list. Administrators only.
- * @param {{add?: Array<{name: string, userID: number}>, remove?: Array<{name: string, userID: number}>}} change
+ * An entry in `add` can have a `sortOrder`. An entry that is in the list already keeps
+ * its place in the list and takes that sort order. A new entry with no sort order goes
+ * last (the server uses nextSortOrder).
+ * An entry in `order` changes only the sort order of an entry that is in the list. The
+ * server ignores one that is not, so a new order never adds back a removed template.
+ * @param {{add?: Array<{name: string, userID: number, sortOrder?: number}>,
+ *     remove?: Array<{name: string, userID: number}>,
+ *     order?: Array<{name: string, userID: number, sortOrder: number}>}} change
  * @returns {Promise<void>}
  */
-export async function updateGlobalTemplates({add = [], remove = []} = {}) {
+export async function updateGlobalTemplates({add = [], remove = [], order = []} = {}) {
+    const change = {updateTemplates: true, add, remove};
+    if (order.length > 0) change.order = order;
     const response = await fetch(withTestUser(SITREC_SERVER + "metadata.php"), {
         method: "POST", mode: "cors",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({updateTemplates: true, add, remove}),
+        body: JSON.stringify(change),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || data.error) {
