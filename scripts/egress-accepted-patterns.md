@@ -180,11 +180,13 @@ entry here: an id, what the code does, where the data goes, the release, and its
   track name in a URL, an upload, a shared link, a log or a server request is a finding.
 
 ### `navigation-pins-in-sitch` — accepted 2.199.0
-- **Code:** `src/CFeatureManager.js` (`addLocationPin`), called from `src/GoTo.js`
-  (`applyGoToString`, the G prompt and pasted text), `src/CSitrecAPI.js` (`gotoLLA`) and
-  `src/CClientNLU.js`. When the user goes to a place name or a coordinate, Sitrec drops a
-  feature pin there. Its label is the place text that the user gave (or the coordinates), and it
-  is the same visible, editable and deletable pin that Drop Pin makes.
+- **Code:** `src/CFeatureManager.js` (`addNavigationPin`, which calls `addLocationPin`), called
+  from `src/GoTo.js` (`applyGoToString`, the G prompt and pasted text), `src/CSitrecAPI.js`
+  (`gotoLLA`) and `src/CClientNLU.js`. When the user goes to a place name or a coordinate, Sitrec
+  drops a feature pin there, or uses a pin with the same label that is already within 5 km. Its
+  label is the place text that the user gave (or the coordinates), and it is the same visible,
+  editable and deletable pin that Drop Pin makes. The AI model's read of the pins is the separate
+  entry `assistant-pin-list`.
 - **Data:** the pin's label and position, as part of the sitch. They leave only through the
   actions that already send a sitch: the user's own save, export or share. No new destination and
   no new request.
@@ -551,6 +553,25 @@ entry here: an id, what the code does, where the data goes, the release, and its
   key. A local MCP client that calls the same API gets the same result.
 - **Limits:** names, ids and types only. A file's contents, its full path or URL, or its whole
   storage key is a finding. (In 2.216.0 this tool failed and sent nothing.)
+
+### `assistant-pin-list` — accepted after 2.217.0
+- **Code:** `src/CSitrecAPI.js` (`listPins`). When the AI model asks which pins the sitch has,
+  the browser returns, for each pin that the feature manager holds, its id, its label and its
+  latitude and longitude, rounded to 5 decimal places (about 1 m). The result goes back to the
+  model by the normal tool-result route. `removePin` takes an id from that list and returns the
+  id and label of the pin that it deleted.
+- **Data:** the pins' labels (place text that the user typed, the coordinates of a Go To, or a
+  label that the user wrote on a pin) and their positions. The model can already read the same
+  pins in the serialized sitch (`exportSitchState`, its `featureMarkers`). An id holds no
+  position: it is `feature_<time of creation>`, or `feature_<n>_<label>` for a pin from an
+  imported features file.
+- **Destination:** the AI model that the user chose: a hosted provider through the site's
+  server, the site's own model server (`site-model-server`), or the provider of the user's own
+  key. A local MCP client that calls the same API gets the same result.
+- **Limits:** only when the model calls `listPins` in a chat turn that the user started, or a
+  local MCP client calls it. The pins' labels or positions in a console line (the dispatcher's
+  `api-call-console-log` line has the call's parameters, which for `removePin` is an id only),
+  in a URL, in a request of its own, or sent with no call from the model is a finding.
 
 ## Refused — never covered by an entry
 
