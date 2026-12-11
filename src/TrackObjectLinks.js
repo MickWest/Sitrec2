@@ -566,12 +566,29 @@ export function trackLinkSummaries() {
     const summaries = new Map();
     for (const [trackOb, entry] of describeLinks(gatherWorld()).tracks) {
         summaries.set(trackOb, {
-            kind: trackOb.isBalloon ? "balloon" : trackOb.isKite ? "kite" : trackOb.isSynthetic ? "handDrawn" : "loaded",
+            kind: trackKind(trackOb),
             objects: entry.objects.map(objectName),
             usedFor: entry.roles.map(role => roleWord(role, "name")),
         });
     }
     return summaries;
+}
+
+/**
+ * The 3D objects on the loaded tracks (tracks from a data file, such as ADS-B): for the
+ * Sitrec API (setTrackObjectsModel).
+ * @returns {Array} object nodes, in the order of their tracks
+ */
+export function objectsOnLoadedTracks() {
+    const objects = [];
+    for (const [trackOb, entry] of describeLinks(gatherWorld()).tracks) {
+        if (trackKind(trackOb) === "loaded") objects.push(...entry.objects);
+    }
+    return objects;
+}
+
+function trackKind(trackOb) {
+    return trackOb.isBalloon ? "balloon" : trackOb.isKite ? "kite" : trackOb.isSynthetic ? "handDrawn" : "loaded";
 }
 
 // --- when the refresh runs ------------------------------------------------------------------

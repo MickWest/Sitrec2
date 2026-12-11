@@ -45,7 +45,7 @@ import {forceUpdateUIText} from "./nodes/CNodeViewUI";
 import {TimelineMarkers} from "./TimelineMarkers";
 import {editTimelineMarkers, resetInOut} from "./TimelineMenu";
 import {t} from "./i18n";
-import {trackLinkSummaries} from "./TrackObjectLinks";
+import {objectsOnLoadedTracks, trackLinkSummaries} from "./TrackObjectLinks";
 import {FeatureManager} from "./CFeatureManager";
 
 // A timeline marker as it goes back to a caller, which can be the chat model. A label can
@@ -65,6 +65,44 @@ function findObjectFolder(folders, name) {
         ?? folders.find(f => title(f) === wanted)
         ?? folders.find(f => title(f).includes(wanted))
         ?? folders.find(f => wanted.includes(title(f)));
+}
+
+// A model name from ModelFiles for a name that the model wrote: an exact name in any case,
+// then a name that contains it ("737"), then a name that it contains. Null for no match.
+function resolveModelName(model) {
+    const wanted = String(model).toLowerCase();
+    const names = Object.keys(ModelFiles);
+    return names.find(m => m.toLowerCase() === wanted)
+        ?? names.find(m => m.toLowerCase().includes(wanted))
+        ?? names.find(m => wanted.includes(m.toLowerCase()))
+        ?? null;
+}
+
+// The most names in the one line of a menu summary for the folders or controls of one kind
+// (CSitrecAPI._getControlSummary). It keeps the line short when a sitch has 1000 aircraft.
+const SAME_KIND_NAMES_MAX = 20;
+
+function sameKindNames(others) {
+    const names = others.slice(0, SAME_KIND_NAMES_MAX).join(', ');
+    const notNamed = others.length - SAME_KIND_NAMES_MAX;
+    return notNamed > 0 ? `${names}, and ${notNamed} more` : names;
+}
+
+// The line for the folders that have the same controls as the first folder of their kind.
+// None if there are no other folders of that kind.
+function sameFolderLine({path, title, usesTitle, others}) {
+    if (others.length === 0) return [];
+    const count = others.length === 1 ? '1 more folder' : `${others.length} more folders`;
+    const own = usesTitle ? `, each with its own name in place of "${title}"` : '';
+    return [`${count} with the same controls as ${path}${own}: ${sameKindNames(others)}`];
+}
+
+// The line for the controls of the same type as the first, each named for another object
+// or track. None if there are no others.
+function sameItemLine({info, others}) {
+    if (others.length === 0) return [];
+    const count = others.length === 1 ? '1 more control' : `${others.length} more controls`;
+    return [`${count} like ${info}, each named for another object or track: ${sameKindNames(others)}`];
 }
 
 const RA_FORMS = "Use decimal hours 0-24 (e.g. 3.79), sexagesimal hours (e.g. '3h47m10s'), " +
@@ -2023,7 +2061,7 @@ class CSitrecAPI {
             },
 
             setObjectModel: {
-                doc: "Set the 3D model for an object. Call listAvailableModels first to see available options, then pick the best match for the user's request (e.g. if they ask for 'plane' or 'jet', pick an appropriate aircraft model).",
+                doc: "Set the 3D model for an object. Call listAvailableModels first to see available options, then pick the best match for the user's request (e.g. if they ask for 'plane' or 'jet', pick an appropriate aircraft model). To set the model of all the aircraft on ADS-B or other loaded tracks, use setTrackObjectsModel instead: one call.",
                 params: {
                     object: "Object name or partial name (e.g. 'camera' will match 'cameraObject')",
                     model: "Exact model name from listAvailableModels"
@@ -2041,25 +2079,32 @@ class CSitrecAPI {
                         return { success: false, error: `Object '${v.object}' not found. Available: ${available}` };
                     }
                     
-                    // Find best matching model name
-                    const modelLower = String(v.model).toLowerCase();
-                    const modelKeys = Object.keys(ModelFiles);
-                    let modelName = modelKeys.find(m => m.toLowerCase() === modelLower);
+                    const modelName = resolveModelName(v.model);
                     if (!modelName) {
-                        modelName = modelKeys.find(m => m.toLowerCase().includes(modelLower));
+                        return { success: false, error: `Model '${v.model}' not found. Available: ${Object.keys(ModelFiles).join(', ')}` };
                     }
-                    if (!modelName) {
-                        modelName = modelKeys.find(m => modelLower.includes(m.toLowerCase()));
-                    }
-                    if (!modelName) {
-                        return { success: false, error: `Model '${v.model}' not found. Available: ${modelKeys.join(', ')}` };
-                    }
-                    
+
                     // Setting Model automatically switches to model mode and triggers rebuild
                     const modelResult = this._setMenuValue('objects', folder._title + '/Model', modelName);
                     if (!modelResult.success) return modelResult;
-                    
+
                     return { success: true, object: folder._title, model: modelResult.newValue };
+                }
+            },
+
+            // One call for all the aircraft of an ADS-B sitch. One setObjectModel call for each
+            // object needs one tool call per object, and a sitch can have hundreds.
+            setTrackObjectsModel: {
+                doc: "Set the 3D model of every object on a loaded track: a track from a data file, such as ADS-B, KML or CSV. These are usually all the aircraft of the sitch. Use this for a request such as 'make all the planes 737s'. It does not change the camera object, the traverse object, or objects on hand-drawn, balloon or kite tracks.",
+                params: {
+                    model: "Model name from listAvailableModels, or a part of one, such as 737"
+                },
+                fn: (v) => {
+                    const folders = objectsOnLoadedTracks().map(objectNode => objectNode.gui);
+                    if (folders.length === 0) {
+                        return { success: false, error: "No object is on a loaded track." };
+                    }
+                    return this._setModelOfObjectFolders(folders, v.model, "Set the model of the track objects");
                 }
             },
 
@@ -2182,37 +2227,15 @@ class CSitrecAPI {
             },
 
             setAllObjectsModel: {
-                doc: "Set all 3D objects to use a specific 3D model. Useful for commands like 'make all objects 737s' or 'change everything to helicopters'. Call listAvailableModels first to see available options.",
+                doc: "Set every 3D object, including the camera object and the traverse object, to use a specific 3D model. Useful for commands like 'make all objects 737s' or 'change everything to helicopters'. For only the aircraft on ADS-B or other loaded tracks, use setTrackObjectsModel. Call listAvailableModels first to see available options.",
                 params: {
                     model: "Exact model name from listAvailableModels"
                 },
                 fn: (v) => {
                     const gui = guiMenus.objects;
                     if (!gui) return { success: false, error: "Objects menu not found" };
-                    
-                    const modelLower = String(v.model).toLowerCase();
-                    const modelKeys = Object.keys(ModelFiles);
-                    let modelName = modelKeys.find(m => m.toLowerCase() === modelLower);
-                    if (!modelName) {
-                        modelName = modelKeys.find(m => m.toLowerCase().includes(modelLower));
-                    }
-                    if (!modelName) {
-                        modelName = modelKeys.find(m => modelLower.includes(m.toLowerCase()));
-                    }
-                    if (!modelName) {
-                        return { success: false, error: `Model '${v.model}' not found. Available: ${modelKeys.join(', ')}` };
-                    }
-                    
                     const folders = gui.children.filter(c => c instanceof GUI);
-                    const results = [];
-                    
-                    for (const folder of folders) {
-                        // Setting Model automatically switches to model mode and triggers rebuild
-                        const modelResult = this._setMenuValue('objects', folder._title + '/Model', modelName);
-                        results.push({ object: folder._title, success: modelResult.success, model: modelName });
-                    }
-                    
-                    return { success: true, model: modelName, objects: results };
+                    return this._setModelOfObjectFolders(folders, v.model, "Set the model of all objects");
                 }
             },
 
@@ -3041,31 +3064,82 @@ class CSitrecAPI {
         return docs;
     }
 
-    _getControlSummary(gui, prefix = '') {
-        const controls = [];
+    // An ADS-B sitch has, for each aircraft, an object folder, a track folder, two export
+    // folders and a Show Wind at checkbox in two menus. Listed in full, 40 aircraft gave a
+    // summary of 374 KB, which chatbot.php refuses (AI_MENU_SUMMARY_MAX_BYTES), and each
+    // aircraft added more. So the summary does not list these one by one:
+    //
+    //   Sibling folders that hold the same controls: the first is listed in full, and the
+    //   others share one line.
+    //   Sibling controls of one type that are named for an object or a track (itemNames):
+    //   the first is listed, and the others share one line.
+    //
+    // A shared line names at most SAME_KIND_NAMES_MAX of them, so the size of the summary
+    // does not change with the number of aircraft. listObjectFolders and listTracks give
+    // all the names.
+    //
+    // Folders of one kind often differ only by a button that has the folder's own name
+    // (the link from an object to its track, which has the same name). The comparison
+    // therefore ignores the folder's own name, and the line says so.
+    _getControlSummary(gui, prefix = '', itemNames = new Set()) {
+        const entries = [];         // in menu order: a control line, or {lines} for a group
+        const folderKinds = new Map();
+        const itemKinds = new Map();
         for (const child of gui.children) {
             if (child instanceof GUI) {
                 const title = sanitizeLabelForPrompt(child._title);
-                controls.push(...this._getControlSummary(child, prefix + title + '/'));
+                const path = prefix + title + '/';
+                const inner = this._getControlSummary(child, path, itemNames);
+                if (inner.length === 0) continue;
+                // sanitizeLabelForPrompt removes every C0 control, so \u0000 is never in a label
+                const relative = inner.map(c => c.slice(path.length));
+                const usesTitle = title !== '' && relative.some(c => c.includes(title));
+                const key = (usesTitle ? relative.map(c => c.replaceAll(title, '\u0000')) : relative).join('\n');
+                const kind = folderKinds.get(key);
+                if (kind) {
+                    kind.others.push(path);
+                } else {
+                    const first = {path, title, usesTitle, others: []};
+                    folderKinds.set(key, first);
+                    entries.push({lines: () => [...inner, ...sameFolderLine(first)]});
+                }
             } else if (!child._displayOnly) {    // a display row is not a control
+                const name = sanitizeLabelForPrompt(child._name);
                 const type = child.constructor.name.replace('Controller', '').toLowerCase();
-                let info = `${prefix}${sanitizeLabelForPrompt(child._name)} (${type})`;
+                let details = ` (${type})`;
                 if (child._min !== undefined && child._max !== undefined) {
-                    info += ` [${child._min}-${child._max}]`;
+                    details += ` [${child._min}-${child._max}]`;
                 }
                 if (child._values && child._values.length <= 5) {
-                    info += ` options: ${child._values.map(v => sanitizeLabelForPrompt(v)).join('|')}`;
+                    details += ` options: ${child._values.map(v => sanitizeLabelForPrompt(v)).join('|')}`;
                 }
-                controls.push(info);
+                const info = prefix + name + details;
+                if (!itemNames.has(name)) {
+                    entries.push(info);
+                    continue;
+                }
+                const kind = itemKinds.get(details);
+                if (kind) {
+                    kind.others.push(prefix + name);
+                } else {
+                    const first = {info, others: []};
+                    itemKinds.set(details, first);
+                    entries.push({lines: () => [info, ...sameItemLine(first)]});
+                }
             }
         }
-        return controls;
+        return entries.flatMap(entry => typeof entry === 'string' ? [entry] : entry.lines());
     }
 
     getMenuSummary() {
+        // The names of the objects and the tracks: the folders of these two menus
+        const itemNames = new Set(['objects', 'contents']
+            .flatMap(id => guiMenus[id]?.children ?? [])
+            .filter(child => child instanceof GUI)
+            .map(folder => sanitizeLabelForPrompt(folder._title)));
         const summary = {};
         for (const [menuId, gui] of Object.entries(guiMenus)) {
-            const controls = this._getControlSummary(gui);
+            const controls = this._getControlSummary(gui, '', itemNames);
             if (controls.length > 0) {
                 summary[menuId] = controls;
             }
@@ -3422,8 +3496,45 @@ class CSitrecAPI {
     _setMenuValue(menuId, path, value) {
         const result = this._resolveControl(menuId, path);
         if (!result.success) return result;
+        return this._setControllerValue(result.controller, value, path);
+    }
 
-        const controller = result.controller;
+    // Set the 3D model of each object folder. All the changes are one undo step: one step
+    // for each object filled the undo stack (100 steps) with only part of a large sitch. The
+    // result gives counts, not one entry for each object, because a sitch can have hundreds.
+    // A folder with no Model control (not a 3D object) is skipped.
+    _setModelOfObjectFolders(folders, model, undoLabel) {
+        const modelName = resolveModelName(model);
+        if (!modelName) {
+            return { success: false, error: `Model '${model}' not found. Available: ${Object.keys(ModelFiles).join(', ')}` };
+        }
+        let changed = 0;
+        const failed = [];
+        undoManager.group(undoLabel, () => {
+            for (const folder of folders) {
+                // By property, not by label: the label is translated.
+                const controller = folder.controllers.find(c => c.property === "selectModel");
+                if (!controller) continue;
+                // Setting Model switches the object to model mode and rebuilds it
+                const result = this._setControllerValue(controller, modelName, `${folder._title}/Model`);
+                if (result.success) changed++;
+                else failed.push(`${folder._title}: ${result.error}`);
+            }
+        });
+        if (changed === 0 && failed.length === 0) {
+            return { success: false, error: "No object has a Model control." };
+        }
+        return {
+            success: failed.length === 0,
+            model: modelName,
+            changed,
+            ...(failed.length ? { failedCount: failed.length, failed: failed.slice(0, 10) } : {}),
+        };
+    }
+
+    // Set a control as a user edit: the value is typed and matched to the options as for
+    // _setMenuValue, and the change is one undo step. `path` is only for the error text.
+    _setControllerValue(controller, value, path) {
         try {
             const currentValue = controller.getValue?.();
             if (typeof currentValue === "function") {

@@ -236,7 +236,8 @@ each place scored.
 - `addObjectAtLLA({lat, lon, alt, name})`
 - `createWalker({name, waypoints, alt, geometry, color, height, radius, startFrame, endFrame})` — a marker (default cylinder) that walks a lat/lon path over a frame range and holds at the last waypoint. Oriented upright; idempotent re-create. Address it later as a script target / with `show`·`hide` by `name`.
 - `listObjectFolders()`, `listAvailableModels()`, `listAvailableGeometries()`
-- `setObjectModel({object, model})`, `setAllObjectsModel({model})`
+- `setObjectModel({object, model})`, `setAllObjectsModel({model})` — every object, the camera and traverse objects too
+- `setTrackObjectsModel({model})` — only the objects on loaded tracks (ADS-B, KML, CSV): usually all the aircraft. One call and one undo step for any number of aircraft
 - `setObjectGeometry({object, geometry})`, `setAllObjectsGeometry({geometry})`
 - `setObjectDimensions({object, width, height, depth})`
 

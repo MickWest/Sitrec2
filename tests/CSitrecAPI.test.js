@@ -25,6 +25,7 @@ var mockGlobalsState;
 var mockSit;
 var mockSitchMan;
 var mockGuiMenus;
+var mockLoadedTrackObjects = [];
 
 const originalFetch = global.fetch;
 
@@ -113,6 +114,12 @@ jest.mock('../src/SitchProvenance', () => ({
 jest.mock('../src/js/lil-gui.esm', () => {
     return jest.fn().mockImplementation(function MockGUI() {});
 });
+
+// The objects on loaded tracks come from the node graph; the tests give them directly.
+jest.mock('../src/TrackObjectLinks', () => ({
+    ...jest.requireActual('../src/TrackObjectLinks'),
+    objectsOnLoadedTracks: () => mockLoadedTrackObjects,
+}));
 
 jest.mock('../src/nodes/CNode3DObject', () => ({
     ModelFiles: {},
@@ -1554,6 +1561,158 @@ describe('CSitrecAPI menu control resolution', () => {
 
             expect(byTitle.getValue()).toBe(2);
             expect(byId.getValue()).toBe(1);
+        });
+    });
+
+    // An ADS-B sitch has an object folder, a track folder and export folders for each
+    // aircraft. Listed in full, 40 aircraft made a 374 KB summary that chatbot.php refused.
+    describe('menu summary of the folders of one kind', () => {
+        afterEach(() => {
+            delete mockGuiMenus.objects;
+            delete mockGuiMenus.file;
+        });
+
+        // An aircraft's object folder: the same controls for each aircraft, except the
+        // link to its track, which has the aircraft's name.
+        const aircraft = (name) => menu(name, [control('Model'), control(name)],
+            [menu('Material', [control('Opacity')])]);
+        const objectsOf = (...folders) => {
+            mockGuiMenus.objects = menu('objects', [control('Add Object')], folders);
+            return sitrecAPI.getMenuSummary().objects;
+        };
+
+        test('the first folder is listed in full, and the others of its kind share one line', () => {
+            expect(objectsOf(aircraft('PH-NXD'), aircraft('PH-BXV'), aircraft('B-18918'))).toEqual([
+                'Add Object (object)',
+                'PH-NXD/Model (object)',
+                'PH-NXD/PH-NXD (object)',
+                'PH-NXD/Material/Opacity (object)',
+                '2 more folders with the same controls as PH-NXD/, each with its own name in place of "PH-NXD": PH-BXV/, B-18918/',
+            ]);
+        });
+
+        test('the line, read as it says, gives the controls of each folder', () => {
+            const firstLines = objectsOf(aircraft('PH-NXD'), aircraft('PH-BXV'))
+                .filter(line => line.startsWith('PH-NXD/'));
+            const alone = objectsOf(aircraft('PH-BXV')).filter(line => line.startsWith('PH-BXV/'));
+
+            expect(firstLines.map(line => line.replaceAll('PH-NXD', 'PH-BXV'))).toEqual(alone);
+        });
+
+        test('the size does not change with the number of aircraft', () => {
+            const fleet = (n) => objectsOf(...Array.from({length: n}, (_, i) => aircraft(`N${1000 + i}`)));
+            const forty = fleet(40), thousand = fleet(1000);
+
+            expect(thousand).toHaveLength(forty.length);
+            expect(thousand.at(-1)).toMatch(/^999 more folders .*: N1001\/, .*, N1020\/, and 979 more$/);
+            expect(JSON.stringify(thousand).length).toBeLessThan(JSON.stringify(forty).length + 10);
+        });
+
+        test('folders with different controls are each listed in full', () => {
+            const camera = menu('Camera Object', [control('Model'), control('Camera Track')],
+                [menu('Material', [control('Opacity')])]);
+
+            const summary = objectsOf(camera, aircraft('PH-NXD'));
+
+            expect(summary).toContain('Camera Object/Camera Track (object)');
+            expect(summary).toContain('PH-NXD/PH-NXD (object)');
+            expect(summary.some(line => line.includes('same controls'))).toBe(false);
+        });
+
+        test('controls named for objects share one line, after the first', () => {
+            // Show Wind at: fixed rows, then one checkbox for each 3D object
+            mockGuiMenus.wind = menu('wind', [], [menu('Show Wind at', [
+                control('Camera'), control('Target'),
+                ...['PH-NXD', 'PH-BXV', 'B-18918'].map(name => control(name)),
+            ])]);
+            objectsOf(aircraft('PH-NXD'), aircraft('PH-BXV'), aircraft('B-18918'));
+
+            const wind = sitrecAPI.getMenuSummary().wind;
+            delete mockGuiMenus.wind;
+
+            expect(wind).toEqual([
+                'Show Wind at/Camera (object)',
+                'Show Wind at/Target (object)',
+                'Show Wind at/PH-NXD (object)',
+                '2 more controls like Show Wind at/PH-NXD (object), each named for another object or track: Show Wind at/PH-BXV, Show Wind at/B-18918',
+            ]);
+        });
+
+        test('nested folders that do not use their own name', () => {
+            mockGuiMenus.file = menu('file', [], [menu('Export', [], [
+                menu('TrackData_PH-NXD', [control('Export CSV')]),
+                menu('TrackData_PH-BXV', [control('Export CSV')]),
+            ])]);
+
+            expect(sitrecAPI.getMenuSummary().file).toEqual([
+                'Export/TrackData_PH-NXD/Export CSV (object)',
+                '1 more folder with the same controls as Export/TrackData_PH-NXD/: Export/TrackData_PH-BXV/',
+            ]);
+        });
+    });
+
+    describe('setTrackObjectsModel', () => {
+        const {ModelFiles} = require('../src/nodes/CNode3DObject');
+        const MODELS = ['F/A-18F', 'Boeing 737', 'Boeing 777'];
+
+        // An object node with its Model control, as CNode3DObject makes it.
+        function aircraftObject(name, model = 'F/A-18F') {
+            const node = {id: `${name}_ob`, displayName: name, selectModel: model};
+            const modelControl = {_name: 'Model', property: 'selectModel', object: node, _values: MODELS,
+                getValue: () => node.selectModel, setValue: (v) => { node.selectModel = v; }};
+            // the object's folder in the Objects menu
+            node.gui = menu(name, [control('Model or Geometry', 'geometry'), modelControl]);
+            return node;
+        }
+
+        beforeEach(() => {
+            for (const name of MODELS) ModelFiles[name] = {file: `${name}.glb`};
+        });
+        afterEach(() => {
+            for (const name of MODELS) delete ModelFiles[name];
+            mockLoadedTrackObjects = [];
+        });
+
+        test('sets the model of every object on a loaded track, in one call', () => {
+            mockLoadedTrackObjects = [aircraftObject('PH-NXD'), aircraftObject('PH-BXV')];
+
+            const r = sitrecAPI.api.setTrackObjectsModel.fn({model: '737'});
+
+            expect(r).toEqual({success: true, model: 'Boeing 737', changed: 2});
+            expect(mockLoadedTrackObjects.map(node => node.selectModel)).toEqual(['Boeing 737', 'Boeing 737']);
+        });
+
+        test('an unknown model changes nothing', () => {
+            mockLoadedTrackObjects = [aircraftObject('PH-NXD')];
+
+            const r = sitrecAPI.api.setTrackObjectsModel.fn({model: 'Zeppelin'});
+
+            expect(r.success).toBe(false);
+            expect(r.error).toContain("Model 'Zeppelin' not found");
+            expect(mockLoadedTrackObjects[0].selectModel).toBe('F/A-18F');
+        });
+
+        test('no loaded track is an error, not a success that did nothing', () => {
+            const r = sitrecAPI.api.setTrackObjectsModel.fn({model: '737'});
+
+            expect(r).toEqual({success: false, error: 'No object is on a loaded track.'});
+        });
+
+        test('setAllObjectsModel gives counts, not one entry for each object', () => {
+            const planes = [aircraftObject('PH-NXD'), aircraftObject('PH-BXV')];
+            // a folder of the Objects menu that is not a 3D object is skipped
+            mockGuiMenus.objects = menu('objects', [], [...planes.map(node => node.gui), menu('Notes', [control('Text')])]);
+
+            const r = sitrecAPI.api.setAllObjectsModel.fn({model: '777'});
+            delete mockGuiMenus.objects;
+
+            expect(r).toEqual({success: true, model: 'Boeing 777', changed: 2});
+            expect(planes.map(node => node.selectModel)).toEqual(['Boeing 777', 'Boeing 777']);
+        });
+
+        test('is offered to the chat as a tool with a model parameter', () => {
+            expect(sitrecAPI.getLLMDocumentation().setTrackObjectsModel)
+                .toMatch(/Parameters: model \([^)]+\)$/);
         });
     });
 });
