@@ -68,6 +68,10 @@ export function setupThermalMenu(view, parent, readoutView) {
             else releaseThermalView(view);
             markSitchDirty(); setRenderOne(true);
         });
+    view.fastPhysicalPreview ??= true;
+    folder.add(view, "fastPhysicalPreview").name(t("thermal.fastPreview")).listen().onChange(() => {
+        markSitchDirty(); setRenderOne(true);
+    }).tooltip(t("thermal.fastPreviewTooltip"));
     // The same flag as the view's entry in Show/Hide > Views. The view saves it with the sitch.
     if (readoutView) {
         folder.add(readoutView, "visible").name(t("thermal.readoutView.show")).listen().onChange(value => {

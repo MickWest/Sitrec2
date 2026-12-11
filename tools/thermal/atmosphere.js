@@ -1220,20 +1220,22 @@ export function createSeaSkyTable(view, wind, settings, atmosphere, sea, rayGeom
     const axis = skyRayDirection(0, 0, view), axisAzimuth = workAzimuth ?? seaRayAzimuth(axis, view.up, wind);
     const halfCone = Math.max(requested.centerRad - requested.minRad, requested.maxRad - requested.centerRad);
     const halfAzimuth = coneHalfAzimuth(halfCone, requested.centerRad);
-    const candidate = seaAngularDomains.get(sea);
+    const domains = seaAngularDomains.get(sea) ?? [];
     const domainKey = rayGeometry?.domainKey ?? rayGeometry?.key;
-    const cached = candidate?.geometryDomainKey === domainKey ? candidate : null;
-    const azimuthDelta = cached ? Math.atan2(Math.sin(axisAzimuth - cached.axisAzimuth), Math.cos(axisAzimuth - cached.axisAzimuth)) : 0;
-    const elevationShift = cached ? (rayGeometry?.horizonRad ?? horizonDip(settings.sensorAltitudeM)) - cached.horizonRad : 0;
-    if ((!rayGeometry || rayGeometry.atAltitude) && cached && cached.sensorAltitudeM !== settings.sensorAltitudeM && !cached.altitudeDomain &&
-        Math.abs(cached.sensorAltitudeM - settings.sensorAltitudeM) <= .05) validateSeaAltitudeDomain(cached, atmosphere, sea, band);
-    const altitudeSupported = cached && (cached.sensorAltitudeM === settings.sensorAltitudeM || cached.altitudeDomain &&
-        settings.sensorAltitudeM >= cached.altitudeDomain.minM && settings.sensorAltitudeM <= cached.altitudeDomain.maxM);
-    if (altitudeSupported && (cached.azimuthOrder ?? 1) === azimuthOrder && cached.rows.length >= azimuthSamples &&
-        cached.interpolation.maxErrorK <= 2*toleranceK &&
-        requested.minRad - elevationShift - paddingRad >= cached.minRad && requested.maxRad - elevationShift + paddingRad <= cached.maxRad &&
-        (cached.maxAzimuth - cached.minAzimuth >= 2 * Math.PI ||
-        Math.abs(azimuthDelta) + halfAzimuth + azimuthPaddingRad <= (cached.maxAzimuth - cached.minAzimuth) / 2)) return cached;
+    for (const cached of domains) {
+        if (cached.geometryDomainKey !== domainKey || !radiusFits(rayGeometry?.earthRadiusM, cached.rayGeometry?.earthRadiusM) ||
+            (cached.azimuthOrder ?? 1) !== azimuthOrder || cached.rows.length < azimuthSamples ||
+            cached.interpolation.maxErrorK > 2*toleranceK) continue;
+        const azimuthDelta = Math.atan2(Math.sin(axisAzimuth-cached.axisAzimuth), Math.cos(axisAzimuth-cached.axisAzimuth));
+        const shift = (rayGeometry?.horizonRad ?? horizonDip(settings.sensorAltitudeM)) - cached.horizonRad;
+        if (requested.minRad-shift-paddingRad < cached.minRad || requested.maxRad-shift+paddingRad > cached.maxRad ||
+            (cached.maxAzimuth-cached.minAzimuth < 2*Math.PI &&
+            Math.abs(azimuthDelta)+halfAzimuth+azimuthPaddingRad > (cached.maxAzimuth-cached.minAzimuth)/2)) continue;
+        if ((!rayGeometry || rayGeometry.atAltitude) && cached.sensorAltitudeM !== settings.sensorAltitudeM && !cached.altitudeDomain &&
+            Math.abs(cached.sensorAltitudeM-settings.sensorAltitudeM) <= .05) validateSeaAltitudeDomain(cached,atmosphere,sea,band);
+        if (cached.sensorAltitudeM === settings.sensorAltitudeM || (cached.altitudeDomain &&
+            settings.sensorAltitudeM >= cached.altitudeDomain.minM && settings.sensorAltitudeM <= cached.altitudeDomain.maxM)) return cached;
+    }
     // Estimated reuse margin: a quarter of the angular cone, at least 0.002 rad.
     // The entire enlarged domain is checked, so reuse never freezes a pose.
     const padding = Math.min(maxPaddingRad, Math.max(.002, halfCone / 4, paddingRad));
@@ -1282,7 +1284,7 @@ export function createSeaSkyTable(view, wind, settings, atmosphere, sea, rayGeom
             maxErrorK: elevationErrorK + maxErrorK, toleranceK: 2*toleranceK, toleranceMet: elevationErrorK + maxErrorK <= 2*toleranceK,
             validation: "elevation interval midpoints and azimuth midpoint rows"},
         photonRadianceRange: [Math.min(...rows.map(r => r.photonRadianceRange[0])), Math.max(...rows.map(r => r.photonRadianceRange[1]))]};
-    if (table.azimuthInterpolation.toleranceMet && rows.every(r => r.interpolation.toleranceMet)) seaAngularDomains.set(sea, table);
+    if (table.azimuthInterpolation.toleranceMet && rows.every(r => r.interpolation.toleranceMet)) seaAngularDomains.set(sea, [table, ...domains.slice(0, 7)]);
     return table;
 }
 
@@ -1522,6 +1524,32 @@ export function sightLineDensity(hObs, hTarget, d, R, k, H) {
     return 2 * total;
 }
 
+// Bracketed secant with Illinois weights. The near sea intersection and the
+// distance along an inverse-projected ray are both monotone on their brackets.
+// Return to bisection for degenerate residuals, including a grazing tangent.
+function solveBracketedDistance(residual, right, leftValue, rightValue) {
+    let left = 0, lastSide = 0;
+    if (rightValue === 0) return right;
+    if (leftValue === 0) return left;
+    for (let i = 0; i < 96; i++) {
+        if (right - left <= 1e-9) return (left + right) / 2;
+        const secant = left + (right - left) * (-leftValue / (rightValue - leftValue));
+        const x = i < 40 && secant > left && secant < right ? secant : (left + right) / 2;
+        const value = residual(x);
+        if (value === 0) return x;
+        if (value < 0) {
+            left = x; leftValue = value;
+            if (lastSide < 0) rightValue *= .5;
+            lastSide = -1;
+        } else {
+            right = x; rightValue = value;
+            if (lastSide > 0) leftValue *= .5;
+            lastSide = 1;
+        }
+    }
+    return (left + right) / 2;
+}
+
 export function createThermalRayGeometry({sensorAltitudeM, earthRadiusM, lift, key}) {
     const h = sensorAltitudeM, R = earthRadiusM;
     const project = ([d, z]) => [d, z + lift(d, z)];
@@ -1554,24 +1582,19 @@ export function createThermalRayGeometry({sensorAltitudeM, earthRadiusM, lift, k
         visibilityResolved: true});
     const sea = e => {
         if (e > horizonRad) return null;
-        let a = 0, b = horizonDistanceM;
-        for (let i = 0; i < 64; i++) {
-            const mid = (a + b) / 2;
-            if (apparentElevation(mid) < e) a = mid; else b = mid;
-        }
-        const physical = surface((a + b) / 2), apparent = project(physical);
+        const distance = solveBracketedDistance(d => apparentElevation(d) - e, horizonDistanceM,
+            apparentElevation(0) - e, horizonRad - e);
+        const physical = surface(distance), apparent = project(physical);
         return {...path(physical), kind: "surface", distanceM: Math.hypot(...physical),
             apparentDistanceM: Math.hypot(...apparent), physical, apparent};
     };
     const atDistance = (e, distance) => unproject([distance * Math.cos(e), distance * Math.sin(e)]);
     const solveDistance = (e, residual, upper) => {
-        let a = 0, b = upper;
-        while (residual(atDistance(e, b)) < 0) b *= 2;
-        for (let i = 0; i < 64; i++) {
-            const mid = (a + b) / 2;
-            if (residual(atDistance(e, mid)) < 0) a = mid; else b = mid;
-        }
-        return atDistance(e, (a + b) / 2);
+        let limit = upper;
+        const f = d => residual(atDistance(e, d));
+        let value = f(limit);
+        while (value < 0) {limit *= 2; value = f(limit);}
+        return atDistance(e, solveBracketedDistance(f, limit, f(0), value));
     };
     return {key, horizonRad, horizonDistanceM, sensorAltitudeM: h, earthRadiusM: R, sea,
         ray(e, topAltitudeM) {
@@ -1592,7 +1615,12 @@ export function createThermalRayGeometry({sensorAltitudeM, earthRadiusM, lift, k
 // range; these are estimated numerical budgets, not surface-model accuracy.
 export function createThermalDepthTable(geometry, minElevationRad) {
     const horizon = geometry.horizonRad, maxQ = Math.sqrt(Math.max(0, horizon - minElevationRad));
-    const at = q => geometry.sea(horizon - q * q).apparentDistanceM;
+    // Recursive quarter-points become endpoints in the next subdivision.
+    const distances = new Map();
+    const at = q => {
+        if (!distances.has(q)) distances.set(q, geometry.sea(horizon - q * q).apparentDistanceM);
+        return distances.get(q);
+    };
     const nodes = [{q: 0, distance: at(0)}];
     let maxErrorM = 0;
     function interval(a, b, depth) {
@@ -1878,7 +1906,9 @@ export class RangeTableCache {
             this.pending = null; this.error = null;
         }
         const contains = cell => cell && Math.abs(h-cell.h) <= cell.dh && Math.abs(e-cell.e) <= cell.de && radiusFits(radius, cell.radius);
-        const domain = compatible ? [this.domain, this.previousDomain].find(contains) : null;
+        const recent = compatible ? [this.domain, this.previousDomain].find(contains) : null;
+        const domain = recent ?? this.retainedDomains?.find(entry =>
+            entry.key === key && entry.atmosphere === atmosphere && contains(entry.domain))?.domain;
         const fits = !!domain;
         const leadMs = 1.5*(this.buildWallMs ?? 1000); // estimated scheduling margin
         // Prefetch when the camera, at its current rate, would leave the domain within twice the build lead time.
@@ -1991,6 +2021,10 @@ export class RangeTableCache {
                 [this.domain, this.previousDomain].find(d => d && this.lastRequest &&
                     Math.abs(this.lastRequest.h-d.h) <= d.dh && Math.abs(this.lastRequest.e-d.e) <= d.de) ?? this.domain : null;
             domain.radius = radius;
+            // Keep a bounded set of validated angular/height cells while seeking
+            // between recording segments. Every hit still blends the present ray.
+            this.retainedDomains = [{key,atmosphere,domain}, ...(this.retainedDomains ?? [])
+                .filter(entry => entry.atmosphere === atmosphere && entry.domain !== domain)].slice(0,8);
             this.domain = domain; this.key = key; this.atmosphere = atmosphere;
             this.builds = (this.builds ?? 0)+1; this.onReady();
         };
@@ -2028,5 +2062,5 @@ export class RangeTableCache {
         const job = scheduleThermalBuild(this, this.build(options, atmosphere, reuse), publish);
         Object.assign(job, {key, atmosphere, radius});
     }
-    dispose() {this.disposed = true; this.pending = this.domain = this.previousDomain = null; this.worker?.terminate(); this.worker = null;}
+    dispose() {this.disposed = true; this.retainedDomains = null; this.pending = this.domain = this.previousDomain = null; this.worker?.terminate(); this.worker = null;}
 }

@@ -466,6 +466,21 @@ export class CNodeFrameSlider extends CNode {
         });
 
 
+        // Keep ordinary seeks, keyboard stepping, playback and capture on their normal
+        // paths. Browsers may release a captured pointer outside the slider or cancel it.
+        this.sliderInput.addEventListener('pointerdown', event => {
+            if (event.button === 0 && !par.playbackLocked) this.scrubbing = true;
+        });
+        this.endScrub = () => {
+            if (!this.scrubbing) return;
+            this.scrubbing = false;
+            setRenderOne(true); // replace the proxy even when the selected frame is unchanged
+        };
+        this.scrubListeners = new AbortController();
+        for (const type of ['pointerup','pointercancel','blur']) {
+            window.addEventListener(type,this.endScrub,{capture:true, signal:this.scrubListeners.signal});
+        }
+        this.sliderInput.addEventListener('lostpointercapture',this.endScrub);
         // Event listeners for slider interactions
         this.sliderInput.addEventListener('mousedown', (event) => {
             const frame = parseInt(this.sliderInput.value, 10);
@@ -494,6 +509,7 @@ export class CNodeFrameSlider extends CNode {
         });
 
         this.sliderInput.addEventListener('change', () => {
+            this.endScrub();
             if (sliderFade) {
                 this.sliderInput.style.opacity = "1";
                 setTimeout(() => { this.sliderInput.style.opacity = "0"; }, 200); // fade out
@@ -521,6 +537,7 @@ export class CNodeFrameSlider extends CNode {
         this.sliderInput.addEventListener('touchstart', (event) => {
             if (this.draggingALimit || this.draggingBLimit) return;
             isTouchDragging = true;
+            this.scrubbing = true;
             const touch = event.touches[0];
             lastMouseX = touch.clientX;
             
@@ -556,12 +573,15 @@ export class CNodeFrameSlider extends CNode {
             }
         }, {passive: false});
 
-        this.sliderInput.addEventListener('touchend', (event) => {
+        const endTouch = (event) => {
+            this.endScrub();
             isTouchDragging = false;
             sliderDragging = false;
             this.hideFrameDisplay();
             event.preventDefault();
-        }, {passive: false});
+        };
+        this.sliderInput.addEventListener('touchend', endTouch, {passive:false});
+        this.sliderInput.addEventListener('touchcancel', endTouch, {passive:false});
 
         // Track mouse movement for frame display positioning
         this.sliderInput.addEventListener('mousemove', (event) => {
@@ -781,6 +801,8 @@ export class CNodeFrameSlider extends CNode {
     }
 
     dispose() {
+        this.scrubListeners?.abort();
+        this.endScrub?.();
         this.unregisterLimitInteraction?.();
         super.dispose()
         // Disconnect the ResizeObserver
@@ -1335,6 +1357,7 @@ export class CNodeFrameSlider extends CNode {
         }
         if (this.sliderInput) this.sliderInput.disabled = locked;
         if (locked) {
+            this.endScrub?.();
             this.advanceHeld = this.backHeld = false;
             this.advanceHoldFrames = this.backHoldFrames = 0;
             if (this.fastForwardButton) this.fastForwardButton.held = false;

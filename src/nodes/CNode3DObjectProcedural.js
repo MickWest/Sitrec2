@@ -27,7 +27,7 @@ export const proceduralObjectMethods = {
         };
         this.vehicleControls = {};
         const tips = {
-            browse: "Open the Custom Object Designer to choose a vehicle, balloon, kite, bird or ground object such as a transmission tower, tree or boulder.\n"
+            browse: "Open the Custom Object Designer to choose a vehicle, ship, balloon, kite, bird or ground object such as a transmission tower, tree or boulder.\n"
                 + "The design you apply becomes this object's model.",
             edit: "Open the Custom Object Designer on this object's current design, to change it.",
             freeze: "Make a GLB model file from this design, and use it in place of the design.\n"

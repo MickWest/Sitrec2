@@ -80,6 +80,7 @@ import {CNodeVideoCurvesView} from "./CNodeVideoCurvesView";
 import {CNodeVideoLevelsView} from "./CNodeVideoLevelsView";
 import {CNodeAudioSpectrumView} from "./CNodeAudioSpectrumView";
 import {viewMenuKey} from "../ViewUIBarMenus";
+import {effectiveRenderMode} from "../rendering/ViewRenderMode";
 
 // Video > Video Adjustments > Smooth sets ctx.imageSmoothingEnabled when the video is drawn.
 const SMOOTH_TOOLTIP = "Smooth the video picture when it is scaled. Off shows each video pixel as a sharp square when you zoom in.";
@@ -2651,10 +2652,22 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         return true;
     }
 
+    usesTimelineVideoPreview() {
+        const look = NodeMan.get("lookView", false);
+        return !!this.videoData?.getScrubImage && NodeMan.get("FrameSlider", false)?.scrubbing === true &&
+            !!look && effectiveRenderMode(look) === "physicalThermal";
+    }
+
     getStreamBufferingTarget() {
         const video = this.videoData;
         if (!this.visible || !video?.isStreamFrameReady) return null;
         const current = Math.floor(par.frame);
+        if (this.usesTimelineVideoPreview()) {
+            // isStreamFrameReady requests the entire group. During a drag the
+            // buffered byte range is sufficient to decide whether to show a network wait.
+            const selected=this.streamFrame(current);
+            return video.downloadFinished || Math.floor(selected/video.videoSpeed)<video.bufferedFrames ? null : selected;
+        }
         if (!video.isStreamFrameReady(this.streamFrame(current))) return this.streamFrame(current);
         const blocked = this._blockedStreamTarget;
         if (!par.paused && blocked?.current === current && !video.isStreamFrameReady(this.streamFrame(blocked.target))) {
@@ -2690,9 +2703,10 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
     drawStreamBuffering(frame) {
         const video = this.videoData;
         const source = video?.streamByteSource;
-        const target = this.getStreamBufferingTarget();
         if (this._streamRetryButton) this._streamRetryButton.style.display = 'none';
-        if (!source || video.downloadFinished || (target === null && !video.streamError)) return;
+        if (!source || video.downloadFinished) return;
+        const target = this.getStreamBufferingTarget();
+        if (target === null && !video.streamError) return;
         // Decoding cached/downloaded frames is ordinary scrubbing, not a
         // network wait. Only cover the video when more source bytes are needed.
         if (!video.streamError && (source.status === 'complete' ||
@@ -2784,7 +2798,9 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
         this.videoData.update()
         this.updateCacheOverlay();
-        const image = this.videoData.getImage(frame);
+        const look = NodeMan.get("lookView",false);
+        const drag = look && effectiveRenderMode(look) === "physicalThermal" && look._thermalAdapter?.wantsScrub?.();
+        const image = drag && this.videoData.getScrubImage ? this.videoData.getScrubImage(frame) : this.videoData.getImage(frame);
         if (this.videos.length > 1 && this._lastSwitchDebug) {
             const cachedCount = this.videoData?.imageCache?.filter(x => x && x.width > 0).length || 0;
             console.log(`[renderCanvas] frame=${frame}, image=`, image, 'cachedFrames:', cachedCount, '/', this.videoData?.imageCache?.length, 'groups:', this.videoData?.groups?.length);

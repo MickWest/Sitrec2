@@ -2152,6 +2152,7 @@ export class QuadTreeTile {
 
     buildMesh() {
         this.mesh = new Mesh(this.geometry, tileMaterial)
+        this.mesh.userData.isTerrainTile = true;
 //        console.log(`buildMesh: ${this.key()} - mesh created with layers.mask=${this.mesh.layers.mask.toString(2)} (${this.mesh.layers.mask})`);
 
         // V5 shadows: terrain casts and receives when the user opts in via the

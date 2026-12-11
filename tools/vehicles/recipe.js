@@ -8,7 +8,7 @@ export function createVehicleRecipe(parameters, name = "My vehicle", presetId = 
     const pterosaur = normalized.wingTip === "membrane" || normalized.billShape === "jaws";
     const birdRevision = normalized.length > 2 || normalized.wingspan > 3.6 ? 7 : pterosaur ? 6 : normalized.headCrest > 0 ? 5 : 1;
     return {format: "sitrec-procedural-vehicle", version: 1, generator: VEHICLE_GENERATOR,
-        generatorRevision: normalized.vehicleType === "bird" ? birdRevision : revisions[normalized.groundKind] ?? 1, name: String(name).slice(0, 100),
+        generatorRevision: normalized.vehicleType === "ship" ? 8 : normalized.vehicleType === "bird" ? birdRevision : revisions[normalized.groundKind] ?? 1, name: String(name).slice(0, 100),
         presetId, parameters: normalized};
 }
 export function readVehicleRecipe(value) {

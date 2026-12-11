@@ -1,3 +1,4 @@
+import {VideoScrubPreview} from "./VideoScrubPreview";
 import {Globals, infoDiv, setRenderOne, Sit} from "./Globals";
 import {assert} from "./assert";
 import {loadImage} from "./utils";
@@ -1277,6 +1278,16 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
      * @param {number} frame - Frame number to retrieve
      * @returns {ImageBitmap|Canvas|null} The frame image or blank frame
      */
+    getScrubImage(frame) {
+        if (!this.config || !this.groups?.length || !this.imageCache || !this.chunks?.length ||
+            this.incompatible || this.fallbackMode || this._allGroupsFailed || this.scrubPreview?.failed ||
+            typeof VideoDecoder === "undefined" || typeof createImageBitmap === "undefined") return this.getImage(frame);
+        const index = Math.floor(frame/this.videoSpeed);
+        if (index < 0 || index >= this.chunks.length) return this.createBlankFrame();
+        this.scrubPreview ??= new VideoScrubPreview(() => setRenderOne(true));
+        return this.scrubPreview.get(this,frame);
+    }
+
     getImage(frame) {
         frame = Math.floor(frame / this.videoSpeed);
 
@@ -1863,6 +1874,8 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
      * Critical for preventing decoder operations after disposal
      */
     dispose() {
+        this.scrubPreview?.dispose();
+        this.scrubPreview=null;
         unregisterVideoResolutionSource(this);
         this.loadedCallback = null;
         this.errorCallback = null;

@@ -1,3 +1,5 @@
+import {skyFastLookup} from "./skySampling.js";
+import {coarseFarSampler} from "./detectorOptics.js";
 // All passes use GLSL 3 and explicit outputs. No color-space or tone-map transform
 // is allowed on physical textures. Scalar values occupy R; complex FFT values RG.
 export const fullscreenVertex = `
@@ -225,6 +227,23 @@ export const averageFragment = `
     }
 `;
 
+// Full-fill area reduction for thermal coverage. Each compile-time-sized block has equal-area children.
+// The scanner's detector fill factor is applied in a separate native sampling pass.
+const makeCoverageBox = side => `
+    uniform sampler2D tInput;
+    uniform ivec2 outputOrigin;
+    out vec4 result;
+    void main() {
+        ivec2 start = (ivec2(gl_FragCoord.xy) - outputOrigin) * ${side};
+        float total = 0.0;
+        for (int y = 0; y < ${side}; y++)
+            for (int x = 0; x < ${side}; x++)
+                total += texelFetch(tInput, start + ivec2(x,y), 0).r;
+        result = vec4(total / ${side*side}.0, 0.0, 0.0, 1.0);
+    }
+`;
+export const coverageBoxFragments = Object.fromEntries([2,4,8,16].map(side => [side,makeCoverageBox(side)]));
+
 export const fftPrepareFragment = `
     uniform sampler2D tInput; // scalar radiance or normalized kernel, or complex spectrum for inverse
     uniform ivec2 fftSize; // padded pixels, powers of two
@@ -347,13 +366,14 @@ export const fftPackFragment = `
     uniform ivec2 tileSize; // nominal tile pixels; tile (i, j) starts at (i, j) * tileSize
     uniform ivec2 tiles; // tiles per axis, 1 or 2
     uniform bool naturalOrder;
+    uniform int inputChannel;
     out vec4 result; // RGBA: tiles (0,0), (1,0), (0,1), (1,1), zero padded, in bit-reversed order
     ${packedReverseBits}
     float tileValue(ivec2 tile, ivec2 local) {
         ivec2 pixel = tile * tileSize + local;
         if (any(greaterThanEqual(tile, tiles)) || any(greaterThanEqual(local, tileSize)) ||
             any(greaterThanEqual(pixel, sourceSize))) return 0.0;
-        return texelFetch(tInput, pixel + sourceOrigin, 0).r;
+        return texelFetch(tInput, pixel + sourceOrigin, 0)[inputChannel];
     }
     void main() {
         ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -488,6 +508,10 @@ export const multiplyPackedFragment = `
         result = vec4(product(source.xy, kernel), product(source.zw, kernel));
     }
 `;
+
+export const detectorAccumulateFragment = multiplyPackedFragment
+    .replace("uniform bool reversedKernel;", "uniform bool reversedKernel, addPrevious; uniform sampler2D tPrevious;")
+    .replace("product(source.zw, kernel));", "product(source.zw, kernel)); if(addPrevious) result+=texelFetch(tPrevious,pixel,0);");
 
 // Three descending radix-2 stages. Four sum/difference pairs form the eight-point DFT; its frequency index is
 // bit-reversed so the inverse DIT consumes it directly. All storage and arithmetic remain Float32.
@@ -729,6 +753,15 @@ export const samplePackedOpticsFragment = overlapAddFragment
     }
 ` + averageFragment.replace("uniform sampler2D tInput; // R: scaled photon radiance", "")
     .replace("texelFetch(tInput, pixel * factor + ivec2(column, row), 0).r", "radianceAt(pixel * factor + ivec2(column, row))");
+// Near optics are already integrated over the detector aperture. Add the far branch
+// and the continued sky using their original fine-sample aperture weights.
+export const samplePhaseOpticsFragment = samplePackedOpticsFragment
+    .replace("float radianceAt(ivec2 pixel)", "float nativeNear; float radianceAt(ivec2 pixel)")
+    .replace("value=nearAt(pixel)+", "value=nativeNear+")
+    .replace("float nativeNear;", coarseFarSampler + "\nfloat nativeNear;")
+    .replace("value+=texelFetch(tFar,pixel,0).r;", "value+=detectorFarAt(pixel);")
+    .replace(" - outputOrigin;", " - outputOrigin; nativeNear = nearAt(pixel); prepareFar(pixel*factor);");
+
 // Counts remain floating point after temporal averaging; no second ADC rounding.
 export const temporalFragment = `
     uniform sampler2D tInput;
@@ -872,6 +905,8 @@ export const gainWindowFragment = `
     uniform sampler2D tPlateauStats; // B: 1 when the plateau histogram is constant
     uniform bool hasPrevious; // false after a reset: the window is this frame's target
     uniform float alpha; // dimensionless AGC step, as automaticWindow
+    uniform bool integerCounts; // unsmoothed 14-bit ADC samples
+    uniform vec2 ranks; // integer count histogram ranks, before plateau caps
     uniform bool gainOffset; // agcDynamics "gainOffset" instead of "endpoints"
     uniform float minimumSpan; // counts
     uniform bool usePlateauStats; // plateau gain mode
@@ -879,11 +914,17 @@ export const gainWindowFragment = `
     ${gainKeyFunctions}
     ${gainLocate}
     void main() {
-        vec4 chosen = texelFetch(tSelect, ivec2(0), 0);
-        uint lowKey = (uint(chosen.x) << 16u) | uint(locate(chosen.y, 0, 256).x);
-        uint highKey = (uint(chosen.z) << 16u) | uint(locate(chosen.w, chosen.z == chosen.x ? 0 : 256, 256).x);
-        // A minimum span (a camera's maximum gain) widens a narrower window equally about its middle.
-        float low = keyCount(lowKey), high = keyCount(highKey);
+        float low, high;
+        if (integerCounts) {
+            low = locate(ranks.x,0,64).x;
+            high = locate(ranks.y,0,64).x;
+        } else {
+            vec4 chosen = texelFetch(tSelect, ivec2(0), 0);
+            uint lowKey = (uint(chosen.x) << 16u) | uint(locate(chosen.y, 0, 256).x);
+            uint highKey = (uint(chosen.z) << 16u) | uint(locate(chosen.w, chosen.z == chosen.x ? 0 : 256, 256).x);
+            low = keyCount(lowKey); high = keyCount(highKey);
+        }
+        // A minimum span widens a narrow window equally about its middle.
         if (high - low < minimumSpan) { float middle = 0.5 * (low + high); low = middle - 0.5 * minimumSpan; high = middle + 0.5 * minimumSpan; }
         if (hasPrevious) {
             vec4 previous = texelFetch(tPrevious, ivec2(0), 0);
@@ -938,23 +979,26 @@ export const plateauTableFragment = `
         result = vec4(stats.x > stats.y ? clamp((cumulative - stats.y) / (stats.x - stats.y), 0.0, 1.0) : level / 16383.0, 0.0, 0.0, 1.0);
     }
 `;
-export const processingGainStateFragment = `
+const gainDriveLookup = `
     uniform sampler2D tInput; // R: 14-bit counts
     uniform sampler2D tPlateau; // R: normalized CDF, 16384 detector levels in a 256 by 64 texture
     uniform sampler2D tGainState; // gainWindowFragment output: window low, high in counts; constant plateau flag
     uniform bool usePlateau; // plateau gain mode
-    out vec4 result; // R: normalized drive [0,1], as processingFragment
     ${gainKeyFunctions}
-    void main() {
+    float gainDrive(ivec2 pixel) {
         vec4 state = texelFetch(tGainState, ivec2(0), 0);
-        float counts = texelFetch(tInput, ivec2(gl_FragCoord.xy), 0).r;
+        float counts = texelFetch(tInput, pixel, 0).r;
         float drive;
         if (usePlateau && state.z < 0.5) {
             int index = countLevel(counts);
             drive = texelFetch(tPlateau, ivec2(index % 256, index / 256), 0).r;
         } else drive = clamp((counts - state.x) / (state.y - state.x), 0.0, 1.0);
-        result = vec4(drive, 0.0, 0.0, 1.0);
+        return drive;
     }
+`;
+export const processingGainStateFragment = gainDriveLookup + `
+    out vec4 result;
+    void main() { result=vec4(gainDrive(ivec2(gl_FragCoord.xy)),0.0,0.0,1.0); }
 `;
 export const localMeanFragment = `
     uniform sampler2D tInput; // R: normalized drive
@@ -1004,6 +1048,11 @@ export const displayFragment = `
         result = vec4(polarity(quantize8Bit(responseCurve(drive))), 0.0, 0.0, 1.0);
     }
 `;
+// With no local enhancement, the gain and display transfer are pixel-local.
+// Both the native diagnostic display codes and the enlarged output keep their original quantization.
+export const processAndDisplayFragment = gainDriveLookup + displayFragment
+    .replace("uniform sampler2D tInput; // R: normalized drive", "")
+    .replace("localEnhancement(texelFetch(tInput, pixel, 0).r, texelFetch(tMean, pixel, 0).r)", "gainDrive(pixel)");
 export const enlargeFragment = `
     uniform sampler2D tInput; // R: radiance, 14-bit counts, or 8-bit display code
     uniform ivec2 imageSize; // native pixels
@@ -1070,7 +1119,10 @@ export const skyFragment = `
     uniform mat4 inverseProjection;
     in vec2 vUv;
     out vec4 result;
-    float rowRadiance(float elevation, int row) {
+    ${skyFastLookup}
+    float rowRadiance(float elevation, vec2 grid, int row) {
+        vec4 directValue;
+        if(directSky(grid,row,directValue)) return directValue.r;
         int lo=0, hi=directionalSea ? int(texelFetch(tSky, ivec2(0,row),0).b)-1 : skySamples-1;
         for (int i=0; i<12; i++) {
             if (hi-lo<=1) break;
@@ -1081,7 +1133,9 @@ export const skyFragment = `
         float t=b.r>a.r ? clamp((elevation-a.r)/(b.r-a.r),0.0,1.0) : 1.0;
         return mix(a.g,b.g,t);
     }
-    vec4 packedRadiances(float elevation, int row) {
+    vec4 packedRadiances(float elevation, vec2 grid, int row) {
+        vec4 directValue;
+        if(directSky(grid,row,directValue)) return directValue;
         int lo=0,hi=int(texelFetch(tSky,ivec2(0,row),0).b)-1;
         for (int i=0;i<12;i++) {
             if (hi-lo<=1) break;
@@ -1097,7 +1151,11 @@ export const skyFragment = `
         if (useGradient) {
             vec3 ray=orthographic ? vec3(0.0,0.0,-1.0) : normalize((inverseProjection*vec4(vUv*2.0-1.0,0.0,1.0)).xyz);
             float elevation=asin(clamp(dot(ray,skyUp),-1.0,1.0))-skyElevationOffset;
-            if (directionalSea) {
+            vec2 grid=useUniformSky ? skyGridCoordinate(elevation) : vec2(0.0);
+            bool azimuthIndependent=useUniformSky && int(grid.x)>=invariantSkyBins.x && int(grid.x)<invariantSkyBins.y;
+            vec4 directValue;
+            if (azimuthIndependent && directSky(grid,0,directValue)) value=directValue.r;
+            else if (directionalSea) {
                 float azimuth=atan(dot(-ray,cross(seaWind,skyUp)),dot(-ray,seaWind));
                 float center=(azimuthRange.x+azimuthRange.y)*0.5;
                 azimuth=center+mod(azimuth-center+3.141592653589793,6.283185307179586)-3.141592653589793;
@@ -1109,12 +1167,12 @@ export const skyFragment = `
                     float x=p-float(first);
                     vec4 w=vec4(-(x-1.0)*(x-2.0)*(x-3.0)/6.0,x*(x-2.0)*(x-3.0)/2.0,
                         -x*(x-1.0)*(x-3.0)/2.0,x*(x-1.0)*(x-2.0)/6.0);
-                    vec4 source=packedSeaAzimuth ? packedRadiances(elevation,lo) :
-                        vec4(rowRadiance(elevation,first),rowRadiance(elevation,first+1),
-                            rowRadiance(elevation,first+2),rowRadiance(elevation,first+3));
+                    vec4 source=packedSeaAzimuth ? packedRadiances(elevation,grid,lo) :
+                        vec4(rowRadiance(elevation,grid,first),rowRadiance(elevation,grid,first+1),
+                            rowRadiance(elevation,grid,first+2),rowRadiance(elevation,grid,first+3));
                     value=max(0.0,dot(w,source));
-                } else value=mix(rowRadiance(elevation,lo),rowRadiance(elevation,lo+1),p-float(lo));
-            } else value=rowRadiance(elevation,0);
+                } else value=mix(rowRadiance(elevation,grid,lo),rowRadiance(elevation,grid,lo+1),p-float(lo));
+            } else value=rowRadiance(elevation,grid,0);
         }
         result=vec4(value,0.0,0.0,1.0);
     }

@@ -151,6 +151,7 @@ export class CNodeView3D extends CNodeViewCanvas {
         }
 
         this.renderMode = thermalRenderMode(v.renderMode);
+        this.fastPhysicalPreview = v.fastPhysicalPreview ?? true;
         const atmosphereDef = v.atmosphere ?? {};
         this.atmosphereEnabled = atmosphereDef.enabled ?? (atmosphereDef.desktopDefault === true && !Globals.isMobile);
         this.atmosphereVisibilityKm = atmosphereDef.visibilityKm ?? 250;
@@ -2109,6 +2110,7 @@ export class CNodeView3D extends CNodeViewCanvas {
     renderTargetAndEffects() {
         if (effectiveRenderMode(this) === "physicalThermal") {
             if (this.thermalRouteUnavailable()) {
+                this._thermalAdapter?.hideScrub();
                 this.clearThermalOutput();
                 thermalStatus(this, "unavailable");
                 return;
@@ -2116,6 +2118,7 @@ export class CNodeView3D extends CNodeViewCanvas {
             // The thermal radiance pass applies the terrestrial vertex lift itself.
             return this.renderTargetAndEffectsInternal();
         }
+        this._thermalAdapter?.hideScrub();
         if (this.thermalStatus) clearThermalStatus(this);
         // A physical thermal view on a visible-light frame of camera data (frameRenderMode) loads the sensor now, so
         // that its first infrared frame is not drawn black while the module loads.
@@ -2157,6 +2160,7 @@ export class CNodeView3D extends CNodeViewCanvas {
             this._thermalError = null;
         } catch (error) {
             this._thermalError = error;
+            this._thermalAdapter?.hideScrub();
             this.clearThermalOutput();
             thermalStatus(this, "failed", {message: error.message});
         }
@@ -2174,7 +2178,8 @@ export class CNodeView3D extends CNodeViewCanvas {
             const draws = this.visible && this._effectivelyVisible !== false && !this._thermalError &&
                 !this.thermalRouteUnavailable();
             const pipeline = draws ? this._thermalAdapter?.pipeline : null, shown = pipeline?.lastFrame;
-            const image = !!pipeline && (!pipeline.hasFrame || shown?.frame !== Math.max(0, Math.floor(par.frame)));
+            const image = !!pipeline && (this._thermalAdapter.scrubFrame != null || !pipeline.hasFrame ||
+                shown?.frame !== Math.max(0, Math.floor(par.frame)));
             const optics = !!pipeline && (!!pipeline.pendingOptics || pipeline.opticsReport?.outsideValidatedDomain === true);
             const gain = pipeline?.gainReport?.mode === "fenced" && pipeline.gainReport.settled !== true;
             const thermal = !!this._thermalLoading;
@@ -2409,15 +2414,16 @@ export class CNodeView3D extends CNodeViewCanvas {
                 // including the aerial-perspective path, stays multisampled until resolve.
                 currentRenderTarget = GlobalDaySkyScene !== undefined && (!useAtmosphereHDR || !this.legacySkyExposure)
                     ? this.renderTargetA : this.renderTargetAntiAliased;
-                this.renderer.setRenderTarget(currentRenderTarget);
+                const physicalThermal = effectiveRenderMode(this) === "physicalThermal";
+                const prepareSceneTarget = () => {
+                    this.renderer.setRenderTarget(currentRenderTarget);
+                    if (Globals.renderDebugFlags.dbg_clearBackground) this.renderer.clear(true, true, true);
+                };
+                if (!physicalThermal) prepareSceneTarget();
                 // ALWAYS store render target height for use right before rendering
                 // Must be set every frame, not just on resize, or it will have stale values
                 this._rtHeightForFocalLength = rtHeight;
                 
-                // [DBG] Clear background
-                if (Globals.renderDebugFlags.dbg_clearBackground) {
-                    this.renderer.clear(true, true, true);
-                }
                 if (globalProfiler) globalProfiler.pop();
                 //}
 
@@ -2440,7 +2446,6 @@ export class CNodeView3D extends CNodeViewCanvas {
                 if (globalProfiler) globalProfiler.push('#b3de69', 'lightingSetup');
                 // update lighting before rendering the sky
                 const lightingNode = NodeMan.get("lighting", true);
-                const physicalThermal = effectiveRenderMode(this) === "physicalThermal";
                 if (!physicalThermal) {
                 // if this is an IR viewport, then we need to render the IR ambient light
                 // instead of the normal ambient light.
@@ -2556,6 +2561,7 @@ export class CNodeView3D extends CNodeViewCanvas {
                         this.camera.updateProjectionMatrix();
                     }
                     if (globalProfiler) globalProfiler.pop();
+                    if (!this._thermalAdapter?.prepareCameraPreview()) prepareSceneTarget();
                     this.renderPhysicalThermal(oldFOV);
                     return;
                 }
@@ -3330,6 +3336,7 @@ export class CNodeView3D extends CNodeViewCanvas {
         return {
             ...super.modSerialize(),
             renderMode: this.renderMode,
+            fastPhysicalPreview: this.fastPhysicalPreview,
             focusTrackName: this.focusTrackName,
             lockTrackName: this.lockTrackName,
             effectsEnabled: this.effectsEnabled,
@@ -3354,6 +3361,7 @@ export class CNodeView3D extends CNodeViewCanvas {
         super.modDeserialize(v)
         const previousRenderMode = this.renderMode;
         this.renderMode = thermalRenderMode(v.renderMode);
+        this.fastPhysicalPreview = v.fastPhysicalPreview ?? true;
         // A restored state (a chapter, an undo) that returns to visible releases the thermal pipeline, as the menu does.
         if (previousRenderMode === "physicalThermal" && this.renderMode !== "physicalThermal") releaseThermalView(this);
         if (v.focusTrackName !== undefined) this.focusTrackName = v.focusTrackName

@@ -5,6 +5,8 @@ import {buildMultirotor} from "./multirotor.js";
 import {buildBalloon} from "./balloon.js";
 import {buildKite} from "./kite.js";
 import {buildBird} from "./bird.js";
+import {buildShip} from "./ship.js";
+import {isShip} from "./shipParameters.js";
 import {buildGroundObject} from "./groundObject.js";
 import {withSRGBInputs} from "./designColors.js";
 import {addVehicleLights} from "./vehicleLights.js";
@@ -16,16 +18,16 @@ export function buildVehicle(input) {
 }
 
 function buildModel(input) {
-    const p = normalizeParameters(input), ground = isGroundObject(p), plain = ground || isKite(p) || isBird(p);
+    const p = normalizeParameters(input), ground = isGroundObject(p), plain = ground || isShip(p) || isKite(p) || isBird(p);
     const styled = p.brandLivery === "sitrec" && !plain ? {...p,bodyColor:"#f1f5f7",wingColor:"#e3eaed",cargoColor:"#f1f5f7",trimColor:p.brandColor,accentColor:p.brandColor,engineColor:p.brandColor,livery:"tail",sideStripe:false,...(isBalloon(p)?{balloonPattern:"solid"}:{})} : p;
-    const model = ground ? buildGroundObject(p) : isKite(p)?buildKite(p):isBird(p)?buildBird(p):isMultirotor(p)?buildMultirotor(styled):isBalloon(p)?buildBalloon(styled):isRoad(p) ? buildRoadVehicle(styled) : buildAircraft(styled);
+    const model = isShip(p) ? buildShip(p) : ground ? buildGroundObject(p) : isKite(p)?buildKite(p):isBird(p)?buildBird(p):isMultirotor(p)?buildMultirotor(styled):isBalloon(p)?buildBalloon(styled):isRoad(p) ? buildRoadVehicle(styled) : buildAircraft(styled);
     model.root.userData.parameters = p;
     model.root.userData.generator = "Sitrec Vehicle Designer";
     model.root.userData.units = "metres";
     model.root.userData.up = "+Y";
     model.root.userData.forward = "+Z";
     if (!plain) addVehicleLivery(model,p);
-    if (!ground || model.obstructionLamps) addVehicleLights(model, p);
+    if ((!ground && !isShip(p)) || model.obstructionLamps) addVehicleLights(model, p);
     model.root.traverse(object => {if (object.isMesh) tagThermalMesh(object, p);});
     const scale = p.overallScale;
     if (scale !== 1) {

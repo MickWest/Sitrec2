@@ -4,7 +4,7 @@
 // does undoing or redoing a drag.
 import {resetPar} from '../src/par';
 import {CNodeFrameSlider} from '../src/nodes/CNodeFrameSlider';
-import {markSitchDirty, Sit} from '../src/Globals';
+import {markSitchDirty, setRenderOne, Sit} from '../src/Globals';
 import {registerSurfaceInteraction} from '../src/SurfaceInteraction';
 
 jest.mock('../src/Globals', () => ({
@@ -77,4 +77,19 @@ test('double-clicking outside the range resets that limit and marks the sitch ch
     doubleClick(90);
     expect(Sit.bFrame).toBe(99);
     expect(markSitchDirty).toHaveBeenCalledTimes(2);
+});
+
+test('a released or cancelled playhead drag requests the selected frame at normal quality', () => {
+    const down = () => slider.sliderInput.dispatchEvent(new MouseEvent('pointerdown', {button:0, bubbles:true}));
+    for (const end of ['pointerup', 'pointercancel', 'blur']) {
+        down();
+        expect(slider.scrubbing).toBe(true);
+        setRenderOne.mockClear();
+        window.dispatchEvent(new Event(end));
+        expect(slider.scrubbing).toBe(false);
+        expect(setRenderOne).toHaveBeenCalledTimes(1);
+    }
+    // A programmatic seek or keyboard adjustment does not enter the drag path.
+    slider.sliderInput.dispatchEvent(new Event('input'));
+    expect(slider.scrubbing).toBe(false);
 });

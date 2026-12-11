@@ -1,5 +1,13 @@
+import {interactiveRangeTable} from "./interactiveRange.js";
+import {interactiveSeaDepth} from "./interactiveDepth.js";
+import {uniformSkySampling,compactSkySampling} from "./skySampling.js";
+import {terrainScreenBounds} from "./terrainBounds.js";
+import {terrainSeaInterior} from "./terrainSeaInterior.js";
+import {boxProjectionGuard, sparseCoverage} from "./coveragePreview.js";
+import * as spatial from "./spatialDetectorOptics.js";
+import {detectorOpticalPlan, foldDetectorSpectrum, phaseRows, phaseColumns, phaseProjectionWeights, farOutputWindow, farKernelWindow, phasePeakError} from "./detectorOptics.js";
 import {AddEquation, BackSide, CustomBlending, FrontSide, OneFactor, OneMinusSrcAlphaFactor, Box3, BufferGeometry, Color, DataTexture, Float32BufferAttribute, FloatType, GLSL3, Matrix4, Mesh, NearestFilter, NoBlending, NoColorSpace, OrthographicCamera, PlaneGeometry, Points, RGBAFormat, RedFormat, RGFormat, Raycaster, Scene, ShaderMaterial, Sphere, Vector2, Vector3, Vector4, WebGLRenderTarget, } from "three";
-import {apparentTemperature, grayBodyRadiance, inBandRadiance, PHOTON_SCALE, solarIrradiance} from "./radiometry.js";
+import {apparentTemperature, grayBodyRadiance, inBandRadiance, PHOTON_SCALE, solarIrradiance, radianceDerivative} from "./radiometry.js";
 import {BANDS, clearSky, createAtmosphere, createRangeLUT, seaBackground, evaluatePhotonPath,
     skyElevationRange, skyViewGeometry, sourceRangeLUT, createSkyElevationLUT, reflectedEnvironmentTable} from "./atmosphere.js";
 import {atmosphereFromSounding} from "./sounding.js";
@@ -14,11 +22,36 @@ import * as shaders from "./shaders.js";
 import {createStatisticalSea, createSeaSkyTable, seaRayAzimuth, cloudRadianceTable, createCloudRadianceDomain,
     sortCloudSheets, createThermalDepthTable, EARTH_RADIUS_M, RADIUS_REUSE_M} from "./atmosphere.js";
 
+import {regionInsideTiles,compactPhaseViewports,downsampleView,padView,compactRadianceDiagnostic} from "./compactThermal.js";
+
 const COVERAGE_SAMPLES = 128; // samples per detector-pixel side for small meshes
 const COVERAGE_TILE = 4; // native pixels per tile side; bounds texture allocation
 // Estimated budget: every refinement tile redraws the whole scene at COVERAGE_SAMPLES per pixel, so one frame
 // refines at most this many tiles. The rest keep the normal supersampled radiance; the overflow is reported.
 const COVERAGE_TILE_LIMIT = 64;
+// Groups of four, two, or one already-selected tiles. A rectangle is admissible only if it has no
+// holes. The detector pixels, high-resolution sample centers and original tile budget remain identical.
+export function groupCoverageTiles(tiles, tileSize = COVERAGE_TILE) {
+    if (tiles.length < 2) return tiles;
+    const sorted = tiles.slice().sort((a, b) => a[1]-b[1] || a[0]-b[0]);
+    const columns = Math.floor(Math.max(...tiles.map(tile => tile[0])) / tileSize) + 1;
+    const index = (x, y) => y / tileSize * columns + x / tileSize;
+    const available = new Map(sorted.map(tile => [index(tile[0],tile[1]),tile]));
+    const groups = [];
+    for (const tile of sorted) {
+        const [x,y,width,height] = tile, id = index(x,y);
+        if (!available.delete(id)) continue;
+        const nextColumn = width === tileSize && x / tileSize + 1 < columns;
+        const right = nextColumn && available.get(id + 1);
+        const above = height === tileSize && available.get(id + columns);
+        const diagonal = right && above && available.get(id + columns + 1);
+        if (right) available.delete(id+1);
+        if (above && (!right || diagonal)) available.delete(id+columns);
+        if (diagonal) available.delete(id+columns+1);
+        groups.push([x, y, width + (right ? right[2] : 0), height + (above && (!right || diagonal) ? above[3] : 0)]);
+    }
+    return groups;
+}
 // Histogram copies for the GPU gain scatter (_gpuGain). Estimated: enough to spread a narrow count range; the copy
 // sum is exact (integer sample counts far below 2^24).
 const GAIN_HISTOGRAM_COPIES = 32;
@@ -195,6 +228,54 @@ function floatTarget(width, height, depthBuffer = false, format = RedFormat) {
     target.texture.generateMipmaps = false;
     return target;
 }
+// A patch wholly behind the rendered mean sea cannot expose a new subpixel source. For refracted views
+// the depth shader interpolates the same table; its value never exceeds the largest table entry.
+function seaCoverageCutoff(pipeline, camera, settings) {
+    if (!pipeline.thermalSeaEnabled || pipeline.seaDepthVisible === false || !camera.isPerspectiveCamera ||
+        pipeline.radianceAdapter?.prepareMaterial && !pipeline.radianceAdapter.projectPoint ||
+        pipeline.renderer.capabilities?.reversedDepthBuffer || camera.reversedDepth || !(settings.sensorAltitudeM > 0)) return null;
+    const h = settings.sensorAltitudeM;
+    let horizon = -Math.acos(EARTH_RADIUS_M / (EARTH_RADIUS_M+h));
+    let maxDistance = Math.sqrt(h*(2*EARTH_RADIUS_M+h));
+    if (pipeline.rayGeometry) {
+        horizon = pipeline.rayGeometry.horizonRad;
+        const table = pipeline.seaDepthTable;
+        if (!table?.data || table.sampleCount < 2) return null;
+        maxDistance = 0;
+        for (let i=0; i<table.sampleCount; i++) maxDistance = Math.max(maxDistance,table.data[4*i+1]);
+    }
+    if (!(horizon < 0 && maxDistance > 0 && maxDistance < camera.far)) return null;
+    const m = camera.projectionMatrix.elements;
+    const depth = pipeline.renderer.capabilities?.logarithmicDepthBuffer ?
+        z => Math.log2(1+z)/Math.log2(camera.far+1) :
+        z => .5+.5*(m[14]-m[10]*z)/(m[15]-m[11]*z);
+    // Four steps of the coarsest allowed (16-bit) depth buffer plus metre-scale CPU/GPU position margin.
+    const maxSeaDepth = depth(maxDistance+1)+4/65535;
+    if (!(maxSeaDepth < 1)) return null;
+    return {up: new Vector3(...pipeline.skyView.up), sinHorizon: Math.sin(horizon), maxSeaDepth, depth};
+}
+
+function behindSea(mesh, toCamera, camera, adapter, cutoff) {
+    if (!cutoff || mesh.isSkinnedMesh || mesh.isBatchedMesh || mesh.morphTexture || mesh.geometry.morphAttributes?.position?.length) return false;
+    const position = mesh.geometry.attributes.position, point = new Vector3();
+    let maxUp = -Infinity, maxRange = 0, minDepthM = Infinity;
+    for (let i=0; i<position.count; i++) {
+        point.fromBufferAttribute(position,i).applyMatrix4(toCamera);
+        adapter?.projectPoint?.(point,camera);
+        const height = point.dot(cutoff.up);
+        if (height >= 0 || -point.z <= 0) return false;
+        maxUp = Math.max(maxUp,height);
+        maxRange = Math.max(maxRange,point.length());
+        minDepthM = Math.min(minDepthM,-point.z);
+    }
+    // Every rasterized 3D triangle point is a convex combination of its apparent vertices. Its upward
+    // component is <= maxUp and its norm <= maxRange. For a *negative* horizon sine both inequalities
+    // therefore prove it is below the horizon, including interior points and any clipped triangles.
+    const marginM = 1+1e-5*maxRange;
+    return maxUp+marginM < cutoff.sinHorizon*maxRange && minDepthM > marginM &&
+        cutoff.depth(minDepthM-marginM) > cutoff.maxSeaDepth;
+}
+
 // Uniform values carry units at their corresponding declarations in shaders.js.
 function material(fragmentShader, values = {}, vertexShader = shaders.fullscreenVertex) {
     return new ShaderMaterial({glslVersion: GLSL3, vertexShader, fragmentShader,
@@ -304,7 +385,8 @@ export class ThermalPipeline {
         this.quad.material = pass;
         if (target) {
             target.viewport.set(...(viewport ?? [0, 0, target.width, target.height]));
-            target.scissorTest = false;
+            target.scissorTest = this.compactBaseScissor?.target === target;
+            if (target.scissorTest) target.scissor.set(...this.compactBaseScissor.rect);
         }
         this.renderer.setRenderTarget(target);
         if (target && this.resources.checkedSizes.get(target) !== `${target.width},${target.height}`) {
@@ -354,7 +436,8 @@ export class ThermalPipeline {
     _fftPacked(texture, plan, inverse) {
         const width = plan.fftWidth, height = plan.fftHeight;
         const pool = plan.pool ?? (plan.singleComplex ? "packedSingleFft" : "packedFft");
-        const first = this._target(`${pool}A`, width, height), second = this._target(`${pool}B`, width, height);
+        const format = pool === "detectorPhaseFft" ? RGBAFormat : undefined;
+        const first = this._target(`${pool}A`, width, height, false, format), second = this._target(`${pool}B`, width, height, false, format);
         const dif = this.difPackedOptics !== false;
         const bounded = dif && !inverse && this.boundedPackedFft !== false;
         const horizontalViewport = bounded ? [0, 0, width, plan.tileHeight] : null;
@@ -373,7 +456,7 @@ export class ThermalPipeline {
         if (inverse && dif) output = texture === first.texture ? first : second;
         else if (inverse) this._pass("fftReversePacked", shaders.fftReversePackedFragment, {tInput: texture, fftSize: [width, height]}, output);
         else this._pass("fftPack", shaders.fftPackFragment, {tInput: texture, fftSize: [width, height],
-            naturalOrder: dif,
+            naturalOrder: dif, inputChannel: plan.inputChannel ?? 0,
             sourceOrigin: plan.sourceOrigin ?? [0,0],
             sourceSize: plan.sourceSize, tileSize: [plan.tileWidth, plan.tileHeight], tiles: [plan.tilesX, plan.tilesY]}, output, horizontalViewport);
         const pass = (name, fragment, axis, span) => {
@@ -569,7 +652,7 @@ export class ThermalPipeline {
     }
 
     _convolve(texture, width, height, spectrumName, fftWidth, fftHeight, background = 0) {
-        const pool = spectrumName === "farSpectrum" ? "far" : "fine";
+        const pool = spectrumName === "farSpectrum" ? "far" : spectrumName === "farWindowSpectrum" ? "farWindow" : "fine";
         let transformed = this._fft(texture, fftWidth, fftHeight, 0, [width, height], [0, 0], background, pool);
         const product = this.resources.targets.get(transformed === this.resources.targets.get(`${pool}FftA`) ? `${pool}FftB` : `${pool}FftA`);
         this._pass("multiply", shaders.multiplyFragment,
@@ -577,14 +660,156 @@ export class ThermalPipeline {
         return this._fft(product.texture, fftWidth, fftHeight, 2, [fftWidth, fftHeight], [0, 0], 0, pool);
     }
 
+    // Project fine signed contrast onto four native-pixel phases, then convolve each with
+    // the actual near optics integrated over the active detector aperture. All four
+    // phase spectra accumulate BEFORE a single inverse transform of the four image tiles.
+    _clearContrast(target) {
+        // Empty space contributes exactly zero signed radiance. Use a framebuffer clear; each
+        // frame starts fresh even when the camera slews or the previous target was elsewhere.
+        target.scissorTest=false;
+        const renderer=this.renderer;
+        renderer.setRenderTarget(target); renderer.setScissorTest(false);
+        renderer.state.buffers.color.setMask(true);
+        const gl=renderer.getContext();
+        gl.clearBufferfv(gl.COLOR,0,this.compactZero ??= new Float32Array(4));
+    }
+
+    _detectorPhaseNear(contrast, plan, settings) {
+        const {detectorWidth:w, detectorHeight:h, supersample:factor, fillFactor} = settings;
+        const rows = this._target("detectorPhaseRows", w*2, h*factor);
+        const phases = this._target("detectorPhases", w, h, false, RGBAFormat);
+        if (this.projectionFactor !== factor) {
+            this.projectionFactor = factor;
+            this.phaseWeights = phaseProjectionWeights(factor);
+        }
+        const phaseWeights=this.phaseWeights;
+        const local = this.compactRadianceFrame && this.compactPhasePasses !== false ?
+            compactPhaseViewports(this.compactRadianceFrame.native,w,h,factor) : null;
+        if (local) {this._clearContrast(rows); this._clearContrast(phases);}
+        this._pass("detectorPhaseRows", phaseRows, {tInput:contrast, factor, phaseWeights}, rows,local?.rows);
+        this._pass("detectorPhaseColumns", phaseColumns, {tInput:rows.texture, factor, phaseWeights}, phases,local?.phases);
+        const {fftWidth, fftHeight} = plan, fftSize = [fftWidth, fftHeight];
+        const useSpatial=this.spatialPhysicalOptics ?? !!this.compactRadianceFrame;
+        this.frameSpatialOptics=useSpatial;
+        const buffers = ["A","B"].map(suffix =>
+            this._target("detectorPhaseSum"+suffix, fftWidth, fftHeight, false, RGBAFormat));
+        const refresh = this.foldedKernel !== this.activeKernels || this.foldedFill !== fillFactor ||
+            this.foldedFactor !== factor || this.foldedSize !== fftSize.join(",");
+        for (let phase=0; phase<4; phase++) {
+            const spectrum = this._target("detectorPhaseKernel"+phase, fftWidth, fftHeight, false, RGFormat);
+            if (refresh) this._pass("foldDetectorSpectrum", foldDetectorSpectrum,
+                {tKernel:this.resources.targets.get("opticalSpectrum").texture, fftSize, factor, phase, fillFactor}, spectrum);
+            if (useSpatial) continue;
+            const transformed = this._fftPacked(phases.texture, {...plan, inputChannel:phase}, false);
+            this._pass("detectorAccumulate", shaders.detectorAccumulateFragment, {
+                tInput:transformed.texture, tKernel:spectrum.texture, fftSize,
+                reversedKernel:this.difPackedOptics !== false,
+                tPrevious:buffers[1-phase%2].texture, addPrevious:phase>0
+            }, buffers[phase%2]);
+        }
+        this.foldedKernel=this.activeKernels; this.foldedFill=fillFactor;
+        this.foldedFactor=factor; this.foldedSize=fftSize.join(",");
+        if (useSpatial) return this._spatialNear(phases,plan,refresh,local?.phases);
+        const transfer=this.resources.targets.get(plan.pool+"A");
+        this._pass("copy",shaders.copyFragment,{tInput:buffers[1].texture},transfer);
+        return this._fftPacked(transfer.texture,plan,true);
+    }
+
+    _spatialNear(phases,plan,refresh,active=null) {
+        if(this.compactSpatialPasses===false) active=null;
+        const {fftWidth,fftHeight,reach}=plan;
+        const rx=Math.max(reach.low[0],reach.high[0]), ry=Math.max(reach.low[1],reach.high[1]);
+        const sizes=[3,4,Math.ceil(Math.max(rx,ry)/16)],scales=[1,4,16];
+        const changed=refresh || this.spatialKernel !== this.activeKernels || this.spatialFill !== this.foldedFill ||
+            this.spatialFactor!==this.foldedFactor || this.spatialSize!==this.foldedSize;
+        if(changed) {
+            const textures={};
+            for(let i=0;i<4;i++) {
+                const transfer=this.resources.targets.get("detectorPhaseKernel"+i);
+                const spatialKernel=this._fft(transfer.texture,fftWidth,fftHeight,2,[fftWidth,fftHeight],[0,0],0,"spatialKernel");
+                const phase=this._target("spatialPhaseKernel"+i,fftWidth,fftHeight);
+                this._pass("copy",shaders.copyFragment,{tInput:spatialKernel.texture},phase);
+                textures["t"+i]=phase.texture;
+            }
+            const center=[rx,ry],combined=this._target("spatialCombinedKernel",2*rx+1,2*ry+1,false,RGBAFormat);
+            this._pass("spatialPackKernel",spatial.packKernel,{...textures,center},combined);
+            for(let level=0;level<3;level++) {
+                const radius=sizes[level],scale=scales[level];
+                const target=this._target("spatialRingKernel"+level,2*radius+1,2*radius+1,false,RGBAFormat);
+                this._pass("spatialBuildRing",spatial.buildRing,{tInput:combined.texture,center,level,scale,radius},target);
+            }
+            this.spatialKernel=this.activeKernels; this.spatialFill=this.foldedFill;
+            this.spatialFactor=this.foldedFactor;this.spatialSize=this.foldedSize;
+        }
+        const activity=this._target("spatialActivity",Math.ceil(phases.width/8),Math.ceil(phases.height/8));
+        if (active) this._clearContrast(activity);
+        this._pass("spatialActivity",spatial.nonzeroTiles,{tInput:phases.texture},activity,active && downsampleView(active,8));
+        const filtered=[]; let source=phases, scale=1;
+        for(let level=0;level<3;level++) {
+            while(scale<scales[level]) {
+                scale*=2;
+                const smaller=this._target("spatialReduced"+scale,Math.ceil(source.width/2),Math.ceil(source.height/2),false,RGBAFormat);
+                if (active) {
+                    this._clearContrast(smaller);
+                    active=downsampleView(padView(active,1,source.width,source.height),2);
+                }
+                this._pass("spatialReduce",spatial.reducePhases,{tInput:source.texture},smaller,active);
+                source=smaller;
+            }
+            const guard=level===0 ? 0 : 1;
+            const result=this._target("spatialFiltered"+level,source.width+2*guard,source.height+2*guard);
+            const kernel=this.resources.targets.get("spatialRingKernel"+level);
+            if (active) this._clearContrast(result);
+            this._pass("spatialFilter",spatial.spatialFilter,{tInput:source.texture,tKernel:kernel.texture,
+                tActivity:activity.texture,radius:sizes[level],guard,testActivity:level===0},result,
+                active && padView(active,sizes[level],result.width,result.height,guard));
+            filtered.push(result.texture);
+        }
+        return {spatial:filtered};
+    }
+
+    _windowedFar(reduced, window) {
+        const {width,height,fftWidth,fftHeight} = window;
+        const key=[width,height,this.farWidth,this.farHeight].join(",");
+        if (this.farWindowKernel !== this.activeKernels || this.farWindowKey !== key) {
+            const full=this.resources.targets.get("farSpectrum");
+            const kernel=this._fft(full.texture,full.width,full.height,2,[full.width,full.height],[0,0],0,"far");
+            const crop=this._target("farWindowKernel",2*width+1,2*height+1);
+            this._pass("farKernelWindow",farKernelWindow,{tKernel:kernel.texture,halfSize:[width,height]},crop);
+            const spectrum=this._fft(crop.texture,fftWidth,fftHeight,1,[crop.width,crop.height],
+                [width,height],0,"farWindow");
+            this._pass("copy",shaders.copyFragment,{tInput:spectrum.texture},
+                this._target("farWindowSpectrum",fftWidth,fftHeight));
+            this.farWindowKernel=this.activeKernels; this.farWindowKey=key;
+        }
+        return this._convolve(reduced.texture,width,height,"farWindowSpectrum",fftWidth,fftHeight);
+    }
+
+    _phasePlan(plan, settings) {
+        const {detectorWidth,detectorHeight,supersample,fillFactor}=settings;
+        const native=detectorOpticalPlan(plan,detectorWidth,detectorHeight,supersample);
+        if (!native) return null;
+        const prior=this.phaseCheck;
+        if (!prior || prior.kernels!==this.activeKernels || prior.factor!==supersample || prior.fill!==fillFactor)
+            this.phaseCheck={kernels:this.activeKernels,factor:supersample,fill:fillFactor,
+                peakError:phasePeakError(this.activeKernels.core,supersample,fillFactor)};
+        // Preserve the reference convolution if the measured core response changes by more than
+        // 3% of its peak at any tested fine-pixel phase, or cannot be certified.
+        return this.phaseCheck.peakError <= .03 ? native : null;
+    }
+
     _optics(radiance, optics, background, sample = null) {
-        this.deferredOptics = null; this.opticsFused = false;
+        this.deferredOptics = null; this.deferredPhaseOptics = null; this.opticsFused = false;
         // Reuse the near image as contrast scratch until its forward FFT is done.
         const nearImage = this._target("nearOptics", radiance.width, radiance.height);
+        const contrastRect=this.compactRadianceFrame?.fine;
+        if (contrastRect) this._clearContrast(nearImage);
         this._pass("contrast", shaders.contrastFragment,
-            {tInput: radiance.texture, tBackground: background.texture}, nearImage);
+            {tInput: radiance.texture, tBackground: background.texture}, nearImage,contrastRect);
         let plan = this.nearPlan;
-        if (plan.packed && sample && !this.analysis && !this.synchronous && this.croppedPackedOptics !== false && this.contrastRegion) {
+        const fast = this.fastPhysicalPreview === true && !this.analysis && !this.synchronous && sample;
+        const detectorPlan = fast ? this._phasePlan(plan,sample.settings) : null;
+        if (!detectorPlan && plan.packed && sample && !this.analysis && !this.synchronous && this.croppedPackedOptics !== false && this.contrastRegion) {
             const [x,y,w,h] = this.contrastRegion.map(v => v * sample.settings.supersample);
             // Two real tiles fit one RG complex transform. Keep the already prepared FFT dimensions and full
             // finite optical support, so changing this source rectangle never invalidates the kernel spectrum.
@@ -595,21 +820,32 @@ export class ThermalPipeline {
                     sourceSize:[w,h],sourceOrigin:[x,y]};
             }
         }
+        if (detectorPlan) plan=detectorPlan;
         this.frameNearPlan = plan;
-        const near = plan.packed ? this._convolvePacked(nearImage.texture, plan) :
+        const near = detectorPlan ? this._detectorPhaseNear(nearImage.texture,plan,sample.settings) : plan.packed ? this._convolvePacked(nearImage.texture, plan) :
             this._convolve(nearImage.texture, radiance.width, radiance.height, "opticalSpectrum", this.fftWidth, this.fftHeight);
         // The far branch must consume contrast before this scratch is overwritten.
-        let farTexture = this.emptyTexture;
+        let farTexture = this.emptyTexture, fusedFarScale=0;
+        this.fusedFarFrame=null;
         this.farResult = null;
         if (this.scatterSplit.farMass > 0) {
             let reduced = nearImage;
             for (let factor = 1; factor < this.scatterSplit.factor; factor *= 2) {
                 const output = this._target(`scatterReduce${factor}`, Math.ceil(reduced.width / 2), Math.ceil(reduced.height / 2));
+                const active=contrastRect && this.compactPhasePasses !== false ? downsampleView(contrastRect,2*factor) : null;
+                if (active) this._clearContrast(output);
                 this._pass("scatterReduce", shaders.scatterReduceFragment,
-                    {tInput: reduced.texture, sourceSize: [reduced.width, reduced.height], background: 0}, output);
+                    {tInput: reduced.texture, sourceSize: [reduced.width, reduced.height], background: 0}, output,active);
                 reduced = output;
             }
-            if(this.farPlan?.packed) {
+            // A packed stored spectrum describes a single far tile. Its layout need not contain all
+            // reachable lags around the origin, so use the original algorithm for that case.
+            const farWindow = fast && !this.farPlan?.packed &&
+                farOutputWindow(reduced.width,reduced.height,this.farWidth,this.farHeight);
+            this.frameFarWindow = farWindow || null;
+            if (farWindow) {
+                this.farResult=this._windowedFar(reduced,farWindow);
+            } else if(this.farPlan?.packed) {
                 const plan=this.farPlan,filtered=this._convolvePacked(reduced.texture,plan,"farSpectrum");
                 // Bilinear expansion samples one coarse pixel outside each image edge. Keep that halo rather than
                 // clamping it, so edge scattering matches the original zero-padded linear convolution.
@@ -619,18 +855,43 @@ export class ThermalPipeline {
                     reachLow:plan.reach.low,reachHigh:plan.reach.high},this.farResult);
             } else this.farResult = this._convolve(reduced.texture, reduced.width, reduced.height,
                 "farSpectrum", this.farWidth, this.farHeight);
-            const far = this._target("farScatter", radiance.width, radiance.height);
-            this._pass("farUpsample", shaders.farUpsampleFragment, {tInput: this.farResult.texture,
-                fftSize: [this.farWidth, this.farHeight], haloInput:!!this.farPlan?.packed,factor: this.scatterSplit.factor}, far);
-            farTexture = far.texture;
+            const farUniforms={tInput:this.farResult.texture,
+                fftSize:[farWindow?.fftWidth ?? this.farWidth,farWindow?.fftHeight ?? this.farHeight],
+                haloInput:!!this.farPlan?.packed,factor:this.scatterSplit.factor};
+            if (detectorPlan && this.scatterSplit.factor%(2*sample.settings.supersample)===0) {
+                farTexture=this.farResult.texture;
+                fusedFarScale=this.scatterSplit.factor;
+                this.fusedFarFrame={uniforms:farUniforms,width:radiance.width,height:radiance.height};
+            } else {
+                const far=this._target("farScatter",radiance.width,radiance.height);
+                this._pass("farUpsample",shaders.farUpsampleFragment,farUniforms,far);
+                farTexture=far.texture;
+            }
         }
-        if (plan.packed && sample && !this.analysis && this.fusedSampling !== false) {
+        if (plan.packed && sample && !this.analysis && (detectorPlan || this.fusedSampling !== false)) {
+            if (detectorPlan && near.spatial) {
+                const [tCore,tMiddle,tOuter]=near.spatial;
+                this._pass("sampleSpatial",spatial.sampleSpatial,{tCore,tMiddle,tOuter,
+                    tFar:farTexture,tBackground:background.texture,hasFar:this.scatterSplit.farMass>0,
+                    factor:sample.settings.supersample,fillFactor:sample.settings.fillFactor,
+                    farScale:fusedFarScale,farHalo:!!this.farPlan?.packed},sample.target);
+                this.deferredPhaseOptics={radiance,optics,background};
+                this.opticsFused=true;
+                return true;
+            }
             const uniforms = {tInput: near.texture, fftSize: [plan.fftWidth,plan.fftHeight], sourceSize: plan.sourceSize,
                 sourceOrigin:plan.sourceOrigin ?? [0,0],
                 tileSize: [plan.tileWidth,plan.tileHeight],tiles: [plan.tilesX,plan.tilesY],
                 reachLow:plan.reach.low,reachHigh:plan.reach.high,tFar:farTexture,
                 hasFar:this.scatterSplit.farMass>0,tBackground:background.texture,factor:sample.settings.supersample,
                 fillFactor:sample.settings.fillFactor,outputOrigin:[0,0]};
+            if (detectorPlan) {
+                this._pass("samplePhaseOptics", shaders.samplePhaseOpticsFragment,{...uniforms,
+                    farScale:fusedFarScale,farHalo:!!this.farPlan?.packed},sample.target);
+                this.deferredPhaseOptics = {radiance,optics,background};
+                this.opticsFused = true;
+                return true;
+            }
             this._pass("samplePackedOptics", shaders.samplePackedOpticsFragment, uniforms, sample.target);
             this.deferredOptics = {near,plan,nearImage,farTexture,background,optics}; this.opticsFused = true;
             return true;
@@ -731,17 +992,20 @@ export class ThermalPipeline {
             return;
         }
         const vacuum = !settings.atmosphereEnabled || maxRangeM === 0;
+        const lastAltitude = this.previousRangeAltitude;
+        this.previousRangeAltitude = geometry.sensorAltitudeM;
+        const levelCamera = this.fastPhysicalPreview && lastAltitude !== undefined && Math.abs(lastAltitude-geometry.sensorAltitudeM) < .005;
         const rangeOptions = {maxRangeM, ...geometry, band, atmosphere: this.atmosphere, rayGeometry: this.rayGeometry,
             // Start near the validated live domain rather than spending six failed builds halving a 1024 m seed.
             // These only size the work cache; the same interior probes and error limits decide publication.
-            initialHalfElevationRad: Math.abs(geometry.elevationRad) > .04 ? .016 : .0005, initialHalfAltitudeM: 32,
+            initialHalfElevationRad: Math.abs(geometry.elevationRad) > .04 ? .016 : .0005, initialHalfAltitudeM: levelCamera ? .025 : 32,
             workerAtmosphere: {sounding, options: {...options, surfaceWaterVaporDensityKgM3: settings.waterVaporDensityKgM3,
                 surfaceTemperatureK: settings.surfaceTemperatureK}},
             surfaceLimited: Number.isFinite(this.background.surfaceDistanceM), rangeLimitM: settings.atmosphereMaxRangeM};
         const cachedRange = !vacuum && !synchronous ? this.rangeCache.request(rangeOptions, this.atmosphere) : null;
         const rangeLUT = vacuum ? {size: 2, maxRangeM,
             transmission: new Float32Array(24).fill(1), pathRadiance: new Float32Array(24)} :
-            cachedRange ?? createRangeLUT(rangeOptions);
+            cachedRange ?? (this.fastPhysicalPreview && !synchronous ? interactiveRangeTable(rangeOptions,this.rangePreviewHistory ??= {}) : createRangeLUT(rangeOptions));
         this.rangeLUT = rangeLUT;
         this.rangeReport = cachedRange ? this.rangeCache.report :
             {status: "calculated", transmissionError: 0, pathErrorK: 0, pending: !!this.rangeCache.pending};
@@ -933,9 +1197,16 @@ export class ThermalPipeline {
         this.skySensorAltitudeM = settings.sensorAltitudeM;
         const range = skyElevationRange(view);
         const horizonRad = this.rayGeometry?.horizonRad ?? -Math.acos(6371000 / (6371000 + settings.sensorAltitudeM));
-        const depthKey = JSON.stringify([this.rayGeometry?.key, range.minRad]);
+        const quickDepth = this.fastPhysicalPreview && !this.analysis && !this.synchronous;
+        const depthKey = JSON.stringify([this.rayGeometry?.key, range.minRad, !!quickDepth]);
         if (this.rayGeometry && depthKey !== this.seaDepthKey) {
-            const table = createThermalDepthTable(this.rayGeometry, Math.min(range.minRad, horizonRad));
+            const minimum = Math.min(range.minRad, horizonRad);
+            let table;
+            if (quickDepth) {
+                const match = interactiveSeaDepth(this.rayGeometry, minimum, this.interactiveDepthDomain);
+                table = match.table;
+                this.interactiveDepthDomain = match.domain;
+            } else table = createThermalDepthTable(this.rayGeometry, minimum);
             this.seaDepthTexture = this._tableTexture(this.seaDepthTexture, table.data, table.sampleCount);
             this.seaDepthTable = table; this.seaDepthKey = depthKey;
         }
@@ -1218,8 +1489,34 @@ export class ThermalPipeline {
     }
 
     // Scene/camera positions are m; target is a float texture; sky is scaled photon radiance.
+    _prepareUniformSky(settings) {
+        const table=this.skyTable;
+        if (!this.skyGradient || !table || !this.fastPhysicalPreview || this.analysis || this.synchronous ||
+            this.uniformSkySampling === false) {this.frameUniformSky=null;return;}
+        const key=[settings.bandMinUm,settings.bandMaxUm].join(",");
+        if (table!==this.uniformSkyTable || key!==this.uniformSkyBand) {
+            const image=this.skyTableTexture.image;
+            // <=0.0005 K at 300 K per component in scaled MWIR radiance. The sum of the
+            // absolute cubic azimuth weights is <2, giving <=0.001 K equivalent after mixing.
+            const tolerance=.0005*radianceDerivative(300,{minUm:settings.bandMinUm,maxUm:settings.bandMaxUm}).photon/PHOTON_SCALE;
+            const grid=uniformSkySampling(image.data,image.width,image.height,!!table.packedAzimuth,
+                !!this.roughSky,table.sampleCount,table.horizonRad,tolerance);
+            if(grid) {
+                const compact=compactSkySampling(grid,!!table.packedAzimuth);
+                grid.invariantBins=compact.invariantBins;
+                this.uniformSkyValues=this._tableTexture(this.uniformSkyValues,compact.data,compact.width,compact.height);
+            }
+            this.uniformSkyGrid=grid;
+            this.uniformSkyBand=key;this.uniformSkyTable=table;
+        }
+        this.frameUniformSky=this.uniformSkyGrid;
+    }
+
     _skyUniforms(camera, sky) {
-        return {sky, useGradient: this.skyGradient, projectedSea: !!this.rayGeometry,
+        return {sky, useGradient: this.skyGradient, useUniformSky:!!this.frameUniformSky,
+            tUniformSky:this.uniformSkyValues??this.emptyTexture, invariantSkyBins:this.frameUniformSky?.invariantBins??[0,0],
+            skyBins:this.frameUniformSky?.bins??1,
+            uniformSkyRange:this.frameUniformSky?[this.frameUniformSky.lo,this.frameUniformSky.hi]:[0,1], projectedSea: !!this.rayGeometry,
             tSky: this.skyTableTexture ?? this.emptyTexture, skySamples: this.skyTable?.sampleCount ?? 1,
             directionalSea: this.roughSky ?? false, seaWind: this.seaWind ?? [1, 0, 0],
             cubicSeaAzimuth: !!this.roughSky && this.skyTable.azimuthOrder === 3,
@@ -1241,8 +1538,15 @@ export class ThermalPipeline {
             apparentHorizon: this.rayGeometry?.horizonRad ?? 0};
     }
 
-    _drawRadiance(scene, camera, target, sky) {
-        this._drawSky(camera, target, sky);
+    _drawRadiance(scene, camera, target, sky, sharedFineSky = null) {
+        if (sharedFineSky) {
+            // Both full-field passes see the same camera, frame and sky LUT. Copy R32F at
+            // identical texel coordinates. A coverage patch changes projection and still
+            // evaluates its own higher-resolution rays.
+            this._pass("copy", shaders.copyFragment, {tInput:sharedFineSky.texture}, target);
+        } else {
+            this._drawSky(camera, target, sky);
+        }
         this.renderer.clear(false, true, false);
         if (this.thermalSeaEnabled && this.seaDepthVisible !== false) {
             this._pass("seaDepth", shaders.seaDepthFragment, {inverseProjection: camera.projectionMatrixInverse,
@@ -1347,14 +1651,28 @@ export class ThermalPipeline {
 
     // Mesh bounds projected to detector pixels. Refinement draws the whole scene at
     // each tile, so foreground occlusion and background replacement remain correct.
-    _coverageTiles(meshes, camera, settings) {
+    _coverageTiles(meshes, camera, settings, terrainBounds) {
         const tiles = new Map();
         this.coverageBounds = new Map();
         // The surface skip and the tile budget bound the cost of an interactive frame. Analysis and offline renders
         // keep the complete refinement, so their results do not change.
         const interactive = !this.analysis && !this.synchronous;
+        const preview = interactive && this.fastPhysicalPreview;
+        const cutoff = preview ? seaCoverageCutoff(this,camera,settings) : null;
+        const compactTiles = new Set();
+        const sparse = preview && this.coverageSparse !== false && !this.coverageUnlimitedReference;
+        this.coverageSparseInput = sparse ? {footprints:[],objects:new Map()} : null;
+        let seaOccludedInstances = 0;
         for (const mesh of meshes) {
             if (!mesh.geometry.attributes.position) continue;
+            const terrain = terrainBounds?.get(mesh);
+            if (terrain) {
+                this.coverageBounds.set(mesh,terrain.bounds);
+                this.coverageSparseInput?.objects.set(mesh,terrain.range);
+                continue;
+            }
+            const physicalRange = [Infinity,0];
+            this.coverageSparseInput?.objects.set(mesh,physicalRange);
             // Extended surfaces still need conservative screen bounds, but never sub-pixel refinement.
             const surface = interactive && this.radianceAdapter?.isSurface?.(mesh);
             const position = mesh.geometry.attributes.position;
@@ -1380,6 +1698,10 @@ export class ThermalPipeline {
                     if (-corner.z < camera.near) crossesNear = true;
                     if (-corner.z <= 0) behind++;
                     maxRangeM = Math.max(maxRangeM, corner.length());
+                    if (sparse) {
+                        physicalRange[0]=Math.min(physicalRange[0],Math.max(0,-corner.z));
+                        physicalRange[1]=Math.max(physicalRange[1],maxRangeM);
+                    }
                     this.radianceAdapter?.projectPoint?.(corner, camera);
                     clip.set(corner.x,corner.y,corner.z,1).applyMatrix4(camera.projectionMatrix);
                     // Homogeneous clip planes also work for terrain boxes straddling the camera. Dividing by a
@@ -1405,6 +1727,18 @@ export class ThermalPipeline {
                         this.radianceAdapter?.projectPoint,settings.detectorWidth,settings.detectorHeight));
                     continue;
                 }
+                if (sparse && !crossesNear && !this.radianceAdapter?.projectPoint && !mesh.isSkinnedMesh &&
+                    !mesh.isBatchedMesh && !mesh.isInstancedMesh && !mesh.geometry.morphAttributes?.position?.length) {
+                    const W=settings.detectorWidth,H=settings.detectorHeight;
+                    const nx=Math.max(Math.abs(2*minX/W-1),Math.abs(2*maxX/W-1));
+                    const ny=Math.max(Math.abs(2*minY/H-1),Math.abs(2*maxY/H-1));
+                    const g=boxProjectionGuard(bounds,toCamera,camera,physicalRange[0],W,H,nx,ny);
+                    if (Number.isFinite(g)) {
+                        const b=physicalRange.tight;
+                        physicalRange.tight=b ? [Math.min(b[0],minX-g),Math.min(b[1],minY-g),Math.max(b[2],maxX+g),Math.max(b[3],maxY+g)] :
+                            [minX-g,minY-g,maxX+g,maxY+g];
+                    }
+                }
                 const previous = this.coverageBounds.get(mesh);
                 if (crossesNear) this.coverageBounds.set(mesh, null);
                 else if (previous !== null) this.coverageBounds.set(mesh, previous.length ?
@@ -1413,21 +1747,37 @@ export class ThermalPipeline {
                 if (!this.radianceAdapter?.allowRangeClamping?.(mesh) && maxRangeM > (this.rangeLUT?.maxRangeM ?? settings.atmosphereMaxRangeM) && settings.atmosphereEnabled)
                     throw new RangeError(`Thermal mesh ${mesh.name || mesh.id} exceeds atmospheric range table (${this.rangeLUT?.maxRangeM ?? settings.atmosphereMaxRangeM} m)`);
                 if (surface || crossesNear || Math.min(maxX - minX, maxY - minY) > 2) continue;
+                if (cutoff && behindSea(mesh,toCamera,camera,this.radianceAdapter,cutoff)) {
+                    seaOccludedInstances++;
+                    continue;
+                }
+                const compact = preview && Math.max(maxX-minX,maxY-minY) <= 2;
+                if (sparse) this.coverageSparseInput.footprints.push({compact,
+                    bounds:[minX-.125,minY-.125,maxX+.125,maxY+.125]});
                 const left = Math.max(0, Math.floor((minX - 1) / COVERAGE_TILE) * COVERAGE_TILE);
                 const bottom = Math.max(0, Math.floor((minY - 1) / COVERAGE_TILE) * COVERAGE_TILE);
                 const right = Math.min(settings.detectorWidth, Math.ceil(maxX + 1));
                 const top = Math.min(settings.detectorHeight, Math.ceil(maxY + 1));
-                for (let row = bottom; row < top; row += COVERAGE_TILE) for (let column = left; column < right; column += COVERAGE_TILE)
-                    tiles.set(`${column},${row}`, [column, row, Math.min(COVERAGE_TILE, settings.detectorWidth - column),
+                for (let row = bottom; row < top; row += COVERAGE_TILE) for (let column = left; column < right; column += COVERAGE_TILE) {
+                    const key = `${column},${row}`;
+                    if (compact) compactTiles.add(key);
+                    tiles.set(key, [column, row, Math.min(COVERAGE_TILE, settings.detectorWidth - column),
                         Math.min(COVERAGE_TILE, settings.detectorHeight - row)]);
+                }
             }
         }
-        const all = [...tiles.values()], limit = interactive ? COVERAGE_TILE_LIMIT : Infinity;
-        this.coverageReport = {tiles: all.length, refined: Math.min(all.length, limit), limit};
+        const limit = !interactive || this.coverageUnlimitedReference ? Infinity :
+            sparse ? COVERAGE_TILE_LIMIT*4 : COVERAGE_TILE_LIMIT;
+        // Protect 2D-unresolved sources first under the live budget. The shape/registration fallback for
+        // every unselected tile remains the original full-frame optical-Nyquist grid.
+        const all = compactTiles.size && tiles.size > limit ? [...compactTiles].map(key => tiles.get(key))
+            .concat([...tiles].filter(([key]) => !compactTiles.has(key)).map(([,tile]) => tile)) : [...tiles.values()];
+        this.coverageReport = {tiles: all.length, refined: Math.min(all.length, limit), limit, seaOccludedInstances,
+            compactTiles: compactTiles.size};
         return all.slice(0, limit);
     }
 
-    _radiance(scene, camera, settings, target, sky) {
+    _radiance(scene, camera, settings, target, sky, sharedFineSky = null) {
         const changed = [], meshes = [], transmissive = new Set(), volumes = new Map();
         const savedBackground = scene.background, savedOverride = scene.overrideMaterial;
         const sun = new Vector3(settings.sunDirectionX, settings.sunDirectionY, settings.sunDirectionZ)
@@ -1453,6 +1803,16 @@ export class ThermalPipeline {
             const view=skyViewGeometry(settings,this.skyView?.up ?? null,camera);
             this.seaDepthVisible=settings.sensorAltitudeM<=0 || skyElevationRange(view).minRad<=horizon+1e-6;
             this.cloudDiagnostics = clouds?.diagnostics ?? [];
+            const terrainBounds = new Map();
+            const terrainProjection = this.fastPhysicalPreview && !this.analysis && !this.synchronous &&
+                this.terrainFrustum !== false && !this.coverageUnlimitedReference &&
+                (!clouds?.sheets?.length || this.rayGeometry) && this.radianceAdapter?.terrainProjection?.();
+            const terrainSea = terrainProjection && seaCoverageCutoff(this,camera,settings);
+            if (terrainSea && this.rayGeometry && this.renderer.capabilities.logarithmicDepthBuffer) {
+                // Stock Three.js WebGL2 allocates DEPTH_COMPONENT24 for depth renderbuffers without a depth texture.
+                const bits=this.renderer.isWebGLRenderer && target.depthBuffer && !target.depthTexture ? 24 : 16;
+                terrainSea.interior=terrainSeaInterior(this.seaDepthTable,camera,terrainSea.up,bits);
+            }
             scene.traverse(object => {
                 if (object.isLine || object.isLine2 || object.isLineSegments2 || object.isWireframe || object.isPoints || object.isSprite || object.isLight ||
                     object.type?.endsWith("Helper") || object.userData?.thermal === false) {
@@ -1462,6 +1822,16 @@ export class ThermalPipeline {
                 let visible = true;
                 for (let ancestor = object; ancestor; ancestor = ancestor.parent) if (!ancestor.visible) visible = false;
                 if (!visible || !object.layers.test(camera.layers)) return;
+                if (terrainProjection && !object.children.length && (object.userData.isTerrainTile || object.userData.isTerrainSkirt) &&
+                    this.radianceAdapter.isSurface(object) && !this.radianceAdapter.isSea(object)) {
+                    const terrain = terrainScreenBounds(object,camera,settings.detectorWidth,settings.detectorHeight,terrainProjection,terrainSea);
+                    if (terrain) {
+                        if (!terrain.bounds.length) {
+                            changed.push({object,visible:object.visible}); object.visible=false; return;
+                        }
+                        terrainBounds.set(object,terrain);
+                    }
+                }
                 const attributes = this.radianceAdapter?.attributes?.(object, settings) ?? this._attributes(object, scene, settings);
                 changed.push({object, visible: object.visible, material: object.material,
                     frustumCulled: object.frustumCulled, onBeforeRender: object.onBeforeRender, onAfterRender: object.onAfterRender});
@@ -1550,17 +1920,47 @@ export class ThermalPipeline {
                     return true;
                 });
             };
-            const coverageTiles = this._coverageTiles(meshes, camera, settings);
+            const coverageTiles = this._coverageTiles(meshes, camera, settings, terrainBounds);
+            const batched = !this.analysis && !this.synchronous && this.coverageBatching !== false &&
+                this.renderer.capabilities?.maxTextureSize >= COVERAGE_TILE * COVERAGE_SAMPLES * 2;
+            const sparse=this.coverageSparseInput;
+            const patches = sparse ? sparseCoverage(this,camera,settings,coverageTiles,sparse.footprints,sparse.objects) :
+                batched ? groupCoverageTiles(coverageTiles) : coverageTiles;
+            if (this.coverageReport) this.coverageReport.patches = patches.length;
             const overlaps = (mesh,column,row,width,height) => {
                 const bounds = this.coverageBounds.get(mesh);
                 return !bounds || bounds.length && bounds[0] <= column+width && bounds[2] >= column &&
                     bounds[1] <= row+height && bounds[3] >= row;
             };
             drawScene.children = rootsFor(meshes.filter(mesh => overlaps(mesh,0,0,settings.detectorWidth,settings.detectorHeight)));
-            this._drawRadiance(drawScene, camera, target, sky);
+            const eligible = this.fastPhysicalPreview === true && !this.analysis && !this.synchronous &&
+                this.compactPhysicalRadiance !== false && sharedFineSky &&
+                !this.transmissiveLayers?.length && !this.cloudPass?.sheets?.some(sheet=>sheet.table);
+            this.compactRadianceFrame=null;
+            if (eligible) {
+                const limits=meshes.map(mesh=>mesh.isSkinnedMesh || mesh.isBatchedMesh || mesh.geometry.morphAttributes?.position?.length ?
+                    null : this.coverageBounds.get(mesh));
+                const W=settings.detectorWidth,H=settings.detectorHeight;
+                const native=contrastSourceRegion(limits,coverageTiles,[],W,H);
+                if (native[2]*native[3] < W*H*.35) {
+                    const fine=native.map(v=>v*settings.supersample);
+                    const onlyPatches=regionInsideTiles(limits,coverageTiles,W,H);
+                    this.compactRadianceFrame={native,fine,background:sharedFineSky,onlyPatches};
+                    this.compactBaseScissor={target,rect:fine};
+                    try {
+                        if (onlyPatches) this._pass("copy",shaders.copyFragment,{tInput:sharedFineSky.texture},target);
+                        else this._drawRadiance(drawScene,camera,target,sky,sharedFineSky);
+                    } finally {
+                        this.compactBaseScissor=null;target.scissorTest=false;this.renderer.setScissorTest(false);
+                    }
+                }
+            }
+            if (!this.compactRadianceFrame) this._drawRadiance(drawScene, camera, target, sky, sharedFineSky);
+            if (this.coverageReport) this.coverageReport.compactScene=this.compactRadianceFrame ?
+                {region:this.compactRadianceFrame.native,ordinaryGeometrySkipped:this.compactRadianceFrame.onlyPatches} : null;
             const cropCamera = camera.clone(false);
             cropCamera.matrixAutoUpdate = false; cropCamera.matrixWorldAutoUpdate = false;
-            for (const [column, row, width, height] of coverageTiles) {
+            for (const [column, row, width, height, samples = COVERAGE_SAMPLES] of patches) {
                 // Keep every possible occluder; only discard boxes wholly outside this patch. Unknown bounds,
                 // extended backgrounds, and boxes crossing the camera are retained. No samples are removed.
                 drawScene.children = rootsFor(meshes.filter(mesh => overlaps(mesh,column,row,width,height)));
@@ -1571,12 +1971,27 @@ export class ThermalPipeline {
                     0, scaleY, 0, -centerY * scaleY, 0, 0, 1, 0, 0, 0, 0, 1);
                 cropCamera.projectionMatrix.multiplyMatrices(crop, camera.projectionMatrix);
                 cropCamera.projectionMatrixInverse.copy(cropCamera.projectionMatrix).invert();
-                const patch = this._target("coverage", width * COVERAGE_SAMPLES, height * COVERAGE_SAMPLES, true);
+                // At most four shapes for regular tiles. Keep their targets so differing shapes do not continually
+                // dispose/reallocate framebuffer attachments. Partial tiles at detector edges reuse the same slots.
+                const shape = sparse ? `coverageSparse${width*samples}x${height*samples}` : batched ? `coverage${Math.ceil(width / COVERAGE_TILE)}x${Math.ceil(height / COVERAGE_TILE)}` : "coverage";
+                const patch = this._target(shape, width * samples, height * samples, true);
                 this._drawRadiance(drawScene, cropCamera, patch, sky);
-                const factor = COVERAGE_SAMPLES / settings.supersample;
-                this._pass("average", shaders.averageFragment, {tInput: patch.texture, factor, fillFactor: 1,
-                    outputOrigin: [column * settings.supersample, row * settings.supersample]}, target,
-                [column * settings.supersample, row * settings.supersample, width * settings.supersample, height * settings.supersample]);
+                const factor = samples / settings.supersample;
+                const origin = [column * settings.supersample, row * settings.supersample];
+                const viewport = [...origin, width * settings.supersample, height * settings.supersample];
+                if (!this.analysis && !this.synchronous && this.coverageParallelReduce !== false && factor >= 16 && factor % 8 === 0) {
+                    // Same 128² samples per detector pixel. Large serial reductions of 256–4096 samples in one
+                    // fragment underutilize the GPU. Average disjoint, equal-area 8×8 blocks in parallel first.
+                    const slot = sparse ? shape : `${Math.ceil(width / COVERAGE_TILE)}x${Math.ceil(height / COVERAGE_TILE)}`;
+                    const reduced = this._target(`coverageReduced${slot}`, patch.width / 8, patch.height / 8);
+                    const bin = (input, side, out, offset, region) => this._pass(`coverageBin${side}`,
+                        shaders.coverageBoxFragments[side], {tInput:input.texture, outputOrigin:offset}, out, region);
+                    bin(patch, 8, reduced, [0,0], null);
+                    bin(reduced, factor / 8, target, origin, viewport);
+                } else {
+                    this._pass("average", shaders.averageFragment, {tInput: patch.texture, factor, fillFactor: 1,
+                        outputOrigin: origin}, target, viewport);
+                }
             }
             const bounds = meshes.map(mesh => mesh.isSkinnedMesh || mesh.geometry.morphAttributes?.position?.length ?
                 null : this.coverageBounds.get(mesh));
@@ -1623,7 +2038,7 @@ export class ThermalPipeline {
         if (["automatic", "plateau"].includes(this.settings?.gainMode) &&
             (this.gainReport?.settled !== true || this.gainReport.statisticsFrame !== frame)) return null;
         return [this.opticsScheduler?.domain, this.rangeCache?.domain, this.skyCache?.cached,this.seaSkyCache?.domain,this.seaSkyCacheEnabled,
-            this.activeKernels, this.skyTable, this.gainParameters];
+            this.activeKernels, this.skyTable, this.gainParameters, this.fastPhysicalPreview === true, this.spatialPhysicalOptics === true];
     }
 
     /** scene geometry and camera positions are meters. settings use thermalSchema.js.
@@ -1716,9 +2131,12 @@ export class ThermalPipeline {
             const counts = this._target("counts", width, height);
             const drive = this._target("drive", width, height);
             const display = this._target("display", width, height);
-            this._stage("skyTable", () => this._prepareSkyBackground(settings, skyView));
+            this._stage("skyTable", () => {this._prepareSkyBackground(settings, skyView);this._prepareUniformSky(settings);});
             const sky = this.background.scaledPhotonRadiance;
-            this._stage("radiance", () => this._radiance(scene, thermalCamera, settings, radiance, sky));
+            const skyBackground = this._target("skyBackground", fineWidth, fineHeight);
+            const shareSky = this.fastPhysicalPreview === true && !this.analysis && !this.synchronous && this.shareFineSky !== false;
+            if (shareSky) this._stage("sky", () => this._drawSky(thermalCamera, skyBackground, sky));
+            this._stage("radiance", () => this._radiance(scene, thermalCamera, settings, radiance, sky, shareSky ? skyBackground : null));
             // Checked once per allocation, as _pass does. The call waits for all queued GPU work, so checking on every
             // frame stalled each interactive frame by the GPU's whole frame time (measured 43 ms per call).
             const radianceSize = `${radiance.width},${radiance.height}`;
@@ -1728,8 +2146,7 @@ export class ThermalPipeline {
                     throw new Error("Thermal float framebuffer is incomplete; this GPU cannot allocate the requested radiance grid.");
                 this.resources.checkedSizes?.set(radiance, radianceSize);
             }
-            const skyBackground = this._target("skyBackground", fineWidth, fineHeight);
-            this._stage("sky", () => this._drawSky(thermalCamera, skyBackground, sky));
+            if (!shareSky) this._stage("sky", () => this._drawSky(thermalCamera, skyBackground, sky));
             const fused = this._stage("optics", () => this._optics(radiance, optics, skyBackground, {target:sampled,settings}));
             if (!fused) this._stage("sample", () => this._pass("average", shaders.averageFragment, {tInput: optics.texture, factor,
                 fillFactor: settings.fillFactor, outputOrigin: [0, 0]}, sampled));
@@ -1754,9 +2171,12 @@ export class ThermalPipeline {
                 previous && previous.key === historyKey && frame > previous.frame ? {frame: previous.frame, target: previous.target} : null;
             const temporalReset = !temporalBase;
             const memory = temporalBase ? settings.temporalFilterAlpha ** (frame - temporalBase.frame) : 0;
-            const filtered = repeat ? previous.target :
+            const fastDisplay = this.fastPhysicalPreview === true && !this.analysis && !this.synchronous &&
+                this.compactDetectorDisplay !== false;
+            const directCounts = fastDisplay && settings.temporalFilterAlpha === 0;
+            const filtered = directCounts ? counts : repeat && previous.target !== counts ? previous.target :
                 this._target(previous?.target === this.resources.targets.get("temporalA") ? "temporalB" : "temporalA", width, height);
-            this._stage("temporal", () => this._pass("temporal", shaders.temporalFragment, {tInput: counts.texture,
+            if (!directCounts) this._stage("temporal", () => this._pass("temporal", shaders.temporalFragment, {tInput: counts.texture,
                 tPrevious: memory ? temporalBase.target.texture : counts.texture, memory}, filtered));
             const gainKey = JSON.stringify([historyKey, settings.agcDynamics, settings.agcTimeConstantS, width, height, settings.gainMode, settings.sensorPreset,
                 settings.gainRegion, settings.gainRegion === "displayed" ? [settings.digitalZoom, detectorPresentation(settings, presentation)] : null,
@@ -1767,10 +2187,12 @@ export class ThermalPipeline {
                 {gainKey, reset, deltaTimeS, width, height, presentation, frame}));
             this._removeTexture(this.plateauTexture);
             this.plateauTexture = parameters.lut ? this._ownTexture(scalarTexture(parameters.lut.values, 256, 64)) : null;
-            this._stage("processing", () => parameters.gpu ?
-                this._pass("processingGainState", shaders.processingGainStateFragment, {tInput: filtered.texture,
-                    tPlateau: parameters.gpu.table?.texture ?? this.emptyTexture, tGainState: parameters.gpu.state.texture,
-                    usePlateau: settings.gainMode === "plateau"}, drive) :
+            const gpuDrive = parameters.gpu && {tInput: filtered.texture,
+                tPlateau: parameters.gpu.table?.texture ?? this.emptyTexture, tGainState: parameters.gpu.state.texture,
+                usePlateau: settings.gainMode === "plateau"};
+            this.deferredDisplayDrive = fastDisplay && gpuDrive && settings.localAmount === 0 ? gpuDrive : null;
+            if (!this.deferredDisplayDrive) this._stage("processing", () => gpuDrive ?
+                this._pass("processingGainState", shaders.processingGainStateFragment, gpuDrive, drive) :
                 this._pass("processing", shaders.processingFragment, {tInput: filtered.texture,
                     countWindow: [parameters.window.low, parameters.window.high], tPlateau: this.plateauTexture ?? this.emptyTexture,
                     usePlateau: !!parameters.lut && !parameters.lut.constant}, drive));
@@ -1798,11 +2220,14 @@ export class ThermalPipeline {
                 this.displayCurveTexture = lut ? this._ownTexture(scalarTexture(lut)) : null;
                 this.displayCurveKey = curveKey;
             }
-            this._stage("display", () => this._pass("display", shaders.displayFragment, {tInput: drive.texture, tMean: mean.texture,
+            const displayUniforms = {tInput: drive.texture, tMean: mean.texture,
                 localAmount: settings.localAmount, responseGamma: settings.responseGamma,
                 tDisplayCurve: this.displayCurveTexture ?? this.emptyTexture, useDisplayCurve: settings.displayCurve === "measured",
                 polarityAffine: [settings.polarityAffineGain, settings.polarityAffineOffset],
-                blackHot: settings.polarity === "blackHot"}, display));
+                blackHot: settings.polarity === "blackHot"};
+            this._stage("display", () => this.deferredDisplayDrive ?
+                this._pass("processAndDisplay", shaders.processAndDisplayFragment, {...displayUniforms, ...gpuDrive}, display) :
+                this._pass("display", shaders.displayFragment, displayUniforms, display));
             this._present(settings, presentation, target);
             this.temporalState = {frame, key: historyKey, target: filtered, base: temporalBase, sceneKey: this.renderSceneKey};
             this.window = parameters.window; this.gainKey = gainKey; this.lastFrame = {frame, integrationTimeS,
@@ -1823,7 +2248,9 @@ export class ThermalPipeline {
                 scatter: {...this.scatterSplit, farFFTWidth: this.scatterSplit.farMass ? this.farWidth : 0,
                     farFFTHeight: this.scatterSplit.farMass ? this.farHeight : 0,
                     // fftWidth/fftHeight above are the single-image reference sizes; this is the layout that ran.
-                    nearConvolution: this.nearPlan ? {method: this.nearPlan.packed ? "packed overlap-add" : "single FFT",
+                    nearConvolution: this.deferredPhaseOptics ? {method:this.frameSpatialOptics?"multiscale spatial detector":"detector phase FFT", tiles:[2,2],
+                        fftWidth:this.frameNearPlan.fftWidth,fftHeight:this.frameNearPlan.fftHeight} :
+                        this.nearPlan ? {method: this.nearPlan.packed ? "packed overlap-add" : "single FFT",
                         tiles: [this.nearPlan.tilesX, this.nearPlan.tilesY],
                         fftWidth: this.nearPlan.fftWidth, fftHeight: this.nearPlan.fftHeight} : null}};
             this.settings = settings; this.hasFrame = true;
@@ -1922,21 +2349,35 @@ export class ThermalPipeline {
             this._pass("gainCopies", shaders.gainCopiesFragment, {tCopies: stacked.texture, copies, height}, target);
             return target;
         };
-        const keyHigh = scatter("gainKeyHigh", 256, 256, 0);
-        const keyHighRows = this._target("gainKeyHighRows", 256, 1, false, RGFormat);
-        this._pass("gainRows", shaders.gainRowsFragment, {tHistogram: keyHigh.texture, width: 256, cap: 0}, keyHighRows);
-        const select = this._target("gainSelect", 1, 1, false, RGBAFormat);
-        this._pass("gainSelect", shaders.gainSelectFragment, {tHistogram: keyHigh.texture, tRows: keyHighRows.texture,
-            ranks: [Math.floor(settings.lowPercentile * (samples - 1)), Math.floor(settings.highPercentile * (samples - 1))]}, select);
-        const keyLow = scatter("gainKeyLow", 256, 512, 1, select.texture);
-        const keyLowRows = this._target("gainKeyLowRows", 512, 1, false, RGFormat);
-        this._pass("gainRows", shaders.gainRowsFragment, {tHistogram: keyLow.texture, width: 256, cap: 0}, keyLowRows);
         const plateau = settings.gainMode === "plateau";
-        let stats = null, table = null;
+        const integerCounts = this.fastPhysicalPreview === true && !this.analysis && !this.synchronous &&
+            this.integerGainHistogram !== false && settings.temporalFilterAlpha === 0;
+        const ranks = [Math.floor(settings.lowPercentile*(samples-1)), Math.floor(settings.highPercentile*(samples-1))];
+        let select, histogram, histogramRows, levels, rows, stats, table;
+        if (plateau || integerCounts) {
+            const cap = plateau ? settings.plateauFactor*samples/16384 : 0;
+            levels = scatter("plateauLevels", 256, 64, 2);
+            rows = this._target("plateauRows", 64, 1, false, RGFormat);
+            this._pass("gainRows", shaders.gainRowsFragment, {tHistogram: levels.texture, width:256, cap}, rows);
+        }
+        if (integerCounts) {
+            // The ADC emits exact unsigned 14-bit codes. With no temporal averaging, each
+            // code bin is already an order statistic. gainRows.g retains its uncapped count.
+            histogram=levels;
+            histogramRows=rows;
+        } else {
+            const keyHigh = scatter("gainKeyHigh", 256, 256, 0);
+            const keyHighRows = this._target("gainKeyHighRows", 256, 1, false, RGFormat);
+            this._pass("gainRows", shaders.gainRowsFragment, {tHistogram: keyHigh.texture, width: 256, cap: 0}, keyHighRows);
+            select = this._target("gainSelect", 1, 1, false, RGBAFormat);
+            this._pass("gainSelect", shaders.gainSelectFragment, {tHistogram: keyHigh.texture, tRows: keyHighRows.texture,
+                ranks}, select);
+            histogram = scatter("gainKeyLow", 256, 512, 1, select.texture);
+            histogramRows = this._target("gainKeyLowRows", 512, 1, false, RGFormat);
+            this._pass("gainRows", shaders.gainRowsFragment, {tHistogram: histogram.texture, width: 256, cap: 0}, histogramRows);
+        }
         if (plateau) {
-            const cap = settings.plateauFactor * samples / 16384, levels = scatter("plateauLevels", 256, 64, 2);
-            const rows = this._target("plateauRows", 64, 1, false, RGFormat);
-            this._pass("gainRows", shaders.gainRowsFragment, {tHistogram: levels.texture, width: 256, cap}, rows);
+            const cap = settings.plateauFactor*samples/16384;
             stats = this._target("plateauStats", 1, 1, false, RGBAFormat);
             this._pass("plateauStats", shaders.plateauStatsFragment, {tHistogram: levels.texture, tRows: rows.texture, cap}, stats);
             table = this._target("plateauTable", 256, 64);
@@ -1949,14 +2390,14 @@ export class ThermalPipeline {
             -Math.expm1(-deltaTimeS / settings.agcTimeConstantS)) : 1;
         const state = this._target(this.gainState === this.resources.targets.get("gainStateA") ? "gainStateB" : "gainStateA",
             1, 1, false, RGBAFormat);
-        this._pass("gainWindow", shaders.gainWindowFragment, {tSelect: select.texture, tHistogram: keyLow.texture,
-            tRows: keyLowRows.texture, tPrevious: previous?.texture ?? this.emptyTexture, hasPrevious: !!previous, alpha,
+        this._pass("gainWindow", shaders.gainWindowFragment, {integerCounts, ranks, tSelect: select?.texture ?? this.emptyTexture, tHistogram: histogram.texture,
+            tRows: histogramRows.texture, tPrevious: previous?.texture ?? this.emptyTexture, hasPrevious: !!previous, alpha,
             gainOffset: settings.agcDynamics === "gainOffset", minimumSpan: settings.minimumWindowCounts,
             tPlateauStats: stats?.texture ?? this.emptyTexture, usePlateauStats: plateau}, state);
         this.gainState = state;
         // This frame's own statistics: settled on the first render, so no readback and no settle render.
         this.gainReport = {mode: "gpu", latencyFrames: 0, held: false, queued: false, missedDeadline: false,
-            statisticsFrame: frame, settled: true};
+            statisticsFrame: frame, settled: true, histogram:integerCounts ? "14-bit ADC" : "float radix"};
         return {window: null, lut: null, gpu: {state, table}, statisticsCount: samples};
     }
 
@@ -1976,7 +2417,8 @@ export class ThermalPipeline {
             return processingParameters(codes, settings, reset ? null : this.window, deltaTimeS, width, height, presentation);
         }
         // Float32 ranks and bin sums are exact below 2^24 samples (the schema's largest detector, 2048², has 4.2 M).
-        if (this.gpuGain && width * height < 2 ** 24) return this._gpuGain(filtered, settings, {reset, deltaTimeS, width, height, presentation, frame});
+        if (this.gpuGain && width * height < 2 ** 24) return this._stage("gainGPU", () =>
+            this._gpuGain(filtered, settings, {reset, deltaTimeS, width, height, presentation, frame}));
         this.gainReadback ??= new FencedReadback(this.renderer.getContext());
         // A sample completed during this frame's submission is newer than the one read at its start.
         const ready = this.gainReadback.poll() ?? this.earlyGainSample ?? null;
@@ -2123,6 +2565,19 @@ export class ThermalPipeline {
         const renderer=this.renderer, saved={target:renderer.getRenderTarget(),face:renderer.getActiveCubeFace(),mip:renderer.getActiveMipmapLevel(),viewport:renderer.getViewport(new Vector4()),
             scissor:renderer.getScissor(new Vector4()),scissorTest:renderer.getScissorTest()};
         try {
+            if (name === "drive" && this.deferredDisplayDrive) {
+                this._pass("processingGainState",shaders.processingGainStateFragment,this.deferredDisplayDrive,this.resources.targets.get("drive"));
+            }
+            if (name === "farScatter" && this.fusedFarFrame) {
+                const {uniforms,width,height}=this.fusedFarFrame;
+                this._pass("farUpsample",shaders.farUpsampleFragment,uniforms,this._target("farScatter",width,height));
+            }
+            if (name === "optics" && this.deferredPhaseOptics) {
+                // This route integrates the near PSF directly onto the detector. A request for the
+                // fine optical diagnostic reconstructs the full reference intermediate on demand.
+                const {radiance,optics,background}=this.deferredPhaseOptics;
+                this._optics(radiance,optics,background,null);
+            }
             if(name==="optics" && this.deferredOptics) {
                 const {near,plan,nearImage,farTexture,background,optics}=this.deferredOptics;
                 this._pass("overlapAdd",shaders.overlapAddFragment,{tInput:near.texture,fftSize:[plan.fftWidth,plan.fftHeight],
@@ -2133,7 +2588,14 @@ export class ThermalPipeline {
                     hasFar:this.scatterSplit.farMass>0,tBackground:background.texture},optics);
                 this.deferredOptics=null;
             }
-            const target = this.resources.targets.get(name);
+            let target = this.resources.targets.get(name);
+            if (name==="radiance" && this.compactRadianceFrame) {
+                const {fine,background}=this.compactRadianceFrame;
+                const complete=this._target("compactRadianceDiagnostic",target.width,target.height);
+                this._pass("compactRadianceDiagnostic", compactRadianceDiagnostic,
+                    {tRadiance:target.texture,tSky:background.texture,rect:fine},complete);
+                target=complete;
+            }
             return {image: this._read(target), width: target.width, height: target.height};
         } finally {
             renderer.setRenderTarget(saved.target,saved.face,saved.mip);renderer.setViewport(saved.viewport);
