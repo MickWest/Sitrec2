@@ -31,6 +31,14 @@ function getUserInfo() {
 }
 `,
     'ai_models.php': `<?php
+// The real file provides this through ai_endpoint.php; the tool loop compares against it.
+const MODEL_ENDPOINT_PROVIDER = 'endpoint';
+function allowTimeForProviderCall($provider) {}
+// The request rules by model. Fixed values here: chatbotModelEndpoint.test.js tests the real ones.
+function isOpenAIReasoningModel($model) { return true; }
+function openAIToolEffort($model) { return 'low'; }
+function openAIEffortFromError($parsed) { return null; }
+function anthropicModelTakesEffort($model) { return false; }
 $OPENAI_API_KEY = getenv('OPENAI_API');
 $ANTHROPIC_API_KEY = $GROQ_API_KEY = $GROK_API_KEY = $GEMINI_API_KEY = '';
 function getAvailableModels($userGroups) {

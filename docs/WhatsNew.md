@@ -9,6 +9,25 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.217.0 (2026-12-10)
+
+### New Features
+- **The site's own model server**: a site operator can set up a model server, such as Ollama or a gateway on the site's network, for the AI assistant. Its models show first in Settings → AI Settings → AI Model for the accounts the site chooses, and the site's server sends the requests, so users need no key.
+
+### Improvements
+- **Show Tracks in Look**: the look view's header bar button is now on only while the look view draws a track. Turning it on when no track would show also turns on "Show in look view" for every showing track, and turning it off and on again gives the same tracks back.
+- **Match Look View to Show Tracks** (Contents → Match Look View to Show Tracks): sets "Show in look view" for every track that is showing. "All Tracks in Look" is removed, and a saved sitch that had it on draws the same tracks.
+- The AI models that the site offers are now GPT-6 Luna, GPT-6.1 Terra, Claude Haiku 5.5, Claude Sonnet 5.5 and Claude Opus 5.5, in place of the GPT-5 and Claude 4 models. A saved choice that is no longer offered changes to the first model in the list.
+- The AI assistant now looks up what the current sitch contains (tracks, objects, loaded files, views, camera) before it answers a question about it.
+
+### Bug Fixes
+- Fixed a "Deserialization did not complete cleanly" error in the browser console when Sitrec opened on the start screen.
+- Fixed the Show Tracks button on the look view's header bar showing "on" in a new sitch while the look view drew no tracks.
+- Fixed clicks on rows in the API Keys dialog often doing nothing; the dialog now keeps every press, and the mouse wheel scrolls it.
+- Fixed the model list and the Test button of a **Custom endpoint** with a key set being blocked by the browser (for example with Ollama); they now send only the key header that the chat request uses.
+- Fixed the AI assistant failing to list the files loaded in the sitch; it now gives each file's name and type.
+- The AI assistant now says so when a model refuses or runs out of output, and does not run a tool call that was cut off.
+
 ## Version 2.216.0 (2026-12-10)
 
 ### New Features

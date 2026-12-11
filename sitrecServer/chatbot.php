@@ -19,7 +19,7 @@ require_once __DIR__ . '/ai_models.php';
 if (isset($_GET['fetchModels'])) {
     header('Content-Type: application/json');
     $userInfo = getUserInfo();
-    $models = getAvailableModels($userInfo['user_groups']);
+    $models = getAvailableModels($userInfo['user_groups'], (int)($userInfo['user_id'] ?? 0));
     if (!empty($models)) {
         $models[] = [
             'provider' => 'auto',
@@ -547,7 +547,7 @@ function getHelpDocContent($docName, $availableDocs) {
 // Resolve the requested model before logging so the row records the provider that actually
 // gets billed. Explicit invalid selections fail closed instead of silently spending against
 // a different model. Only an absent selection uses the tier default.
-$aiModels = getAvailableModels($userInfo['user_groups']);
+$aiModels = getAvailableModels($userInfo['user_groups'], (int)($userInfo['user_id'] ?? 0));
 $selectedProvider = null;
 $selectedModel = null;
 
@@ -1098,7 +1098,7 @@ function refuseIfTruncatedToolCall($parsed, $provider, $model, $httpCode) {
 }
 
 // Call OpenAI API
-function callOpenAI($apiKey, $systemPrompt, $history, $tools, $model = 'gpt-5-mini') {
+function callOpenAI($apiKey, $systemPrompt, $history, $tools, $model = 'gpt-6-luna') {
     $messages = [["role" => "system", "content" => $systemPrompt]];
     foreach ($history as $msg) {
         $role = $msg['role'] === 'bot' ? 'assistant' : $msg['role'];
@@ -1111,53 +1111,54 @@ function callOpenAI($apiKey, $systemPrompt, $history, $tools, $model = 'gpt-5-mi
         "tools" => $tools,
         "tool_choice" => "auto",
     ];
-    // GPT-5 and o-series are reasoning models that only accept the DEFAULT temperature
-    // (1) and reject a custom value with a 400. Older chat models (gpt-4o, etc.) accept
-    // 0.2. So only send a custom temperature for models that support it — otherwise the
-    // request 400s and (without the error check below) comes back as empty text.
-    if (!preg_match('/^(gpt-5|o\d)/i', $model)) {
+    // Reasoning models reject a custom temperature with a 400, which (without the error
+    // check below) would come back as empty text. Older chat models (gpt-4o, etc.) take 0.2.
+    if (!isOpenAIReasoningModel($model)) {
         $requestBody["temperature"] = 0.2;
     }
-    // GPT-5 reasoning models default to "medium" effort (~10-15s per call), which makes
-    // the multi-step tool loop slow enough to hit PHP/proxy timeouts, and burns reasoning
-    // tokens. But "minimal" effort skips the reasoning pass that drives tool calling —
-    // gpt-5-mini at minimal effort narrates actions ("moving camera now...") WITHOUT
-    // emitting the tool calls, silently doing nothing. "low" is the floor when tools
-    // are involved: still fast (~2-4s), but the model actually calls the functions.
-    if (preg_match('/^gpt-5/i', $model)) {
-        $requestBody["reasoning_effort"] = "low";
+    $effort = openAIToolEffort($model);
+    if ($effort !== null) {
+        $requestBody["reasoning_effort"] = $effort;
     }
 
-    // Cap the output. GPT-5 and the o-series REJECT max_tokens with a 400 and require
-    // max_completion_tokens; every model configured in ai_models.php is gpt-5-*, but keep
-    // the same guard the temperature and reasoning_effort rules above use so adding an
-    // older model does not 400 every request. The cap is 2048 rather than the 1024 used
-    // for the other providers because reasoning tokens are billed and counted against it,
-    // so a 1024 ceiling can be consumed by reasoning alone and return empty content.
-    if (preg_match('/^(gpt-5|o\d)/i', $model)) {
+    // Cap the output. Reasoning models REJECT max_tokens with a 400 and require
+    // max_completion_tokens. The cap is 2048 rather than the 1024 used for the other
+    // providers because reasoning tokens are billed and counted against it, so a 1024
+    // ceiling can be consumed by reasoning alone and return empty content.
+    if (isOpenAIReasoningModel($model)) {
         $requestBody["max_completion_tokens"] = 2048;
     } else {
         $requestBody["max_tokens"] = 2048;
     }
 
-    $ch = curl_init("https://api.openai.com/v1/chat/completions");
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_POST => true,
-        CURLOPT_TIMEOUT => 60,
-        CURLOPT_CONNECTTIMEOUT => 10,
-        CURLOPT_HTTPHEADER => [
-            "Authorization: Bearer $apiKey",
-            "Content-Type: application/json"
-        ],
-        CURLOPT_POSTFIELDS => json_encode($requestBody)
-    ]);
+    $send = function ($body) use ($apiKey) {
+        $ch = curl_init("https://api.openai.com/v1/chat/completions");
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_POST => true,
+            CURLOPT_TIMEOUT => 60,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_HTTPHEADER => [
+                "Authorization: Bearer $apiKey",
+                "Content-Type: application/json"
+            ],
+            CURLOPT_POSTFIELDS => json_encode($body)
+        ]);
+        $response = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        return [json_decode((string)$response, true), $httpCode];
+    };
 
-    $response = curl_exec($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    [$parsed, $httpCode] = $send($requestBody);
 
-    $parsed = json_decode($response, true);
+    // One retry when the model names the effort value it needs. A 400 is rejected before
+    // any work, so it costs no tokens.
+    $wanted = isset($requestBody["reasoning_effort"]) ? openAIEffortFromError($parsed) : null;
+    if ($wanted !== null && $wanted !== $requestBody["reasoning_effort"]) {
+        $requestBody["reasoning_effort"] = $wanted;
+        [$parsed, $httpCode] = $send($requestBody);
+    }
 
     // Surface API errors instead of silently returning empty text.
     if (isset($parsed['error'])) {
@@ -1199,18 +1200,17 @@ function callOpenAI($apiKey, $systemPrompt, $history, $tools, $model = 'gpt-5-mi
 }
 
 
-// Current antropic models:
-// Claude Sonnet 4.5	claude-sonnet-4-5-20250929	Recommended - best balance
-// Claude Haiku 4.5	    claude-haiku-4-5-20251001	Fastest, cheapest
-// Claude Opus 4.5	    claude-opus-4-5-20251101	Most intelligent, higher cost
-
 // Call Anthropic (Claude) API
 // $systemParts is the ['static', 'menu', 'volatile'] split built above, used to place the
 // cache breakpoints at the stability boundaries. It is optional: a continuation request
 // whose session was stored by an older deploy carries only the concatenated $systemPrompt,
 // and passing null there reproduces the previous single-block behavior rather than
 // erroring. See the block-building comment below.
-function callAnthropic($apiKey, $systemPrompt, $history, $tools, $model = 'claude-haiku-4-5-20251001', $systemParts = null) {
+//
+// $transport is for the site's own model server in the anthropic format (callModelEndpoint):
+// its address, headers, time limit and output limit, and its error handling, which keeps
+// the server's address and error text out of the reply. Null is api.anthropic.com.
+function callAnthropic($apiKey, $systemPrompt, $history, $tools, $model = 'claude-haiku-5-5', $systemParts = null, $transport = null) {
     $messages = [];
     foreach ($history as $msg) {
         $role = $msg['role'] === 'bot' ? 'assistant' : 'user';
@@ -1294,31 +1294,42 @@ function callAnthropic($apiKey, $systemPrompt, $history, $tools, $model = 'claud
 
     $requestBody = [
         "model" => $model,
-        "max_tokens" => 1024,
+        "max_tokens" => $transport['maxTokens'] ?? ANTHROPIC_MAX_TOKENS,
         "system" => $systemBlocks,
         "messages" => $messages,
         "tools" => $anthropicTools
     ];
-    
-    $ch = curl_init("https://api.anthropic.com/v1/messages");
+    // Only to api.anthropic.com. The site's own model server sets its own limits, and a
+    // gateway can reject a field it does not know.
+    if ($transport === null && anthropicModelTakesEffort($model)) {
+        $requestBody["output_config"] = ["effort" => ANTHROPIC_EFFORT];
+    }
+
+    $ch = curl_init($transport['url'] ?? "https://api.anthropic.com/v1/messages");
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_POST => true,
-        CURLOPT_TIMEOUT => 60,
-        CURLOPT_CONNECTTIMEOUT => 10,
-        CURLOPT_HTTPHEADER => [
+        CURLOPT_TIMEOUT => $transport['timeout'] ?? 60,
+        CURLOPT_CONNECTTIMEOUT => $transport['connectTimeout'] ?? 10,
+        CURLOPT_HTTPHEADER => $transport['headers'] ?? [
             "x-api-key: $apiKey",
             "anthropic-version: 2023-06-01",
             "Content-Type: application/json"
         ],
         CURLOPT_POSTFIELDS => json_encode($requestBody)
     ]);
-    
+
     $response = curl_exec($ch);
     $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlErrno = curl_errno($ch);
     $curlError = curl_error($ch);
     curl_close($ch);
-    
+
+    if ($transport !== null) {
+        $failure = modelEndpointReplyFailure($curlErrno, $curlError, $httpCode, json_decode((string)$response, true), $model, 'content');
+        if ($failure !== null) return $failure;
+    }
+
     // Check for curl errors
     if ($curlError) {
         return [
@@ -1358,13 +1369,42 @@ function callAnthropic($apiKey, $systemPrompt, $history, $tools, $model = 'claud
             ];
         }
     }
-    
+
+    // A reply with no usable text. Claude 5.5 models can decline a request (HTTP 200 with
+    // stop_reason "refusal"), and because they think first, a reply can also reach
+    // max_tokens with nothing but thinking, or in the middle of a tool call. Without these
+    // checks the user would see an empty reply, or an action run with cut-off arguments.
+    $stopReason = $parsed['stop_reason'] ?? null;
+    $unusable = null;
+    if ($stopReason === 'refusal') {
+        $unusable = ['refusal', "The model declined this request. Try different wording, or choose another AI model."];
+    } elseif ($stopReason === 'max_tokens' && !empty($calls)) {
+        $unusable = ['truncated_tool_call', "That answer was cut off before I could finish the action, so I have not run it. Please try a shorter request."];
+    } elseif ($stopReason === 'max_tokens' && trim($text) === '') {
+        $unusable = ['no_text', "The model used its whole output allowance before it answered. Please try a shorter request."];
+    }
+    if ($unusable !== null) {
+        return [
+            'text' => $unusable[1],
+            'apiCalls' => [],
+            'usage' => normalizeAIUsage($parsed, 'anthropic'),
+            'debug' => [
+                'provider' => $transport['provider'] ?? 'anthropic',
+                'model' => $model,
+                'httpCode' => $httpCode,
+                'stopReason' => $stopReason,
+                'refusalCategory' => $parsed['stop_details']['category'] ?? null,
+                'error' => $unusable[0],
+            ],
+        ];
+    }
+
     return [
         'text' => trim($text),
         'apiCalls' => $calls,
         'usage' => normalizeAIUsage($parsed, 'anthropic'),
         'debug' => [
-            'provider' => 'anthropic',
+            'provider' => $transport['provider'] ?? 'anthropic',
             'model' => $model,
             'hasToolCalls' => !empty($calls),
             'toolCallCount' => count($calls),
@@ -1386,70 +1426,54 @@ function callAnthropic($apiKey, $systemPrompt, $history, $tools, $model = 'claud
     ];
 }
 
-// Groq models (OpenAI-compatible API, very fast inference):
-// llama-3.3-70b-versatile - Best quality
-// llama-3.1-8b-instant - Fastest
-// mixtral-8x7b-32768 - Good balance
+// ── OpenAI-COMPATIBLE PROVIDERS ──────────────────────────────────────────────────────────
+// Groq, Grok and the site's own model server all speak OpenAI's /chat/completions format,
+// so one function makes the request and one reads the reply. callOpenAI stays separate:
+// OpenAI's own models need the temperature, reasoning-effort and token-field rules above.
 
-// Call Groq API (OpenAI-compatible)
-function callGroq($apiKey, $systemPrompt, $history, $tools, $model = 'llama-3.3-70b-versatile') {
+// POST one chat request. $call: url, headers, timeout, connectTimeout (default 10), and
+// body (fields sent after model, messages and tools).
+function postOpenAICompatible(array $call, $systemPrompt, $history, $tools, $model) {
     $messages = [["role" => "system", "content" => $systemPrompt]];
     foreach ($history as $msg) {
         $role = $msg['role'] === 'bot' ? 'assistant' : $msg['role'];
         $messages[] = ["role" => $role, "content" => $msg['text']];
     }
-    
-    $ch = curl_init("https://api.groq.com/openai/v1/chat/completions");
+
+    $ch = curl_init($call['url']);
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_POST => true,
-        CURLOPT_TIMEOUT => 60,
-        CURLOPT_CONNECTTIMEOUT => 10,
-        CURLOPT_HTTPHEADER => [
-            "Authorization: Bearer $apiKey",
-            "Content-Type: application/json"
-        ],
-        CURLOPT_POSTFIELDS => json_encode([
+        CURLOPT_TIMEOUT => $call['timeout'],
+        CURLOPT_CONNECTTIMEOUT => $call['connectTimeout'] ?? 10,
+        CURLOPT_HTTPHEADER => $call['headers'],
+        CURLOPT_POSTFIELDS => json_encode(array_merge([
             "model" => $model,
             "messages" => $messages,
             "tools" => $tools,
-            "tool_choice" => "auto",
-            "temperature" => 0.2,
-            // Groq accepts max_tokens as a deprecated alias; use the current name.
-            "max_completion_tokens" => 1024
-        ])
+        ], $call['body'])),
     ]);
-    
-    $response = curl_exec($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $curlError = curl_error($ch);
-    curl_close($ch);
-    
-    if ($curlError) {
-        return [
-            'text' => "Error: $curlError",
-            'apiCalls' => [],
-            'debug' => ['provider' => 'groq', 'curlError' => $curlError]
-        ];
-    }
-    
-    $parsed = json_decode($response, true);
-    
-    if (isset($parsed['error'])) {
-        return [
-            'text' => "Groq API error: " . ($parsed['error']['message'] ?? 'Unknown error'),
-            'apiCalls' => [],
-            'debug' => ['provider' => 'groq', 'httpCode' => $httpCode, 'error' => $parsed['error']]
-        ];
-    }
 
-    $truncated = refuseIfTruncatedToolCall($parsed, 'groq', $model, $httpCode);
+    $response = curl_exec($ch);
+    $reply = [
+        'httpCode' => curl_getinfo($ch, CURLINFO_HTTP_CODE),
+        'curlErrno' => curl_errno($ch),
+        'curlError' => curl_error($ch),
+    ];
+    curl_close($ch);
+    $reply['parsed'] = json_decode((string)$response, true);
+    return $reply;
+}
+
+// A /chat/completions reply as the tool loop takes it: text, tool calls, usage, debug.
+function openAICompatibleResult($parsed, $provider, $model, $httpCode) {
+    $truncated = refuseIfTruncatedToolCall($parsed, $provider, $model, $httpCode);
     if ($truncated !== null) return $truncated;
 
     $message = $parsed['choices'][0]['message'] ?? [];
     $text = $message['content'] ?? '';
     $calls = [];
-    
+
     if (!empty($message['tool_calls'])) {
         foreach ($message['tool_calls'] as $tc) {
             $args = json_decode($tc['function']['arguments'], true);
@@ -1459,13 +1483,13 @@ function callGroq($apiKey, $systemPrompt, $history, $tools, $model = 'llama-3.3-
             ];
         }
     }
-    
+
     return [
-        'text' => trim($text),
+        'text' => trim((string)$text),
         'apiCalls' => $calls,
-        'usage' => normalizeAIUsage($parsed, 'groq'),
+        'usage' => normalizeAIUsage($parsed, $provider),
         'debug' => [
-            'provider' => 'groq',
+            'provider' => $provider,
             'model' => $model,
             'hasToolCalls' => !empty($message['tool_calls']),
             'toolCallCount' => count($message['tool_calls'] ?? []),
@@ -1474,90 +1498,157 @@ function callGroq($apiKey, $systemPrompt, $history, $tools, $model = 'llama-3.3-
     ];
 }
 
+// A hosted OpenAI-compatible provider: its errors are shown as the provider reports them.
+// $call also takes provider (the debug label) and errorName (the name in an error message).
+function callHostedOpenAICompatible(array $call, $systemPrompt, $history, $tools, $model) {
+    $reply = postOpenAICompatible($call, $systemPrompt, $history, $tools, $model);
+    $provider = $call['provider'];
+
+    if ($reply['curlError']) {
+        return [
+            'text' => "Error: {$reply['curlError']}",
+            'apiCalls' => [],
+            'debug' => ['provider' => $provider, 'curlError' => $reply['curlError']]
+        ];
+    }
+
+    $parsed = $reply['parsed'];
+    if (isset($parsed['error'])) {
+        return [
+            'text' => "{$call['errorName']} API error: " . ($parsed['error']['message'] ?? 'Unknown error'),
+            'apiCalls' => [],
+            'debug' => ['provider' => $provider, 'httpCode' => $reply['httpCode'], 'error' => $parsed['error']]
+        ];
+    }
+
+    return openAICompatibleResult($parsed, $provider, $model, $reply['httpCode']);
+}
+
+// Groq models (OpenAI-compatible API, very fast inference):
+// llama-3.3-70b-versatile - Best quality
+// llama-3.1-8b-instant - Fastest
+// mixtral-8x7b-32768 - Good balance
+function callGroq($apiKey, $systemPrompt, $history, $tools, $model = 'llama-3.3-70b-versatile') {
+    return callHostedOpenAICompatible([
+        'url' => "https://api.groq.com/openai/v1/chat/completions",
+        'provider' => 'groq',
+        'errorName' => 'Groq',
+        'timeout' => 60,
+        'headers' => ["Authorization: Bearer $apiKey", "Content-Type: application/json"],
+        'body' => [
+            "tool_choice" => "auto",
+            "temperature" => 0.2,
+            // Groq accepts max_tokens as a deprecated alias; use the current name.
+            "max_completion_tokens" => 1024
+        ],
+    ], $systemPrompt, $history, $tools, $model);
+}
+
 // xAI Grok models (OpenAI-compatible API):
 // grok-2-latest - Latest Grok 2
 // grok-beta - Beta version
-
-// Call xAI Grok API (OpenAI-compatible)
 function callGrok($apiKey, $systemPrompt, $history, $tools, $model = 'grok-4-fast') {
-    $messages = [["role" => "system", "content" => $systemPrompt]];
-    foreach ($history as $msg) {
-        $role = $msg['role'] === 'bot' ? 'assistant' : $msg['role'];
-        $messages[] = ["role" => $role, "content" => $msg['text']];
-    }
-    
-    $ch = curl_init("https://api.x.ai/v1/chat/completions");
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_POST => true,
-        CURLOPT_TIMEOUT => 60,
-        CURLOPT_CONNECTTIMEOUT => 10,
-        CURLOPT_HTTPHEADER => [
-            "Authorization: Bearer $apiKey",
-            "Content-Type: application/json"
-        ],
-        CURLOPT_POSTFIELDS => json_encode([
-            "model" => $model,
-            "messages" => $messages,
-            "tools" => $tools,
+    return callHostedOpenAICompatible([
+        'url' => "https://api.x.ai/v1/chat/completions",
+        'provider' => 'grok',
+        'errorName' => 'Grok',
+        'timeout' => 60,
+        'headers' => ["Authorization: Bearer $apiKey", "Content-Type: application/json"],
+        'body' => [
             "tool_choice" => "auto",
             "temperature" => 0.2,
             // x.ai's OpenAI-compatible endpoint uses max_tokens, not max_completion_tokens.
             "max_tokens" => 1024
-        ])
-    ]);
-    
-    $response = curl_exec($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $curlError = curl_error($ch);
-    curl_close($ch);
-    
-    if ($curlError) {
-        return [
-            'text' => "Error: $curlError",
-            'apiCalls' => [],
-            'debug' => ['provider' => 'grok', 'curlError' => $curlError]
-        ];
-    }
-    
-    $parsed = json_decode($response, true);
-    
-    if (isset($parsed['error'])) {
-        return [
-            'text' => "Grok API error: " . ($parsed['error']['message'] ?? 'Unknown error'),
-            'apiCalls' => [],
-            'debug' => ['provider' => 'grok', 'httpCode' => $httpCode, 'error' => $parsed['error']]
-        ];
+        ],
+    ], $systemPrompt, $history, $tools, $model);
+}
+
+// ── THE SITE'S OWN MODEL SERVER ──────────────────────────────────────────────────────────
+// Set by the LLM_ settings in shared.env; see ai_endpoint.php. Its time limit and output
+// limit are the operator's, because a self-hosted model on modest hardware can take minutes
+// to read Sitrec's prompt, and a "thinking" model spends output tokens on its reasoning.
+//
+// The request is what the browser's custom endpoint sends, which has been checked against
+// Ollama: no temperature and no tool_choice, so the server's own defaults apply. The output
+// limit is max_tokens, the name that Ollama, vLLM, LM Studio, llama.cpp and LiteLLM accept.
+//
+// A failure reply does not carry the server's address or its error text: the address is
+// the operator's, and an error text can quote it. Both go to the server log.
+function callModelEndpoint($systemPrompt, $history, $tools, $model, $systemParts = null) {
+    $endpoint = configuredModelEndpoint();
+    if ($endpoint === null) {
+        return modelEndpointFailure('not_configured', $model, 0,
+            'the LLM_ settings are missing, or the log above says why they were refused');
     }
 
-    $truncated = refuseIfTruncatedToolCall($parsed, 'grok', $model, $httpCode);
-    if ($truncated !== null) return $truncated;
-
-    $message = $parsed['choices'][0]['message'] ?? [];
-    $text = $message['content'] ?? '';
-    $calls = [];
-    
-    if (!empty($message['tool_calls'])) {
-        foreach ($message['tool_calls'] as $tc) {
-            $args = json_decode($tc['function']['arguments'], true);
-            $calls[] = [
-                "fn" => $tc['function']['name'],
-                "args" => $args ?? []
-            ];
-        }
+    if ($endpoint['format'] === 'anthropic') {
+        return callAnthropic('', $systemPrompt, $history, $tools, $model, $systemParts, [
+            'url' => $endpoint['chatURL'],
+            'headers' => modelEndpointHeaders($endpoint),
+            'timeout' => $endpoint['timeoutSeconds'],
+            'connectTimeout' => MODEL_ENDPOINT_CONNECT_TIMEOUT_SECONDS,
+            'maxTokens' => $endpoint['maxTokens'],
+            'provider' => MODEL_ENDPOINT_PROVIDER,
+        ]);
     }
-    
+
+    $reply = postOpenAICompatible([
+        'url' => $endpoint['chatURL'],
+        'headers' => modelEndpointHeaders($endpoint),
+        'timeout' => $endpoint['timeoutSeconds'],
+        'connectTimeout' => MODEL_ENDPOINT_CONNECT_TIMEOUT_SECONDS,
+        'body' => ["max_tokens" => $endpoint['maxTokens']],
+    ], $systemPrompt, $history, $tools, $model);
+
+    $failure = modelEndpointReplyFailure($reply['curlErrno'], $reply['curlError'], $reply['httpCode'],
+        $reply['parsed'], $model, 'choices');
+    if ($failure !== null) return $failure;
+
+    return openAICompatibleResult($reply['parsed'], MODEL_ENDPOINT_PROVIDER, $model, $reply['httpCode']);
+}
+
+// Null when the model server's reply can be read, else the failure reply. $replyKey is the
+// field every good reply has: 'choices' (openai format) or 'content' (anthropic format).
+function modelEndpointReplyFailure($curlErrno, $curlError, $httpCode, $parsed, $model, $replyKey) {
+    if ($curlErrno === CURLE_OPERATION_TIMEDOUT) {
+        return modelEndpointFailure('timeout', $model, $httpCode, $curlError);
+    }
+    if ($curlErrno !== 0) {
+        return modelEndpointFailure('transport_error', $model, $httpCode, $curlError);
+    }
+    if ($httpCode < 200 || $httpCode >= 300 || !is_array($parsed) || isset($parsed['error'])) {
+        // The server's own error text is not logged: it can repeat the user's text, and the
+        // log keeps it. The category and the HTTP status find the fault; the model server's
+        // own log has its text.
+        $hasMessage = is_array($parsed) && !empty($parsed['error']);
+        return modelEndpointFailure('server_error', $model, $httpCode,
+            $hasMessage ? 'the reply has an error message (not logged)' : 'no error message in the reply');
+    }
+    if (!isset($parsed[$replyKey])) {
+        return modelEndpointFailure('unreadable_reply', $model, $httpCode, "the reply has no \"$replyKey\" field");
+    }
+    return null;
+}
+
+function modelEndpointFailure($code, $model, $httpCode, $logDetail) {
+    // Cut short: an error text can be long, and the log is read by a person.
+    error_log("chatbot.php: the site's model server failed: $code model=$model http=$httpCode: "
+        . substr((string)$logDetail, 0, 300));
+    $text = match ($code) {
+        'timeout' => "The site's model server did not answer in time. Please try again, "
+            . "or choose another model in AI Settings.",
+        'transport_error' => "The site's model server did not answer. Please try again later, "
+            . "or choose another model in AI Settings.",
+        'server_error' => "The site's model server could not answer this request"
+            . ($httpCode ? " (HTTP $httpCode)" : '') . ". The server log has the details.",
+        'unreadable_reply' => "The site's model server sent a reply that Sitrec cannot read. "
+            . "The server log has the details.",
+        default => "The site's model server is not set up correctly. The server log has the details.",
+    };
     return [
-        'text' => trim($text),
-        'apiCalls' => $calls,
-        'usage' => normalizeAIUsage($parsed, 'grok'),
-        'debug' => [
-            'provider' => 'grok',
-            'model' => $model,
-            'hasToolCalls' => !empty($message['tool_calls']),
-            'toolCallCount' => count($message['tool_calls'] ?? []),
-            'httpCode' => $httpCode
-        ]
+        'text' => $text,
+        'apiCalls' => [],
+        'debug' => ['provider' => MODEL_ENDPOINT_PROVIDER, 'model' => $model, 'httpCode' => $httpCode, 'error' => $code],
     ];
 }
 
@@ -1625,6 +1716,9 @@ function runToolLoop($provider, $apiKey, $systemPrompt, $history, $tools, $model
             break;
         }
 
+        // PHP's own time limit must not end the request while it waits for the reply.
+        allowTimeForProviderCall($provider);
+
         // Call the appropriate provider
         if ($provider === 'anthropic') {
             global $ANTHROPIC_API_KEY;
@@ -1638,6 +1732,8 @@ function runToolLoop($provider, $apiKey, $systemPrompt, $history, $tools, $model
         } elseif ($provider === 'gemini') {
             global $GEMINI_API_KEY;
             $result = callGemini($GEMINI_API_KEY, $systemPrompt, $currentHistory, $tools, $model);
+        } elseif ($provider === MODEL_ENDPOINT_PROVIDER) {
+            $result = callModelEndpoint($systemPrompt, $currentHistory, $tools, $model, $systemParts);
         } else {
             global $OPENAI_API_KEY;
             $result = callOpenAI($OPENAI_API_KEY, $systemPrompt, $currentHistory, $tools, $model);

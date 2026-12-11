@@ -83,10 +83,14 @@ broke the first, and 2.183.11 restored it.
 `CUSTOM_TLE`, `CUSTOM_WIND_URL`, `CURRENT_STARLINK`, `CURRENT_ACTIVE`, `CURRENT_ONEWEB`,
 `CURRENT_KUIPER`, `CURRENT_AST` and `CURRENT_IRIDIUM`, and nothing for `celestrak.org`, the
 default and sample value of these settings. The proxies that fetch a fixed
-public host do not call it.
+public host do not call it. The site's own model server, `LLM_BASE_URL`, gets the header from
+the same function (`modelEndpointHeaders()` in `ai_endpoint.php`), unless the operator sets
+`LLM_FORWARD_AUTHORIZATION=false` for a third-party service; with `LLM_API_KEY` set in the
+openai format the key takes the header's place. The hosted AI providers never receive it.
 *Verified:* `tests/serverProxiesCurlAuth.test.js` proves that a configured source receives the
 header, that `curlGetRequest()` alone sends none, that `celestrak.org` receives none, and which
-proxies call the function. The public site has no such source, so a clean check of production
+proxies call the function. `tests/chatbotModelEndpoint.test.js` proves the same for the model
+server, its switch and its key, and that a hosted AI provider receives none. The public site has no such source, so a clean check of production
 says nothing about this requirement.
 *Deliberately excluded:* a cached response. Current catalogues always, and custom sources when
 `CACHE_CUSTOM_TLE` or `CACHE_CUSTOM_WIND` is on, are kept per URL and served to every user of the

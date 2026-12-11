@@ -347,8 +347,10 @@ function getUserInfoCustom() { return ['user_id' => 42, 'user_groups' => [2]]; }
     let root, server, port;
 
     beforeAll(async () => {
+        // ai_models.php loads ai_endpoint.php, which loads curlGetRequest.php. The dashboard
+        // also loads ai_model_check.php; with no provider key set it makes no request.
         root = makeSite('sitrec-uilog-private-', ['uilog.php', 'stats_history.php', 'admin_dashboard.php',
-            'ai_log.php', 'ai_models.php'], `<?php
+            'ai_log.php', 'ai_models.php', 'ai_endpoint.php', 'curlGetRequest.php', 'ai_model_check.php'], `<?php
 $useAWS = false;
 $s3creds = [];
 function getUserInfoCustom() {

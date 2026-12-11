@@ -188,11 +188,12 @@ error itself, so a silent "Done." with something plainly unchanged is worth a se
 **Sitrec → Settings → AI Settings → AI Model** picks which model answers. The same dropdown is mirrored into the
 Assistant window's own header menu, so you can change it without leaving the conversation.
 
-There are four routes, and they differ in who pays and where the conversation goes.
+There are five routes, and they differ in who pays and where the conversation goes.
 
 | Route | How it appears in the list | Who pays | Where the conversation goes |
 | --- | --- | --- | --- |
-| Sitrec's own models | a plain name, e.g. "GPT-5 Mini" | Sitrec | your browser → Sitrec's server → the provider |
+| The site's own model server | a name the site chose, first in the list | the site | your browser → Sitrec's server → the site's model server |
+| Sitrec's own models | a plain name, e.g. "GPT-6 Luna" | Sitrec | your browser → Sitrec's server → the provider |
 | Auto (economy) | "Auto (economy)" | Sitrec | as above, with the model picked for you |
 | Your own key | marked "(your Anthropic key)", "(your OpenAI key)" or "(your OpenRouter key)" | you, at the provider | your browser → the provider, directly |
 | Your own server | marked "(your endpoint)" | you, or nobody | your browser → the address you set |
@@ -201,6 +202,12 @@ There are four routes, and they differ in who pays and where the conversation go
 your account: a plain account gets the cheapest capable models, and the supporter tiers add
 more models and a higher rate limit. Logged out, the list is empty and you will need one of the
 other routes.
+
+**The site's own model server** is there only on a site whose operator set one up, for
+example a model on the site's own network. It also needs you to be logged in, and the site
+chooses which accounts get it. Its first reply can take a minute or more while the server
+loads the model. If it fails, the message says so in general terms, and the site's server log
+has the details.
 
 **Auto (economy)** is the last entry in that list. It prices every model your account can reach
 against the shape this assistant's requests actually have — a large prompt and a fairly short
@@ -234,7 +241,7 @@ alerts at the provider.
 
 ## The header bar
 
-The Assistant window's header shows the model id from the AI Model setting, such as gpt-5-mini.
+The Assistant window's header shows the model id from the AI Model setting, such as gpt-6-luna.
 It is read from the setting each time rather than remembered, so it is right after you change
 models, after a saved session is restored, and after the assistant changes the setting itself.
 With **Auto (economy)** selected it shows economy, not the model that Sitrec picked for the request.

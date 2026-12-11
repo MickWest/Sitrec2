@@ -412,6 +412,10 @@ $s3Usage = getS3Usage($expand === 's3' ? $EXPAND_LIMIT : 10);
 $aiRequestLogs = loadAIRequestLogs($AI_LOG_FILE, 50);
 $aiSpend = summarizeAISpend($statsHistory);
 $aiMissingPrices = modelsMissingPrices();
+// Hosted models newer than the ones the tiers offer, checked at most once a day
+// (ai_model_check.php). Only reported: changing a tier stays a reviewed change.
+require_once __DIR__ . '/ai_model_check.php';
+$aiNewerModels = newerHostedModelsReport();
 
 $allUserIds = array_unique(array_merge(
     array_column($aiUsage, 'user_id'),
@@ -716,6 +720,24 @@ $userNames = getUserNames($allUserIds);
                 <div class="stat-label" style="color:#fbbf24">
                     Unpriced models reachable by a tier:
                     <?= htmlspecialchars(implode(', ', $aiMissingPrices)) ?>
+                </div>
+                <?php endif; ?>
+                <?php foreach ($aiNewerModels['providers'] ?? [] as $provider => $check): ?>
+                    <?php if (isset($check['error'])): ?>
+                <div class="stat-label">
+                    <?= htmlspecialchars($provider) ?> model list not checked: <?= htmlspecialchars($check['error']) ?>
+                </div>
+                    <?php endif; ?>
+                    <?php foreach ($check['newer'] ?? [] as $offered => $newer): ?>
+                <div class="stat-label" style="color:#fbbf24">
+                    Newer than <?= htmlspecialchars($offered) ?>: <?= htmlspecialchars(implode(', ', $newer)) ?>
+                    (update ai_models.php)
+                </div>
+                    <?php endforeach; ?>
+                <?php endforeach; ?>
+                <?php if (!empty($aiNewerModels['checkedAt'])): ?>
+                <div class="stat-label">
+                    Hosted models checked <?= htmlspecialchars(gmdate('Y-m-d H:i', (int)$aiNewerModels['checkedAt'])) ?> UTC
                 </div>
                 <?php endif; ?>
             </div>

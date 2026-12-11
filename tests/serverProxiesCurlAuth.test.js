@@ -146,4 +146,15 @@ describe('which proxies forward the Authorization header', () => {
         '%s fetches a fixed public host without it', (file) => {
             expect(source(file)).not.toContain('curlConfiguredSourceHeaders');
         });
+
+    // The site's own model server (LLM_BASE_URL) is a configured source too, with an
+    // operator switch, LLM_FORWARD_AUTHORIZATION. tests/chatbotModelEndpoint.test.js checks
+    // what each request carries; this holds where the header comes from.
+    test('ai_endpoint.php asks for it for the configured model server only', () => {
+        expect(source('ai_endpoint.php')).toMatch(/\$endpoint\['forwardAuthorization'\]\s*\?\s*curlConfiguredSourceHeaders\(\$endpoint\['chatURL'\]\)/);
+    });
+
+    test('chatbot.php, which calls the hosted AI providers, never reads it itself', () => {
+        expect(source('chatbot.php')).not.toMatch(/curlConfiguredSourceHeaders|getallheaders|HTTP_AUTHORIZATION/);
+    });
 });

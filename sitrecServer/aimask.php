@@ -253,8 +253,10 @@ function visionOpenAI($apiKey, $model, $imageB64, $systemPrompt, $userText) {
     ];
     // Same reasoning-effort floor chatbot.php settled on: "minimal" makes GPT-5 skip the
     // reasoning pass entirely, and the default "medium" is slow enough to risk the PHP
-    // timeout. Reasoning models also reject a custom temperature, so none is sent.
-    if (preg_match('/^gpt-5/i', $model)) {
+    // timeout. This request has no function tools, so later models take "low" too (they
+    // reject an effort only together with tools). Reasoning models also reject a custom
+    // temperature, so none is sent.
+    if (isOpenAIReasoningModel($model)) {
         $body["reasoning_effort"] = "low";
         $body["max_completion_tokens"] = 8192;
     } else {

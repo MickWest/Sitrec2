@@ -509,6 +509,47 @@ entry here: an id, what the code does, where the data goes, the release, and its
   excluded files that a template names by key and put a size limit on the sitch file. The code
   does neither; the wording now says what the code does.)
 
+### `site-model-server` — accepted 2.217.0
+- **Code:** `sitrecServer/chatbot.php` (`callModelEndpoint`, which uses `postOpenAICompatible`, or
+  `callAnthropic` with a transport) and `sitrecServer/ai_endpoint.php` (`modelEndpointConfig`,
+  `modelEndpointHeaders`). When the operator sets `LLM_BASE_URL` and `LLM_MODELS` in
+  `shared.env`, and a user that the limits below admit uses one of those models, the server sends the AI Assistant request to that address, in the
+  format that `LLM_FORMAT` names. These models are first in that user's model list
+  (`getAvailableModels` in `ai_models.php`), so they are the default: a user who has not chosen
+  another model, and a request that names no model, use the first of them. That is on purpose: a
+  site that runs its own model server wants its requests to go there, not to an outside
+  provider.
+- **Data:** the same request that a hosted model gets: the system prompt with the docs and the
+  menu summary, the date and the simulation time, the chat history, the user's message, and the
+  results of the assistant's tools. With it go the operator's `LLM_API_KEY` when it is set, and
+  the browser's `Authorization` header unless `LLM_FORWARD_AUTHORIZATION=false` (the same
+  forwarding as `configured-source-authorization`). In the `openai` format a set `LLM_API_KEY`
+  is itself the `Authorization` header, so the browser's header is then not sent; in the
+  `anthropic` format the key goes in `x-api-key`, and the browser's header is still sent. Both
+  go only to the operator's host. The model server's address and its error text are not sent to
+  the browser, and its error text is not logged.
+- **Limits:** only the host in `LLM_BASE_URL`, which only the operator sets, and nothing when it
+  is empty. Only a user in one of the `LLM_GROUPS`, or, when it is unset, a user with a user id
+  or a group (`modelEndpointModelsFor` in `ai_endpoint.php`). A host that a user or a sitch
+  chooses, more user data than the hosted request has, or a log line with the request or the
+  server's error text is a finding.
+
+### `assistant-loaded-file-names` — accepted 2.217.0
+- **Code:** `src/CSitrecAPI.js` (`listLoadedFiles`). When the AI model asks which files are
+  loaded, the browser returns, for each file that the file manager holds, a name, an id and the
+  data type. The result goes back to the model by the normal tool-result route.
+- **Data:** the last part of each file's name or URL path, decoded. Never the host, the rest of
+  the path, the query or the fragment: a text with a `/` is read as a URL, relative or absolute,
+  and a plain name is cut at a `?` or `#` that follows a file extension (`clip.mp4?token=…`
+  gives `clip.mp4`; a dropped `a#b?.kml` stays whole). A `data:` URL, or a URL that cannot be
+  read, gives `unnamed`. The fixed ids that a sitch uses for its files (for example `cameraFile`) are sent as
+  they are.
+- **Destination:** the AI model that the user chose: a hosted provider through the site's
+  server, the site's own model server (`site-model-server`), or the provider of the user's own
+  key. A local MCP client that calls the same API gets the same result.
+- **Limits:** names, ids and types only. A file's contents, its full path or URL, or its whole
+  storage key is a finding. (In 2.216.0 this tool failed and sent nothing.)
+
 ## Refused — never covered by an entry
 
 - **A URL parameter that can name any host** for the application to load (2.172.0,

@@ -2529,12 +2529,39 @@ class CSitrecAPI {
                 doc: "List all files currently loaded in the FileManager.",
                 fn: () => {
                     if (!FileManager) return { error: "FileManager not available" };
-                    const files = [];
-                    if (FileManager.list) {
-                        FileManager.list.forEach((file, key) => {
-                            files.push({ name: key, type: file.type || "unknown" });
-                        });
-                    }
+                    // FileManager.list is a plain object (CManager), keyed by file id. A sitch
+                    // loads its files under fixed ids (cameraFile, for example), so the name
+                    // comes from entry.filename. A file imported from a URL is keyed by that
+                    // URL. A full path or URL can be a storage address, and the model does
+                    // not need it to say which files are loaded, so only the last part of
+                    // either is sent.
+                    const lastPart = (text) => {
+                        const value = String(text);
+                        if (/^data:/i.test(value)) return null;  // the file's own contents
+                        if (value.includes('/') || /^(blob|file):/i.test(value)) {
+                            // A URL or a path, absolute or relative: the last part of its
+                            // path, decoded. Never its host, query or fragment, and nothing
+                            // when it cannot be parsed.
+                            let path;
+                            try { path = new URL(value, 'https://relative.invalid/').pathname; } catch { return null; }
+                            const last = path.split('/').filter(Boolean).pop();
+                            if (!last) return null;
+                            try { return decodeURIComponent(last); } catch { return last; }
+                        }
+                        // A plain name. A dropped file's name can hold '?' or '#' ("a#b?.kml"),
+                        // but a relative URL with no folder ("clip.mp4?token=...") holds a
+                        // query, so the name is cut at a '?' or '#' after a file extension.
+                        const cut = value.match(/^(.*?\.[A-Za-z0-9]{1,5})[?#]/);
+                        return (cut ? cut[1] : value) || null;
+                    };
+                    const files = Object.entries(FileManager.list ?? {}).map(([key, entry]) => {
+                        const id = lastPart(key) ?? "unnamed";
+                        return {
+                            name: (entry?.filename && lastPart(entry.filename)) || id,
+                            id,
+                            type: entry?.dataType || "unknown",
+                        };
+                    });
                     return { count: files.length, files };
                 }
             },

@@ -320,8 +320,15 @@ the authority.
 ### Your own server: local models and internal endpoints
 
 **Custom endpoint** points the assistant at a server you run — a model on this machine, or
-an endpoint inside your network — instead of a hosted provider. In the API Keys dialog, click
-the **Custom endpoint** row to open it, then enter three things:
+an endpoint inside your network — instead of a hosted provider. Your browser sends the
+requests to it, so only your browser uses it.
+
+A site can also have its own model server, which its operator sets up for all of its users.
+Its models show in the **AI Model** list without "(your endpoint)", and Sitrec's server sends
+the requests to it, so you need no setting and no key. Operators: see
+[Your own model server](dev/Installing-and-configuring.md#your-own-model-server).
+
+In the API Keys dialog, click the **Custom endpoint** row to open it, then enter three things:
 
 - **Address.** Where the API lives, for example `http://localhost:11434/v1` for Ollama,
   `http://localhost:1234/v1` for LM Studio, or `https://llm.internal.example/v1` for a

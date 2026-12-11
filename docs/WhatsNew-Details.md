@@ -9,6 +9,30 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.217.0 (2026-12-10)
+
+### New Features
+- New `LLM_*` settings in `shared.env` (`LLM_BASE_URL`, `LLM_FORMAT` openai or anthropic, `LLM_API_KEY`, `LLM_MODELS`, `LLM_GROUPS`, `LLM_TIMEOUT_SECONDS`, `LLM_MAX_TOKENS`, `LLM_FORWARD_AUTHORIZATION`) let `chatbot.php` call a site-operated model server through `callModelEndpoint`; the browser never connects to it and its key stays on the server. An incoming `Authorization` header is forwarded to it by default, as for other configured sources. A failed call gives the user a short message without the server's address or error text, and the log keeps the kind of failure and the HTTP status but not the server's error text; PHP's time limit is raised before each call. (sitrecServer/ai_endpoint.php, sitrecServer/chatbot.php, sitrecServer/ai_models.php, config/shared.env.example, docs/dev/Installing-and-configuring.md)
+- The admin dashboard now reports hosted models newer than the ones the tiers offer, checked at most once a day per provider with a key; it only reports, and the tiers are still changed by hand. (sitrecServer/ai_model_check.php, sitrecServer/admin_dashboard.php)
+
+### Improvements
+- The look view's Show Tracks control is now a getter that tests what the look camera actually draws (group visible and layer mask matching the camera), the same test as the right-click track picker, rather than reading per-track flags. Turning it off no longer changes each track's own "Show in look view" setting. (84d42dfa; src/CustomSupport.js, src/ViewUIBarMenus.js)
+- Show > All Tracks in Look is retired; on load, a save with it on turns on "Show in look view" for each showing track. The unused "press" option of header-bar icons is removed from `CUIBar` and `ViewUIBarMenus`. (84d42dfa; src/CustomManagerSerialize.js, src/CustomManagerSetup.js, src/CUIBar.js, src/i18n/en.js)
+- The hosted tiers in `ai_models.php` move from gpt-5-mini/gpt-5-nano and Claude Haiku 4.5/Sonnet 4.6/Opus 4.8 to `gpt-6-luna`, `gpt-6.1-terra` and the Claude 5.5 models. The per-model request rules (`isOpenAIReasoningModel`, `openAIToolEffort`) now live in `ai_models.php`; `callOpenAI` retries once when the model names the reasoning effort it needs, and Anthropic requests send an effort setting and a 4096-token output limit. Groq, Grok and the model server share `postOpenAICompatible`. (sitrecServer/ai_models.php, sitrecServer/chatbot.php, sitrecServer/aimask.php)
+- The system prompt now tells the model to call a reporting tool before describing the current sitch. (sitrecServer/chatbotSystemPrompt.txt)
+
+### Bug Fixes
+- The start screen uses the empty sitch, which has no chapters, but the end of each sitch load saves a copy of the sitch for chapter Revert and that save expected chapters. `serializeSubSitches` now returns `undefined` when there are no chapters, so the saved string leaves out `subSitchesData` and the load completes. (00f8d842; src/CustomManagerSubSitch.js, tests/sitchChapters.test.js)
+- In a new sitch the look view's Show Tracks button showed on while no track had "Show in look view" set (off by default), so the look view drew none. The button now reflects what is drawn. (84d42dfa; src/CustomSupport.js, src/nodes/CNodeDisplayTrack.js)
+- A press on anything in the API Keys dialog that was not a button or tick box went to the 3D view behind it, which took pointer capture, so rows did not expand. The overlay now sets `dataset.interactionNative`, as other dialogs do. (7daf2593; src/BYOKKeyDialog.js)
+- The custom endpoint's model list and Test sent two key headers; Ollama's CORS preflight does not permit `x-api-key`, so both requests were blocked. `endpointAuthHeaders()` is now the one rule for both, matching the chat request's format; with no key no credential header is sent. (7daf2593; src/BYOKModelCatalog.js)
+- `listLoadedFiles` failed in 2.216.0 and returned nothing. It now reads `FileManager.list` as a plain object and returns each file's name (from `entry.filename`), id and data type. Only the last part of a path or URL is sent, decoded, with no host, query or fragment; a `data:` URL gives `unnamed`. (src/CSitrecAPI.js, scripts/egress-accepted-patterns.md)
+- Hosted Anthropic replies that start with a thinking block keep their text and tool call; a refusal, a tool call cut off by the output limit, and a reply that used the whole limit on thinking are reported and no action runs. (sitrecServer/chatbot.php, tests/chatbotModelEndpoint.test.js)
+
+### Documentation
+- The custom endpoint docs now give the model's needs (tool calls, a context of 32,768 tokens or more), the requests and headers Sitrec sends, why the first reply can take minutes, the 10-minute limit, and where the address is stored. (7daf2593; docs/APIKeys.md, config/shared.env.example)
+- AI Assistant, API Keys and installation docs describe the site's own model server route, its time limits and container addresses, and how the hosted model list is kept. (docs/AIAssistant.md, docs/APIKeys.md, docs/dev/Installing-and-configuring.md)
+
 ## Version 2.216.0 (2026-12-10)
 
 ### New Features

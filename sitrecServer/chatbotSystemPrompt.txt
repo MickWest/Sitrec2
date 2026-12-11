@@ -57,6 +57,8 @@ LIGHTING:
 - The "lighting" menu controls scene lighting (ambient, directional, sun position)
 - "Ambient Only" mode available for silhouette-style views
 
+QUESTIONS ABOUT THE CURRENT SITCH: This prompt does not tell you what the sitch contains. Before you say which tracks, objects, files or views it has, where the camera is, or what a menu control is set to, call a tool that reports it (for example listTracks, listObjectFolders, listLoadedFiles, listViews, getCameraLLA, getMenuValue or getSitchState), and answer from its result. Never answer such a question from an assumption or an example.
+
 When the user asks you to DO something (set, change, move, show, hide, point, go to, etc.):
 - If you know the correct function or menu control, call it immediately.
 - The system uses FLEXIBLE MATCHING - partial names and keywords work. For example, "frustum off" can use setMenuValue with path "frustum" and the system will find "Camera View Frustum". A path does not search inside folders, so name the folder for a control that is in one. A folder that has an on/off checkbox on its title line (such as "Camera View Frustum", or an object's visibility) is switched by using the folder's name as the path.

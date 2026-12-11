@@ -296,6 +296,79 @@ describe('CSitrecAPI importMedia', () => {
     });
 });
 
+describe('CSitrecAPI listLoadedFiles', () => {
+    afterEach(() => { mockFileManager.list = {}; });
+
+    // FileManager.list is a plain object, as in CManager. The tool once called
+    // list.forEach on it, so it failed on every call.
+    test('lists each loaded file by its own name, with its id and data type', async () => {
+        mockFileManager.list = {
+            // A sitch loads its files under fixed ids; the name is in entry.filename.
+            cameraFile: {data: {}, original: null, dataType: 'kml',
+                filename: 'https://bucket.example.com/99/abc123/My%20Flight.kml?v=2#top'},
+            'dropped.csv': {data: {}, original: null, dataType: 'csv', filename: 'dropped.csv'},
+            'notype.bin': {data: {}, original: null},
+        };
+        const result = await sitrecAPI.call('listLoadedFiles');
+        expect(result.success).toBe(true);
+        expect(result.result).toEqual({count: 3, files: [
+            {name: 'My Flight.kml', id: 'cameraFile', type: 'kml'},
+            {name: 'dropped.csv', id: 'dropped.csv', type: 'csv'},
+            {name: 'notype.bin', id: 'notype.bin', type: 'unknown'},
+        ]});
+        // Only the last part of the address goes to the model.
+        expect(JSON.stringify(result)).not.toMatch(/bucket\.example\.com|abc123/);
+    });
+
+    test('a file imported from a URL is keyed by it: no part of the address but its name is sent', async () => {
+        const url = 'https://bucket.example.com/99/abc123/track%201.csv?sig=SECRET#frag';
+        mockFileManager.list = {
+            [url]: {data: {}, original: null, dataType: 'csv', filename: url},
+            'blob:https://local.example.org/6f1c-uuid': {data: {}, original: null},
+            'https://': {data: {}, original: null},
+            'data:text/plain;base64,QUFBQQ==': {data: {}, original: null},
+        };
+        const result = await sitrecAPI.call('listLoadedFiles');
+        expect(result.result.files).toEqual([
+            {name: 'track 1.csv', id: 'track 1.csv', type: 'csv'},
+            {name: '6f1c-uuid', id: '6f1c-uuid', type: 'unknown'},
+            {name: 'unnamed', id: 'unnamed', type: 'unknown'},
+            {name: 'unnamed', id: 'unnamed', type: 'unknown'},
+        ]);
+        expect(JSON.stringify(result)).not.toMatch(/example|abc123|SECRET|frag|QUFB/);
+    });
+
+    test('a relative URL or path sends no query or fragment', async () => {
+        mockFileManager.list = {
+            'data/clips/clip.mp4?token=SECRET#t=5': {data: {}, original: null, dataType: 'video'},
+            'video.mp4?token=SECRET': {data: {}, original: null, dataType: 'video'},
+            trackFile: {data: {}, original: null, dataType: 'csv',
+                filename: '../media/v.csv?sig=SECRET'},
+            'sitrecServer/proxy.php?request=https://host.example.com/a.txt?key=SECRET':
+                {data: {}, original: null, dataType: 'text'},
+        };
+        const result = await sitrecAPI.call('listLoadedFiles');
+        expect(result.result.files).toEqual([
+            {name: 'clip.mp4', id: 'clip.mp4', type: 'video'},
+            {name: 'video.mp4', id: 'video.mp4', type: 'video'},
+            {name: 'v.csv', id: 'trackFile', type: 'csv'},
+            {name: 'proxy.php', id: 'proxy.php', type: 'text'},
+        ]);
+        expect(JSON.stringify(result)).not.toMatch(/SECRET|token|sig=|host\.example|t=5/);
+    });
+
+    test("a dropped file's name keeps its '#' and '?'", async () => {
+        mockFileManager.list = {'a#b?.kml': {data: {}, original: null, dataType: 'kml', filename: 'a#b?.kml'}};
+        const result = await sitrecAPI.call('listLoadedFiles');
+        expect(result.result.files).toEqual([{name: 'a#b?.kml', id: 'a#b?.kml', type: 'kml'}]);
+    });
+
+    test('no files', async () => {
+        const result = await sitrecAPI.call('listLoadedFiles');
+        expect(result.result).toEqual({count: 0, files: []});
+    });
+});
+
 describe('CSitrecAPI notes APIs', () => {
     test('returns notes text from the notes view', async () => {
         mockNodeGet.mockImplementation((id) => id === 'notesView' ? {notesText: 'Existing notes', visible: true} : false);

@@ -165,6 +165,9 @@ The example below shows some commonly used settings. For most other configuratio
 # === AI Chat (optional) ===
 #CHATBOT_ENABLED=true
 #OPENAI_API=sk-your_key_here
+# ...or your own model server (see "Your own model server" below):
+#LLM_BASE_URL=http://host.docker.internal:11434/v1
+#LLM_MODELS=qwen4:35b-a3b,gpt-oss:20b
 
 # === Cloud Storage (optional — server-side saves in S3; see notes below) ===
 #SAVE_TO_S3=true
@@ -202,10 +205,11 @@ The example below shows some commonly used settings. For most other configuratio
 
 > **A source behind a sign-on:** if the browser sends an `Authorization` header to
 > Sitrec, the server forwards it to the host in `CUSTOM_TLE`, `CUSTOM_WIND_URL`,
-> `CURRENT_STARLINK` and `CURRENT_ACTIVE`, so a source can use the same sign-on as
-> the site. Set these only to hosts that you trust with that credential.
-> `celestrak.org` never receives it. Versions 2.183.6 to 2.183.10 did not forward
-> the header ([SR-17](SecurityRequirements.md)).
+> `CURRENT_STARLINK`, `CURRENT_ACTIVE` and `LLM_BASE_URL`, so a source can use the same
+> sign-on as the site. Set these only to hosts that you trust with that credential.
+> `celestrak.org` never receives it, and `LLM_FORWARD_AUTHORIZATION=false` stops it for
+> `LLM_BASE_URL`. Versions 2.183.6 to 2.183.10 did not forward the header
+> ([SR-17](SecurityRequirements.md)).
 >
 > If a custom satellite source shows a **TLE Loading Error** that says `Space-Track
 > returned HTML instead of TLE data` or `Space-Track query failed`, the message
@@ -231,6 +235,69 @@ podman-compose down && podman-compose up           # Podman
 **Files saved inside the container.** If you save to the server without S3, the files are inside the container. `start`, `stop`, `restart`, `pull` and `versions` all remove the container, and the files go with it. To keep them, add the `sitrec-upload` volume from the [Manual Install](#manual-install) example to `docker-compose.yml`.
 
 Map sources that require an API token (e.g. MapBox, MapTiler) only appear in the terrain menu when the corresponding token is provided. Without any tokens, the app uses ESRI World Imagery and AWS Terrarium elevation, which require no keys.
+
+#### The hosted AI models
+
+The models that Sitrec offers with the site's own provider keys (`OPENAI_API`, `ANTHROPIC_API`
+and the others) are listed by user group in `sitrecServer/ai_models.php`, with their prices.
+Each provider is shown only when its key is set. The list does not change by itself, because
+the site pays for these calls and a new model can need a change to the request.
+
+At most once a day, when an administrator opens the admin dashboard, the server asks Anthropic
+and OpenAI for their model lists, with the site's key and no user data. The AI Spend card then
+names any model that is a newer version of one in the list, for example "Newer than
+claude-haiku-5-5: claude-haiku-6". It also says when a key is not allowed to list models.
+Users' own keys are not affected: the **API Keys** route always lists the newest models that
+the key reaches.
+
+#### Your own model server
+
+The AI assistant can use a model server that you run, for example Ollama, vLLM, LM Studio or
+llama.cpp, or a gateway such as LiteLLM. Sitrec's server calls it, so the users' browsers do
+not need a route to it, it needs no CORS setting, and its key stays on the server. Each user
+can also set a model server for themselves in the browser; that is a different feature, in
+[API Keys](../APIKeys.md#your-own-server-local-models-and-internal-endpoints).
+
+| Setting | Default | What it does |
+|---|---|---|
+| `LLM_BASE_URL` | not set (off) | Base address, for example `http://ollama:11434/v1`. A full path that ends in `/chat/completions` (or `/messages`) is used as given. |
+| `LLM_FORMAT` | `openai` | `openai` or `anthropic`: the request format of the server. |
+| `LLM_API_KEY` | not set | The server's key, if it needs one. |
+| `LLM_MODELS` | (required) | The models to offer, comma separated. Add a label after `=`: `qwen4:35b-a3b=Qwen4 35B,gpt-oss:20b`. |
+| `LLM_GROUPS` | every logged-in user | The user groups that may use the models, comma separated. |
+| `LLM_TIMEOUT_SECONDS` | `120` | The time limit for one call to the model server. The most is 600. |
+| `LLM_MAX_TOKENS` | `4096` | The output limit for one call. |
+| `LLM_FORWARD_AUTHORIZATION` | `true` | Forward the browser's `Authorization` header to the model server. Set `false` if `LLM_BASE_URL` is a third-party service. |
+
+The assistant also needs `CHATBOT_ENABLED=true`, and a signed-in user (see the note on
+`SITREC_DEFAULT_USERID` above). The models come first in **Settings → AI Settings → AI
+Model**. If a setting cannot be read, the feature is off, and the PHP error log says which
+setting. When a call fails, the user sees a short message, and the error log has the kind of
+failure and the HTTP status. The server's address and its error text are not shown in the
+browser. The model server's error text is not logged either, because it can repeat what the
+user typed: read it in the model server's own log.
+
+- **The model.** It must support tool calls, and it needs a context window of at least
+  32,768 tokens, because Sitrec's prompt is about 18,000 tokens. Ollama's default is 4,096:
+  set `OLLAMA_CONTEXT_LENGTH=32768` where Ollama runs.
+- **The address from inside the container.** In a container, `localhost` is the container
+  itself. To reach a server on the host, use `host.docker.internal` with Docker Desktop, or
+  `host.containers.internal` with Podman. On Linux with Docker, add
+  `extra_hosts: ["host.docker.internal:host-gateway"]` to the service in
+  `docker-compose.yml`. Ollama accepts connections only from its own machine unless you set
+  `OLLAMA_HOST=0.0.0.0` (in the Mac app: **Expose Ollama to the network**).
+- **Time limits.** A model on modest hardware can take minutes to read the prompt: a
+  27-billion-parameter model on an Apple M-series computer took about 2.5 minutes. One chat
+  message can make up to five calls, and each call holds a PHP worker while it waits. Any
+  proxy or load balancer in front of Sitrec must allow a request to run that long. For
+  example, nginx's `proxy_read_timeout` and `fastcgi_read_timeout` are 60 seconds by
+  default, and many cloud load balancers also stop a request after 60 seconds. Allow at
+  least `LLM_TIMEOUT_SECONDS` multiplied by five. You do not need to change PHP's own
+  `max_execution_time`: before each call, Sitrec raises it to `LLM_TIMEOUT_SECONDS` plus
+  30 seconds, if it is lower. This matters on Windows and on an Apple Silicon Mac, where
+  that limit counts the time spent waiting for the reply.
+- **Cost.** Sitrec does not know what your server costs, so the admin dashboard counts its
+  calls as calls on a model with no price.
 
 #### Object storage in another partition or with role credentials
 
