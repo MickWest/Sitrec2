@@ -9,6 +9,23 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.217.1 (2026-12-11)
+
+### Improvements
+- New Sitrec API functions `listPins` and `removePin` let the AI Assistant list pins and delete one. `removePin` and the pin's Delete button share `FeatureManager.deletePin`, so a delete is one undo step. `listPins` sends pin labels and positions to the AI model that the user chose; the new `assistant-pin-list` entry in `scripts/egress-accepted-patterns.md` records this. (c46d8b6a, ec0d5c73; src/CSitrecAPI.js, src/CFeatureManager.js, scripts/egress-accepted-patterns.md)
+- `FeatureManager.addNavigationPin` reuses a pin with the same label (case ignored) within 5 km; Go To and `gotoLLA` call it. `addLocationPin`, which Drop Pin calls, always adds a pin. (c46d8b6a; src/CFeatureManager.js, src/GoTo.js)
+- New API function `setTrackObjectsModel` sets the model of every object on a loaded track in one call and one undo step, and is offered to the chat as a tool. `setAllObjectsModel` now also makes one undo step and returns counts instead of one entry for each object. (030707b2; src/CSitrecAPI.js, src/TrackObjectLinks.js)
+
+### Bug Fixes
+- A short chat reply was looked up as a place name and matched a long map name that contained the words. The chat view now marks model replies in `chatHistory` (`fromModel`), and a bare place name after a model reply goes to the model (pattern `go_to_bare_place`); explicit "go to" stays local. `selectNominatimLocation` now applies the single-word prominence check (a town or region, or importance 0.3 or more) when the matched name has many more words than the query. (c46d8b6a; src/nodes/CNodeVIewChat.js, src/CClientNLU.js, src/LocationSearch.js)
+- The chat sent a summary of all menu controls with each request, and each aircraft added its own copy of the same controls, so 40 aircraft gave a 374 KB list that the server refused. Now the first folder or control of each kind is listed in full and the others share one short line, so the size does not grow with the number of aircraft. (030707b2; src/CSitrecAPI.js)
+- Chapter switching was reworked in `CustomManagerSubSitch.js`: it restores the saved frame before updating the camera, respects the capture and restore settings, keeps the framing of the selected video, and restores the outgoing setup if a switch fails. Each chapter stores the Manual camera input, altitude reference, Orbit settings and Celestial Lock target independently of the rendered pose. (f6481b68; src/CustomManagerSubSitch.js, src/nodes/CNodeVideoView.js)
+- Placing the camera on the ground now stores meters for the chapter and shows feet in the altitude box when the display uses feet. (f6481b68; src/nodes/CNodePositionLLA.js)
+- An invalid saved chapter index or entry no longer blocks the sitch from opening. Adding a chapter clears the earlier undo history and gives a unique name; deleting a middle chapter selects its successor; recovery chapters keep chapter settings without changing shared data; opening another sitch clears the chapter list; Revert keeps template options; server restore accepts punctuation in sitch names. (f6481b68; src/CustomManagerSubSitch.js, src/CFileManager.js)
+
+### Security
+- `listLoadedFiles` in the Sitrec API split the URL path at "/" before it decoded the last part, so `%2F` and `%5C` became separators and a name such as `99%2Fprivate%2Ftrack.kml` was sent as `99/private/track.kml`. `lastSegment()` now runs on the decoded name, so only `track.kml` reaches the model. The egress check of the 2.217.0 release found the fault; the `assistant-loaded-file-names` entry in `scripts/egress-accepted-patterns.md` states the rule, and a new test checks that no host, path part or encoded separator reaches the result. (3432a20e; src/CSitrecAPI.js, scripts/egress-accepted-patterns.md)
+
 ## Version 2.217.0 (2026-12-10)
 
 ### New Features

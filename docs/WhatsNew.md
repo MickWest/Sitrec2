@@ -9,6 +9,24 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.217.1 (2026-12-11)
+
+### Improvements
+- **AI Assistant pins**: the AI Assistant can now list the pins in a sitch and delete one. A delete is one undo step.
+- **Go To pins**: going to the same place again now uses the pin that is already there, instead of adding another pin. Drop Pin still adds a new pin each time.
+- **AI Assistant**: the assistant can now set the model of all objects on loaded tracks, such as ADS-B, in one step that undoes as one step.
+
+### Bug Fixes
+- Fixed the AI Assistant reading a short reply such as "Still not" as a place name, which moved the camera to a distant place and dropped a pin there. After a reply from the AI model, a place name alone now goes to the model; "go to Rome" still runs at once.
+- Fixed the AI chat failing in sitches with many aircraft, where the request became too large and the server refused it.
+- Fixed moving the look camera preventing a return to the first chapter. Each chapter now keeps its own Manual camera position, altitude reference, Orbit settings and Celestial Lock target.
+- Fixed placing the camera on the ground using the wrong altitude when the display uses feet.
+- Fixed a damaged chapter preventing the sitch from opening.
+- Fixed smaller chapter problems: a new chapter now gets a unique default name, deleting a middle chapter selects the next one, and opening another sitch clears the previous chapter list.
+
+### Security
+- Fixed the AI Assistant sending part of a file's path to the AI model when a loaded file's name had an encoded slash. Only the file name is sent now.
+
 ## Version 2.217.0 (2026-12-10)
 
 ### New Features
