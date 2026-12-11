@@ -357,6 +357,21 @@ describe('CSitrecAPI listLoadedFiles', () => {
         expect(JSON.stringify(result)).not.toMatch(/SECRET|token|sig=|host\.example|t=5/);
     });
 
+    test('an encoded separator in a name sends no part of the path', async () => {
+        mockFileManager.list = {
+            'https://bucket.example.com/99%2Fprivate%2Ftrack.kml': {data: {}, original: null, dataType: 'kml'},
+            'a/77%2Fsecret%5Cv.csv?x=1': {data: {}, original: null, dataType: 'csv'},
+            '55%2Fhidden%2Fclip.mp4': {data: {}, original: null, dataType: 'video'},
+        };
+        const result = await sitrecAPI.call('listLoadedFiles');
+        expect(result.result.files).toEqual([
+            {name: 'track.kml', id: 'track.kml', type: 'kml'},
+            {name: 'v.csv', id: 'v.csv', type: 'csv'},
+            {name: 'clip.mp4', id: 'clip.mp4', type: 'video'},
+        ]);
+        expect(JSON.stringify(result)).not.toMatch(/private|secret|hidden|99|77|55|%2F|%5C/i);
+    });
+
     test("a dropped file's name keeps its '#' and '?'", async () => {
         mockFileManager.list = {'a#b?.kml': {data: {}, original: null, dataType: 'kml', filename: 'a#b?.kml'}};
         const result = await sitrecAPI.call('listLoadedFiles');

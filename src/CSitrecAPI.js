@@ -2535,6 +2535,10 @@ class CSitrecAPI {
                     // URL. A full path or URL can be a storage address, and the model does
                     // not need it to say which files are loaded, so only the last part of
                     // either is sent.
+                    // The part after the last separator. A path part can hold an encoded
+                    // separator ("99%2Fprivate%2Ftrack.kml"), which becomes a real one when it
+                    // is decoded, so this runs on the decoded name: no part of a path is sent.
+                    const lastSegment = (name) => name.split(/[\\/]/).filter(Boolean).pop() || null;
                     const lastPart = (text) => {
                         const value = String(text);
                         if (/^data:/i.test(value)) return null;  // the file's own contents
@@ -2546,13 +2550,17 @@ class CSitrecAPI {
                             try { path = new URL(value, 'https://relative.invalid/').pathname; } catch { return null; }
                             const last = path.split('/').filter(Boolean).pop();
                             if (!last) return null;
-                            try { return decodeURIComponent(last); } catch { return last; }
+                            let decoded;
+                            try { decoded = decodeURIComponent(last); } catch { decoded = last; }
+                            return lastSegment(decoded);
                         }
                         // A plain name. A dropped file's name can hold '?' or '#' ("a#b?.kml"),
                         // but a relative URL with no folder ("clip.mp4?token=...") holds a
                         // query, so the name is cut at a '?' or '#' after a file extension.
+                        // An encoded separator in it is read as a separator.
                         const cut = value.match(/^(.*?\.[A-Za-z0-9]{1,5})[?#]/);
-                        return (cut ? cut[1] : value) || null;
+                        const name = cut ? cut[1] : value;
+                        return name ? lastSegment(name.replace(/%2F|%5C/gi, '/')) : null;
                     };
                     const files = Object.entries(FileManager.list ?? {}).map(([key, entry]) => {
                         const id = lastPart(key) ?? "unnamed";

@@ -541,9 +541,11 @@ entry here: an id, what the code does, where the data goes, the release, and its
 - **Data:** the last part of each file's name or URL path, decoded. Never the host, the rest of
   the path, the query or the fragment: a text with a `/` is read as a URL, relative or absolute,
   and a plain name is cut at a `?` or `#` that follows a file extension (`clip.mp4?token=…`
-  gives `clip.mp4`; a dropped `a#b?.kml` stays whole). A `data:` URL, or a URL that cannot be
-  read, gives `unnamed`. The fixed ids that a sitch uses for its files (for example `cameraFile`) are sent as
-  they are.
+  gives `clip.mp4`; a dropped `a#b?.kml` stays whole). An encoded separator (`%2F`, `%5C`) is
+  read as a separator, and the last part is taken after decoding, so `99%2Fprivate%2Ftrack.kml`
+  gives `track.kml` (fixed after 2.217.0, whose 13a check found that it gave
+  `99/private/track.kml`). A `data:` URL, or a URL that cannot be read, gives `unnamed`. The
+  fixed ids that a sitch uses for its files (for example `cameraFile`) are sent as they are.
 - **Destination:** the AI model that the user chose: a hosted provider through the site's
   server, the site's own model server (`site-model-server`), or the provider of the user's own
   key. A local MCP client that calls the same API gets the same result.
