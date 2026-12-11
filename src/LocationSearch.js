@@ -47,6 +47,25 @@ function matchesName(queryWords, item) {
     });
 }
 
+// OpenStreetMap names are free text, and some are whole sentences. "Still not"
+// matched a pond named "I'm not sure that is a pond. It looks like, but still i
+// have doubts." When the query is only a small part of every name that contains
+// it, the match is no stronger than a bare word. "Small part": the closest name
+// has more words outside the query than the query has words. "New York" in "City
+// of New York" or "HUG" in "HUG Geneva" is not a small part.
+function queryIsSmallPartOfName(queryWords, item) {
+    const query = new Set(queryWords);
+    let fewestOtherWords = Infinity;
+    for (const name of actualNames(item)) {
+        const nameWords = new Set(words(name));
+        if (![...nameWords].some(word => query.has(word))) continue;
+        const otherWords = [...nameWords].filter(word => !query.has(word)).length;
+        fewestOtherWords = Math.min(fewestOtherWords, otherWords);
+    }
+    // No name holds a query word: the address made the match, as in a street address.
+    return fewestOtherWords !== Infinity && fewestOtherWords > queryWords.length;
+}
+
 /** Pick a name match with enough context to navigate, preserving server order. */
 export function selectNominatimLocation(query, results) {
     const queryWords = words(query);
@@ -56,7 +75,7 @@ export function selectNominatimLocation(query, results) {
         const lat = Number(item.lat), lon = Number(item.lon);
         if (item.lat == null || item.lon == null || !Number.isFinite(lat) || !Number.isFinite(lon)
             || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
-        if (queryWords.length === 1) {
+        if (queryWords.length === 1 || queryIsSmallPartOfName(queryWords, item)) {
             const rank = Number(item.place_rank);
             const category = item.category ?? item.class;
             // Importance measures prominence, not the user's intent. A hospital
@@ -67,9 +86,10 @@ export function selectNominatimLocation(query, results) {
                 || (category === "landuse" && ["industrial", "commercial", "retail"].includes(item.type))) continue;
             const townOrLarger = (category === "place" || (category === "boundary" && item.type === "administrative"))
                 && rank > 0 && rank <= 18;
-            // A bare word must identify a town/region or a prominent feature.
-            // Small villages, shops, and streams remain searchable by adding
-            // their region or using a more specific name.
+            // A bare word, or a few words inside a long name, must identify a
+            // town/region or a prominent feature. Small villages, shops, and
+            // streams remain searchable by adding their region or using a more
+            // specific name.
             if (!townOrLarger && !(Number(item.importance) >= 0.3)) continue;
         }
         return [lat, lon];

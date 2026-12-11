@@ -24,7 +24,7 @@ jest.mock('../src/CoordinateInput', () => ({
     goToLatLon: jest.fn(),
     resolveLocationString: jest.fn(),
 }));
-jest.mock('../src/CFeatureManager', () => ({FeatureManager: {addLocationPin: jest.fn()}}));
+jest.mock('../src/CFeatureManager', () => ({FeatureManager: {addNavigationPin: jest.fn()}}));
 // The geoid height N, so HAE = MSL + N.
 jest.mock('../src/EGM96Geoid', () => ({meanSeaLevelOffset: jest.fn(() => -33)}));
 
@@ -159,8 +159,8 @@ test('Go To places one pin with the requested name', async () => {
     resolveLocationString.mockResolvedValueOnce({lat: 51.5, lon: -0.12, isCoordinate: false});
     expect(await applyGoToString('  London  ')).toBe(true);
     expect(goToLatLon).toHaveBeenCalledWith(51.5, -0.12, undefined, undefined, 0);
-    expect(FeatureManager.addLocationPin).toHaveBeenCalledTimes(1);
-    expect(FeatureManager.addLocationPin).toHaveBeenCalledWith(expect.objectContaining({lat: 51.5, lon: -0.12, name: 'London'}));
+    expect(FeatureManager.addNavigationPin).toHaveBeenCalledTimes(1);
+    expect(FeatureManager.addNavigationPin).toHaveBeenCalledWith(expect.objectContaining({lat: 51.5, lon: -0.12, name: 'London'}));
 });
 
 test('an observer destination shares place/date/zone parsing without moving the main camera', async () => {
@@ -171,7 +171,7 @@ test('an observer destination shares place/date/zone parsing without moving the 
     expect(moveToLocation).toHaveBeenCalledWith({lat: 53.84, lon: -1.83});
     expect(goToLatLon).not.toHaveBeenCalled();
     expect(GlobalDateTimeNode.editTime.mock.calls[0][0].toISOString()).toBe('2025-06-10T17:00:00.000Z');
-    expect(FeatureManager.addLocationPin.mock.calls[0][0].name).toBe('Bingley');
+    expect(FeatureManager.addNavigationPin.mock.calls[0][0].name).toBe('Bingley');
 });
 
 test('a manual observer edit cancels a pending place lookup before any time or position changes', async () => {
@@ -180,19 +180,19 @@ test('a manual observer edit cancels a pending place lookup before any time or p
     await executeGoToRequest(parseGoToString('Bingley 6PM'), {moveToLocation, isCurrent: () => false});
     expect(moveToLocation).not.toHaveBeenCalled();
     expect(GlobalDateTimeNode.editTime).not.toHaveBeenCalled();
-    expect(FeatureManager.addLocationPin).not.toHaveBeenCalled();
+    expect(FeatureManager.addNavigationPin).not.toHaveBeenCalled();
 });
 
 test('a coordinate with an altitude pins that point', async () => {
     resolveLocationString.mockResolvedValueOnce({lat: 40, lon: -74, alt: 300, isCoordinate: true});
     await applyGoToString('40, -74, 300');
-    expect(FeatureManager.addLocationPin).toHaveBeenCalledWith(expect.objectContaining({lat: 40, lon: -74, alt: 300, name: '40, -74, 300'}));
+    expect(FeatureManager.addNavigationPin).toHaveBeenCalledWith(expect.objectContaining({lat: 40, lon: -74, alt: 300, name: '40, -74, 300'}));
 });
 
 test('failed location lookups do not create pins', async () => {
     resolveLocationString.mockResolvedValueOnce(null);
     expect(await applyGoToString('Unknown place')).toBe(false);
-    expect(FeatureManager.addLocationPin).not.toHaveBeenCalled();
+    expect(FeatureManager.addNavigationPin).not.toHaveBeenCalled();
 });
 
 test('a superseded lookup neither navigates nor leaves a stray pin', async () => {
@@ -206,8 +206,8 @@ test('a superseded lookup neither navigates nor leaves a stray pin', async () =>
     finishFirst({lat: 51.5, lon: -0.12});
     await first;
     expect(goToLatLon).toHaveBeenCalledTimes(1);
-    expect(FeatureManager.addLocationPin).toHaveBeenCalledTimes(1);
-    expect(FeatureManager.addLocationPin).toHaveBeenCalledWith({lat: 48.86, lon: 2.35, name: 'Paris'});
+    expect(FeatureManager.addNavigationPin).toHaveBeenCalledTimes(1);
+    expect(FeatureManager.addNavigationPin).toHaveBeenCalledWith({lat: 48.86, lon: 2.35, name: 'Paris'});
 });
 
 test('frame and time navigation do not create location pins', async () => {
@@ -215,7 +215,7 @@ test('frame and time navigation do not create location pins', async () => {
     applyDateTimeString.mockReturnValueOnce(true);
     await applyGoToString('12pm');
     expect(resolveLocationString).not.toHaveBeenCalled();
-    expect(FeatureManager.addLocationPin).not.toHaveBeenCalled();
+    expect(FeatureManager.addNavigationPin).not.toHaveBeenCalled();
 });
 
 test.each([
@@ -229,7 +229,7 @@ test.each([
     expect(resolveLocationString).toHaveBeenCalledWith('Bingley');
     expect(GlobalDateTimeNode.editTime).toHaveBeenCalledWith(new Date(iso));
     expect(GlobalDateTimeNode.setTimeZoneFromZone).toHaveBeenCalledWith('Europe/London', new Date(iso));
-    expect(FeatureManager.addLocationPin).toHaveBeenCalledWith({lat: 53.85, lon: -1.84, name: 'Bingley'});
+    expect(FeatureManager.addNavigationPin).toHaveBeenCalledWith({lat: 53.85, lon: -1.84, name: 'Bingley'});
 });
 
 test.each([
@@ -265,7 +265,7 @@ test.each([
     expect(GlobalDateTimeNode.editTime).toHaveBeenCalledWith(new Date(iso));
     expect(goToLatLon.mock.invocationCallOrder[0]).toBeLessThan(GlobalDateTimeNode.setTimeZoneFromZone.mock.invocationCallOrder[0]);
     expect(GlobalDateTimeNode.setTimeZoneFromZone.mock.invocationCallOrder[0]).toBeLessThan(GlobalDateTimeNode.editTime.mock.invocationCallOrder[0]);
-    expect(FeatureManager.addLocationPin).toHaveBeenCalledWith(expect.objectContaining({name: 'Bingley'}));
+    expect(FeatureManager.addNavigationPin).toHaveBeenCalledWith(expect.objectContaining({name: 'Bingley'}));
 });
 
 test.each([
@@ -297,7 +297,7 @@ test.each(['Bingley, 2025-02-29 at 10am', 'Bingley, 25:00'])('invalid time does 
     expect(await applyGoToString(text)).toBe(false);
     expect(goToLatLon).not.toHaveBeenCalled();
     expect(GlobalDateTimeNode.editTime).not.toHaveBeenCalled();
-    expect(FeatureManager.addLocationPin).not.toHaveBeenCalled();
+    expect(FeatureManager.addNavigationPin).not.toHaveBeenCalled();
 });
 
 test('failed geocoding offers AI without changing the time', async () => {
@@ -314,7 +314,7 @@ test.each(['Bingley June 10 sunset', 'sunset Bingley June 10'])('%s resolves the
     const date = GlobalDateTimeNode.editTime.mock.calls[0][0];
     expect(Math.abs(date - new Date('2025-06-10T20:37:00Z'))).toBeLessThan(60000);
     expect(GlobalDateTimeNode.timeZoneOffset).toBe(1);
-    expect(FeatureManager.addLocationPin).toHaveBeenCalledWith(expect.objectContaining({name: 'Bingley'}));
+    expect(FeatureManager.addNavigationPin).toHaveBeenCalledWith(expect.objectContaining({name: 'Bingley'}));
 });
 
 test('a named time alone uses the current location without moving or creating a pin', async () => {
@@ -324,7 +324,7 @@ test('a named time alone uses the current location without moving or creating a 
     expect(GlobalDateTimeNode.editTime).toHaveBeenCalledTimes(1);
     expect(resolveLocationString).not.toHaveBeenCalled();
     expect(goToLatLon).not.toHaveBeenCalled();
-    expect(FeatureManager.addLocationPin).not.toHaveBeenCalled();
+    expect(FeatureManager.addNavigationPin).not.toHaveBeenCalled();
 });
 
 test.each(['Bingley June 10 an hour after sunset', 'an hour after sunset Bingley June 10'])(
@@ -333,7 +333,7 @@ test.each(['Bingley June 10 an hour after sunset', 'an hour after sunset Bingley
         expect(await applyGoToString(text)).toBe(true);
         expect(resolveLocationString).toHaveBeenCalledWith('Bingley');
         expect(Math.abs(GlobalDateTimeNode.editTime.mock.calls[0][0] - new Date('2025-06-10T21:37:00Z'))).toBeLessThan(60000);
-        expect(FeatureManager.addLocationPin).toHaveBeenCalledWith(expect.objectContaining({name: 'Bingley'}));
+        expect(FeatureManager.addNavigationPin).toHaveBeenCalledWith(expect.objectContaining({name: 'Bingley'}));
     });
 
 test('no sunrise on the requested day does not partially move or change the scene', async () => {
@@ -342,7 +342,7 @@ test('no sunrise on the requested day does not partially move or change the scen
     expect(result).toEqual(expect.objectContaining({success: false, error: expect.stringContaining('No sunrise')}));
     expect(GlobalDateTimeNode.editTime).not.toHaveBeenCalled();
     expect(goToLatLon).not.toHaveBeenCalled();
-    expect(FeatureManager.addLocationPin).not.toHaveBeenCalled();
+    expect(FeatureManager.addNavigationPin).not.toHaveBeenCalled();
 });
 
 test('a superseded timezone lookup cannot change time, camera, or pins', async () => {
@@ -357,7 +357,7 @@ test('a superseded timezone lookup cannot change time, camera, or pins', async (
     await first;
     expect(GlobalDateTimeNode.editTime).not.toHaveBeenCalled();
     expect(goToLatLon).toHaveBeenCalledTimes(1);
-    expect(FeatureManager.addLocationPin).toHaveBeenCalledTimes(1);
+    expect(FeatureManager.addNavigationPin).toHaveBeenCalledTimes(1);
 });
 
 describe('a direction turns the look camera', () => {

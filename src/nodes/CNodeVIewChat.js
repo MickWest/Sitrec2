@@ -348,7 +348,7 @@ class CNodeViewChat extends CNodeViewText {
                 // input INTO the live session rather than down the typed path — both
                 // halves are needed, or the two sides keep separate conversations.
                 onUserText: (text) => this.addUserMessage(text),
-                onAssistantText: (text) => this.addSystemMessage(text),
+                onAssistantText: (text) => this.addModelMessage(text),
                 // The session's own tool-loop boundaries, NOT the spoken transcript. A
                 // tool-using exchange speaks in a later response than the one that made the
                 // calls, so flushing on the transcript would split one turn in two and
@@ -731,6 +731,14 @@ class CNodeViewChat extends CNodeViewText {
         if (recordInHistory) this.chatHistory.push({ role: 'bot', text });
     }
 
+    // The model's own reply. It is marked in chatHistory so handleMessage can tell
+    // that the conversation is with the model (lastBotMessageIsFromModel). Only role
+    // and text go to the providers: both send paths rebuild each entry from them.
+    addModelMessage(text) {
+        this.addSystemMessage(text);
+        this.chatHistory[this.chatHistory.length - 1].fromModel = true;
+    }
+
     // ── "Still working" ──────────────────────────────────────────────────────────────
     //
     // A turn can take three minutes on a local model and there is no way to show real
@@ -871,17 +879,26 @@ class CNodeViewChat extends CNodeViewText {
     // Questions take priority over every local command. Offers without a question
     // still protect short acknowledgements such as "okay" from local small talk.
     lastBotMessageInvitesAReply({questionsOnly = false} = {}) {
+        const entry = this.lastBotEntry();
+        if (!entry) return false;
+        const text = String(entry.text || '');
+        // A question can be followed by an explanation or a list of choices.
+        if (/[?？]/.test(text)) return true;
+        if (questionsOnly) return false;
+        const lower = text.toLowerCase();
+        return CNodeViewChat.OFFER_PHRASES.some(phrase => lower.includes(phrase));
+    }
+
+    // Did the model write the last bot message, and not a local command reply?
+    lastBotMessageIsFromModel() {
+        return this.lastBotEntry()?.fromModel === true;
+    }
+
+    lastBotEntry() {
         for (let i = this.chatHistory.length - 1; i >= 0; i--) {
-            const entry = this.chatHistory[i];
-            if (entry?.role !== 'bot') continue;
-            const text = String(entry.text || '');
-            // A question can be followed by an explanation or a list of choices.
-            if (/[?？]/.test(text)) return true;
-            if (questionsOnly) return false;
-            const lower = text.toLowerCase();
-            return CNodeViewChat.OFFER_PHRASES.some(phrase => lower.includes(phrase));
+            if (this.chatHistory[i]?.role === 'bot') return this.chatHistory[i];
         }
-        return false;
+        return null;
     }
 
     // Escape closes the Assistant only while it FLOATS.
@@ -944,6 +961,16 @@ class CNodeViewChat extends CNodeViewText {
         if (parseResult.intent === "SMALL_TALK" && parseResult.slots.couldBeConsent
             && this.lastBotMessageInvitesAReply()) {
             this.addDebugMessage("Acknowledgement of an assistant offer — sending to the model.");
+            await this.sendToLLM(text);
+            return;
+        }
+
+        // A bare place name is the weakest local match: almost any short reply looks
+        // like one, and "Still not" went to a pond in Poland. Right after the model has
+        // spoken, a short reply is much more likely to answer it, so the model decides.
+        // It can still go to a real place itself, with gotoLLA.
+        if (parseResult.patternName === "go_to_bare_place" && this.lastBotMessageIsFromModel()) {
+            this.addDebugMessage("Bare place name after a model reply — sending to the model.");
             await this.sendToLLM(text);
             return;
         }
@@ -1045,7 +1072,7 @@ class CNodeViewChat extends CNodeViewText {
             if (response.debug) {
                 this.addDebugMessage(`Server debug: ${JSON.stringify(response.debug)}`);
             }
-            if (response.text) this.addSystemMessage(response.text);
+            if (response.text) this.addModelMessage(response.text);
             if (response.apiCalls && response.apiCalls.length > 0) {
                 this.addDebugMessage(`API calls: ${JSON.stringify(response.apiCalls)}`);
                 const {toolResults, changesSerializedState, allSucceeded, actionOnly} = await this.handleAPICalls(response.apiCalls, turn);
@@ -1062,7 +1089,7 @@ class CNodeViewChat extends CNodeViewText {
                     && !(allSucceeded && actionOnly && !response.requiresContinuation)) {
                     await this.continueSession(toolResults, provider, model, 0, turn, response.continuationToken);
                 } else if (allSucceeded && actionOnly && !response.text) {
-                    this.addSystemMessage("Done.");
+                    this.addModelMessage("Done.");
                 }
             } else if (response.text) {
                 this.logUnhandledLLMCall(text, null, response.text);
@@ -1240,7 +1267,7 @@ class CNodeViewChat extends CNodeViewText {
                 markSitchDirty();
             }
             if (result.text) {
-                this.addSystemMessage(result.text);
+                this.addModelMessage(result.text);
             } else if (executedForLog.length === 0) {
                 this.addSystemMessage("[no response]");
             }
@@ -1384,7 +1411,7 @@ class CNodeViewChat extends CNodeViewText {
             if (response.debug) {
                 this.addDebugMessage(`Continue debug: ${JSON.stringify(response.debug)}`);
             }
-            if (response.text) this.addSystemMessage(response.text);
+            if (response.text) this.addModelMessage(response.text);
             if (response.apiCalls && response.apiCalls.length > 0) {
                 this.addDebugMessage(`Continue API calls: ${JSON.stringify(response.apiCalls)}`);
                 const {
@@ -1402,7 +1429,7 @@ class CNodeViewChat extends CNodeViewText {
                     await this.continueSession(newResults, provider, model, depth + 1, turn,
                         response.continuationToken);
                 } else if (allSucceeded && actionOnly && !response.text) {
-                    this.addSystemMessage("Done.");
+                    this.addModelMessage("Done.");
                 }
             }
         } catch (e) {

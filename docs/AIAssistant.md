@@ -35,7 +35,7 @@ number of extras that have no menu entry at all.
 
 | Area | Things to ask for |
 | --- | --- |
-| Camera and place | "go to 51.5, -0.12 at 200 m", "put the camera at eye level", "what is the ground altitude here?" |
+| Camera and place | "go to 51.5, -0.12 at 200 m", "put the camera at eye level", "what is the ground altitude here?", "delete the Rome pin" |
 | Time and playback | "set the time to 21:40 on 3 June 2024", "go to frame 300", "play", "what time is it now?" |
 | The sky | "point at Jupiter", "lock onto the Moon", "point at Orion's Belt", "load LEO satellites for this date", "find the satellite called Starlink-1234" |
 | Menus | "use OSM imagery", "ambient lighting only", "turn the frustum off", "put satellite names in the look view" |
@@ -82,12 +82,14 @@ word, a comma and a US state is a town (`Sunrise, Florida`). Every form is in
 as `look` or `facing`. See [Turn to a direction with Go To](CameraAndTarget.md#turn-to-a-direction-with-go-to). A
 time without a date keeps the sitch date; `yesterday`, `today`, `tomorrow` and a weekday
 (`Wednesday`, `next Friday`) use the real calendar date, and `now` uses the real clock. Navigation drops a pin
-named for the place, without the time or command words.
+named for the place, without the time or command words. Going to the same place again uses that
+pin, and does not add another.
 
 Place lookup checks actual names, including alternate names such as `NYC`.
 Map metadata flags do not count as names. A single word must match a town,
 region, or prominent feature; add the region or a more specific name to find
-a small village, shop, or other minor feature.
+a small village, shop, or other minor feature. The same check applies when your words are
+only a small part of a much longer name: some map names are whole sentences.
 Hospitals, shops, stations, and similar facilities require a fuller name or a
 location qualifier even when their importance score is high: use `HUG Geneva`,
 for example, rather than `hug`. City aliases such as `NYC` still work alone.
@@ -121,6 +123,8 @@ Anything it does not recognise goes to the model, and anything beginning "how" o
 goes to the model.
 If the assistant asks a question, your next reply goes directly to the model with
 the conversation history, even if it looks like a location, time, or local command.
+After any reply from the model, a place name alone (`Rome`) also goes to the model, so a short
+answer such as `still not` is not looked up as a place. `go to Rome` still goes there at once.
 
 The matcher also tries any typed message that starts with show, hide, enable, disable, turn on
 or turn off, or that ends with on, off, visible, hidden, enabled or disabled. It sets the first

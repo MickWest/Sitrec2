@@ -938,7 +938,9 @@ class CClientNLU {
         // Only after the other commands: a bare place should navigate, while
         // "play", greetings, and conversational answers keep their own meaning.
         const request = parseGoToString(trimmed, {chat: true, allowBarePlace: true});
-        if (request) return {intent: "GO_TO", slots: request, confidence: 0.6, patternName: "go_to", originalText: trimmed};
+        // Its own pattern name: right after a model reply, the chat view sends this one
+        // to the model (CNodeViewChat.handleMessage).
+        if (request) return {intent: "GO_TO", slots: request, confidence: 0.6, patternName: "go_to_bare_place", originalText: trimmed};
         return {intent: null, slots: {}, confidence: 0, originalText: trimmed};
     }
 

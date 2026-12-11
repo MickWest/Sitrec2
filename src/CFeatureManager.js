@@ -9,7 +9,7 @@ import {Raycaster} from "three";
 import {ViewMan} from "./CViewManager";
 import {t} from "./i18n";
 import {meanSeaLevelOffset} from "./EGM96Geoid";
-import {ECEFToLLAVD_radii} from "./LLA-ECEF-ENU";
+import {ECEFToLLAVD_radii, LLAToECEF} from "./LLA-ECEF-ENU";
 import {raycastLocalGround} from "./raycastGround";
 import {mouseInRenderedView, setRaycasterFromView, projectWorldToView, viewToClient} from "./ViewUtils";
 import {getPointBelowLL} from "./threeExt";
@@ -19,6 +19,14 @@ import {getPointBelowLL} from "./threeExt";
 // picking and edit-mode dragging hit-test in screen space instead of raycasting
 // the 3D scene.
 const FEATURE_PICK_RADIUS = 30;
+
+// A Go To pin with the same label as an existing pin, and this close to it, is the
+// same place: addNavigationPin uses the existing pin.
+const SAME_PLACE_PIN_METERS = 5000;
+
+function locationPinLabel(name, lat, lon) {
+    return (typeof name === "string" ? name.trim() : "") || `${lat}, ${lon}`;
+}
 
 /**
  * CFeatureManager
@@ -68,16 +76,46 @@ class CFeatureManager extends CManager {
 
     // Navigation uses the same saved, editable markers as Drop Pin, without
     // opening an editor when the requested place already supplies the label.
+    // Always adds a pin: Drop Pin asks for a new one each time.
     addLocationPin({lat, lon, alt = 0, name}) {
         const feature = this.addFeature({
             id: NodeMan.UniqueName(`feature_${Date.now()}`),
-            text: (typeof name === "string" ? name.trim() : "") || `${lat}, ${lon}`,
+            text: locationPinLabel(name, lat, lon),
             positionLLA: {lat, lon, alt},
         });
         this.recordPinPresence(feature, true);
         markSitchDirty();
         setRenderOne(true);
         return feature;
+    }
+
+    // The pin for a place that the user goes to (Go To, gotoLLA, a place name in
+    // chat). Going to the same place again uses the pin that is already there.
+    addNavigationPin({lat, lon, alt = 0, name}) {
+        return this.findPinNear(locationPinLabel(name, lat, lon), lat, lon)
+            ?? this.addLocationPin({lat, lon, alt, name});
+    }
+
+    // A pin with this label (case ignored) within SAME_PLACE_PIN_METERS of lat/lon.
+    // Two requests for one place do not give the same coordinates: "Rome" from the
+    // geocoder and Rome from the AI model were about 1 km apart.
+    findPinNear(text, lat, lon) {
+        const label = text.toLowerCase();
+        const target = LLAToECEF(lat, lon, 0);
+        let found = null;
+        this.iterate((id, pin) => {
+            if (found || !pin.lla || String(pin.text ?? "").trim().toLowerCase() !== label) return;
+            if (LLAToECEF(pin.lla.lat, pin.lla.lon, 0).distanceTo(target) <= SAME_PLACE_PIN_METERS) found = pin;
+        });
+        return found;
+    }
+
+    // Delete a pin as one undo step: the pin's Delete button and the API's removePin.
+    deletePin(feature) {
+        this.recordPinPresence(feature, false);
+        this.removeFeature(feature.id);
+        markSitchDirty();
+        setRenderOne(true);
     }
 
     recordPinPresence(feature, created) {
@@ -412,9 +450,7 @@ class CFeatureManager extends CManager {
                 if (await showConfirm(`Delete "${featureName}"?`, {title: "Delete Pin"})) {
                     // Remove the feature - this also closes the edit menu
                     if (this.get(featureNode.id, false) !== featureNode) return;
-                    this.recordPinPresence(featureNode, false);
-                    this.removeFeature(featureNode.id);
-                    markSitchDirty();
+                    this.deletePin(featureNode);
                 }
             }
         };

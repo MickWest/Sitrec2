@@ -180,6 +180,7 @@ const TRANSIENT_CALLS = new Set([
     "listSynthElements",
     "getSynthElement",
     "gotoLLA",
+    "listPins",
     "play",
     "pause",
     "toggleDebug",
@@ -255,6 +256,7 @@ export const CHAT_MODEL_RESULT_CALLS = new Set([
     "listLayoutTemplates",
     "listTracks",
     "getTrackPosition",
+    "listPins",
     "listLoadedFiles",
     "getNotes",
     "getShareLink",
@@ -278,7 +280,7 @@ class CSitrecAPI {
 
         this.api = {
             gotoLLA: {
-                doc: "Move the camera to the specified latitude and longitude, at a height above the ground, select the location's time zone for the current date, and drop a pin on the ground there. It turns on Above Ground Level for the camera. Supply name using only the location from the user's request, without navigation instructions, dates, times or other commands.",
+                doc: "Move the camera to the specified latitude and longitude, at a height above the ground, select the location's time zone for the current date, and drop a pin on the ground there (a pin with the same name that is already near there is used again). It turns on Above Ground Level for the camera. Supply name using only the location from the user's request, without navigation instructions, dates, times or other commands.",
                 params: {
                     lat: "Latitude in degrees (float)",
                     lon: "Longitude in degrees (float)",
@@ -304,8 +306,37 @@ class CSitrecAPI {
                             dateTime.populate(true);
                         }
                     }
-                    FeatureManager.addLocationPin({lat: v.lat, lon: v.lon, name: v.name});
+                    FeatureManager.addNavigationPin({lat: v.lat, lon: v.lon, name: v.name});
                     return { success: true };
+                }
+            },
+
+            listPins: {
+                doc: "List the pins in the sitch, in the order they were added: the pins that going to a place drops (Go To, gotoLLA, a place name in chat) and the pins the user drops or edits from a right-click. Each has an id, its label and its lat/lon. Use the id with removePin.",
+                fn: () => {
+                    const pins = [];
+                    FeatureManager.iterate((id, pin) => {
+                        const entry = {id, label: pin.text ?? ""};
+                        if (pin.lla) {
+                            entry.lat = Number(pin.lla.lat.toFixed(5));
+                            entry.lon = Number(pin.lla.lon.toFixed(5));
+                        }
+                        pins.push(entry);
+                    });
+                    return { count: pins.length, pins };
+                }
+            },
+
+            removePin: {
+                doc: "Delete one pin. Call listPins first for its id. The user can undo it with Ctrl+Z (Cmd+Z on a Mac).",
+                params: {
+                    id: "Pin id from listPins (string)"
+                },
+                fn: (v) => {
+                    const pin = FeatureManager.get(String(v.id ?? ""), false);
+                    if (!pin) return { success: false, error: `No pin has the id "${v.id}". Call listPins for the ids.` };
+                    FeatureManager.deletePin(pin);
+                    return { success: true, id: pin.id, label: pin.text ?? "" };
                 }
             },
 

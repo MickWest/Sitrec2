@@ -159,7 +159,7 @@ export async function executeGoToRequest(request, target = {}) {
         // Last, so the camera has its new place and time: "north" is true north there.
         turnIfLatest();
         if (request.kind === "time") return {success: true, message: withView(`Time set to ${request.time}`, request)};
-        FeatureManager.addLocationPin({...location, name: request.location});
+        FeatureManager.addNavigationPin({...location, name: request.location});
         return {success: true, message: withView(`Moved to ${request.location}${date ? `; time set to ${request.time}` : ""}`, request)};
     } catch (error) {
         if (superseded()) return cancelled;

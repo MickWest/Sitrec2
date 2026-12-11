@@ -99,6 +99,34 @@ test("accepts a street address with customary abbreviations", () => {
     expect(selectNominatimLocation("10 Downing St, London, UK", [house])).toEqual([46.4547538, 13.5475507]);
 });
 
+// A real Nominatim result for the chat reply "Still not": an OpenStreetMap pond whose
+// name is a sentence. Both query words are in the name, so the name match passes.
+const sentencePond = {
+    name: "I'm not sure that is a pond. It looks like, but still i have doubts.",
+    lat: "51.5819992", lon: "19.4704660", category: "water", type: "pond",
+    place_rank: 24, importance: 0.0800498046845197,
+    namedetails: {name: "I'm not sure that is a pond. It looks like, but still i have doubts."},
+    address: {village: "Wola Kazubowa", country: "Polska", country_code: "pl"},
+};
+
+test("a few words inside a sentence-long name get the bare-word check", () => {
+    expect(selectNominatimLocation("Still not", [sentencePond])).toBeNull();
+    expect(selectNominatimLocation("still not", [{...sentencePond, category: "leisure", type: "sports_centre",
+        name: "Sports centre (still not open yet)", namedetails: {}, importance: 0.0001}])).toBeNull();
+});
+
+test("a prominent feature with a long name is still found by part of its name", () => {
+    const base = {...garden, name: "Joint Base Pearl Harbor-Hickam", namedetails: {},
+        category: "military", type: "base", place_rank: 30};
+    expect(selectNominatimLocation("Pearl Harbor", [{...base, importance: 0.6}])).toEqual([46.2293368, 6.1475031]);
+    expect(selectNominatimLocation("Pearl Harbor", [{...base, importance: 0.05}])).toBeNull();
+});
+
+test("a name that is mostly the query needs no prominence", () => {
+    const region = {...tinyPlace, name: "Rio Grande do Sul", category: "leisure", type: "park", importance: 0.01};
+    expect(selectNominatimLocation("Rio Grande", [region])).toEqual([46.4547538, 13.5475507]);
+});
+
 test("skips a false match and selects a later real name match", () => {
     expect(selectNominatimLocation("Bingley", [garden, bingley])).toEqual([53.85, -1.84]);
 });

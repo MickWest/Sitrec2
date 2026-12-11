@@ -186,7 +186,8 @@ the pin's latitude, longitude and altitudes. While the window is open you can dr
 view. **Delete Pin** removes it (it asks first). **Done**, Escape, or a double-click on the window
 title closes the window.
 
-Pins do not have a folder in a menu. To edit a pin later, right-click it. **Show → Pins in Main**
+Pins do not have a folder in a menu. To edit a pin later, right-click it. You can also ask the
+[AI Assistant](AIAssistant.md) to delete a pin by its label. **Show → Pins in Main**
 and **Show → Pins in Look** show or hide all pins in each view. **Pins in Look** is off by default,
 so a new pin shows only in the main view until you turn it on.
 

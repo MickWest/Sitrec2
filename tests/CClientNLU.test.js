@@ -474,6 +474,17 @@ describe('CClientNLU parsing', () => {
             expect(result.intent).toBe('GO_TO');
             expect(result.slots.location).toBe('New York City');
         });
+
+        // The chat view sends a bare place name to the model right after a model reply,
+        // so the bare fallback needs its own pattern name. "go to" keeps "go_to".
+        test('a bare place name has its own pattern name', () => {
+            for (const text of ['rome', 'Still not']) {
+                const result = clientNLU.parse(text);
+                expect(result.intent).toBe('GO_TO');
+                expect(result.patternName).toBe('go_to_bare_place');
+            }
+            expect(clientNLU.parse('go to rome').patternName).toBe('go_to');
+        });
     });
 
     describe('POINT_AT patterns', () => {

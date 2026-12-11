@@ -151,9 +151,18 @@ jest.mock('../src/nodes/CNodeViewUI', () => ({
     forceUpdateUIText: jest.fn(),
 }));
 
-jest.mock('../src/CFeatureManager', () => ({
-    FeatureManager: {addLocationPin: jest.fn()},
-}));
+jest.mock('../src/CFeatureManager', () => {
+    const pins = {};
+    return {
+        FeatureManager: {
+            addNavigationPin: jest.fn(),
+            pins,
+            iterate: jest.fn((callback) => Object.entries(pins).forEach(([id, pin]) => callback(id, pin))),
+            get: jest.fn((id) => pins[id]),
+            deletePin: jest.fn((pin) => { delete pins[pin.id]; }),
+        },
+    };
+});
 
 import {sitrecAPI} from '../src/CSitrecAPI.js';
 import {TimelineMarkers} from '../src/TimelineMarkers';
@@ -202,8 +211,8 @@ describe('CSitrecAPI location pins', () => {
         expect(camera.gotoLLA).toHaveBeenCalledWith(51.5, -0.12, 1500);
         expect(mockSetTimeZoneFromLocation).toHaveBeenCalledWith(51.5, -0.12, new Date('2025-06-10T17:00:00Z'));
         expect(mockPopulateDateTime).toHaveBeenCalledWith(true);
-        expect(FeatureManager.addLocationPin).toHaveBeenCalledTimes(1);
-        expect(FeatureManager.addLocationPin).toHaveBeenCalledWith({lat: 51.5, lon: -0.12, name: 'London'});
+        expect(FeatureManager.addNavigationPin).toHaveBeenCalledTimes(1);
+        expect(FeatureManager.addNavigationPin).toHaveBeenCalledWith({lat: 51.5, lon: -0.12, name: 'London'});
     });
 
     test('invalid coordinates neither move the camera nor create a pin', async () => {
@@ -213,7 +222,45 @@ describe('CSitrecAPI location pins', () => {
         expect(result.result.success).toBe(false);
         expect(camera.gotoLLA).not.toHaveBeenCalled();
         expect(mockSetTimeZoneFromLocation).not.toHaveBeenCalled();
-        expect(FeatureManager.addLocationPin).not.toHaveBeenCalled();
+        expect(FeatureManager.addNavigationPin).not.toHaveBeenCalled();
+    });
+
+    describe('listPins and removePin', () => {
+        beforeEach(() => {
+            for (const id of Object.keys(FeatureManager.pins)) delete FeatureManager.pins[id];
+            Object.assign(FeatureManager.pins, {
+                feature_1: {id: 'feature_1', text: 'Rome', lla: {lat: 41.8933203, lon: 12.4829321, alt: 0}},
+                feature_2: {id: 'feature_2', text: 'Still not', lla: {lat: 51.5819992, lon: 19.470466, alt: 0}},
+            });
+        });
+
+        test('lists each pin with its id, label and position', async () => {
+            const result = await sitrecAPI.call('listPins');
+            expect(result.result).toEqual({count: 2, pins: [
+                {id: 'feature_1', label: 'Rome', lat: 41.89332, lon: 12.48293},
+                {id: 'feature_2', label: 'Still not', lat: 51.582, lon: 19.47047},
+            ]});
+        });
+
+        test('removes one pin by its id, as one undo step', async () => {
+            const result = await sitrecAPI.call('removePin', {id: 'feature_2'});
+            expect(result.result).toEqual({success: true, id: 'feature_2', label: 'Still not'});
+            expect(FeatureManager.deletePin).toHaveBeenCalledTimes(1);
+            expect(Object.keys(FeatureManager.pins)).toEqual(['feature_1']);
+        });
+
+        test('an unknown id removes nothing and says how to find the ids', async () => {
+            const result = await sitrecAPI.call('removePin', {id: 'Rome'});
+            expect(result.result.success).toBe(false);
+            expect(result.result.error).toMatch(/listPins/);
+            expect(FeatureManager.deletePin).not.toHaveBeenCalled();
+        });
+
+        test('the model reads the list; removing a pin is a change to the sitch', () => {
+            expect(sitrecAPI.callNeedsModelResult('listPins')).toBe(true);
+            expect(sitrecAPI.callChangesSerializedState({fn: 'listPins'}, {success: true})).toBe(false);
+            expect(sitrecAPI.callChangesSerializedState({fn: 'removePin'}, {success: true})).toBe(true);
+        });
     });
 });
 
