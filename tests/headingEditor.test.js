@@ -6,6 +6,7 @@ import {par} from "../src/par";
 import {CNodeCurveEditorView2} from "../src/nodes/CNodeCurveEdit2";
 import {KeyframeRegistry} from "../src/CKeyframeRegistry";
 import {nextStop, prevStop} from "../src/TimelineMarkers";
+import {acquireControlLease} from "../src/InteractionRouter";
 
 jest.mock("../src/Globals", () => ({Globals: {}, Sit: {frames: 101}, NodeMan: {get: jest.fn()},
     markSitchDirty: jest.fn(), setRenderOne: jest.fn(), UndoManager: {add: jest.fn()}}));
@@ -45,6 +46,19 @@ beforeEach(() => {
     base = {apply: (f, ob) => ob.camera.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), f / 100)};
     source = {choice: "Heading Editor", inputs: {"To Target": base, Manual: base, "Heading Editor": editor}};
     NodeMan.get.mockImplementation(id => id === "CameraLOSController" ? source : undefined);
+});
+
+test("restoring a chapter's heading curves after a camera gesture keeps both axes editable", () => {
+    view.selectChannel("tilt");
+    const saved = editor.modSerialize();
+    // A drag temporarily disables the navigation controls on every view that has them.
+    const navigation = {enabled: true};
+    const release = acquireControlLease([navigation, view.controls]);
+    release();
+    view.selectChannel("pan");
+    editor.modDeserialize(saved);
+    expect(view.activeChannel).toBe("tilt");
+    expect(view.channelControls.tilt.select.getAttribute("aria-pressed")).toBe("true");
 });
 
 test("Clear removes both heading curves with one undo and preserves editor settings", () => {
@@ -200,7 +214,7 @@ test("Sync Keyframes replaces the dropdown and pairs mismatched frames without c
     view.channels.tilt.points = [{x: 20, y: -3}, {x: 60, y: 5}];
     const before = view.captureState();
     const values = Array.from({length: 101}, (_, f) => [view.valueAt("pan", f), view.valueAt("tilt", f)]);
-    expect(view.channelControls.querySelector("select")).toBeNull();
+    expect(view.channelRow.querySelector("select")).toBeNull();
     expect(view.syncButton.textContent).toBe("Sync Keyframes");
     view.syncButton.click();
     expect(view.syncButton.getAttribute("aria-pressed")).toBe("true");
@@ -213,7 +227,7 @@ test("Sync Keyframes replaces the dropdown and pairs mismatched frames without c
     const action = UndoManager.add.mock.calls[0][0];
     action.undo(); expect(view.captureState()).toEqual(before);
     action.redo(); expect(view.captureState()).toEqual(after);
-    view.controls.tilt.select.click();
+    view.channelControls.tilt.select.click();
     expect(view.activeChannel).toBe("tilt");
     expect(view.channels.tilt.enabled).toBe(true);
 });

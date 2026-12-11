@@ -9,6 +9,7 @@ import {NodeMan} from "../src/Globals";
 import {getTilesPointBelow} from "../src/threeExt";
 import {ECEFToLLAVD_radii, LLAToECEF} from "../src/LLA-ECEF-ENU";
 import {getLocalUpVector} from "../src/SphericalMath";
+import {isKeyHeld} from "../src/KeyBoardHandler";
 
 jest.mock("../src/Globals", () => ({
     Globals: {equatorRadius: 6378137, polarRadius: 6356752.314245},
@@ -23,7 +24,7 @@ jest.mock("../src/threeExt", () => ({
     elevationAtLL: () => { throw new Error("not used"); },
     getTilesPointBelow: jest.fn(() => null),
 }));
-jest.mock("../src/KeyBoardHandler", () => ({}));
+jest.mock("../src/KeyBoardHandler", () => ({isKeyHeld: jest.fn()}));
 jest.mock("../src/mouseMoveView", () => ({}));
 jest.mock("../src/FreeLookGuard", () => ({}));
 jest.mock("../src/GeoLocation", () => ({}));
@@ -98,6 +99,17 @@ test("turning AGL on keeps the position and gives the height above the ground", 
     expect(node.ecef.distanceTo(before)).toBeLessThan(1e-4);
     expect(node._LLA[2]).toBeCloseTo(80, 6);
     expect(node.guiAlt.getValue()).toBeCloseTo(80, 6);
+});
+
+test("placing the camera at eye level stores metres for the chapter and feet in the altitude box", () => {
+    node = makeNode(80, true);
+    node.guiLat = {};
+    node.guiLon = {};
+    node.recalculateCascade = () => node.recalculate();
+    isKeyHeld.mockImplementation(key => key === 'Shift');
+    node.setFromECEF(node.ecef, true);
+    expect(node._LLA[2]).toBeCloseTo(7 * FT, 8);
+    expect(node.guiAlt.value).toBeCloseTo(7, 8);
 });
 
 test("turning AGL off keeps the position and gives the altitude above sea level", () => {

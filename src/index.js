@@ -3571,6 +3571,7 @@ function disposeEverything() {
 
     // timeline markers belong to the sitch being left
     TimelineMarkers.clear();
+    CustomManager.clearSubSitches();
 
     // a refresh of the track and object link rows that is waiting is for the sitch being left
     cancelTrackObjectLinksRefresh();

@@ -3,8 +3,8 @@
 A sitch can have several **chapters**. Each chapter keeps its own setup: the views, the
 cameras, the date and time, the current frame, the measurement points and the timeline markers.
 The rest of the sitch is shared by all the chapters: the track data, the objects, the terrain,
-the loaded videos and the other settings. A chapter does keep which source sets the camera
-**Position**, but not the **Manual** position. See
+the loaded videos and the other settings. Each chapter keeps the camera's **Position** source
+and its **Manual** latitude, longitude and altitude. See
 [Capture and restore scope](#capture-and-restore-scope).
 
 Use chapters to keep several setups of one event in one sitch. For example, one chapter can
@@ -37,7 +37,7 @@ chapter stay in that chapter. Edits to a shared part of the sitch, such as a tra
 default) the target, show in all the chapters.
 
 Switching chapters clears the undo history, so **Ctrl/Cmd+Z** cannot undo an edit that you made
-before the switch. Deleting a chapter and restoring a chapter also clear it.
+before the switch. Adding, deleting and restoring a chapter also clear it.
 
 The chapters are saved with the sitch. A saved sitch opens at the chapter that was current when
 you saved it. The edits stay in memory until you save the sitch (see
@@ -108,11 +108,16 @@ which kinds are applied when you switch to a chapter or restore a chapter (resto
 | Kind | Default capture | What it includes |
 |---|---|---|
 | **Views** | On | The views: their positions, sizes and settings, the text in the Notes view, the **Rendering Effects** checkbox, which of the look view's blur, static noise, levels and JPEG artifact effects are on, and which video is selected in **Video → Current Video** |
-| **Cameras** | On | The main and look cameras, the **Position**, **Camera Heading** and **Camera FOV** sources, and the pan, tilt, roll and field of view. The **Manual** latitude, longitude and altitude are shared by all the chapters |
+| **Cameras** | On | The main and look cameras, their **Position**, **Camera Heading** and **Camera FOV** sources, the **Manual** position and its altitude reference, and the pan, tilt, roll and field of view |
 | **Date/Time** | On | The start date and time, the time zone and the **Simulation Speed** |
 | **Measurement** | On | The start and end points of the measurement that you set with the **V** and **B** keys. The items in **Show → Measurements** are shared by all the chapters |
 | **Timeline markers** | On | The timeline markers |
 | **Others** | Off | Lighting, the **Enable Video Effects** checkbox, the target and the traverse object |
+
+The Cameras scope also keeps the Orbit settings and the Celestial Lock target.
+Older chapters stored only the rendered look-camera position. Sitrec can use that position
+to recover a Manual camera location. For tracked, offset or AGL cameras in those saves,
+the sitch's shared Manual coordinates remain the starting values.
 
 The other effect settings are shared by all the chapters. All the kinds are on in the restore
 scope by default. A chapter always keeps its current frame. The scope settings are not saved

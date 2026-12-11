@@ -178,8 +178,8 @@ function subSitchManager(scope) {
     const source = fs.readFileSync(path.join(__dirname, "../src/CustomManagerSubSitch.js"), "utf8");
     const methods = parse(source, {sourceType: "module"}).program.body
         .map(n => n.declaration?.declarations?.[0]).find(d => d?.id?.name === "subSitchMethods").init;
-    const names = ["setupSubSitchDetails", "nodeMatchesPattern", "nodeMatchesCategory", "shouldIncludeNodeForSave",
-        "shouldIncludeNodeForLoad", "remapDeprecatedNodeId", "getSubSitchNodes", "captureSubSitchState", "restoreSubSitchState"];
+    const names = ["setupSubSitchDetails", "nodeMatchesPattern", "nodeMatchesCategory", "subSitchCategory", "shouldIncludeNodeForSave",
+        "shouldIncludeNodeForLoad", "remapDeprecatedNodeId", "getSubSitchNodes", "captureSubSitchState", "restoreSubSitchState", "applySubSitchState", "restoreManualCameraPosition"];
     const code = methods.properties.filter(p => names.includes(p.key?.name)).map(p => source.slice(p.start, p.end)).join(",\n");
     const manager = new Function(...Object.keys(scope), `return {${code}};`)(...Object.values(scope));
     // Any menu call returns the stub again, so setupSubSitchDetails can build its folders.
@@ -202,6 +202,7 @@ test("sub sitches neither capture nor restore the camera data: it belongs to the
     expect(manager.nodeMatchesCategory("cameraState", "cameras")).toBe(true);
     const state = manager.captureSubSitchState();
     expect(Object.keys(state.mods)).toEqual(["lookCamera"]);
+    expect(Object.keys(manager.captureSubSitchState(true).mods)).toEqual(["lookCamera"]);
 
     // A state that holds older camera data (another file's rows) restores the camera but not the data.
     const older = {cameraState: {version: 1, sourceName: "older.csv", rows: [[0, "EON", 9, 1, null]]}, driveLookView: false};

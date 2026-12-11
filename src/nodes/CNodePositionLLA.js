@@ -260,7 +260,9 @@ export class CNodePositionLLA extends CNodeTrack {
         return this._LLA[2];
     }
 
-    setLLA(lat, lon, alt) {
+    // Restore the position and its controls without treating it as a user edit
+    // (which selects Manual even if a track or orbit currently owns the camera).
+    setLLAQuietly(lat, lon, alt) {
         this._LLA = [lat, lon, alt];
         if (this.guiLat) {
             this.guiLat.value = lat;
@@ -268,6 +270,10 @@ export class CNodePositionLLA extends CNodeTrack {
             this.guiAlt.setValueWithUnits(alt, "metric", "small", true);
         }
         this.recalculateCascade();
+    }
+
+    setLLA(lat, lon, alt) {
+        this.setLLAQuietly(lat, lon, alt);
         markSitchDirty();
         EventManager.dispatchEvent("PositionLLA.onChange", {id: this.id})
 
@@ -308,13 +314,7 @@ export class CNodePositionLLA extends CNodeTrack {
             this.aglController?.updateDisplay?.();
         }
 
-        this._LLA = [lla.x, lla.y, altMSL];
-        if (this.guiLat) {
-            this.guiLat.value = lla.x;
-            this.guiLon.value = lla.y;
-            this.guiAlt.setValueWithUnits(altMSL, "metric", "small", true);
-        }
-        this.recalculateCascade();
+        this.setLLAQuietly(lla.x, lla.y, altMSL);
         return true;
     }
 
@@ -556,7 +556,8 @@ export class CNodePositionLLA extends CNodeTrack {
                 // (if shift held) set it to ground level
                 if (isKeyHeld('Shift')) {
                     const groundAlt = f2m(7);  // 7 feet
-                    this._LLA[2] = this.guiAlt.setValueWithUnits(groundAlt, "metric", "small", true)
+                    this._LLA[2] = groundAlt;
+                    this.guiAlt.setValueWithUnits(groundAlt, "metric", "small", true);
                 }
 
             } else {
@@ -576,7 +577,8 @@ export class CNodePositionLLA extends CNodeTrack {
                     const groundPointLLA = ECEFToLLAVD_radii(groundPoint);
                     const geoidOffset = meanSeaLevelOffset(groundPointLLA.x, groundPointLLA.y);
                     const groundAltMSL = groundPointLLA.z - geoidOffset;
-                    this._LLA[2] = this.guiAlt.setValueWithUnits(groundAltMSL, "metric", "small", true)
+                    this._LLA[2] = groundAltMSL;
+                    this.guiAlt.setValueWithUnits(groundAltMSL, "metric", "small", true);
                 }
             }
 

@@ -1093,10 +1093,9 @@ export class CFileManager extends CManager {
      * `url` is retained for backwards compatibility with older server responses.
      */
     getVersions(name, sourceUserID = this.sourceUserID) {
-        let url = SITREC_SERVER + "getsitches.php?get=versions&name=" + name;
-        if (sourceUserID) {
-            url += "&userid=" + sourceUserID;
-        }
+        const query = new URLSearchParams({get: "versions", name});
+        if (sourceUserID) query.set("userid", sourceUserID);
+        const url = SITREC_SERVER + "getsitches.php?" + query;
         return fetch(withTestUser(url), {mode: 'cors'}).then(response => {
             if (response.status !== 200) {
                 throw new Error(`Server returned status ${response.status}`);

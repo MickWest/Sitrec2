@@ -25,7 +25,7 @@ export class HeadingEditorView extends CNodeCurveEditorView2 {
         this.activeChannel = "pan";
         this.syncKeyframes = false;
         this.keyframePairs = new Map();
-        this.controls = {};
+        this.channelControls = {};
         this.createChannelControls();
         this.selectChannel("pan");
     }
@@ -40,7 +40,7 @@ export class HeadingEditorView extends CNodeCurveEditorView2 {
             font: "12px sans-serif", zIndex: "100"});
         row.addEventListener("pointerdown", e => e.stopPropagation());
         this.div.appendChild(row);
-        this.channelControls = row;
+        this.channelRow = row;
         for (const [key, {label, color}] of Object.entries(CHANNELS)) {
             const wrap = document.createElement("span");
             wrap.style.color = color;
@@ -82,7 +82,7 @@ export class HeadingEditorView extends CNodeCurveEditorView2 {
                 setRenderOne(true);
             });
             this.div.appendChild(slider);
-            this.controls[key] = {checkbox, slider, select};
+            this.channelControls[key] = {checkbox, slider, select};
         }
         const sync = document.createElement("button");
         sync.type = "button";
@@ -99,7 +99,7 @@ export class HeadingEditorView extends CNodeCurveEditorView2 {
         const channel = this.channels[key];
         this.points = channel.points;
         this.minY = -channel.range; this.maxY = channel.range;
-        for (const [name, {select}] of Object.entries(this.controls)) {
+        for (const [name, {select}] of Object.entries(this.channelControls)) {
             select.setAttribute("aria-pressed", String(name === key));
             select.style.textDecoration = name === key ? "underline" : "none";
         }
@@ -205,8 +205,8 @@ export class HeadingEditorView extends CNodeCurveEditorView2 {
         this.pairKeyframes();
         this.updateSyncButton();
         for (const [key, channel] of Object.entries(this.channels)) {
-            this.controls[key].checkbox.checked = channel.enabled;
-            this.controls[key].slider.value = Math.log10(channel.range);
+            this.channelControls[key].checkbox.checked = channel.enabled;
+            this.channelControls[key].slider.value = Math.log10(channel.range);
         }
         this.selectChannel(state.activeChannel ?? "pan");
         this.onChange?.();

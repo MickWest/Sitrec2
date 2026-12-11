@@ -1558,15 +1558,16 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
     modDeserialize(v) {
         super.modDeserialize(v)
+        // Selecting different footage resets the crop. Apply the saved framing afterwards.
+        if (v.currentVideoIndex !== undefined && this.videos && this.videos.length > 1) {
+            this.selectVideo(v.currentVideoIndex);
+        }
         this.simpleDeserialize(v, this.toSerializeCNodeVideoView)
         if (typeof v.vfrFix === "boolean") {
             this.vfrFix = v.vfrFix;
             this.vfrFixSaved = true;
         }
         this.positioned = true;
-        if (v.currentVideoIndex !== undefined && this.videos && this.videos.length > 1) {
-            this.selectVideo(v.currentVideoIndex);
-        }
         // Floating EXIF panel state (open/closed, position, size, compact/raw). Only
         // STASHED here, because CNodeView's constructor calls applyEarlyMods(), which
         // dispatches to this override before our own constructor body has created

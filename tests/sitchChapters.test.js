@@ -11,7 +11,7 @@ function harness() {
     const Globals = {loadGeneration:1, dontRecalculate:false};
     const par = {frame:0};
     const Sit = {frames:100, fps:30};
-    const node = {value:{zoom:1}, modSerialize(){return {value:this.value};}, modDeserialize(data){this.value=data.value;}, recalculateCascade(){}};
+    const node = {id:'mainCamera', value:{zoom:1}, modSerialize(){return {value:this.value};}, modDeserialize(data){this.value=data.value;}, recalculateCascade(){}};
     const NodeMan = {iterate:fn => fn('mainCamera',node), get:() => node, exists:() => true};
     let prompt = async () => null, confirm = async () => false;
     const views = {};
@@ -83,9 +83,102 @@ test('an old save with chapter events loads with those events as the markers of 
     expect(TimelineMarkers.list()).toEqual([{frame:1,label:'Shared'}]);
 });
 test('an error while restoring a chapter surfaces, and the current chapter does not change',()=>{
-    const {manager:m,node}=harness(); m.updateAndAddSubSitch(); m.switchToSubSitch(0);
-    const original=node.modDeserialize; node.modDeserialize=function(data){if(data.value.zoom===1) throw Error('bad state'); original.call(this,data);};
-    expect(()=>m.switchToSubSitch(1)).toThrow('bad state'); expect(m.currentSubIndex).toBe(0);
+    const {manager, node, par, Globals, UndoManager} = harness();
+    manager.updateAndAddSubSitch();
+    expect(UndoManager.clear).toHaveBeenCalledTimes(1);
+    par.frame = 8;
+    node.value.zoom = 7;
+    const deserialize = node.modDeserialize;
+    node.modDeserialize = function(data) {
+        deserialize.call(this, data);
+        if (this.value.zoom === 1) throw Error('bad state');
+    };
+    expect(() => manager.switchToSubSitch(0)).toThrow('bad state');
+    expect(manager.currentSubIndex).toBe(1);
+    expect(par.frame).toBe(8);
+    expect(node.value.zoom).toBe(7);
+    expect(Globals.dontRecalculate).toBe(false);
+    expect(Globals.deserializing).toBeFalsy();
+    expect(UndoManager.clear).toHaveBeenCalledTimes(1);
+    node.modDeserialize = deserialize;
+    Globals.sitchDirty = false;
+    manager.switchToSubSitch(0);
+    expect([manager.currentSubIndex, node.value.zoom, par.frame]).toEqual([0, 1, 0]);
+    expect(Globals.sitchDirty).toBe(true);
+});
+
+test('chapters store the Manual input independently of the rendered pose, frame and source', () => {
+    const {manager, context, par, Globals} = harness();
+    const manual = {id: 'fixedCameraPosition', _LLA: [12, 34, 56], agl: true,
+        modSerialize() { return {agl: this.agl}; },
+        modDeserialize(data) { this.agl = data.agl; },
+        setLLAQuietly(...lla) { this._LLA = lla; },
+        recalculateCascade: jest.fn(),
+    };
+    const source = {id: 'cameraTrackSwitch', choice: 'orbitCamera',
+        modSerialize() { return {choice: this.choice}; },
+        modDeserialize(data) {
+            expect(Globals.deserializing).toBe(true);
+            this.choice = data.choice;
+        },
+        recalculateCascade: jest.fn(() => par.frame),
+    };
+    const nodes = {fixedCameraPosition: manual, cameraTrackSwitch: source};
+    context.NodeMan.get = id => nodes[id];
+    context.NodeMan.exists = id => !!nodes[id];
+    context.NodeMan.iterate = fn => Object.entries(nodes).forEach(([id, node]) => fn(id, node));
+    manager.subIncludes.cameras = [1, '*Camera*'];
+    par.frame = 21;
+    manager.updateAndAddSubSitch();
+    manual._LLA = [45, 67, 890];
+    manual.agl = false;
+    source.choice = 'fixedCamera';
+    par.frame = 33;
+    manager.switchToSubSitch(0);
+    expect([manual._LLA, manual.agl, source.choice]).toEqual([[12, 34, 56], true, 'orbitCamera']);
+    expect(source.recalculateCascade.mock.results.at(-1).value).toBe(21);
+    const saved = JSON.parse(JSON.stringify(manager.serializeSubSitches()));
+    manager.deserializeSubSitches(saved);
+    manager.switchToSubSitch(1);
+    expect([manual._LLA, manual.agl, source.choice, par.frame]).toEqual([[45, 67, 890], false, 'fixedCamera', 33]);
+
+    context.meanSeaLevelOffset = () => -30;
+    const legacy = {mods: {fixedCameraPosition: {agl: false}, cameraTrackSwitch: {choice: 'fixedCamera'},
+        lookCamera: {startPosLLA: [4, 5, 90]}}};
+    manager.restoreSubSitchState(legacy);
+    expect(manual._LLA).toEqual([4, 5, 120]);
+    legacy.mods.cameraTrackSwitch.choice = 'orbitCamera';
+    legacy.mods.lookCamera.startPosLLA = [1, 2, 3];
+    manager.restoreSubSitchState(legacy);
+    expect(manual._LLA).toEqual([4, 5, 120]);
+    manager.subLoadEnabled.cameras = false;
+    manager.switchToSubSitch(0);
+    expect(manual._LLA).toEqual([4, 5, 120]);
+});
+
+test('deleting a middle chapter keeps its successor selected and a new name stays unique', async () => {
+    const {manager, setConfirm} = harness();
+    manager.updateAndAddSubSitch();
+    manager.updateAndAddSubSitch();
+    manager.switchToSubSitch(1);
+    setConfirm(async () => true);
+    await manager.deleteCurrentSubSitch();
+    expect(manager.subSitches[manager.currentSubIndex].name).toBe('Chapter 3');
+    manager.updateAndAddSubSitch();
+    expect(manager.subSitches.map(c => c.name)).toEqual(['Chapter 1', 'Chapter 3', 'Chapter 4']);
+});
+
+test('an invalid saved index or entry leaves the other chapters usable', () => {
+    const {manager, par} = harness();
+    const old = {state: {mods: {}, frame: 19}};
+    const last = {name: 'Last', state: {mods: {}, frame: 24}};
+    manager.deserializeSubSitches({subSitches: [null, old, last], currentSubIndex: 2});
+    expect([manager.currentSubIndex, par.frame]).toEqual([1, 24]);
+    manager.deserializeSubSitches({subSitches: [null, old, last], currentSubIndex: 9});
+    expect([manager.subSitches[0].name, manager.currentSubIndex, par.frame]).toEqual(['Chapter 2', 0, 19]);
+    manager.clearSubSitches();
+    manager.deserializeSubSitches({subSitches: [old]});
+    expect(manager.serializeSubSitches()).toBeUndefined();
 });
 test('cancelled and stale rename prompts make no changes; repeated clicks are gated',async()=>{
     const {manager:m,Globals,setPrompt}=harness(); let resolve; setPrompt(()=>new Promise(r=>resolve=r));
@@ -182,6 +275,11 @@ test('default camera capture includes FOV input and source switches that drive t
     m.switchToSubSitch(1);expect(fov.value).toBe(48);
     expect(m.shouldIncludeNodeForSave('fovSwitch')).toBe(true);
     expect(m.shouldIncludeNodeForSave('anglesSwitch')).toBe(true);
+    m.subLoadEnabled.views = false;
+    expect(m.shouldIncludeNodeForLoad('speedGraph_cameraTrackSwitchSmoothView')).toBe(false);
+    m.subLoadEnabled.cameras = false;
+    expect(m.shouldIncludeNodeForLoad('orbitTargetSwitch')).toBe(false);
+    m.subLoadEnabled.cameras = true;
     const legacy={mods:{lookCamera:{fov:22}}};
     context.NodeMan.get=id=>id==='fovUI'?fov:{modDeserialize(){},recalculateCascade(){}};
     m.restoreSubSitchState(legacy);
@@ -294,13 +392,36 @@ function fileManagerEntryHarness() {
     const source=fs.readFileSync(require.resolve('../src/CFileManager.js'),'utf8');
     const code=babel.transformSync(source,{configFile:false,plugins:[()=>({visitor:{Program(p){
         const declaration=p.node.body.find(n=>n.type==='ExportNamedDeclaration'&&n.declaration?.id?.name==='CFileManager').declaration;
-        declaration.body.body=declaration.body.body.filter(n=>['inputSitchName','saveLocalDesktopToTarget'].includes(n.key?.name));
+        declaration.body.body=declaration.body.body.filter(n=>['inputSitchName','saveLocalDesktopToTarget','getVersions'].includes(n.key?.name));
         p.node.body=[declaration];
     }}})]}).code;
     vm.runInContext(code+';globalThis.entryMethods=CFileManager.prototype;',h.context);
-    for (const name of ['inputSitchName','saveLocalDesktopToTarget']) h.manager[name]=h.context.entryMethods[name];
+    for (const name of ['inputSitchName','saveLocalDesktopToTarget','getVersions']) h.manager[name]=h.context.entryMethods[name];
     return h;
 }
+
+test('server chapter restore uses the chosen version and preserves punctuation in the sitch name', async () => {
+    const {manager, context, setConfirm, node} = harness();
+    const files = fileManagerEntryHarness();
+    context.Sit.sitchName = 'Track A & B #1';
+    context.FileManager = files.manager;
+    Object.assign(files.context, {URLSearchParams, SITREC_SERVER: '/server/', withTestUser: url => url,
+        fetch: jest.fn(async () => ({status: 200, text: async () => JSON.stringify([
+            {version: 'older', ref: '/older'}, {version: 'newer', ref: '/newer'},
+        ])}))});
+    const data = {subSitchesData: {subSitches: [{name: 'Saved setup', state: {mods: {mainCamera: {value: {zoom: 8}}}}}]}};
+    context.resolveURLForFetch = async ref => ref;
+    context.fetch = jest.fn(async () => ({ok: true, text: async () => JSON.stringify(data)}));
+    manager.chooseChapterOption = jest.fn().mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+    setConfirm(async () => true);
+    await manager.loadChapterVersion();
+    const url = new URL(files.context.fetch.mock.calls[0][0], 'https://example.org');
+    expect(url.searchParams.get('name')).toBe(context.Sit.sitchName);
+    expect(context.fetch).toHaveBeenCalledWith('/older');
+    expect(node.value.zoom).toBe(8);
+    expect(manager.subSitches[1].state.mods.mainCamera.value.zoom).toBe(1);
+    expect(manager.chapterBusy).toBe(false);
+});
 
 test('stale name prompt cannot rename a newly loaded sitch',async()=>{
     const {manager:m,Globals,Sit,context}=fileManagerEntryHarness();let finish;

@@ -18,6 +18,7 @@ import {CNodeManager} from "../../src/nodes/CNodeManager";
 import {CNodeWatch} from "../../src/nodes/CNodeWatch";
 import {CNodeGUIValue} from "../../src/nodes/CNodeGUIValue";
 import {CNodeVideoView} from "../../src/nodes/CNodeVideoView";
+import {CNodeView} from "../../src/nodes/CNodeView";
 import {updateSitFrames} from "../../src/UpdateSitFrames";
 
 // The prototype's newVideo() on an empty, timeline-owning view. Only the DOM helpers are stubbed.
@@ -110,4 +111,17 @@ test("the loaded video's frame count still replaces the old one", () => {
     expect(NodeMan.get("frames").getValueFrame(0)).toBe(45);
     // Total Turn follows the new length: 1 deg/s over 45 frames at 30 fps
     expect(NodeMan.get("totalTurn").value).toBeCloseTo(1.5, 10);
+});
+
+test("restoring a chapter with a different video keeps the saved crop and pan", () => {
+    jest.spyOn(CNodeView.prototype, "modDeserialize").mockImplementation(() => {});
+    const view = emptyVideoView();
+    view.videos = [{fileName: "first"}, {fileName: "second"}];
+    view.currentVideoIndex = 0;
+    view.toSerializeCNodeVideoView = ["posLeft", "panOffsetX", "panOffsetY"];
+    for (const method of ["logVideoArrayState", "updateCurrentVideoEntry", "updateVideoSelector",
+        "updateRotationDropdown", "refreshEXIFUI"]) view[method] = jest.fn();
+    view.modDeserialize({currentVideoIndex: 1, posLeft: -0.8, panOffsetX: 0.2, panOffsetY: -0.1});
+    expect(view.currentVideoIndex).toBe(1);
+    expect([view.posLeft, view.panOffsetX, view.panOffsetY]).toEqual([-0.8, 0.2, -0.1]);
 });

@@ -8,101 +8,36 @@
  * CCustomManager.prototype so `this` references the CCustomManager instance.
  */
 import {
-    addGUIFolder,
-    FileManager,
-    getEffectiveUserID,
-    GlobalDateTimeNode,
-    Globals,
-    markSitchDirty,
-    guiMenus,
-    guiShowHideViews,
-    infoDiv,
-    NodeFactory,
-    NodeMan,
-    setNewSitchObject,
-    setRenderOne,
-    setSitchEstablished,
-    Sit,
-    Synth3DManager,
-    TrackManager,
-    UndoManager,
-    Units,
-    withTestUser
+    FileManager, GlobalDateTimeNode, Globals, guiMenus, markSitchDirty, NodeMan,
+    setNewSitchObject, setRenderOne, Sit, UndoManager,
 } from "./Globals";
-import {isKeyHeld, toggler} from "./KeyBoardHandler";
-import {ECEFToLLAVD_radii, LLAToECEF} from "./LLA-ECEF-ENU";
 import {par} from "./par";
-import {GlobalScene} from "./LocalFrame";
-import {refreshLabelsAfterLoading} from "./nodes/CNodeLabels3D";
-import {assert} from "./assert";
-import {getShortURL} from "./urlUtils";
-import {CNode3DObject, ModelAliases} from "./nodes/CNode3DObject";
-import {UIChangedFrame, UpdateHUD} from "./JetStuff";
-import {degrees, getDateTimeFilename} from "./utils";
+import {UIChangedFrame} from "./JetStuff";
 import {ViewMan} from "./CViewManager";
-import {EventManager} from "./CEventManager";
-import {isAdmin, SITREC_APP, SITREC_SERVER} from "./configUtils";
-import {CNodeDisplayTrack} from "./nodes/CNodeDisplayTrack";
-import {DebugArrowAB, elevationAtLL} from "./threeExt";
-import {FeatureManager} from "./CFeatureManager";
-import {CNodeTrackGUI} from "./nodes/CNodeControllerTrackGUI";
-import {forceUpdateUIText} from "./nodes/CNodeViewUI";
-import {configParams} from "./runtimeConfig";
 import {showChoice, showError, showConfirm, showPrompt} from "./showError";
 import {TimelineMarkers} from "./TimelineMarkers";
 import {editTimelineMarkers} from "./TimelineMenu";
-import {showPostLoadFilterDialog} from "./TrackFilterDialog";
 import {textSitchToObject} from "./RegisterSitches";
-import {waitForExportFrameSettled} from "./ExportFrameSettler";
-import {parseObjectInput as parseObjectInputUtil} from "./utils/parseObjectInput";
-import {initializeSettings, SettingsSaver} from "./SettingsManager";
-import {CNodeCurveEditor2} from "./nodes/CNodeCurveEdit2";
-import {CNodeViewDAG} from "./nodes/CNodeViewDAG";
-import {CNodeNotes} from "./nodes/CNodeNotes";
-import {createCustomModalWithCopy, saveFilePrompted, saveFileToDirectory, saveFileToHandle} from "./FileUtils";
-import {deserializeMotionAnalysis, serializeMotionAnalysis} from "./CMotionAnalysisUI";
-import {deserializeAutoTracking, serializeAutoTracking} from "./CObjectTracking";
-import {getCursorPositionFromTopView} from "./mouseMoveView";
-import {addMenuToLeftSidebar, addMenuToRightSidebar, isInLeftSidebar, isInRightSidebar} from "./PageStructure";
-import {CNodeControllerCelestial} from "./nodes/CNodeControllerVarious";
-import {CNodeAutoTrackLOS} from "./nodes/CNodeAutoTrackLOS";
-import {CNodeVideoInfoUI} from "./nodes/CNodeVideoInfoUI";
-import {CNodeOSDDataSeriesController} from "./nodes/CNodeOSDDataSeriesController";
-import {CNodeGUIValue} from "./nodes/CNodeGUIValue";
+import {resolveURLForFetch} from "./SitrecObjectResolver";
 import {meanSeaLevelOffset} from "./EGM96Geoid";
-import {collectActiveTrackSourceFileIDs, shouldSerializeLoadedFileEntry} from "./trackSourceUtils";
-import {encodeShareParam, resolveURLForFetch, toShareableCustomValue} from "./SitrecObjectResolver";
-import {getEnvBool} from "./envUtils";
-import {CNodeOrbitTrack} from "./nodes/CNodeOrbitTrack";
-import {CNodeTrackSwitch} from "./nodes/CNodeTrackSwitch";
-import {getNearbyWeatherBalloons, importSoundingDialog} from "./SondeFetch";
-import {WIND_SOURCES, windSourceLabelsToKeys, windSourceByKey} from "./nodes/WindSources";
-import {getCurrentLanguage, setLanguage, SUPPORTED_LANGUAGE_OPTIONS, t} from "./i18n";
-import {CNodeSAPage} from "./nodes/CNodeSAPage";
-import {
-    gimbalStepAirTrack,
-    gimbalStepAirTrackDisplay,
-    gimbalStepClouds,
-    gimbalStepCommonViews,
-    gimbalStepCore,
-    gimbalStepFleet,
-    gimbalStepGraphs,
-    gimbalStepSAHAFU,
-    gimbalStepTargetModel,
-    gimbalStepTrackLOSNodes,
-    gimbalStepTraverse,
-} from "./GimbalCustomSetup";
-import {Color} from "three";
+import {t} from "./i18n";
 
 export const subSitchMethods = {
-    setupSubSitches() {
-        this.subSitches = [];
+    clearSubSitches() {
+        this.subSitches = undefined;
         this.currentSubIndex = 0;
         this.chapterRevertRequest = null;
         this.chapterBusy = false;
-        // The sitch text after the last load or successful save, for Revert. The end of every
-        // custom sitch load (finishDeserialization) and every successful save set it.
         this.chapterBaseline = null;
+        this.chapterListFolder = null;
+        this.subSitchFolder = null;
+        this.subSaveFolder = null;
+        this.subLoadFolder = null;
+    },
+
+    setupSubSitches() {
+        this.clearSubSitches();
+        this.subSitches = [];
 
         const folderName = t("custom.chapters.folder.label");
         this.subSitchFolder = guiMenus.file.addFolder(folderName).close()
@@ -112,7 +47,8 @@ export const subSitchMethods = {
             .tooltip(t("custom.chapters.addChapter.tooltip"));
         this.subSitchFolder.add(this, "renameCurrentSubSitch").name(t("custom.chapters.renameChapter.label"))
             .tooltip(t("custom.chapters.renameChapter.tooltip"));
-        this.subSitchFolder.add(this, "deleteCurrentSubSitch").name(t("custom.chapters.deleteChapter.label"))
+        this.subSitchFolder.add({deleteCurrentSubSitch: () => this.runChapterMenuAction(() => this.deleteCurrentSubSitch())},
+            "deleteCurrentSubSitch").name(t("custom.chapters.deleteChapter.label"))
             .tooltip(t("custom.chapters.deleteChapter.tooltip"));
         this.subSitchFolder.add(this, "revertSitchChapters").name(t("custom.chapters.revert.label"))
             .tooltip(t("custom.chapters.revert.tooltip"));
@@ -146,8 +82,10 @@ export const subSitchMethods = {
         // - patterns: exact node ID match, or *pattern* for case-insensitive includes
         // The timeline markers are not nodes, so their kind has no patterns.
         this.subIncludes = {
-            views: [1, "mainView", "lookView", "video", "chatView", "*View*"],
-            cameras: [1, "mainCamera", "lookCamera", "fixedCameraPosition", "ptzAngles", "fovUI", "fovSwitch", "fovEditor", "headingEditor", "anglesSwitch", "angelsSwitch", "*Camera*"],
+            views: [1, "mainView", "lookView", "video", "video2", "chatView", "*View*"],
+            cameras: [1, "*Camera*", "ptzAngles", "fovUI", "fovSwitch", "fovEditor", "headingEditor",
+                "anglesSwitch", "angelsSwitch", "celestialController", "orbitTargetSwitch", "orbitRadius",
+                "orbitAltitude", "orbitPeriod", "orbitStartAngle"],
             dateTime: [1, "dateTimeStart", "*DateTime*"],
             measurement: [1, "globalMeasureA", "globalMeasureB"],
             markers: [1],
@@ -195,25 +133,23 @@ export const subSitchMethods = {
         return false;
     },
 
-    shouldIncludeNodeForSave(nodeId) {
-        // A node can belong to the whole sitch rather than to each chapter.
-        if (NodeMan.get(nodeId, false)?.excludeFromSubSitches) return false;
-        for (const category in this.subIncludes) {
-            if (this.subSaveEnabled[category] && this.nodeMatchesCategory(nodeId, category)) {
-                return true;
-            }
-        }
-        return false;
+    subSitchCategory(nodeId) {
+        const node = NodeMan.get(nodeId, false);
+        if (node?.excludeFromSubSitches || node?.skipModSerialize) return;
+        // Each scope switch controls its own nodes. A camera track's graph view
+        // is a View, and the Orbit Target switch is an explicit Camera input.
+        const kinds = Object.keys(this.subIncludes);
+        return kinds.find(kind => this.subIncludes[kind].includes(nodeId))
+            ?? kinds.find(kind => this.nodeMatchesCategory(nodeId, kind));
+    },
+
+    shouldIncludeNodeForSave(nodeId, all = false) {
+        const kind = this.subSitchCategory(nodeId);
+        return kind !== undefined && (all || this.subSaveEnabled[kind]);
     },
 
     shouldIncludeNodeForLoad(nodeId) {
-        if (NodeMan.get(nodeId, false)?.excludeFromSubSitches) return false;
-        for (const category in this.subIncludes) {
-            if (this.subLoadEnabled[category] && this.nodeMatchesCategory(nodeId, category)) {
-                return true;
-            }
-        }
-        return false;
+        return !!this.subLoadEnabled[this.subSitchCategory(nodeId)];
     },
 
     remapDeprecatedNodeId(id) {
@@ -241,7 +177,7 @@ export const subSitchMethods = {
 
         NodeMan.iterate((id, node) => {
             if (node.modSerialize !== undefined) {
-                if (all || this.shouldIncludeNodeForSave(id)) {
+                if (this.shouldIncludeNodeForSave(id, all)) {
                     nodeIds.push(id);
                 }
             }
@@ -268,6 +204,11 @@ export const subSitchMethods = {
             const node = NodeMan.get(id, false);
             if (node && node.modSerialize) {
                 const nodeMod = node.modSerialize();
+                // The Manual input can differ from the rendered pose (AGL, an offset,
+                // Free Look or a track). Store its altitude in metres, independent of GUI units.
+                if (id === "fixedCameraPosition" && node._LLA) {
+                    state.manualCameraLLA = node._LLA.slice();
+                }
                 if (nodeMod.rootTestRemove !== undefined) {
                     delete nodeMod.rootTestRemove;
                 }
@@ -287,12 +228,57 @@ export const subSitchMethods = {
         return state;
     },
 
-    // Apply a chapter state, limited to the restore scope. A state without markers (captured
-    // with the markers out of scope) leaves the current markers as they are.
-    restoreSubSitchState(state) {
-        state = structuredClone(state);
-        if (!state || !state.mods) return;
+    restoreSubSitchState(state, previous = this.captureSubSitchState(true)) {
+        if (!state?.mods || typeof state.mods !== "object" || Array.isArray(state.mods)) {
+            throw new Error(t("custom.chapters.invalidState"));
+        }
+        const paused = par.paused;
+        try {
+            this.applySubSitchState(state);
+        } catch (error) {
+            // A failing mod can already have changed the live view or camera. Keep
+            // the outgoing chapter usable and report the original failure.
+            try {
+                this.applySubSitchState(previous);
+            } catch (rollbackError) {
+                throw new AggregateError([error, rollbackError],
+                    `Chapter restore failed (${error.message}). Restoring the previous setup also failed (${rollbackError.message}).`);
+            } finally {
+                par.paused = paused;
+            }
+            throw error;
+        }
+        UndoManager?.clear();
+    },
 
+    restoreManualCameraPosition(state, loadingSitch) {
+        const positionMod = state.mods.fixedCameraPosition;
+        if (!positionMod || !this.shouldIncludeNodeForLoad("fixedCameraPosition")) return;
+        const manual = NodeMan.get("fixedCameraPosition", false);
+        if (!manual?.setLLAQuietly) return;
+        const lla = state.manualCameraLLA;
+        if (Array.isArray(lla) && lla.length === 3 && lla.every(Number.isFinite)) {
+            manual.setLLAQuietly(...lla);
+            return;
+        }
+
+        // Older chapters recorded the rendered pose only. On a full load the
+        // sitch's Manual controls have the actual input, even below terrain.
+        if (loadingSitch && Sit.mods?.[manual.guiLat?.id]) return;
+        const camera = state.mods.lookCamera;
+        if (state.mods.cameraTrackSwitch?.choice !== "fixedCamera" || positionMod.agl || manual.in?.wind
+            || camera?.freeLook || camera?.switchToGroundTrackFrame || camera?.positionOffsetX
+            || camera?.positionOffsetY || camera?.positionOffsetZ || NodeMan.get("lookCamera", false)?.in?.altAdjust) return;
+        const pose = camera?.startPosLLA;
+        if (Array.isArray(pose) && pose.length === 3 && pose.every(Number.isFinite)) {
+            const [lat, lon, hae] = pose;
+            manual.setLLAQuietly(lat, lon, hae - meanSeaLevelOffset(lat, lon));
+        }
+    },
+
+    // Apply a snapshot without firing user-edit handlers as source switches change.
+    applySubSitchState(state) {
+        state = structuredClone(state);
         // Older chapters captured PTZ/camera FOV but omitted the GUI input
         // that drives it. Restore that input too, or the next controller apply
         // immediately replaces the saved zoom with the outgoing chapter's zoom.
@@ -301,74 +287,62 @@ export const subSitchMethods = {
             state.mods.fovUI = {...NodeMan.get("fovUI").modSerialize(), value: savedFOV};
         }
 
+        const resolveNode = (rawId, entries) => {
+            const id = this.remapDeprecatedNodeId(rawId);
+            if (rawId !== id && entries[id] !== undefined) return;
+            if (this.shouldIncludeNodeForLoad(id)) return NodeMan.get(id, false);
+        };
+        const mods = Object.entries(state.mods).map(([id, mod]) => [resolveNode(id, state.mods), mod])
+            .filter(([node]) => node?.modDeserialize);
+        const restoresViews = mods.some(([node]) => ViewMan.exists(node.id));
         const previousRecalculate = Globals.dontRecalculate;
+        const previousDeserializing = Globals.deserializing;
         Globals.dontRecalculate = true;
-        // Exit the previous owner before changing view flags/geometry. View mods
-        // deliberately defer fullscreen ownership until all views are restored.
-        const restoresViews = Object.keys(state.mods).some(rawId => {
-            const id = this.remapDeprecatedNodeId(rawId);
-            return (this.shouldIncludeNodeForLoad(rawId) || this.shouldIncludeNodeForLoad(id)) && ViewMan.exists(id);
-        });
-        if (restoresViews) ViewMan.setFullscreenView(null);
-        const restoredIds = [];
-        for (const rawId in state.mods) {
-            const id = this.remapDeprecatedNodeId(rawId);
-            if (!this.shouldIncludeNodeForLoad(rawId) && !this.shouldIncludeNodeForLoad(id)) continue;
-            if (rawId !== id && state.mods[id] !== undefined) continue;
-            const node = NodeMan.get(id, false);
-            if (node && node.modDeserialize) {
-                node.modDeserialize(state.mods[rawId]);
-                restoredIds.push(id);
+        Globals.deserializing = true;
+        try {
+            // Controllers and date-dependent mods must see the incoming frame.
+            if (Number.isFinite(state.frame)) {
+                par.frame = Math.max(0, Math.min(Sit.frames - 1, Math.round(state.frame)));
             }
+            if (restoresViews) ViewMan.setFullscreenView(null);
+            for (const [node, mod] of mods) {
+                if (previousDeserializing && Globals.timeOverride && node.id === "dateTimeStart") continue;
+                node.modDeserialize(mod);
+            }
+            this.restoreManualCameraPosition(state, previousDeserializing);
+            for (const [entries, property] of [[state.focusTracks, "focusTrackName"], [state.lockTracks, "lockTrackName"]]) {
+                for (const [id, name] of Object.entries(entries ?? {})) {
+                    const node = resolveNode(id, entries);
+                    if (node) node[property] = name;
+                }
+            }
+            if (restoresViews) ViewMan.restoreFullscreenFromMods();
+        } finally {
+            Globals.dontRecalculate = previousRecalculate;
+            Globals.deserializing = previousDeserializing;
         }
 
-        for (const rawId in state.focusTracks) {
-            const id = this.remapDeprecatedNodeId(rawId);
-            if (!this.shouldIncludeNodeForLoad(rawId) && !this.shouldIncludeNodeForLoad(id)) continue;
-            if (rawId !== id && state.focusTracks[id] !== undefined) continue;
-            const node = NodeMan.get(id, false);
-            if (node) {
-                node.focusTrackName = state.focusTracks[rawId];
-            }
+        if (!previousRecalculate) {
+            for (const [node] of mods) node.recalculateCascade();
         }
-
-        for (const rawId in state.lockTracks) {
-            const id = this.remapDeprecatedNodeId(rawId);
-            if (!this.shouldIncludeNodeForLoad(rawId) && !this.shouldIncludeNodeForLoad(id)) continue;
-            if (rawId !== id && state.lockTracks[id] !== undefined) continue;
-            const node = NodeMan.get(id, false);
-            if (node) {
-                node.lockTrackName = state.lockTracks[rawId];
-            }
-        }
-
-        if (restoresViews) ViewMan.restoreFullscreenFromMods();
-        Globals.dontRecalculate = previousRecalculate;
-
-        for (const id of restoredIds) {
-            const node = NodeMan.get(id, false);
-            if (node) {
-                node.recalculateCascade();
-            }
-        }
-
         if (Array.isArray(state.markers) && this.subLoadEnabled.markers) {
             TimelineMarkers.restore(state.markers);
         }
         if (Number.isFinite(state.frame)) {
-            par.frame = Math.max(0, Math.min(Sit.frames - 1, Math.round(state.frame)));
             UIChangedFrame();
         }
-        // Undo records hold state from before this restore (for example the markers of the
-        // chapter that was showing), so they must not apply to the restored chapter.
-        UndoManager?.clear();
         setRenderOne(true);
     },
 
     pushNewSubSitch(state) {
         markSitchDirty();
+        let number = this.subSitches.length + 1;
+        let name = t("custom.chapters.defaultName", {number});
+        while (this.subSitches.some(chapter => chapter.name === name)) {
+            name = t("custom.chapters.defaultName", {number: ++number});
+        }
         this.subSitches.push({
-            name: t("custom.chapters.defaultName", {number: this.subSitches.length + 1}),
+            name,
             state: state
         });
 
@@ -378,8 +352,11 @@ export const subSitchMethods = {
 
     updateAndAddSubSitch() {
         if (this.chapterBusy) return;
-        this.saveCurrentSubSitch();
-        this.pushNewSubSitch(this.captureSubSitchState());
+        const current = this.subSitches[this.currentSubIndex];
+        const state = this.captureSubSitchState();
+        current.state = current.captureAll ? this.captureSubSitchState(true) : structuredClone(state);
+        this.pushNewSubSitch(state);
+        UndoManager?.clear();
     },
 
     saveCurrentSubSitch() {
@@ -390,13 +367,16 @@ export const subSitchMethods = {
     },
 
     switchToSubSitch(index) {
-        if (index < 0 || index >= this.subSitches.length) return;
+        if (!Number.isInteger(index) || index < 0 || index >= this.subSitches.length) return;
         if (index === this.currentSubIndex) return;
         if (this.chapterBusy) return;
 
-        this.saveCurrentSubSitch();
+        const outgoing = this.subSitches[this.currentSubIndex];
+        const state = this.captureSubSitchState(outgoing.captureAll === true);
         this.restoreSubSitchState(this.subSitches[index].state);
+        outgoing.state = state;
         this.currentSubIndex = index;
+        markSitchDirty();
         this.rebuildSubSitchMenu();
     },
 
@@ -450,6 +430,14 @@ export const subSitchMethods = {
         }
     },
 
+    async runChapterMenuAction(action) {
+        try {
+            await action();
+        } catch (error) {
+            showError(t("custom.chapters.restoreError"), error);
+        }
+    },
+
     // One button per chapter in the Chapters folder; "● " marks the current one. They are
     // ordinary lil-gui controls, so a floating copy of the menu and the Sitrec API can use them.
     rebuildSubSitchMenu() {
@@ -458,7 +446,8 @@ export const subSitchMethods = {
         }
         this.subSitches.forEach((chapter, index) => {
             const current = index === this.currentSubIndex;
-            this.chapterListFolder.add({switchChapter: () => this.switchToSubSitch(index)}, "switchChapter")
+            const switchChapter = () => this.runChapterMenuAction(() => this.switchToSubSitch(index));
+            this.chapterListFolder.add({switchChapter}, "switchChapter")
                 .name(current ? "● " + chapter.name : chapter.name)
                 .tooltip(t(current ? "custom.chapters.currentChapter" : "custom.chapters.switchTo"));
         });
@@ -485,7 +474,7 @@ export const subSitchMethods = {
     },
 
     markChapterBaseline(serialized) {
-        this.chapterBaseline = serialized || this.getCustomSitchString(true);
+        if (this.subSitches) this.chapterBaseline = serialized || this.getCustomSitchString(true, {keepTemplateOptions: true});
     },
 
     async revertSitchChapters() {
@@ -520,12 +509,14 @@ export const subSitchMethods = {
             const text = await file.text();
             if (generation !== Globals.loadGeneration) return;
             await this.restoreChapterFromData(textSitchToObject(text).subSitchesData, current, generation);
-        } catch (error) { showError(t("custom.chapters.restoreFileError"), error); }
+        } catch (error) {
+            if (generation === Globals.loadGeneration) showError(t("custom.chapters.restoreFileError"), error);
+        }
         finally { if (generation === Globals.loadGeneration) this.chapterBusy = false; }
     },
 
     async restoreChapterFromData(data, current, generation) {
-        const chapters = data?.subSitches || [];
+        const chapters = this.savedChapters(data);
         if (!chapters.length) { showError(t("custom.chapters.noChapters")); return; }
         const index = await this.chooseChapterOption(t("custom.chapters.chooseChapter"), chapters.map(chapter => chapter.name));
         if (index === null || generation !== Globals.loadGeneration) return;
@@ -534,16 +525,16 @@ export const subSitchMethods = {
         if (!await showConfirm(t("custom.chapters.restoreConfirm", {source: chapter.name, target: current.name}),
             {title: t("custom.chapters.restoreTitle")})) return;
         if (generation !== Globals.loadGeneration) return;
-        this.saveCurrentSubSitch();
         // The recovery chapter keeps everything that the restore can overwrite, so it
         // captures every kind of data, now and whenever it is visited, left or saved.
-        const recovery = structuredClone(current);
-        recovery.name = t("custom.chapters.recoveryName", {name: current.name});
-        recovery.captureAll = true;
-        recovery.state = this.captureSubSitchState(true);
-        this.restoreSubSitchState(chapter.state);
+        const recovery = {
+            name: t("custom.chapters.recoveryName", {name: current.name}),
+            captureAll: true,
+            state: this.captureSubSitchState(true),
+        };
+        this.restoreSubSitchState(chapter.state, recovery.state);
         this.subSitches.push(recovery);
-        current.state = structuredClone(chapter.state);
+        this.saveCurrentSubSitch();
         markSitchDirty();
         this.rebuildSubSitchMenu();
     },
@@ -565,7 +556,7 @@ export const subSitchMethods = {
         const current = this.subSitches[this.currentSubIndex];
         const generation = Globals.loadGeneration;
         try {
-            const versions = await FileManager.getVersions(Sit.sitchName);
+            const versions = Sit.sitchName ? await FileManager.getVersions(Sit.sitchName) : [];
             if (generation !== Globals.loadGeneration) return;
             if (!versions?.length) { showError(t("custom.chapters.noServerVersions")); return; }
             const choice = await this.chooseChapterOption(t("custom.chapters.chooseVersion"), [...versions].reverse().map(v => String(v.version || v.url || v.ref)));
@@ -577,7 +568,9 @@ export const subSitchMethods = {
             if (generation !== Globals.loadGeneration) return;
             const data = textSitchToObject(text).subSitchesData;
             await this.restoreChapterFromData(data, current, generation);
-        } catch (error) { showError(t("custom.chapters.restoreError"), error); }
+        } catch (error) {
+            if (generation === Globals.loadGeneration) showError(t("custom.chapters.restoreError"), error);
+        }
         finally { if (generation === Globals.loadGeneration) this.chapterBusy = false; }
     },
 
@@ -593,11 +586,31 @@ export const subSitchMethods = {
         };
     },
 
+    savedChapters(data) {
+        if (!Array.isArray(data?.subSitches)) return [];
+        return data.subSitches.flatMap((chapter, index) => {
+            const mods = chapter?.state?.mods;
+            if (!mods || typeof mods !== "object" || Array.isArray(mods)) return [];
+            const name = typeof chapter.name === "string" && chapter.name.trim()
+                ? chapter.name : t("custom.chapters.defaultName", {number: index + 1});
+            return [{...chapter, name}];
+        });
+    },
+
     deserializeSubSitches(data) {
-        if (!data?.subSitches?.length) return;
-        this.subSitches = structuredClone(data.subSitches);
-        this.currentSubIndex = data.currentSubIndex ?? 0;
-        this.restoreSubSitchState(this.subSitches[this.currentSubIndex].state);
+        if (!this.subSitches) return;
+        const chapters = this.savedChapters(data);
+        if (!chapters.length) return;
+        const selected = data.subSitches[data.currentSubIndex];
+        this.currentSubIndex = Math.max(0, chapters.findIndex(chapter => chapter.state === selected?.state));
+        this.subSitches = structuredClone(chapters);
+        try {
+            this.restoreSubSitchState(this.subSitches[this.currentSubIndex].state);
+        } catch (error) {
+            // The full sitch has already loaded its own mods. A damaged chapter
+            // must not abort the rest of setup and strand the whole scene.
+            showError(t("custom.chapters.restoreError"), error);
+        }
         this.rebuildSubSitchMenu();
     },
 };

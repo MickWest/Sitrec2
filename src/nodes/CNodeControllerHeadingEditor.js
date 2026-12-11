@@ -73,7 +73,7 @@ export class CNodeControllerHeadingEditor extends CNodeController {
             view.syncEditedChannel(key);
             if (Math.abs(value) > channel.range) {
                 channel.range = Math.min(180, Math.abs(value) * 1.1);
-                view.controls[key].slider.value = Math.log10(channel.range);
+                view.channelControls[key].slider.value = Math.log10(channel.range);
             }
         }
         view.selectChannel(view.activeChannel);
