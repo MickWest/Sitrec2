@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 jest.mock("../src/ViewUtils", () => ({withDisplayedCamera: (view, callback) => callback(view.camera)}));
+import {CNodeSwitch} from "../src/nodes/CNodeSwitch";
 import {CNodeCameraMenu} from "../src/nodes/CNodeCameraMenu";
 import {CNodeViewUI} from "../src/nodes/CNodeViewUI";
 import {Globals, setNodeMan} from "../src/Globals";
@@ -92,4 +93,38 @@ test("moving an overlay retains its canvas and contents and resizes only on a ho
     expect(overlay.updateWH).toHaveBeenCalledTimes(1);
     overlay.setOverlayView(main);
     expect(overlay.canvas.parentElement).toBe(main.div);
+});
+
+test("compact camera controls follow the numbered camera for position, heading and lens", () => {
+    const third = {...observer, _LLA: [12, 15, 98], gotoLLA: jest.fn()};
+    Object.assign(nodes, {
+        fixedCameraPosition3: third, cameraTrackSwitch3: {choice: "fixedCamera"},
+        CameraLOSController3: {choice: "Manual"}, ptzAngles3: {fov: 7},
+    });
+    node.cameraIndex = 3;
+    const widget = mount("observer");
+    widget.lifecycle.update();
+    expect(widget.scope.el("lat").value).toBe("12");
+    edit(widget.scope.el("lon"), "16");
+    expect(third.gotoLLA).toHaveBeenCalledWith(12, 16, 98, true);
+    expect(observer.gotoLLA).not.toHaveBeenCalled();
+    expect(node.headingSource).toBe(nodes.CameraLOSController3);
+    expect(node.ptz.fov).toBe(7);
+});
+
+test("loading a track cannot leave Orbit Target hidden on just one camera after restore", () => {
+    const switches = [1, 2, 3].map(index => Object.assign(Object.create(CNodeSwitch.prototype), {
+        id: index === 1 ? "orbitTargetSwitch" : "orbitTargetSwitch" + index,
+        choice: "fixedCamera", inputs: {fixedCamera: {}}, simpleSerials: ["visible"], visible: true,
+        controller: {_hidden: false, show(visible) { this._hidden = !visible; }},
+    }));
+    switches[0].hide();
+    expect(switches[0].visible).toBe(false);
+    expect(switches[0].controller._hidden).toBe(true);
+    for (const sw of switches) sw.modDeserialize({visible: true, choice: "fixedCamera"});
+    expect(switches.map(sw => sw.controller._hidden)).toEqual([false, false, false]);
+    switches[1].modDeserialize({visible: false, choice: "fixedCamera"});
+    expect(switches[1].controller._hidden).toBe(true);
+    switches[1].show();
+    expect(switches[1].controller._hidden).toBe(false);
 });

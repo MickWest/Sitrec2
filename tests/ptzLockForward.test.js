@@ -12,7 +12,7 @@ jest.mock("../src/Globals", () => ({
     guiMenus: {}, NodeMan: {get: jest.fn()},
 }));
 jest.mock("../src/par", () => ({par: {paused: true}}));
-jest.mock("../src/CViewManager", () => ({}));
+jest.mock("../src/CViewManager", () => ({ViewMan: {list: {}}}));
 jest.mock("../src/LLA-ECEF-ENU", () => ({}));
 jest.mock("../src/KeyBoardHandler", () => ({}));
 jest.mock("../src/threeExt", () => ({}));
@@ -136,4 +136,20 @@ test("off, or with Relative Heading, the angles stay and the orientation turns w
     expect(ptz.az).toBe(30);
     expect(ptz.el).toBe(20);
     expect(ptz._lock).toBe(null);
+});
+
+test("an independent lens ignores the primary video and FOV nodes in both directions", () => {
+    const base = {setValue: jest.fn()};
+    const source = {getValue: jest.fn(() => 65)};
+    NodeMan.get.mockImplementation(id => ({fovUI: base, fovSwitch: source})[id]);
+    const other = new CNodeControllerPTZUI({az: 0, el: 0, fov: 8, independentLens: true});
+    other.recalculateCascade = jest.fn();
+    other.videoAspect = jest.fn(() => 2);
+    other.apply(0, objectNode);
+    expect(camera.fov).toBe(8);
+    other.fov = 12;
+    other.refresh();
+    expect(source.getValue).not.toHaveBeenCalled();
+    expect(other.videoAspect).not.toHaveBeenCalled();
+    expect(base.setValue).not.toHaveBeenCalled();
 });

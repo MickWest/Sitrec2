@@ -1,3 +1,4 @@
+import {cameraNode as cameraSource, videoForCamera} from "../CameraContext";
 import {createSingleViewCapture} from "../SingleViewCapture";
 import {activeSkyPhoto, renderSkyPhoto} from "../SkyPhotoRegistration";
 import {clearThermalStatus, disposeThermalView, ensureThermalView, releaseThermalView, thermalRenderMode, thermalStatus, thermalUnavailable} from "../rendering/ThermalLoader";
@@ -7,12 +8,14 @@ import {SoftDepthPass} from "../rendering/SoftDepth";
 import {captureRidgeline, refractRidgeline, renderRidgeline} from "../rendering/RidgelinePass";
 import {setLineViewHeight} from "../SceneLineMaterial";
 import {par} from "../par";
+import {playbackVideoGaps, timedAudio} from "../VideoTiming";
 import {requestCameraFocusSync} from "../CameraFocusUI";
 import {showError} from "../showError";
 import {videoFilterFilenameSuffix} from "../videoFilters/VideoFilterSettings";
 import {
     createVideoExporter,
     createVideoExportFramePlan,
+    drawVideoGapNotice,
     DefaultVideoFormat,
     getBestFormatForResolution,
     getVideoExportSpeedInfo,
@@ -122,6 +125,22 @@ function linearToSrgb(color) {
 
 export class CNodeView3D extends CNodeViewCanvas {
     // Retain the scene's sync preferences while a registered photo frees Look.
+    get yCompress() { return (this.isLookView && this.cameraNode?.lookYCompress) || this._yCompress; }
+    set yCompress(value) {
+        if (this.isLookView && this.cameraNode?.lookYCompress !== undefined) {
+            this.cameraNode.lookYCompress = value;
+        } else this._yCompress = value;
+    }
+
+    get cameraVideo() {
+        const index = this.cameraNode?.cameraIndex;
+        return videoForCamera(index, true) ?? null;
+    }
+
+    get aspectSource() {
+        return NodeMan.get(this.cameraNode.id + "_Frustum", false) ?? this.cameraNode;
+    }
+
     get independentSkyPhoto() { return this.id === "lookView" && !!activeSkyPhoto(); }
     get syncVideoZoom() { return this._syncVideoZoom && !this.independentSkyPhoto; }
     set syncVideoZoom(value) { this._syncVideoZoom = value; }
@@ -143,6 +162,7 @@ export class CNodeView3D extends CNodeViewCanvas {
             Globals.menuBar.modDeserialize(Sit.guiMenus);
         }
 
+        this.isLookView = this.id === "lookView" || !!v.isLookView;
         this.tileLayers = 0;
         if (this.id === "mainView") {
             this.tileLayers |= LAYER.MASK_MAIN;
@@ -159,7 +179,7 @@ export class CNodeView3D extends CNodeViewCanvas {
         this.atmosphereHaze = v.atmosphereHaze ?? atmosphereDef.haze ?? true;
         this.skyGradient = v.skyGradient ?? atmosphereDef.skyGradient ?? true;
         this.allowMobileSkyGradient = v.allowMobileSkyGradient ?? atmosphereDef.allowMobileSkyGradient ?? false;
-        this.requestLookViewHDR = this.id === "lookView";
+        this.requestLookViewHDR = this.isLookView;
         this.toneMappingEnabled = v.toneMappingEnabled ?? (this.atmosphereEnabled && this.atmosphereHDR);
         this.viewExposure = v.viewExposure ?? this.atmosphereExposure;
         this.opticsBeforeSensor = v.opticsBeforeSensor ?? false;
@@ -266,17 +286,17 @@ export class CNodeView3D extends CNodeViewCanvas {
         // Y-compress: anamorphic vertical squash. 1 = no-op. Values >1 widen the
         // vertical view frustum by that factor while keeping the same output height,
         // packing more in vertically (the image looks vertically squashed).
-        // This is a per-3D-view setting: the data lives on each CNodeView3D and the
-        // render/culling path reads this.yCompress directly. The main view's control
-        // ("Main Y-comp") lives in the View menu; the look view's ("Look Y-comp")
-        // lives in Camera ▸ Camera Tweaks (it tweaks the look camera). Other views
-        // keep the default 1 (no control).
+        // The Look setting follows the bound camera. The original lookView
+        // serial also reads the value saved before cameras could be reassigned.
         this.yCompress = v.yCompress ?? 1.0;
         const yCompressControl = {
             mainView: {label: "Main Y-comp", menu: "view"},
             lookView: {label: "Look Y-comp", menu: "cameraTweaks"},
         }[this.id];
-        if (yCompressControl !== undefined) {
+        if (Sit.isCustom && this.isLookView) {
+            this._hasYCompressControl = true;
+            if (this.id === "lookView") this.addSimpleSerial("yCompress");
+        } else if (yCompressControl !== undefined) {
             this._hasYCompressControl = true;
             const menu = guiMenus[yCompressControl.menu] ?? guiMenus.view;
             menu.add(this, "yCompress", 1, 20, 0.01)
@@ -322,7 +342,8 @@ export class CNodeView3D extends CNodeViewCanvas {
         // Cameras were passing in as a node, but now we just pass in the camera node
         // which could be a node, or a node ID.
 
-        this.cameraNode = getCameraNode(v_camera)
+        this.cameraNode = getCameraNode(v_camera);
+        if (v.yCompress !== undefined) this.yCompress = v.yCompress;
 
         assert(this.cameraNode !== undefined, "CNodeView3D needs a camera Node")
         assert(this.camera !== undefined, "CNodeView3D needs a camera")
@@ -514,6 +535,7 @@ export class CNodeView3D extends CNodeViewCanvas {
             plan = createVideoExportFramePlan({
                 startFrame,
                 endFrame,
+                gaps: playbackVideoGaps(NodeMan, Sit, par),
                 sourceFps: Sit.fps,
                 playbackSpeed: par.playbackSpeed ?? 1,
                 pingPong: options.pingPong ?? par.pingPong,
@@ -555,7 +577,10 @@ export class CNodeView3D extends CNodeViewCanvas {
         let originalFps = plan.fps;
         
         const canIncludeAudio = includeAudio && plan.playbackSpeed === 1 && !plan.pingPong && plan.loops === 1 && plan.skippedDuplicateFrames === 0;
-        if (canIncludeAudio) {
+        const timedClips = canIncludeAudio ? timedAudio(
+            [NodeMan.get("video", false), NodeMan.get("video2", false)], Sit, startFrame, plan.totalFrames / plan.fps, plan.gaps
+        ) : null;
+        if (canIncludeAudio && !timedClips) {
             for (const entry of Object.values(NodeMan.list)) {
                 const node = entry.data;
                 if (node.videoData && node.videoData.audioHandler && 
@@ -571,7 +596,7 @@ export class CNodeView3D extends CNodeViewCanvas {
                     }
                 }
             }
-        } else if (includeAudio) {
+        } else if (includeAudio && !canIncludeAudio) {
             console.log("Audio export skipped: playback speed, A-B pingpong, loops, or unique-frame export would desync from video");
         }
         
@@ -599,6 +624,7 @@ export class CNodeView3D extends CNodeViewCanvas {
                 misbView: this,
                 videoStartDate,
                 audioBuffer,
+                audioChunks: timedClips?.chunks,
                 audioStartTime,
                 audioDuration,
                 originalFps,
@@ -627,7 +653,9 @@ export class CNodeView3D extends CNodeViewCanvas {
                     });
                 }
                 
-                await exporter.addFrame(capture.finish(), i);
+                const canvas = capture.finish();
+                drawVideoGapNotice(canvas, plan, frame, Sit.fps);
+                await exporter.addFrame(canvas, i);
                 
                 if (i % 10 === 0) {
                     progress.update(i + 1);
@@ -682,7 +710,7 @@ export class CNodeView3D extends CNodeViewCanvas {
         this.xrActive = true;
         
         // Get lookCamera position to set up camera rig
-        const lookCameraNode = NodeMan.get("lookCamera");
+        const lookCameraNode = this.cameraNode;
         if (lookCameraNode) {
             const lookCamera = lookCameraNode.camera;
             lookCamera.updateMatrixWorld(true);
@@ -821,7 +849,7 @@ export class CNodeView3D extends CNodeViewCanvas {
         // console.log("XR: === START of renderXR === time:", time.toFixed(3), "view:", this.id);
 
         // Get lookCamera for settings like near/far planes
-        const lookCameraNode = NodeMan.get("lookCamera", false);
+        const lookCameraNode = this.cameraNode;
         if (!lookCameraNode) {
             console.warn("lookCamera not found, cannot render XR frame");
             return;
@@ -1109,7 +1137,7 @@ export class CNodeView3D extends CNodeViewCanvas {
         // loads tiles at the correct resolution regardless of whether rendering
         // uses FOV zoom, pixel shader, or a split of both.
         if (NodeMan.exists("videoZoom") && (this.syncVideoZoom || this.syncPixelZoomWithVideo)) {
-            this.camera.zoom = NodeMan.get("videoZoom").v0 / 100;
+            this.camera.zoom = (videoForCamera(this.cameraNode?.cameraIndex)?.in?.zoom ?? NodeMan.get("videoZoom")).v0 / 100;
         }
         this.camera.aspect = this.widthPx / this.heightPx;
 
@@ -1144,10 +1172,8 @@ export class CNodeView3D extends CNodeViewCanvas {
         // `syncVideoZoom` alone — equivalent while every video-synced view sets both. And the
         // matchVideoAspect block is already effectively self-scoping, keying on a per-camera
         // `<cameraNode>_Frustum` node that the main camera does not have.
-        if (this.id === "lookView" && !this.independentSkyPhoto) {
-            let videoView = null;
-            if (NodeMan.exists("mirrorVideo")) videoView = NodeMan.get("mirrorVideo");
-            else if (NodeMan.exists("video")) videoView = NodeMan.get("video");
+        if (this.isLookView && !this.independentSkyPhoto) {
+            const videoView = this.cameraVideo;
             if (videoView !== null && videoView.fovCoverage !== undefined) {
                 this.camera.fov = 180 / Math.PI * 2 * Math.atan(
                     Math.tan(this.camera.fov * Math.PI / 360) / videoView.fovCoverage
@@ -1157,7 +1183,7 @@ export class CNodeView3D extends CNodeViewCanvas {
 
         // Apply matchVideoAspect: adjust FOV and aspect to match video,
         // same as renderTargetAndEffects() does for actual rendering.
-        const frustum = NodeMan.get(this.cameraNode.id + "_Frustum", false);
+        const frustum = this.aspectSource;
         if (!this.independentSkyPhoto && frustum && frustum.matchVideoAspect && frustum.videoAspect) {
             const videoAspect = frustum.videoAspect;
             const viewAspect = this.camera.aspect;
@@ -1174,7 +1200,7 @@ export class CNodeView3D extends CNodeViewCanvas {
 
         // Apply pan shift to the projection matrix for correct frustum culling
         if (this.syncVideoZoom || this.syncPixelZoomWithVideo) {
-            const panSyncView = NodeMan.exists("video") ? NodeMan.get("video") : null;
+            const panSyncView = videoForCamera(this.cameraNode?.cameraIndex);
             if (panSyncView) {
                 const panX = panSyncView.panOffsetX ?? 0;
                 const panY = panSyncView.panOffsetY ?? 0;
@@ -1272,7 +1298,7 @@ export class CNodeView3D extends CNodeViewCanvas {
     }
 
     get supportsVisibleAtmosphere() {
-        return this.id === "lookView" && !this.isIR && !this.isXRPresenting();
+        return this.isLookView && !this.isIR && !this.isXRPresenting();
     }
 
     get effectiveSkyGradient() {
@@ -1422,7 +1448,7 @@ export class CNodeView3D extends CNodeViewCanvas {
         if (lighting && !lighting.shadowsEnabled) return false;
         if (!this.shadowsEnabled) return false;
         if (Globals.isMobile && !this.allowMobileShadows) return false;
-        if (this.id !== "mainView" && this.id !== "lookView") return false;
+        if (this.id !== "mainView" && !this.isLookView) return false;
         return true;
     }
 
@@ -1773,7 +1799,7 @@ export class CNodeView3D extends CNodeViewCanvas {
         // z-fighting / fattened shadow silhouettes. Without this restriction
         // mainView's shadow map was contaminated by lookView's building tiles
         // (and vice-versa).
-        const myLayer = (this.id === "lookView") ? LAYER.MASK_LOOK : LAYER.MASK_MAIN;
+        const myLayer = this.isLookView ? LAYER.MASK_LOOK : LAYER.MASK_MAIN;
         this.viewSun.shadow.camera.layers.mask = myLayer;
         this._applyShadowTunablesToViewSun();
         GlobalScene.add(this.viewSun);
@@ -1989,7 +2015,7 @@ export class CNodeView3D extends CNodeViewCanvas {
         const geometry = new PlaneGeometry(2, 2);
         this.fullscreenQuad = new Mesh(geometry, this.copyMaterial);
 
-        this.hdrToneMappingPass = this.id === "lookView" ? new ShaderPass(ACESFilmicToneMappingShader) : null;
+        this.hdrToneMappingPass = this.isLookView ? new ShaderPass(ACESFilmicToneMappingShader) : null;
 
         this.effectPasses = {};
 
@@ -2207,19 +2233,11 @@ export class CNodeView3D extends CNodeViewCanvas {
                     this.fovOverride = undefined;
                     this.camera.zoom = 1;
                 }
-                if (this.id === "lookView" && !panoramaPass && !this.independentSkyPhoto) {
-
-                    let videoView = null;
-                    // we default the the mirrorVideo, but if that doesn't exist, then we use the video view
-                    if (NodeMan.exists("mirrorVideo")) {
-                        videoView = NodeMan.get("mirrorVideo");
-                    }
-                    else if (NodeMan.exists("video")) {
-                        videoView = NodeMan.get("video");
-                    }
+                if (this.isLookView && !panoramaPass && !this.independentSkyPhoto) {
+                    const videoView = this.cameraVideo;
 
                     // Check if we should match the video's aspect ratio
-                    const frustum = NodeMan.get(this.cameraNode.id + "_Frustum", false);
+                    const frustum = this.aspectSource;
                     this._matchVideoAspect = frustum && frustum.matchVideoAspect;
 
                     // fovCoverage is the vertical fraction
@@ -2277,7 +2295,7 @@ export class CNodeView3D extends CNodeViewCanvas {
                 // - Letterbox (video wider): preserve hFOV, narrow vFOV, reduce height
                 // - Pillarbox (video taller): preserve vFOV, narrow hFOV, reduce width
                 if (this._matchVideoAspect) {
-                    const frustum = NodeMan.get(this.cameraNode.id + "_Frustum", false);
+                    const frustum = this.aspectSource;
                     const videoAspect = frustum && frustum.videoAspect;
                     if (videoAspect) {
                         const viewAspect = width / height;
@@ -2481,7 +2499,7 @@ export class CNodeView3D extends CNodeViewCanvas {
                 let _panPatchedCamera = null;
                 let _panOrigUpdatePM = null;
                 if (this.syncVideoZoom && !panoramaPass) {
-                    const panSyncView = NodeMan.exists("video") ? NodeMan.get("video") : null;
+                    const panSyncView = videoForCamera(this.cameraNode?.cameraIndex);
                     if (panSyncView !== null) {
                         const panX = panSyncView.panOffsetX ?? 0;
                         const panY = panSyncView.panOffsetY ?? 0;
@@ -2693,7 +2711,7 @@ export class CNodeView3D extends CNodeViewCanvas {
                 }
 
                 // Hide co-located satellite dots in the look view before rendering
-                if (this.id === "lookView") {
+                if (this.isLookView) {
                     const nsNode = NodeMan.get("NightSkyNode", false);
                     if (nsNode) {
                         nsNode.hideCameraColocatedSatellites();
@@ -2705,6 +2723,8 @@ export class CNodeView3D extends CNodeViewCanvas {
                 const cityLightsNode = NodeMan.get("cityLights", false);
                 let waterReflectionPushed = false;
                 let _restoreShadowScope = null;
+                // Select tiles using the same pan, zoom and lens corrections as the world draw.
+                const tiles = this.beginViewTerrain?.(this);
                 try {
                     if (Globals.shadowsEnabled) {
                         _restoreShadowScope = this._enterShadowRenderScope();
@@ -2747,7 +2767,7 @@ export class CNodeView3D extends CNodeViewCanvas {
                         renderSkyPhoto(this);
                     }
                 } finally {
-                    // Reverse order of acquisition.
+                    if (tiles) tiles.group.visible = false;
                     if (waterReflectionPushed) waterReflectionNode.pop();
                     cityLightsNode?.pop();
                     if (_restoreShadowScope) _restoreShadowScope();
@@ -3595,8 +3615,8 @@ export class CNodeView3D extends CNodeViewCanvas {
     // the same frame. The row is looked up once per frame and kept until the frame, the table or Drive Look View
     // changes. Transient: never saved and never marks the sitch changed. The menu still edits renderMode.
     get frameCameraState() {
-        if (this.id !== "lookView") return null;
-        const node = NodeMan.get("cameraState", false);
+        if (!this.isLookView && this.id !== "lookView") return null;
+        const node = cameraSource("cameraState", this.cameraNode?.cameraIndex);
         const cache = this._frameCameraState;
         if (cache && cache.frame === par.frame && cache.node === node
             && cache.table === node?.table && cache.drive === node?.driveLookView) return cache.state;
@@ -3606,7 +3626,7 @@ export class CNodeView3D extends CNodeViewCanvas {
     }
 
     get frameBand() {
-        const mode = this.id === "lookView" ? NodeMan.get("cameraState", false)?.modeAt?.(par.frame) : null;
+        const mode = (this.isLookView || this.id === "lookView") ? cameraSource("cameraState", this.cameraNode?.cameraIndex)?.modeAt?.(par.frame) : null;
         return mode ? (mode === "IR" ? "IR" : "EO") : this.frameCameraState?.band ?? null;
     }
 
@@ -3647,7 +3667,7 @@ export class CNodeView3D extends CNodeViewCanvas {
 
         // Profile: Update Effects
         if (globalProfiler) globalProfiler.push('#ff7f0e', 'updateEffects');
-        if (this.needUpdate) {
+        if (this.needUpdate || (this.lookSystem?.views.length > 1 && this.effectsEnabled)) {
             this.updateEffects(frame);
             this.needUpdate = false;
         }
@@ -3679,7 +3699,7 @@ export class CNodeView3D extends CNodeViewCanvas {
         }
         if (globalProfiler) globalProfiler.pop();
 
-        NodeMan.get("MQ9UI", false)?.updateTracking(frame, this);
+        cameraSource("MQ9UI", this.cameraNode.cameraIndex)?.updateTracking(frame, this);
 
         // Display-only camera aim (e.g. "Render Camera Use Traverse Track"):
         // applied for the duration of the render only, restored bit-exactly in
@@ -3730,7 +3750,7 @@ export class CNodeView3D extends CNodeViewCanvas {
         if (globalProfiler) globalProfiler.pop();
 
         // Scale shared building handles immediately before each editing view renders.
-        if (this.id === "mainView" || this.id === "lookView") {
+        if (this.id === "mainView" || this.isLookView) {
             if (globalProfiler) globalProfiler.push('#9467bd', 'buildingHandles');
             scaleBuildingHandles(this);
             if (globalProfiler) globalProfiler.pop();
@@ -3738,7 +3758,12 @@ export class CNodeView3D extends CNodeViewCanvas {
 
         // Profile: Render Target and Effects (typically the most expensive)
         if (globalProfiler) globalProfiler.push('#ff0000', 'renderTargetEffects');
-        this.renderTargetAndEffects()
+        const restoreBuildings = NodeMan.get("TerrainModel", false)?.UI?.buildingsNode?.scopeView?.(this.id);
+        try {
+            this.renderTargetAndEffects();
+        } finally {
+            restoreBuildings?.();
+        }
         if (globalProfiler) globalProfiler.pop();
 
         // Profile: Post-render Callbacks

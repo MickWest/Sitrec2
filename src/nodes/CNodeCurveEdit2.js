@@ -1,4 +1,4 @@
-import {commandModifier} from "../GestureActions";
+import {commandModifier, wheelSteps} from "../GestureActions";
 import {showPointContextMenu} from "../PointContextMenu";
 import {registerSurfaceInteraction} from "../SurfaceInteraction";
 import {HANDLE_STYLE} from "../HandleStyle";
@@ -6,6 +6,8 @@ import {CNodeTrack} from "./CNodeTrack";
 import {EventManager} from "../CEventManager";
 import {markSitchDirty, NodeMan, setRenderOne, Sit, UndoManager} from "../Globals";
 import {KeyframeRegistry} from "../CKeyframeRegistry";
+import {cameraNode, videoForCamera} from "../CameraContext";
+import {clipRange} from "../VideoTiming";
 import {par} from "../par";
 import {CNodeTabbedCanvasView} from "./CNodeTabbedCanvasView";
 import {assert} from "../assert";
@@ -17,6 +19,8 @@ export class CNodeCurveEditorView2 extends CNodeTabbedCanvasView {
         super(v);
         
         const config = v.editorConfig;
+        this.cameraIndex = v.cameraIndex;
+        if (this.cameraIndex) this.alwaysOnTop = true;
         this.minX = config.minX ?? 0;
         this.maxX = config.maxX ?? 100;
         this.minY = config.minY ?? 0;
@@ -87,6 +91,15 @@ export class CNodeCurveEditorView2 extends CNodeTabbedCanvasView {
     // Camera editors share a reset action and the existing timeline navigation.
     // Register once and read live state: edits, undo and visibility need no copies.
     enableCameraEditorTools(label) {
+        if (this.cameraIndex) {
+            this.fitVideo = true;
+            this.addSimpleSerial?.("fitVideo");
+            this.tabMenu.add(this, "fitVideo").name("Fit Video Range")
+                .tooltip("Show this camera's video interval. Turn off for the whole timeline. Use the wheel to zoom around the pointer.")
+                .onChange(() => this.resetFrameZoom());
+            this.tabMenu.add(this, "resetFrameZoom").name("Reset Frame Zoom")
+                .tooltip("Show the entire selected frame range. Wheel over the graph to zoom in or out.");
+        }
         this.keyframeProviderId = `curveEditor:${this.id}`;
         KeyframeRegistry.register(this.keyframeProviderId, {
             getFrames: () => this.visible ? this.getKeyframeFrames() : [],
@@ -95,6 +108,49 @@ export class CNodeCurveEditorView2 extends CNodeTabbedCanvasView {
         this.tabMenu.add(this, "clearKeyframes").name("Clear").tooltip(tooltip);
         this.uiBar?.addIcon("Clear", () => this.clearKeyframes(), tooltip, "clear-keyframes", true);
         this.tabMenu.tooltip("Visible editors publish yellow diamonds on the timeline. Click a diamond, or use Shift+, / Shift+. to jump to the previous / next timeline stop.");
+    }
+
+    updateCameraEditorRange() {
+        const range = this.fitVideo && clipRange(videoForCamera(this.cameraIndex), Sit);
+        const start = Math.max(0, range?.start ?? 0);
+        const end = Math.min(Sit.frames, range?.end ?? Sit.frames);
+        const low = end > start ? start : 0, high = end > start ? end : Sit.frames;
+        // Keep zoom local to this graph. A different clip or offset starts fully visible.
+        if (this.frameRange?.low !== low || this.frameRange.high !== high) {
+            this.frameRange = {low, high};
+            this.minX = low;
+            this.maxX = high;
+        }
+    }
+
+    resetFrameZoom() {
+        this.frameRange = null;
+        this.updateCameraEditorRange();
+        setRenderOne(true);
+    }
+
+    zoomFrameRange(e) {
+        if (this.widthPx <= 120 || this.isDragging || this.isDraggingLine || this.isMenuInteraction(e)) return;
+        this.updateCameraEditorRange();
+        const {low, high} = this.frameRange;
+        const span = this.maxX - this.minX;
+        if (span <= 0) return;
+        const next = Math.min(high - low, Math.max(8, span * 1.4 ** wheelSteps(e)));
+        const rect = this.canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const anchor = Math.max(0, Math.min(1, (x - 60) / (this.widthPx - 120)));
+        let frame = this.minX + anchor * span;
+        // Wheel coordinates can be rounded to whole pixels. On dense curves a
+        // single pixel covers several frames. Keep the key under the cursor.
+        if (next < span) {
+            const hit = this.findPointAt(x, e.clientY - rect.top);
+            if (hit !== null && Math.abs(this.points[hit].x - frame) * (this.widthPx - 120) <= span) {
+                frame = this.points[hit].x;
+            }
+        }
+        this.minX = Math.max(low, Math.min(high - next, frame - anchor * next));
+        this.maxX = this.minX + next;
+        setRenderOne(true);
     }
 
     getKeyframeFrames() {
@@ -163,6 +219,7 @@ export class CNodeCurveEditorView2 extends CNodeTabbedCanvasView {
             },
             end: e => this.onMouseUp(e),
             contextMenu: e => this.onContextMenu(e),
+            wheel: this.cameraIndex ? e => this.zoomFrameRange(e) : undefined,
         });
     }
 
@@ -272,16 +329,29 @@ export class CNodeCurveEditorView2 extends CNodeTabbedCanvasView {
     }
     
     findPointAt(screenX, screenY) {
-        const threshold = this.interactionRadius ?? 8;
+        let best = (this.interactionRadius ?? 8) ** 2, nearest = null;
         for (let i = 0; i < this.points.length; i++) {
-            const screen = this.graphToScreen(this.points[i].x, this.points[i].y);
-            const dx = screenX - screen.x;
-            const dy = screenY - screen.y;
-            if (Math.sqrt(dx * dx + dy * dy) < threshold) {
-                return i;
+            const p = this.points[i];
+            if (p.x < this.minX || p.x > this.maxX) continue;
+            const screen = this.graphToScreen(p.x, p.y);
+            const distance = (screenX - screen.x) ** 2 + (screenY - screen.y) ** 2;
+            if (distance < best) {
+                nearest = i;
+                best = distance;
             }
         }
-        return null;
+        return nearest;
+    }
+
+    // Leave dense paths legible, without shrinking the pointer target.
+    pointRadius(points, normal = 5) {
+        if (!this.cameraIndex) return normal;
+        const limit = (this.widthPx - 120) / (2 * normal);
+        let count = 0;
+        for (const p of points) {
+            if (p.x >= this.minX && p.x <= this.maxX && ++count > limit) return 1.75;
+        }
+        return normal;
     }
     
     findLineAt(screenX, screenY) {
@@ -603,9 +673,12 @@ export class CNodeCurveEditorView2 extends CNodeTabbedCanvasView {
             const p1 = this.draggedLineIndex;
             const p2 = this.draggedLineIndex + 1;
             
-            this.points[p1].x = Math.max(this.minX, Math.min(this.maxX, this.dragStartLineP1.x + dx));
+            // A zoomed graph may show only part of a segment. A vertical
+            // drag must leave its off-screen endpoints at their original frames.
+            const low = this.frameRange?.low ?? this.minX, high = this.frameRange?.high ?? this.maxX;
+            this.points[p1].x = Math.max(low, Math.min(high, this.dragStartLineP1.x + dx));
             this.points[p1].y = Math.max(this.minY, Math.min(this.maxY, this.dragStartLineP1.y + dy));
-            this.points[p2].x = Math.max(this.minX, Math.min(this.maxX, this.dragStartLineP2.x + dx));
+            this.points[p2].x = Math.max(low, Math.min(high, this.dragStartLineP2.x + dx));
             this.points[p2].y = Math.max(this.minY, Math.min(this.maxY, this.dragStartLineP2.y + dy));
             
             if (this.defaultSnap !== e.shiftKey) {
@@ -866,6 +939,7 @@ export class CNodeCurveEditorView2 extends CNodeTabbedCanvasView {
         super.renderCanvas(frame);
 
         if (!this.visible) return;
+        if (this.cameraIndex) this.updateCameraEditorRange();
 
         const ctx = this.ctx;
         // the colors here are for the dark theme: T() gives the color for the current one
@@ -891,7 +965,7 @@ export class CNodeCurveEditorView2 extends CNodeTabbedCanvasView {
         
         const xRange = this.maxX - this.minX;
         const yRange = this.maxY - this.minY;
-        const dynamicXStep = this.calculateStep(xRange, graphWidth);
+        const dynamicXStep = Math.max(this.cameraIndex ? 1 : 0, this.calculateStep(xRange, graphWidth));
         const dynamicYStep = this.calculateStep(yRange, graphHeight);
         
         ctx.strokeStyle = T('#666');
@@ -925,11 +999,16 @@ export class CNodeCurveEditorView2 extends CNodeTabbedCanvasView {
         ctx.save();
         ctx.translate(15, height / 2);
         ctx.rotate(-Math.PI / 2);
-        ctx.fillText(this.yLabel, 0, 0);
+        ctx.textAlign = "center";
+        ctx.fillText(this.yLabel, 0, 0, height - 10);
         ctx.restore();
 
         this.drawHint(ctx, T, width, margin);
 
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(margin - 5, margin - 5, graphWidth + 10, graphHeight + 10);
+        ctx.clip();
         // Use only active points (x < Sit.frames) for curve drawing;
         // disabled points are rendered as faded dots but don't affect the curve.
         const activePoints = this.getActivePoints();
@@ -971,14 +1050,17 @@ export class CNodeCurveEditorView2 extends CNodeTabbedCanvasView {
             ctx.stroke();
         }
 
+        const radius = this.pointRadius(this.points);
         for (let i = 0; i < this.points.length; i++) {
+            if (this.points[i].x < this.minX || this.points[i].x > this.maxX) continue;
             const disabled = this.points[i].x >= Sit.frames;
             ctx.fillStyle = disabled ? T('rgba(74, 170, 255, 0.3)') : T('#4af');
             const screen = this.graphToScreen(this.points[i].x, this.points[i].y);
             ctx.beginPath();
-            ctx.arc(screen.x, screen.y, 5, 0, Math.PI * 2);
+            ctx.arc(screen.x, screen.y, radius, 0, Math.PI * 2);
             ctx.fill();
         }
+        ctx.restore();
         
         if (Sit.aFrame !== undefined && Sit.aFrame >= this.minX && Sit.aFrame <= this.maxX) {
             const frameScreen = this.graphToScreen(Sit.aFrame, this.minY);
@@ -1083,7 +1165,7 @@ export class CNodeCurveEditorView2 extends CNodeTabbedCanvasView {
         if (this.points.length === 1 && this.points[0].x === 99 && this.points[0].y === 99) {
             const currentFrame = Math.floor(par.frame);
             let currentFOV = 30;
-            const lookView = NodeMan.get("lookView", false);
+            const lookView = cameraNode("lookCamera", this.cameraIndex) ?? NodeMan.get("lookView", false);
             if (lookView && lookView.camera) {
                 currentFOV = lookView.camera.fov;
             }
@@ -1671,46 +1753,22 @@ export class CNodeCurveEditor2 extends CNodeTrack {
         const firstX = points[0].x;
         const lastX = points[points.length - 1].x;
 
+        // The frames and points are both in order. Advance once through the
+        // keys, even when a clip starts thousands of frames into the sitch.
+        let segment = 0;
         for (let f = 0; f < this.frames; f++) {
             if (f < firstX) {
                 this.array[f] = firstY;
             } else if (f > lastX) {
                 this.array[f] = lastY;
             } else {
-                this.array[f] = this.interpolateValue(f, points);
+                while (segment + 1 < points.length && points[segment + 1].x < f) segment++;
+                const a = points[segment], b = points[segment + 1];
+                this.array[f] = !b || b.x === a.x ? a.y : a.y + (f - a.x) / (b.x - a.x) * (b.y - a.y);
             }
         }
     }
-    
-    interpolateValue(frame, points) {
-        if (points.length === 0) return 0;
-        if (points.length === 1) return points[0].y;
-        
-        if (frame < points[0].x) {
-            const dx = points[1].x - points[0].x;
-            const dy = points[1].y - points[0].y;
-            const slope = dy / dx;
-            return points[0].y + slope * (frame - points[0].x);
-        }
-        
-        if (frame > points[points.length - 1].x) {
-            const lastIdx = points.length - 1;
-            const dx = points[lastIdx].x - points[lastIdx - 1].x;
-            const dy = points[lastIdx].y - points[lastIdx - 1].y;
-            const slope = dy / dx;
-            return points[lastIdx].y + slope * (frame - points[lastIdx].x);
-        }
-        
-        for (let i = 0; i < points.length - 1; i++) {
-            if (frame >= points[i].x && frame <= points[i + 1].x) {
-                const t = (frame - points[i].x) / (points[i + 1].x - points[i].x);
-                return points[i].y + t * (points[i + 1].y - points[i].y);
-            }
-        }
-        
-        return points[points.length - 1].y;
-    }
-    
+
     update(f) {
         super.update(f);
         
@@ -1720,7 +1778,7 @@ export class CNodeCurveEditor2 extends CNodeTrack {
                 this.array = new Array(this.frames);
                 this.recalculate();
             }
-            if (Sit.frames !== this.editorView.maxX) {
+            if (!this.editorView.cameraIndex && Sit.frames !== this.editorView.maxX) {
                 this.editorView.maxX = Sit.frames;
             }
         }

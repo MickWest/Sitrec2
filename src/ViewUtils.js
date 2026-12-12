@@ -12,7 +12,7 @@
 import {assert} from "./assert";
 import {ViewMan} from "./CViewManager";
 import {Vector2, Vector3} from "three";
-import {isPanoramicCamera, panoramic, panoramicProjectVector} from "./PanoramicCamera";
+import {isPanoramicCamera, panoramaFor, panoramicProjectVector} from "./PanoramicCamera";
 import {panoramaDirection} from "./rendering/PanoramaMath";
 
 // ---------------------------------------------------------------------------------------------
@@ -283,6 +283,7 @@ export function setRaycasterFromView(raycaster, view, clientX, clientY) {
 export function setRaycasterFromCamera(raycaster, ndc, camera) {
     if (!isPanoramicCamera(camera)) return raycaster.setFromCamera(ndc, camera);
     raycaster.ray.origin.setFromMatrixPosition(camera.matrixWorld);
+    const panoramic = panoramaFor(camera);
     panoramaDirection(ndc.x, ndc.y, panoramic.hfov, panoramic.vfov, raycaster.ray.direction).transformDirection(camera.matrixWorld);
     raycaster.camera = camera;
 }
@@ -308,6 +309,7 @@ export function worldUnitsPerPixel(view, position) {
         const height = view.canvas?.getBoundingClientRect().height
             ?? renderedRect(view, view.widthPx, view.heightPx).h;
         if (isPanoramicCamera(camera)) {
+            const panoramic = panoramaFor(camera);
             return height > 0 ? position.distanceTo(camera.position) * panoramic.vfov * Math.PI / (180 * height) : 0;
         }
         const projectionScale = Math.abs(camera.projectionMatrix.elements[5]);
@@ -327,6 +329,7 @@ export function offsetWorldPointPixels(view, position, x, y) {
         const width = r?.width ?? rendered.w, height = r?.height ?? rendered.h;
         if (!(width > 0) || !(height > 0)) return position.clone();
         if (isPanoramicCamera(camera)) {
+            const panoramic = panoramaFor(camera);
             const ndc = position.clone();
             const distance = ndc.distanceTo(camera.position);
             panoramicProjectVector(ndc, camera);

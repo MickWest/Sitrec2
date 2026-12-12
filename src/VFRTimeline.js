@@ -101,8 +101,9 @@ const UNSUPPORTED = {
     chapters: s => (s.subSitchesData?.subSitches?.length ?? 0) > 1,
     groundTrack: s => s.mods?.groundTrack?.keyframes?.length > 0,
     cameraState: s => s.mods?.cameraState?.modeKeys?.length > 0 || s.mods?.cameraState?.cameraState !== undefined,
-    fovEditor: s => s.mods?.fovEditor?.useEditor || s.mods?.fovSwitch?.choice === "FOV Editor",
-    headingEditor: s => s.mods?.headingEditor?.useEditor,
+    fovEditor: s => Object.entries(s.mods ?? {}).some(([id, mod]) => /^fovEditor\d*$/.test(id) && mod?.useEditor)
+        || s.mods?.fovSwitch?.choice === "FOV Editor",
+    headingEditor: s => Object.entries(s.mods ?? {}).some(([id, mod]) => /^headingEditor\d*$/.test(id) && mod?.useEditor),
     groundTrackSwitch: s => Object.values(s.mods ?? {}).some(m => m?.switchToGroundTrackFrame > 0),
     starTracker: s => Object.values(s.mods ?? {}).some(m => Array.isArray(m?.poseTrack)),
     frameOffset: s => Number(s.mods?.videoInfo?.offsetFrameValue ?? 0) !== 0,

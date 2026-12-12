@@ -3,7 +3,7 @@ import {PerspectiveCamera, Quaternion, Vector3} from "three";
 import {CNodeControllerHeadingEditor} from "../src/nodes/CNodeControllerHeadingEditor";
 import {NodeMan, Sit, UndoManager} from "../src/Globals";
 import {par} from "../src/par";
-import {CNodeCurveEditorView2} from "../src/nodes/CNodeCurveEdit2";
+import {CNodeCurveEditor2, CNodeCurveEditorView2} from "../src/nodes/CNodeCurveEdit2";
 import {KeyframeRegistry} from "../src/CKeyframeRegistry";
 import {nextStop, prevStop} from "../src/TimelineMarkers";
 import {acquireControlLease} from "../src/InteractionRouter";
@@ -13,7 +13,7 @@ jest.mock("../src/Globals", () => ({Globals: {}, Sit: {frames: 101}, NodeMan: {g
 jest.mock("../src/par", () => ({par: {frame: 50, paused: true}}));
 jest.mock("../src/CViewManager", () => ({ViewMan: {iterate() {}}}));
 jest.mock("../src/SurfaceInteraction", () => ({registerSurfaceInteraction: () => () => {}}));
-jest.mock("../src/nodes/CNodeTrack", () => ({CNodeTrack: class {}}));
+jest.mock("../src/nodes/CNodeTrack", () => ({CNodeTrack: class {recalculate() {}}}));
 jest.mock("../src/nodes/CNodeController", () => ({CNodeController: class {
     constructor(v) { this.id = v.id; this.simpleSerials = []; }
     recalculateCascade() {}
@@ -329,4 +329,92 @@ test("sync survives serialization and pairs one-axis look drags even when the ot
     const legacy = {...state.curves}; delete legacy.syncKeyframes;
     restored.editorView.restoreState(legacy);
     expect(restored.editorView.syncKeyframes).toBe(false);
+});
+
+test("a third camera can key roll independently and restore a cut one frame apart", () => {
+    const third = new CNodeControllerHeadingEditor({id: "headingEditor3", cameraIndex: 3, useEditor: true});
+    const graph = third.editorView;
+    graph.channels.roll = {enabled: true, range: 45, points: [{x: 40, y: -10}, {x: 41, y: 30}]};
+    graph.selectChannel("roll");
+    const saved = third.modSerialize();
+    graph.clearKeyframes();
+    third.modDeserialize(saved);
+    expect(graph.activeChannel).toBe("roll");
+    expect(graph.valueAt("roll", 0)).toBe(-10);
+    expect(graph.valueAt("roll", 40.5)).toBe(10);
+    expect(graph.valueAt("roll", 100)).toBe(30);
+    const other = {camera: new PerspectiveCamera(40)};
+    third.apply(41, other);
+    third.apply(41, other);
+    expect(other.camera.rotation.z).toBeCloseTo(Math.PI / 6);
+    expect(view.valueAt("roll", 41)).toBe(0);
+    expect(graph.getKeyframeFrames()).toEqual(expect.arrayContaining([40, 41]));
+});
+
+test("a camera's editor follows its reference clip in sitch frames and can show the whole timeline", () => {
+    Sit.frames = 1000;
+    Sit.fps = 30;
+    const cam = {videoIndex: 2};
+    const clips = {
+        video: {videoData: {frames: 60}},
+        video2: {ownsTimeline: false, startOffsetSeconds: 20, videoData: {frames: 48, fps: 24}},
+    };
+    NodeMan.get.mockImplementation(id => id === "lookCamera3" ? cam : clips[id]);
+    const graph = new CNodeControllerHeadingEditor({id: "headingEditor3", cameraIndex: 3}).editorView;
+    graph.enableCameraEditorTools("Heading");
+    graph.updateCameraEditorRange();
+    expect([graph.minX, graph.maxX]).toEqual([600, 660]);
+    graph.zoomFrameRange({clientX: 180, deltaY: -100});
+    const zoom = [graph.minX, graph.maxX];
+    expect(graph.minX).toBeGreaterThan(600);
+    expect(graph.maxX).toBeLessThan(660);
+    expect(graph.screenToGraph(180, 150).x).toBeCloseTo(615);
+    graph.updateCameraEditorRange();
+    expect([graph.minX, graph.maxX]).toEqual(zoom);
+    graph.resetFrameZoom();
+    expect([graph.minX, graph.maxX]).toEqual([600, 660]);
+    graph.zoomFrameRange({clientX: 220, deltaY: -3000});
+    expect(graph.maxX - graph.minX).toBeCloseTo(8);
+    clips.video2.startOffsetSeconds = 22;
+    graph.updateCameraEditorRange();
+    expect([graph.minX, graph.maxX]).toEqual([660, 720]);
+    cam.videoIndex = 1;
+    graph.updateCameraEditorRange();
+    expect([graph.minX, graph.maxX]).toEqual([0, 60]);
+    graph.fitVideo = false;
+    graph.updateCameraEditorRange();
+    expect([graph.minX, graph.maxX]).toEqual([0, 1000]);
+});
+
+test("zooming a dense FOV graph keeps the keys and selects the nearest visible point", () => {
+    const graph = new CNodeCurveEditorView2({id: "fovEditor3View", cameraIndex: 3, visible: true,
+        editorConfig: {minX: 0, maxX: 101, minY: -5, maxY: 5}});
+    graph.enableCameraEditorTools("FOV");
+    graph.points = Array.from({length: 101}, (_, x) => ({x, y: 1}));
+    const before = graph.captureState();
+    const point = graph.graphToScreen(40, 1);
+    expect(graph.findPointAt(point.x, point.y)).toBe(40);
+    expect(graph.pointRadius(graph.points)).toBeLessThan(4);
+    graph.zoomFrameRange({clientX: Math.floor(point.x), clientY: Math.floor(point.y), deltaY: -1200});
+    expect(graph.findPointAt(Math.floor(point.x), point.y)).toBe(40);
+    expect(graph.screenToGraph(Math.floor(point.x), point.y).x).toBeCloseTo(40);
+    expect(graph.pointRadius(graph.points)).toBe(5);
+    expect(graph.getKeyframeFrames()).toHaveLength(101);
+    graph.zoomFrameRange({clientX: point.x, deltaY: 2200});
+    expect([graph.minX, graph.maxX]).toEqual([0, 101]);
+    expect(graph.captureState()).toEqual(before);
+});
+
+test("FOV holds the end values across gaps and interpolates fractional keys and one-frame cuts", () => {
+    const fov = new CNodeCurveEditor2({id: "fovEditor3", cameraIndex: 3,
+        editorConfig: {maxX: "Sit.frames", points: [75, 6, 76, -4, 78.5, 1, 80, 4, 130, 100]}});
+    expect(fov.array.slice(0, 76)).toEqual(Array(76).fill(6));
+    expect(fov.array.slice(76, 81)).toEqual([-4, -2, 0, 2, 4]);
+    expect(fov.array[100]).toBe(4);
+    fov.editorView.points = [{x: 50, y: -2}];
+    fov.recalculate();
+    expect(fov.array).toEqual(Array(Sit.frames).fill(-2));
+    fov.editorView.points = [];
+    fov.recalculate();
+    expect(fov.array).toEqual(Array(Sit.frames).fill(0));
 });

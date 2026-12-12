@@ -108,6 +108,7 @@ const parDefaults = {
 //    aFrame:0,
 //    bFrame:Frames-1,
     pingPong: false,
+    skipVideoGaps: false,
     scaleJetPitch: true,
     direction: 1,  // 1 or -1
     speed: 1,

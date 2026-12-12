@@ -1,5 +1,6 @@
 import {par} from "./par";
-import {GlobalDateTimeNode, Globals, isFrameAdvanceBlocked, requiresSingleFrameMode, setRenderOne, Sit} from "./Globals";
+import {GlobalDateTimeNode, Globals, isFrameAdvanceBlocked, NodeMan, requiresSingleFrameMode, setRenderOne, Sit} from "./Globals";
+import {advanceVideoPlayback, playbackVideoGaps, videoGapLabel} from "./VideoTiming";
 import {isKeyHeld, keyHeldTime, KeyMan} from "./KeyBoardHandler";
 import {updateFrameSlider} from "./nodes/CNodeFrameSlider";
 import {UpdatePRFromEA} from "./JetStuff";
@@ -56,7 +57,11 @@ export function updateFrame(elapsed) {
 
     clampSitFrameRange();
     const A = Sit.aFrame;
-    let B = Sit.bFrame;
+    const B = Sit.bFrame;
+    // Analysis that needs every source frame keeps its one-frame stepping.
+    const singleFrameMode = !par.paused && requiresSingleFrameMode();
+    const gaps = !par.paused && !singleFrameMode && par._frameOverride === undefined && !Globals.orbitPreviewApply
+        ? playbackVideoGaps(NodeMan, Sit, par) : [];
 
     // dt is in milliseconds, so divide by 1000 to get seconds
     // then multiply by the frames per second to get the number of frames
@@ -87,12 +92,8 @@ export function updateFrame(elapsed) {
         // par.frame is the frame number in the video
         // (par.frame * Sit.simSpeed) is the time (based on frame number) in reality
 
-        // Use single-frame mode when blockers require it (e.g., motion analysis with incomplete cache)
-        const singleFrameMode = requiresSingleFrameMode();
-        // par.playbackSpeed (Time menu slider, 0.25–10, default 1) only
-        // scales the elapsed-time-driven advance — not single-frame mode,
-        // which is gated on cache state and must remain one frame per tick.
-        const advance = singleFrameMode ? par.direction : frameStep * par.direction * (par.playbackSpeed ?? 1);
+        // Playback speed scales the clock outside compressed gaps.
+        const speed = par.playbackSpeed ?? 1;
         let nextFrame = Math.floor(par.frame) + (par.direction > 0 ? 1 : -1);
         
         // Handle wrapping for nextFrame calculation (so blockers see the correct target)
@@ -104,7 +105,10 @@ export function updateFrame(elapsed) {
         
         // Streaming also checks the actual target, which can be several frames
         // away at high playback speed or after a slow render.
-        let playbackTarget = singleFrameMode ? nextFrame : par.frame + advance;
+        const target = gaps.length
+            ? advanceVideoPlayback(par.frame, dt / 1000 * par.direction, Sit.fps * speed, gaps)
+            : par.frame + frameStep * par.direction * speed;
+        let playbackTarget = singleFrameMode ? nextFrame : target;
         if (playbackTarget > B) playbackTarget = par.pingPong ? B : A;
         if (playbackTarget < A) playbackTarget = par.pingPong ? A : B;
         if (isFrameAdvanceBlocked(Math.floor(par.frame), nextFrame, Math.floor(playbackTarget))) {
@@ -119,7 +123,7 @@ export function updateFrame(elapsed) {
                     else if (nextFrame <= A) par.direction = 1;
                 }
             } else {
-                par.frame += advance;
+                par.frame = target;
                 // A-B wrapping for non-single-frame mode
                 if (par.frame > B) {
                     if (par.pingPong) {
@@ -144,7 +148,7 @@ export function updateFrame(elapsed) {
 
     const beforeSliderFrame = par.frame;
 
-    updateFrameSlider();
+    updateFrameSlider(par.paused ? "" : videoGapLabel(gaps, par.frame, Sit.fps));
 
     // Orbit preview: par.frame is the orbit shot index. Apply the camera pose
     // and time for that shot before the node update cascade reads par.frame.

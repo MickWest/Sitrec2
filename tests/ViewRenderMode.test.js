@@ -7,6 +7,7 @@ import {parse} from "@babel/parser";
 import {Group, Vector3} from "three";
 import {effectiveRenderMode, frameEffectPasses, frameRenderModeFor} from "../src/rendering/ViewRenderMode";
 import {splitViewEffects, viewColorPolicy} from "../src/rendering/ViewColorPipeline";
+import {cameraId} from "../src/CameraContext";
 
 const ROOT = path.join(__dirname, "..");
 
@@ -14,6 +15,9 @@ function methods(file, className, names, scope = {}, base = class {}) {
     const source = fs.readFileSync(path.join(ROOT, file), "utf8");
     const declaration = parse(source, {sourceType: "module"}).program.body.map(n => n.declaration ?? n).find(n => n.id?.name === className);
     const code = declaration.body.body.filter(n => names.includes(n.key?.name)).map(n => source.slice(n.start, n.end)).join("\n");
+    if (className === "CNodeView3D") {
+        scope.cameraSource = (name, index) => scope.NodeMan.get(cameraId(name, index), false);
+    }
     return new Function(...Object.keys(scope), "Base", `return class extends Base {${code}}`)(...Object.values(scope), base);
 }
 
@@ -63,6 +67,19 @@ test("only the look view follows the camera data; visible-light frames drop the 
         {NodeMan: {get: () => undefined}, par, frameRenderModeFor});
     const plain = Object.assign(new Plain(), {id: "lookView", renderMode: "physicalThermal"});
     expect(plain.frameRenderMode).toBeNull(); expect(effectiveRenderMode(plain)).toBe("physicalThermal");
+});
+
+test("a Look pane follows the assigned camera when the assignment changes mid-frame", () => {
+    const par = {frame: 17};
+    const states = {cameraState: {stateAt: () => ({band: "IR"})}, cameraState3: {stateAt: () => ({band: "EO"})}};
+    const View = methods("src/nodes/CNodeView3D.js", "CNodeView3D", FRAME_GETTERS,
+        {NodeMan: {get: id => states[id]}, par, frameRenderModeFor});
+    const look = Object.assign(new View(), {id: "lookView2", isLookView: true, cameraNode: {cameraIndex: 3}});
+    expect(look.frameBand).toBe("EO");
+    look.cameraNode = {cameraIndex: 1};
+    expect(look.frameBand).toBe("IR");
+    look.cameraNode = {cameraIndex: 2};
+    expect(look.frameBand).toBeNull();
 });
 
 test("the camera-data row is looked up once per frame, and again when the data or Drive Look View changes", () => {

@@ -1,3 +1,4 @@
+import {cameraNode as cameraSource, videoForCamera} from "../CameraContext";
 import {registerSurfaceInteraction} from "../SurfaceInteraction";
 import {mouseInViewOnly} from "../ViewUtils";
 // The compass UI displays the compass rose and the heading
@@ -40,7 +41,7 @@ export class   CNodeMQ9UI extends CNodeViewUI {
         this.input("camera");  // a camera node, this is the camera track
 
         // optional camera track for reticle display
-        this.addInput("cameraTrack", NodeMan.get("cameraTrackSwitchSmooth"), true);
+        this.addInput("cameraTrack", cameraSource("cameraTrackSwitchSmooth", this.in.camera.cameraIndex), true);
 
         this.cx = 50;
         this.cy = 50;
@@ -241,7 +242,7 @@ export class   CNodeMQ9UI extends CNodeViewUI {
             camera, fps: Sit.fps, startFrame: program?.startFrame ?? par.frame,
             commands: program?.commands ?? [], options: this.trackingSettings,
             sensorAt: f => this.in.cameraTrack?.p(f)?.toArray() ?? camera.position.toArray(),
-            lensAt: f => NodeMan.exists("fovSwitch") ? extractFOV(NodeMan.get("fovSwitch").v(f)) : camera.fov,
+            lensAt: f => extractFOV(cameraSource("fovSwitch", cameraNode.cameraIndex)?.v(f) ?? camera.fov),
             observationAt: f => {
                 const object = NodeMan.get(this.trackingObject, false);
                 if (!object?.group) return null;
@@ -471,7 +472,7 @@ export class   CNodeMQ9UI extends CNodeViewUI {
     }
 
 
-    getHUDRect(videoView = NodeMan.get("mirrorVideo", false) ?? NodeMan.get("video", false)) {
+    getHUDRect(videoView = videoForCamera(this.in.camera.cameraIndex, true)) {
         return getHUDImageRect(this.widthPx, this.heightPx, videoView);
     }
 

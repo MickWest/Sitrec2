@@ -191,13 +191,16 @@ export class CVideoMp4Data extends CVideoWebCodecBase {
         if (v.file !== undefined ) {
             console.log(`[CVideoMp4Data] Loading video file: ${v.file}`);
             this._markStatus("fetching remote file");
-            const loadPromise = FileManager.loadAsset(v.file, "video", null, {abortSignal: this._fetchAbort.signal}).then(result => {
+            const assetID = "video:" + v.id;
+            const loadPromise = FileManager.loadAsset(v.file, assetID, null, {
+                abortSignal: this._fetchAbort.signal, videoDecoderLoad: true,
+            }).then(result => {
                 this._markStatus(`file fetched (${result.parsed.byteLength} bytes), inspecting container`);
                 const detection = detectVideoContainer(result.parsed);
                 this._detectedContainer = detection;
                 if (!detection.supported) {
                     this._reportUnsupportedContainer(detection, result.parsed.byteLength);
-                    FileManager.disposeRemove("video");
+                    FileManager.disposeRemove(assetID);
                     return;
                 }
                 this._markStatus(`container ok (${detection.format}), demuxing`);
@@ -210,7 +213,7 @@ export class CVideoMp4Data extends CVideoWebCodecBase {
 
                 // Remove it from the file manager
                 // as we only need it for the initial load
-                FileManager.disposeRemove("video");
+                FileManager.disposeRemove(assetID);
             }).catch(err => {
                 // The byte-fetch failed (network error, our quickFetch/resolver
                 // stall-timeout, or a deliberate teardown abort). Cancel the

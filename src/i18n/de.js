@@ -1199,6 +1199,7 @@ const de = {
             tooltip: "Kameraadaptive Kachelunterteilung für globale Ansicht verwenden",
         },
         showBuildings: {
+            loadFailed: "Das 3D-Gelände konnte nicht geladen werden. Die Karte wird angezeigt. Aktivieren Sie „3D-Gebäude“ für einen neuen Versuch.",
             label: "3D-Gebäude",
             tooltip: "3D-Gebäudekacheln von Cesium Ion oder Google anzeigen",
         },

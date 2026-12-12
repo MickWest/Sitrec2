@@ -10,8 +10,8 @@ jest.mock("../src/LocalFrame", () => ({}));
 
 import {PerspectiveCamera, Raycaster, Vector2, Vector3} from "three";
 import {Globals, NodeMan} from "../src/Globals";
-import {applyFisheyeState, fisheye} from "../src/FisheyeProjection";
-import {panoramic, setupPanoramicCamera, zoomPanorama, panoramicProjectVector} from "../src/PanoramicCamera";
+import {applyFisheyeState, fisheye, isFisheyeCamera, setupFisheye} from "../src/FisheyeProjection";
+import {panoramic, isPanoramicCamera, setupPanoramicCamera, zoomPanorama, panoramicProjectVector} from "../src/PanoramicCamera";
 import {mouseInRenderedView, ndcToView, setRaycasterFromCamera, viewToNDC} from "../src/ViewUtils";
 
 beforeEach(() => {
@@ -112,4 +112,32 @@ test("picking round trips to panorama pixels, including directions behind the ca
         expect(point.x).toBeCloseTo(ndc.x, 8);
         expect(point.y).toBeCloseTo(ndc.y, 8);
     }
+});
+
+test("projection settings, wheel zoom, sky proxies and saved lenses belong to the camera", () => {
+    const second = new PerspectiveCamera(), third = new PerspectiveCamera();
+    second._lookCameraIndex = 2;
+    third._lookCameraIndex = 3;
+    const views = [{cameraID: "lookCamera2", widthPx: 800, heightPx: 400, camera: second},
+        {cameraID: "lookCamera3", widthPx: 400, heightPx: 800, camera: third}];
+    NodeMan.get("lookView").lookSystem = {views};
+    for (const i of [2, 3]) {
+        setupFisheye(i);
+        setupPanoramicCamera(i);
+    }
+    const wide = NodeMan.get("PanoramicCamera2");
+    wide.modDeserialize({panoEnabled: true, panoHFOV: 240});
+    const fish = NodeMan.get("Fisheye3");
+    fish.modDeserialize({fishEnabled: true, fishFov: 145});
+    expect(isPanoramicCamera(second)).toBe(true);
+    expect(isPanoramicCamera(third)).toBe(false);
+    expect(isFisheyeCamera(second)).toBe(false);
+    expect(isFisheyeCamera({_fisheyeProxyFor: third})).toBe(true);
+    zoomPanorama(0.5, second);
+    expect(wide.panoVFOV).toBeCloseTo(60);
+    expect(wide.modSerialize().panoHFOV).toBeCloseTo(120);
+    expect(fish.modSerialize().fishFov).toBe(145);
+    expect(panoramic.hfov).toBe(180);
+    expect(fisheye.enabled).toBe(false);
+    fish.dispose();
 });

@@ -1,3 +1,4 @@
+import {selectedCameraNode} from "../CameraContext";
 // CNodeCameraState.js
 //
 // Holds a per-frame camera state table (see CameraStateTable.js): the sensor
@@ -16,7 +17,7 @@
 
 import {CNode} from "./CNode";
 import {par} from "../par";
-import {guiMenus, markSitchDirty, NodeMan, setRenderOne} from "../Globals";
+import {guiMenus, markSitchDirty, setRenderOne} from "../Globals";
 import {showError} from "../showError";
 import {t} from "../i18n";
 import {
@@ -259,7 +260,7 @@ function baseName(filename) {
  * the user why the file could not be used.
  */
 export function importCameraStateCSV(filename, rows) {
-    const node = NodeMan.get("cameraState", false);
+    const node = selectedCameraNode("cameraState");
     if (!node) {
         showError(t("cameraState.noNode", {file: filename}));
         return null;

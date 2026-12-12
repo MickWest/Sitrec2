@@ -24,6 +24,7 @@ import {ViewMan} from "../CViewManager";
 import {viewMenuKey} from "../ViewUIBarMenus";
 import {installFreeLookGuards} from "../FreeLookGuard";
 import {meanSeaLevelOffset} from "../EGM96Geoid";
+import {cameraNode} from "../CameraContext";
 import {offsetCameraPosition} from "../CameraPositionOffset";
 
 export class CNodeCamera extends CNode3D {
@@ -31,6 +32,7 @@ export class CNodeCamera extends CNode3D {
         super(v);
 
         this.isCamera = true;
+        this.cameraIndex = v.cameraIndex ?? (this.id === "lookCamera" ? 1 : undefined);
         this.thermalSensor = v.thermalSensor ? JSON.parse(JSON.stringify(v.thermalSensor)) : undefined;
         this.celestialLock = null; // {type:"named", object:"Moon"} or {type:"radec", ra:hours, dec:degrees}
 
@@ -140,9 +142,14 @@ export class CNodeCamera extends CNode3D {
                 .tooltip(t("misc.resetCamera.tooltip"))
         }
 
+        if (Sit.isCustom && this.cameraIndex) {
+            this.lookYCompress = 1;
+            this.addSimpleSerial("lookYCompress");
+        }
         this.applyEarlyMods();
 
-        if (this.id === "lookCamera") {
+        if (this.cameraIndex) {
+            this.camera._lookCameraIndex = this.cameraIndex;
             this.addGroundTrackSwitchGUI();
             this.addFreeLookGUI();
             this.addPositionOffsetGUI();
@@ -352,7 +359,7 @@ export class CNodeCamera extends CNode3D {
         // postApplyControllers already does whenever PTZ is not the thing driving.
         if (changed && !on) {
             this.syncFreeLookPosition();
-            NodeMan.get("ptzAngles", false)?.syncFromCamera(this.camera);
+            cameraNode("ptzAngles", this.cameraIndex)?.syncFromCamera(this.camera);
         }
 
         this._freeLook = on;
@@ -421,7 +428,7 @@ export class CNodeCamera extends CNode3D {
         // parked free-look camera from cascading a recalculate every frame.
         if (this._freeLookSyncedPos && this._freeLookSyncedPos.distanceToSquared(pos) < 1e-6) return;
 
-        const fixedCamera = NodeMan.get("fixedCameraPosition", false);
+        const fixedCamera = cameraNode("fixedCameraPosition", this.cameraIndex);
         if (!fixedCamera) return;
 
         (this._freeLookSyncedPos ??= new Vector3()).copy(pos);
@@ -436,6 +443,10 @@ export class CNodeCamera extends CNode3D {
     }
 
     // The view this camera is rendered in, if any. There is normally exactly one.
+    get videoAspect() {
+        return this.ptz?.videoAspect();
+    }
+
     getRenderingView() {
         let found = null;
         ViewMan.iterate((id, view) => {
@@ -463,8 +474,8 @@ export class CNodeCamera extends CNode3D {
             .name(t("misc.freeLookCamera.label"))
             .listen()
             .tooltip(t("misc.freeLookCamera.tooltip"))
-            .moveToFirst()
-            .shareAs(viewMenuKey("lookView", "freeLook"));
+            .moveToFirst();
+        if (this.cameraIndex === 1) this.freeLookController.shareAs(viewMenuKey("lookView", "freeLook"));
         setTimeout(() => this.freeLookController.moveToFirst(), 0);
 
         // Reaching for anything in Camera > Location or Heading switches this back off, so a
@@ -552,7 +563,7 @@ export class CNodeCamera extends CNode3D {
         // FLIR, Thermal, NightVision are all lookView too. Offering the same folder on the
         // main camera would let someone import a PSF and get nothing, with no clue why, and
         // would put two identically named folders in the same menu.
-        if (this.id !== "lookCamera") return;
+        if (!this.cameraIndex) return;
         const menu = guiMenus.cameraTweaks ?? guiMenus.camera;
         if (!menu) return;
 
@@ -681,10 +692,10 @@ export class CNodeCamera extends CNode3D {
     // camera's near plane is owned by its PTZ controller, so we don't duplicate
     // it here). Lives in Camera ▸ Camera Tweaks.
     addCameraTweaksControls() {
-        if (this.id !== "mainCamera" && this.id !== "lookCamera") return;
+        if (this.id !== "mainCamera" && !this.cameraIndex) return;
         const menu = guiMenus.cameraTweaks ?? guiMenus.camera;
         if (!menu) return;
-        const label = (this.id === "lookCamera") ? "Look" : "Main";
+        const label = this.cameraIndex ? "Look" : "Main";
 
         this.orthoController = menu.add(this, "orthographic")
             .name(label + " View Orthographic")
@@ -698,6 +709,12 @@ export class CNodeCamera extends CNode3D {
                 setRenderOne(true);
             });
 
+        if (this.lookYCompress !== undefined) {
+            this.yCompressController = menu.add(this, "lookYCompress", 1, 20, 0.01).name("Look Y-comp").listen()
+                .onChange(() => setRenderOne(true))
+                .tooltip("Vertically expand this camera's frustum to pack more into the same height. 1 = off.");
+            if (this.cameraIndex === 1) this.yCompressController.shareAs(viewMenuKey("lookView", "yCompress"));
+        }
         if (this.id === "mainCamera") {
             this._ownsNearPlane = true;
             this.nearPlaneController = menu.add(this, "nearPlane", 0.1, 2000, 0.1)
@@ -938,7 +955,7 @@ export class CNodeCamera extends CNode3D {
                 const fakeTarget = this.camera.position.clone().add(dir.multiplyScalar(1000));
                 const toTarget = fakeTarget.clone().sub(this.camera.position).normalize();
                 const [az, el] = getAzElFromPositionAndForward(this.camera.position, toTarget);
-                const ptzController = NodeMan.get("ptzAngles", false);
+                const ptzController = cameraNode("ptzAngles", this.cameraIndex);
                 if (ptzController) {
                     ptzController.az = az;
                     ptzController.el = el;
@@ -1058,8 +1075,8 @@ export class CNodeCamera extends CNode3D {
     // Heading" → Celestial Lock) reflects reality, instead of the standalone
     // ptzAngles hack below — which silently stayed on "Manual".
     celestialMenu() {
-        const sw = NodeMan.get("CameraLOSController", false);
-        const controller = NodeMan.get("celestialController", false);
+        const sw = cameraNode("CameraLOSController", this.cameraIndex);
+        const controller = cameraNode("celestialController", this.cameraIndex);
         if (sw && controller && sw.inputs["Celestial Lock"] === controller) {
             return { sw, controller };
         }
@@ -1185,7 +1202,7 @@ export class CNodeCamera extends CNode3D {
     takeManualDirection() {
         this.celestialLock = null;
         if (this.freeLook) this.freeLook = false;
-        const heading = NodeMan.get("CameraLOSController", false);
+        const heading = cameraNode("CameraLOSController", this.cameraIndex);
         if (heading?.inputs.Manual && heading.choice !== "Manual") {
             heading.selectOption("Manual");
         }
@@ -1198,7 +1215,7 @@ export class CNodeCamera extends CNode3D {
      * @returns {boolean} false if this camera has no Pan/Tilt controls
      */
     setHeading(az) {
-        const ptzController = NodeMan.get("ptzAngles", false);
+        const ptzController = cameraNode("ptzAngles", this.cameraIndex);
         if (!ptzController) return false;
         this.takeManualDirection();
         // Absolute, as in setFromDirection below.
@@ -1224,7 +1241,7 @@ export class CNodeCamera extends CNode3D {
         const [az, el] = getAzElFromPositionAndForward(this.camera.position, fwd);
 
         // get the PTZ Controller and set the az/el
-        const ptzController = NodeMan.get("ptzAngles", false);
+        const ptzController = cameraNode("ptzAngles", this.cameraIndex);
         if (ptzController) {
             // The direction above is absolute, even after using relative heading
             // or the quaternion-based Satellite Mode controls.

@@ -1,0 +1,258 @@
+import {viewMenuKey} from "./ViewUIBarMenus";
+import {updateCameraFOVControls} from "./CameraFOVControls";
+import {GlobalURLParams, guiMenus, markSitchDirty, NodeMan, setRenderOne} from "./Globals";
+import {cameraNode, videoForCamera} from "./CameraContext";
+import {createLookCamera, watchCameraSources} from "./LookCamera";
+import {CNodeView3D} from "./nodes/CNodeView3D";
+import {CNodeDisplaySkyOverlay} from "./nodes/CNodeDisplaySkyOverlay";
+import {beginViewTerrain} from "./ViewTerrain";
+
+const displayFields = ["effectsEnabled", "atmosphereEnabled", "atmosphereHaze", "atmosphereVisibilityKm",
+    "toneMappingEnabled", "skyGradient", "viewExposure", "opticsBeforeSensor", "shadowsEnabled", "renderMode"];
+const copyFields = (obj, keys) => Object.fromEntries(keys.map(k => [k, obj[k]]));
+const changed = () => { markSitchDirty(); setRenderOne(true); };
+
+// Scope only rows created for the camera. Shared commands and the permanent
+// Location, Heading, FOV and Tweaks folders stay mounted, keeping their open
+// state and all the original lil-gui listeners when switching cameras.
+function menuRows() {
+    return [guiMenus.camera, guiMenus.cameraLocation, guiMenus.cameraHeading,
+        guiMenus.cameraFOV, guiMenus.cameraTweaks].flatMap(folder => folder.children);
+}
+
+class LookPane extends CNodeView3D {
+    renderCanvas(frame) {
+        const primary = this.lookSystem.primary;
+        if (this.linkDisplay) for (const key of displayFields) this[key] = primary[key];
+        // Effect nodes own the editor inputs. The draws run sequentially, with
+        // per-view targets and uniforms refreshed before each pass.
+        this.effectPasses = primary.effectPasses;
+        const camera = this.camera;
+        const aspect = camera.aspect;
+        try {
+            super.renderCanvas(frame);
+        } finally {
+            // A second projection of the same camera must not change the
+            // frustum seen by the first view or the analysis graph.
+            if (this.lookSystem.views.some(v => v !== this && v.camera === camera)) {
+                camera.aspect = aspect;
+                camera.updateProjectionMatrix();
+            }
+        }
+    }
+}
+
+class LookSystem {
+    constructor(setup) {
+        this.setup = setup;
+        this.primary = NodeMan.get("lookView");
+        this.cameras = [NodeMan.get("lookCamera")];
+        this.views = [];
+        this.selectors = [];
+        this.controls = new Map();
+        this.selected = "lookCamera";
+        const menu = guiMenus.camera;
+        NodeMan.get("fixedCameraPosition").cameraIndex = 1;
+        this.selector = menu.add(this, "selected", this.choices()).name("Camera").listen()
+            .onChange(() => this.showCamera());
+        const add = menu.add(this, "addCamera").name("Add Camera");
+        const reference = menu.add(this, "referenceVideo", {"Video 1": 1, "Video 2": 2})
+            .name("Reference Video").listen().onChange(changed)
+            .tooltip("Sets the video used for aspect, lens metadata, camera fitting and editor frame ranges.");
+        menu.$children.prepend(this.selector.domElement, add.domElement, reference.domElement);
+        this.viewFolder = guiMenus.view.addFolder("Look Views").open();
+        guiMenus.view.$children.prepend(this.viewFolder.domElement);
+        this.viewFolder.add(this, "addView").name("Add Look View");
+        this.viewFolder.add(this, "arrange").name("Tile Main and Looks");
+        NodeMan.get("mainView").beginViewTerrain = beginViewTerrain;
+        this.register(this.primary, "lookCamera");
+        watchCameraSources(this.cameras);
+    }
+
+    arrange() {
+        const panes = [NodeMan.get("mainView"), ...this.views].filter(v => v.visible);
+        const columns = Math.ceil(Math.sqrt(panes.length));
+        const rows = Math.ceil(panes.length / columns);
+        panes.forEach((v, i) => {
+            const row = Math.floor(i / columns);
+            const count = Math.min(columns, panes.length - row * columns);
+            Object.assign(v, {left: (i % columns) / count, top: row / rows, width: 1 / count, height: 1 / rows});
+            v.updateWH();
+        });
+        changed();
+    }
+
+    choices() {
+        return Object.fromEntries(this.cameras.map((node, i) => ["Camera " + (i + 1), node.id]));
+    }
+
+    get activeCamera() {
+        return this.cameras.find(camera => camera.id === this.selected) ?? this.cameras[0];
+    }
+
+    get referenceVideo() { return this.activeCamera.videoIndex ?? 1; }
+
+    set referenceVideo(index) {
+        const camera = this.activeCamera;
+        camera.videoIndex = index;
+        const video = videoForCamera(camera.cameraIndex);
+        if (!video) return;
+        for (const name of ["fitCameraPoints", "matchSkyline"]) {
+            const overlay = cameraNode(name, camera.cameraIndex);
+            if (!overlay || overlay.overlayView === video) continue;
+            overlay.setOverlayView(video);
+        }
+        cameraNode("ptzAngles", camera.cameraIndex)?.followVideoAspect();
+        NodeMan.get(camera.id + "_Frustum", false)?.recalculate();
+    }
+
+    showCamera() {
+        for (const [id, rows] of this.controls) {
+            for (const row of rows) row.domElement.classList.toggle("other-camera-control", id !== this.selected);
+        }
+        NodeMan.get("cameraMenu", false)?.setCamera(this.activeCamera.cameraIndex);
+        updateCameraFOVControls();
+        setRenderOne(true);
+    }
+
+    addCamera(saved) {
+        const index = this.cameras.length + 1;
+        const before = new Set(menuRows());
+        const node = createLookCamera(index, this.activeCamera, this.setup, saved);
+        const rows = menuRows().filter(row => !before.has(row));
+        this.controls.set(node.id, rows);
+        // Keep the same order relative to shared controls (e.g. Main Near Plane).
+        const originals = this.controls.get("lookCamera") ?? [...before];
+        const paired = [];
+        for (const row of rows) {
+            // Unit changes and editor state can rename a row after setup. Use
+            // its property first, and its label to disambiguate repeated keys.
+            const matches = originals.filter(c => c.parent === row.parent && c.property === row.property
+                && c._title === row._title && !paired.includes(c));
+            const original = matches.find(c => c._name === row._name)
+                ?? (matches.length === 1 && row.property ? matches[0] : undefined);
+            if (original) {
+                original.domElement.after(row.domElement);
+                paired.push(original);
+            }
+        }
+        if (index === 2) this.controls.set("lookCamera", paired);
+        this.cameras.push(node);
+        this.selected = node.id;
+        for (const control of [this.selector, ...this.selectors]) control.options(this.choices());
+        this.showCamera();
+        if (!saved) changed();
+        return node;
+    }
+
+    bind(view, id) {
+        const node = this.cameras.find(c => c.id === id) ?? this.cameras[0];
+        view.cameraID = node.id;
+        view.cameraNode = node;
+        view.controls.camera = node.camera;
+        // The same camera may be shown in several panes, in any order.
+        node.freeLookController?.shareAs(viewMenuKey(view.id, "freeLook"));
+        node.yCompressController?.shareAs(viewMenuKey(view.id, "yCompress"));
+        NodeMan.get(node.id + "_Frustum", false)?.groundVideoController?.shareAs(viewMenuKey(view.id, "groundVideo"));
+        view.needUpdate = true;
+        for (const camera of this.cameras) {
+            const hud = cameraNode("MQ9UI", camera.cameraIndex);
+            const host = this.views.find(v => v.cameraNode === camera);
+            if (!hud || !host || hud.in.relativeTo === host) continue;
+            hud.removeInput("relativeTo");
+            hud.addInput("relativeTo", host);
+            hud.updateWH();
+        }
+        const buildings = NodeMan.get("TerrainModel", false)?.UI?.buildingsNode;
+        if (buildings) buildings.updateWhilePaused = true;
+        setRenderOne(true);
+    }
+
+    register(view, id) {
+        this.views.push(view);
+
+        view.lookSystem = this;
+        view.displayLookAtProvider = this.primary.displayLookAtProvider;
+        view.beginViewTerrain = beginViewTerrain;
+        view.tileError = 3;
+        this.bind(view, id);
+        const title = "Look " + this.views.length;
+        const addSelector = (menu, label) => {
+            const row = menu.add(view, "cameraID", this.choices()).name(label).listen()
+                .onChange(value => { this.bind(view, value); changed(); });
+            this.selectors.push(row);
+            return row;
+        };
+        addSelector(this.viewFolder, title);
+        const menu = view.uiBar?.titleMenu;
+        if (menu) {
+            const row = addSelector(menu, "Camera");
+            menu.$children.prepend(row.domElement);
+            if (view !== this.primary) {
+                menu.add(view, "linkDisplay").name("Use Look 1 display settings").listen().onChange(changed);
+                for (const [key, label] of [["effectsEnabled", "Effects"], ["atmosphereEnabled", "Atmosphere"],
+                    ["atmosphereHaze", "Haze"], ["toneMappingEnabled", "Tone mapping"]]) {
+                    menu.add(view, key).name(label).listen().onChange(() => { view.linkDisplay = false; changed(); });
+                }
+            }
+            menu.add(view, "tileError", 1, 12, 0.25).name("Tile error (px)").listen().onChange(changed);
+        }
+    }
+
+    addView(saved) {
+        const index = this.views.length + 1;
+        const previousAspect = this.cameras.map(c => c.camera.aspect);
+        const id = saved?.cameraID ?? this.selected;
+        const view = new LookPane({
+            id: "lookView" + index, camera: this.cameras.find(c => c.id === id)?.id ?? "lookCamera",
+            menuName: "Look " + index, isLookView: true, syncVideoZoom: this.primary.syncVideoZoom,
+            syncPixelZoomWithVideo: this.primary.syncPixelZoomWithVideo,
+            left: 0.04 + (index % 3) * 0.035, top: index % 2 ? 0.05 : 0.51, width: 0.4, height: 0.43,
+            draggable: true, resizable: true, freeAspect: true, shiftDrag: true,
+            background: this.primary.background, colorPipelineVersion: 1, opticsBeforeSensor: true,
+        });
+        view.addOrbitControls();
+        this.cameras.forEach((c, i) => {
+            c.camera.aspect = previousAspect[i];
+            c.camera.updateProjectionMatrix();
+        });
+        Object.assign(view, copyFields(this.primary, displayFields));
+        view.linkDisplay = saved?.linkDisplay ?? true;
+        this.register(view, id);
+        // addNightSky only visits views that existed during scene setup.
+        const nightSky = NodeMan.get("NightSkyNode", false);
+        if (nightSky && view.canDisplayNightSky) {
+            new CNodeDisplaySkyOverlay({
+                id: view.id + "_NightSkyOverlay", overlayView: view,
+                camera: view.camera, nightSky, gui: nightSky.labelsGUI,
+            });
+        }
+        if (!saved) changed();
+        return view;
+    }
+
+    serialize() {
+        if (this.cameras.length === 1 && this.views.length === 1 && this.primary.tileError === 3 && this.referenceVideo === 1) return;
+        return {selected: this.selected, primaryVideo: this.cameras[0].videoIndex,
+            cameras: this.cameras.slice(1).map(c => ({id: c.id, aim: c.aimTarget, videoIndex: c.videoIndex})),
+            views: this.views.map(v => copyFields(v, ["cameraID", "linkDisplay", "tileError"]))};
+    }
+
+    restore(state) {
+        if (!Array.isArray(state.cameras) || !Array.isArray(state.views)) return;
+        if (state.primaryVideo) this.referenceVideo = state.primaryVideo;
+        for (const camera of state.cameras) this.addCamera(camera);
+        state.views.forEach((settings, i) => {
+            const view = this.views[i] ?? this.addView(settings);
+            this.bind(view, settings.cameraID);
+            view.tileError = settings.tileError ?? 3;
+        });
+        this.selected = this.cameras.find(c => c.id === state.selected)?.id ?? "lookCamera";
+        this.showCamera();
+    }
+}
+
+export function installLookViews(setup) {
+    const system = new LookSystem(setup);
+    if (GlobalURLParams?.get("look2") === "1") system.addView();
+}

@@ -70,6 +70,29 @@ describe('per-view render dialog', () => {
 });
 
 describe("createVideoExportFramePlan", () => {
+    test("renders a moving two-second replay, then starts the next clip on its first frame", () => {
+        const plan = createVideoExportFramePlan({
+            startFrame: 2152, endFrame: 18242, sourceFps: 30, gaps: [{start: 2155, end: 18240}],
+        });
+        expect(plan.totalFrames).toBe(66);
+        expect(plan.frameAt(2)).toBe(2154);
+        expect(plan.frameAt(3)).toBe(2155);
+        expect(plan.frameAt(33)).toBe(10197);
+        expect(plan.frameAt(63)).toBe(18240);
+        expect(plan.frameAt(65)).toBe(18242);
+        expect(plan.skippedDuplicateFrames).toBe(0);
+    });
+
+    test.each([0.5, 1, 3])("replays gaps on each pass at %sx including an output fps cap", playbackSpeed => {
+        const plan = createVideoExportFramePlan({
+            startFrame: 0, endFrame: 899, sourceFps: 30, playbackSpeed, pingPong: true, loops: 2,
+            gaps: [{start: 150, end: 750}],
+        });
+        const output = Array.from({length: plan.totalFrames}, (_, i) => plan.frameAt(i));
+        const gapFrames = output.filter(f => 150 <= f && f < 750);
+        expect(gapFrames.length).toBe(4 * 2 * plan.fps);
+    });
+
     test("builds a repeated A-B pingpong sequence", () => {
         const plan = createVideoExportFramePlan({
             startFrame: 10,

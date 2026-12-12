@@ -36,6 +36,11 @@ Video exports step through the **In/Out range** frame by frame — including
 It advances the same frame sequence as the others and captures the screen at each step, so
 the result is the same clip, not a screencast. A-B in a label or tooltip means the In/Out range.
 
+[**Video → Skip Video Gaps**](TimeAndSync.md#how-the-video-lines-up) applies to
+In/Out renders of the scene. Each long gap plays in two seconds with a notice showing
+the elapsed time. When audio is included, the next recording starts with its picture.
+**Render Source Video** uses the source recording's own frames.
+
 For a side-by-side of video and simulation, use **Render Viewport Video** and set up the
 layout first with the view presets (`Alt`+`1` to `Alt`+`8`).
 

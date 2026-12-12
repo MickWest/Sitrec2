@@ -1,3 +1,4 @@
+import {cameraId, cameraNode} from "./CameraContext";
 /**
  * Module: custom sitch and mod support.
  *
@@ -33,6 +34,7 @@ import {
     guiMenus,
     guiShowHideViews,
     infoDiv,
+    markSitchDirty,
     NodeFactory,
     NodeMan,
     setNewSitchObject,
@@ -1209,13 +1211,13 @@ export class CCustomManager {
 
     // Upgrade legacy camera smoothing tracks to dynamic smoothing controls.
     // This keeps older custom sitches compatible without requiring data/custom/SitCustom.js edits.
-    upgradeCameraSmoothingControls() {
-        const smoothTrack = NodeMan.get("cameraTrackSwitchSmooth", false);
+    upgradeCameraSmoothingControls(index = 1) {
+        const smoothTrack = cameraNode("cameraTrackSwitchSmooth", index);
         if (!smoothTrack) return;
         if (typeof smoothTrack._setupDynamicSmoothingGUI !== "function") return;
 
         const cameraFolder = guiMenus.camera ?? guiMenus.physics;
-        let smoothingFolder = cameraFolder.getFolder?.("Smoothing");
+        let smoothingFolder = index === 1 && cameraFolder.getFolder?.("Smoothing");
         if (!smoothingFolder) {
             smoothingFolder = cameraFolder.addFolder("Smoothing");
         }
@@ -1224,6 +1226,7 @@ export class CCustomManager {
             + "The look camera, the displayed camera track and the camera LOS use the smoothed track.");
 
         const migrateInputToSmoothingFolder = (inputName, nodeId, defaultValue, start, end, step, desc, tooltip = undefined) => {
+            nodeId = cameraId(nodeId, index);
             const existingInput = smoothTrack.in[inputName];
             let value = defaultValue;
 
@@ -1301,7 +1304,7 @@ export class CCustomManager {
             smoothTrack.method = "spline";
         }
         const validMethods = new Set(["none", "moving", "movingPolyEdge", "sliding", "savgol", "spline"]);
-        const methodWasNotExplicitlyModified = Sit.mods?.cameraTrackSwitchSmooth?.method === undefined;
+        const methodWasNotExplicitlyModified = Sit.mods?.[smoothTrack.id]?.method === undefined;
         if (methodWasNotExplicitlyModified && (smoothTrack.method === undefined || smoothTrack.method === "moving" || smoothTrack.method === "movingPolyEdge")) {
             smoothTrack.method = "savgol";
         }
@@ -1499,6 +1502,67 @@ export class CCustomManager {
     // optional bank-roll flag for the look camera, then wires them into
     // the existing flight-sim JetTrack and lookCamera. Idempotent — safe
     // to re-run on every sitch load (NodeMan.exists guards).
+    setupCameraMXRoll(index = 1) {
+        if (!NodeMan.exists(cameraId("lookCameraMXRoll", index))) {
+            new CNodeGUIFlag({
+                id: cameraId("lookCameraMXRoll", index),
+                value: false,
+                desc: "Roll From MX-Style Camera",
+                tooltip: "Roll the look camera as an azimuth-elevation ball turret (WESCAM MX style) would, "
+                    + "combining the jet's bank and pitch with the turret's azimuth and elevation.\n\n"
+                    + "Unlike an ATFLIR roll-nod pod, an az-el turret adds NO roll in level flight — "
+                    + "all of it comes from the aircraft's attitude tilting the turret's vertical axis.",
+            }, guiMenus.cameraHeading);
+        }
+
+        if (!NodeMan.exists(cameraId("lookCameraMXRollScale", index))) {
+            new CNodeGUIValue({
+                id: cameraId("lookCameraMXRollScale", index),
+                value: 1, start: 0, end: 1, step: 0.01,
+                desc: "MX Roll Amount",
+                tooltip: "Multiplier on the roll that Roll From MX-Style Camera computes.\n"
+                    + "1 = an unstabilized two-axis turret (the full geometric roll).\n"
+                    + "0 = a perfectly roll-stabilized turret (level horizon, no roll).\n"
+                    + "A real MX-10 is four-axis stabilized, so the truth may lie in between — "
+                    + "set this by matching the horizon tilt in the actual video.",
+            }, guiMenus.cameraHeading);
+        }
+
+        // No target track input: the roll depends on where the camera is ALREADY
+        // aimed, which it reads off the camera itself. That keeps it compatible with
+        // every heading mode (To Target, Manual, Celestial, Custom Az/El) instead of
+        // overriding them.
+        if (NodeMan.exists(cameraId("lookCamera", index))
+            && NodeMan.exists(cameraId("cameraTrackSwitchSmooth", index))
+            && !NodeMan.exists(cameraId("mxRollController", index))) {
+            const mxCtrl = new CNodeControllerMXRoll({
+                id: cameraId("mxRollController", index),
+                cameraIndex: index,
+                track: cameraId("cameraTrackSwitchSmooth", index),
+                enabled: cameraId("lookCameraMXRoll", index),
+                scale: cameraId("lookCameraMXRollScale", index),
+            });
+            // Added last so it runs AFTER TrackToTrack's lookAt(), which leaves the
+            // horizon level for this controller to then tilt.
+            NodeMan.get(cameraId("lookCamera", index)).addControllerNode(mxCtrl);
+        }
+
+        // Wobble must remain the final pose modifier, including after roll
+        // controllers added here. PTZ sync then reads its clean input pose,
+        // retaining the computed roll without feeding tracking noise back in.
+        NodeMan.get(cameraId("lookCamera", index), false)?.moveControllerToEnd(cameraId("trackingWobbleController", index));
+
+        // Consolidated "Turn Rate Source" dropdown. Selects which signal
+        // drives the JetTrack's turn rate input:
+        //   Manual Turn Rate   → the user's Turn Rate slider directly
+        //   Manual Bank        → g·tan(bank)/V using a manual Bank slider
+        //   Horizon Extractor  → g·tan(bank)/V using the horizon-extractor angle
+        // Conditional future options (Turn Rate File <name>, Bank File <name>)
+        // will plug into the same switch when the data-file infrastructure
+        // lands. The switch is the only thing JetTrack reads — swapping
+        // options swaps sources without touching downstream consumers.
+    }
+
     setupSimpleFlightSim() {
         if (!guiMenus.simpleFlightSim) return;
         const folder = guiMenus.simpleFlightSim;
@@ -1593,63 +1657,8 @@ export class CCustomManager {
         // bolted to the aircraft, so its azimuth axis is the jet's (tilted) vertical
         // and the rotations compound: the visible image roll is the combined result
         // of jet bank/pitch and turret azimuth/elevation. See src/TurretRoll.js.
-        if (!NodeMan.exists("lookCameraMXRoll")) {
-            new CNodeGUIFlag({
-                id: "lookCameraMXRoll",
-                value: false,
-                desc: "Roll From MX-Style Camera",
-                tooltip: "Roll the look camera as an azimuth-elevation ball turret (WESCAM MX style) would, "
-                    + "combining the jet's bank and pitch with the turret's azimuth and elevation.\n\n"
-                    + "Unlike an ATFLIR roll-nod pod, an az-el turret adds NO roll in level flight — "
-                    + "all of it comes from the aircraft's attitude tilting the turret's vertical axis.",
-            }, guiMenus.cameraHeading);
-        }
+        this.setupCameraMXRoll();
 
-        if (!NodeMan.exists("lookCameraMXRollScale")) {
-            new CNodeGUIValue({
-                id: "lookCameraMXRollScale",
-                value: 1, start: 0, end: 1, step: 0.01,
-                desc: "MX Roll Amount",
-                tooltip: "Multiplier on the roll that Roll From MX-Style Camera computes.\n"
-                    + "1 = an unstabilized two-axis turret (the full geometric roll).\n"
-                    + "0 = a perfectly roll-stabilized turret (level horizon, no roll).\n"
-                    + "A real MX-10 is four-axis stabilized, so the truth may lie in between — "
-                    + "set this by matching the horizon tilt in the actual video.",
-            }, guiMenus.cameraHeading);
-        }
-
-        // No target track input: the roll depends on where the camera is ALREADY
-        // aimed, which it reads off the camera itself. That keeps it compatible with
-        // every heading mode (To Target, Manual, Celestial, Custom Az/El) instead of
-        // overriding them.
-        if (NodeMan.exists("lookCamera")
-            && NodeMan.exists("cameraTrackSwitchSmooth")
-            && !NodeMan.exists("mxRollController")) {
-            const mxCtrl = new CNodeControllerMXRoll({
-                id: "mxRollController",
-                track: "cameraTrackSwitchSmooth",
-                enabled: "lookCameraMXRoll",
-                scale: "lookCameraMXRollScale",
-            });
-            // Added last so it runs AFTER TrackToTrack's lookAt(), which leaves the
-            // horizon level for this controller to then tilt.
-            NodeMan.get("lookCamera").addControllerNode(mxCtrl);
-        }
-
-        // Wobble must remain the final pose modifier, including after roll
-        // controllers added here. PTZ sync then reads its clean input pose,
-        // retaining the computed roll without feeding tracking noise back in.
-        NodeMan.get("lookCamera", false)?.moveControllerToEnd("trackingWobbleController");
-
-        // Consolidated "Turn Rate Source" dropdown. Selects which signal
-        // drives the JetTrack's turn rate input:
-        //   Manual Turn Rate   → the user's Turn Rate slider directly
-        //   Manual Bank        → g·tan(bank)/V using a manual Bank slider
-        //   Horizon Extractor  → g·tan(bank)/V using the horizon-extractor angle
-        // Conditional future options (Turn Rate File <name>, Bank File <name>)
-        // will plug into the same switch when the data-file infrastructure
-        // lands. The switch is the only thing JetTrack reads — swapping
-        // options swaps sources without touching downstream consumers.
         if (!NodeMan.exists("horizonAngle")) {
             new CNodeHorizonAngle({id: "horizonAngle"});
         }
@@ -1764,6 +1773,12 @@ export class CCustomManager {
 
 
     async setupVideoExport() {
+        guiMenus.video.add(par, "skipVideoGaps").name("Skip Video Gaps").listen()
+            .tooltip("Replay each gap with no video in two seconds. Scrubbing and stepping still use the full timeline.")
+            .onChange(() => {
+                markSitchDirty();
+                setRenderOne(true);
+            });
         const { VideoExportManager } = await import("./VideoExporter");
         this.videoExportManager = new VideoExportManager();
         await this.videoExportManager.setupMenu(guiMenus.video);
@@ -2130,7 +2145,7 @@ export class CCustomManager {
     // button, so every other 3D view always draws its tracks. The GATE, not the look view's
     // control above: that one asks this view what it draws.
     showTracksIn(view) {
-        if (view.id === "lookView") return Globals.showTracksLook !== false;
+        if (view.isLookView || view.id === "lookView") return Globals.showTracksLook !== false;
         if (view.id === "mainView") return this.showTracks;
         return true;
     }

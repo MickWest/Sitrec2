@@ -18,7 +18,7 @@ jest.mock("../src/Globals", () => ({
 }));
 jest.mock("../src/ViewUtils", () => ({withDisplayedCamera: (view, fn) => fn(view.camera)}));
 jest.mock("../src/FisheyeProjection", () => ({fisheyeViewToNDC: jest.fn(), isFisheyeCamera: () => false}));
-jest.mock("../src/PanoramicCamera", () => ({isPanoramicCamera: () => false, panoramic: {hfov: 180}}));
+jest.mock("../src/PanoramicCamera", () => ({isPanoramicCamera: () => false, panoramaFor: () => ({hfov: 180})}));
 jest.mock("../src/rendering/PanoramaMath", () => ({panoramaFrame: () => ({vfov: 90}), panoramaProject: jest.fn()}));
 jest.mock("../src/FlowAlignment", () => ({getFlowAlignRotation: () => 0}));
 // The local horizon frame is the same as the sky's frame here: east +x, north +y, up +z.

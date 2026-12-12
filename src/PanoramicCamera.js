@@ -1,41 +1,57 @@
+import {cameraId, cameraNode, lookViewForCamera, projectionIndex} from "./CameraContext";
 import {Color, HalfFloatType, LinearFilter, LinearSRGBColorSpace, ShaderMaterial, Vector2, Vector4, WebGLRenderTarget} from "three";
 import {Globals, guiMenus, NodeMan, setRenderOne} from "./Globals";
 import {CNode} from "./nodes/CNode";
-import {applyFisheyeState, fisheye} from "./FisheyeProjection";
+import {applyFisheyeState, fisheyeFor} from "./FisheyeProjection";
 import {panoramaFaces, panoramaFaceCamera, panoramaFrame, panoramaProject} from "./rendering/PanoramaMath";
 import {updateCameraFOVControls} from "./CameraFOVControls";
 import {ridgelineEnabled} from "./rendering/RidgelinePass";
 
 const defaults = {enabled: false, hfov: 180};
-export const panoramic = {...defaults, get vfov() { return getPanoramaFrame().vfov; }};
+function makePanoramic(index) {
+    return {...defaults, get vfov() {
+        const view = lookViewForCamera(index);
+        return panoramaFrame(this.hfov, view?.widthPx, view?.heightPx).vfov;
+    }};
+}
+export const panoramic = makePanoramic(1);
+export function panoramaFor(owner) {
+    const index = typeof owner === "number" ? owner : projectionIndex(owner);
+    return index > 1 ? cameraNode("PanoramicCamera", index)?.settings ?? defaults : panoramic;
+}
 const clamp = (value, max, fallback) => Number.isFinite(value) ? Math.max(1, Math.min(max, value)) : fallback;
 
 export function getPanoramaFrame(view = NodeMan.get("lookView", false)) {
-    return panoramaFrame(panoramic.hfov, view?.widthPx, view?.heightPx);
+    return panoramaFrame(panoramaFor(view?.camera).hfov, view?.widthPx, view?.heightPx);
 }
 
 export function isPanoramicCamera(camera) {
-    return panoramic.enabled && !!camera && (camera._panoramaProxyFor ?? camera) === NodeMan.get("lookCamera", false)?.camera;
+    const index = projectionIndex(camera);
+    return !!index && panoramaFor(index).enabled;
 }
 
-export function applyPanoramicState() {
+export function applyPanoramicState(index = 1) {
+    const panoramic = panoramaFor(index);
+    const fisheye = fisheyeFor(index);
     panoramic.hfov = clamp(panoramic.hfov, 360, defaults.hfov);
     if (panoramic.enabled && fisheye.enabled) {
         fisheye.enabled = false;
-        applyFisheyeState();
+        applyFisheyeState(index);
     }
     updateCameraFOVControls();
     setRenderOne(true);
 }
 
-export function zoomPanorama(factor) {
-    panoramic.hfov *= factor;
-    applyPanoramicState();
+export function zoomPanorama(factor, camera) {
+    const index = projectionIndex(camera) ?? 1;
+    panoramaFor(index).hfov *= factor;
+    applyPanoramicState(index);
 }
 
 export function panoramicProjectVector(v, camera) {
     if (!isPanoramicCamera(camera)) return false;
     v.applyMatrix4(camera.matrixWorldInverse);
+    const panoramic = panoramaFor(camera);
     panoramaProject(v, panoramic.hfov, panoramic.vfov);
     const distance = v.z;
     v.z = distance < camera.near || distance > camera.far ? 2 : 0;
@@ -45,34 +61,39 @@ export function panoramicProjectVector(v, camera) {
 class CNodePanoramicCamera extends CNode {
     constructor(v) {
         super(v);
+        this.cameraIndex = v.cameraIndex ?? 1;
+        this.settings = this.cameraIndex === 1 ? panoramic : makePanoramic(this.cameraIndex);
         // Older saves may contain panoVFOV. Ignore it: the view now determines VFOV.
         this.addSimpleSerials(["panoEnabled", "panoHFOV"]);
     }
-    get panoEnabled() { return panoramic.enabled; }
-    set panoEnabled(v) { panoramic.enabled = !!v; }
-    get panoHFOV() { return panoramic.hfov; }
-    set panoHFOV(v) { panoramic.hfov = v; }
-    get panoVFOV() { return panoramic.vfov; }
-    modDeserialize(v) { super.modDeserialize(v); applyPanoramicState(); }
-    dispose() { Object.assign(panoramic, defaults); super.dispose(); }
+    get panoEnabled() { return this.settings.enabled; }
+    set panoEnabled(v) { this.settings.enabled = !!v; }
+    get panoHFOV() { return this.settings.hfov; }
+    set panoHFOV(v) { this.settings.hfov = v; }
+    get panoVFOV() { return this.settings.vfov; }
+    modDeserialize(v) { super.modDeserialize(v); applyPanoramicState(this.cameraIndex); }
+    dispose() { Object.assign(this.settings, defaults); super.dispose(); }
 }
 
-export function setupPanoramicCamera() {
-    if (!NodeMan.exists("PanoramicCamera")) new CNodePanoramicCamera({id: "PanoramicCamera"});
+export function setupPanoramicCamera(index = 1) {
+    const id = cameraId("PanoramicCamera", index);
+    const node = NodeMan.get(id, false) ?? new CNodePanoramicCamera({id, cameraIndex: index});
+    const panoramic = node.settings;
+    const apply = () => applyPanoramicState(index);
     const parent = guiMenus.cameraFOV;
     if (!parent) return;
-    parent.folders.find(f => f._title === "Panoramic Camera")?.destroy();
-    const folder = parent.addFolder("Panoramic Camera").close()
+    node.folder?.destroy();
+    const folder = node.folder = parent.addFolder("Panoramic Camera").close()
         .tooltip("Render the look view as a panorama with the same degrees per pixel across and down, up to 360° wide.\n" +
             "Turn it on with the checkbox in the folder title. Turning it on turns off Fisheye.");
-    folder.add(panoramic, "enabled").listen().name("Panoramic Camera").onChange(applyPanoramicState)
+    folder.add(panoramic, "enabled").listen().name("Panoramic Camera").onChange(apply)
         .tooltip("Render a swept panorama with equal horizontal and vertical angular scale. VFOV follows the view's shape, with letterboxing at 180°. The look-view scroll wheel adjusts HFOV. Turning this on turns off Fisheye Lens.")
         .asFolderToggle();
-    folder.add(panoramic, "hfov", 1, 360, 0.1).listen().name("Panorama HFOV °").onChange(applyPanoramicState)
+    folder.add(panoramic, "hfov", 1, 360, 0.1).listen().name("Panorama HFOV °").onChange(apply)
         .tooltip("Horizontal angular span of the panorama. 360° wraps all the way around the camera.");
     folder.add(panoramic, "vfov", 0, 180, 0.1).listen().decimals(1).disable().name("Panorama VFOV °")
         .tooltip("Derived from HFOV and the view's aspect ratio to keep the same pixels per degree on both axes. At 180°, black bars fill any extra height.");
-    Globals.panoramic = panoramic;
+    if (index === 1) Globals.panoramic = panoramic;
     updateCameraFOVControls();
 }
 
@@ -138,6 +159,7 @@ export class PanoramicRenderer {
         renderer.setRenderTarget(this.target);
         renderer.clear(true, true, true);
         const camera = view.camera;
+        const panoramic = panoramaFor(camera);
         const savedOffset = view.applyCameraOffset();
         camera.updateMatrixWorld(true);
         view._panoramaBaseCamera = camera;

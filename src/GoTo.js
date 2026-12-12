@@ -1,3 +1,4 @@
+import {cameraNode, selectedCameraIndex} from "./CameraContext";
 // One text box's worth of navigation: a frame number, a date and/or time, a
 // coordinate in any supported format, a place name, or a TLE. Lives here rather
 // than in the "G" key handler because pasting or dropping text onto the app goes
@@ -5,7 +6,7 @@
 // paste.
 
 import {par} from "./par";
-import {GlobalDateTimeNode, Globals, NodeMan, Sit, setRenderOne} from "./Globals";
+import {GlobalDateTimeNode, Globals, Sit, setRenderOne} from "./Globals";
 import {updateFrameSlider} from "./nodes/CNodeFrameSlider";
 import {lastSitFrame} from "./UpdateSitFrames";
 import {EventManager} from "./CEventManager";
@@ -80,9 +81,11 @@ function withView(message, request) {
 export async function executeGoToRequest(request, target = {}) {
     const failure = {success: false, needsLLM: true, error: "Go To could not understand or find that destination."};
     if (!request) return failure;
+    // Keep a delayed location lookup and its final turn on the same camera.
+    const index = selectedCameraIndex();
     const ownCamera = target.getLocation || target.moveToLocation;
-    const turnTo = target.turnTo ?? (ownCamera ? null : heading => NodeMan.get("lookCamera", false)?.setHeading?.(heading));
-    const canTurn = turnTo && (target.turnTo || NodeMan.get("ptzAngles", false));
+    const turnTo = target.turnTo ?? (ownCamera ? null : heading => cameraNode("lookCamera", index)?.setHeading?.(heading));
+    const canTurn = turnTo && (target.turnTo || cameraNode("ptzAngles", index));
     if (request.heading !== undefined && !canTurn) {
         return {success: false, needsLLM: false, error: "This camera cannot be turned to a direction."};
     }
@@ -127,9 +130,9 @@ export async function executeGoToRequest(request, target = {}) {
         if (request.kind === "location") {
             if (target.moveToLocation) target.moveToLocation(location);
             else {
-                const position = NodeMan.get("fixedCameraPosition", false);
-                if (canPlaceInitialCamera(position, NodeMan.get("cameraTrackSwitch", false)?.choice,
-                    NodeMan.get("lookCamera", false)?.freeLook)) {
+                const position = cameraNode("fixedCameraPosition", index);
+                if (canPlaceInitialCamera(position, cameraNode("cameraTrackSwitch", index)?.choice,
+                    cameraNode("lookCamera", index)?.freeLook)) {
                     // A typed altitude is HAE, and a camera height that is not AGL is MSL.
                     const alt = location.alt === undefined ? TEXT_LOCATION_HEIGHT_METERS
                         : location.alt - meanSeaLevelOffset(location.lat, location.lon);

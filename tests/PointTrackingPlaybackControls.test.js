@@ -3,13 +3,13 @@ import {acquirePlaybackControl, par, resetPar} from '../src/par';
 import {initKeyboard, KeyMan} from '../src/KeyBoardHandler';
 import {CNodeFrameSlider} from '../src/nodes/CNodeFrameSlider';
 import {updateFrame} from '../src/updateFrame';
-import {Globals, NodeMan, Sit} from '../src/Globals';
+import {Globals, isFrameAdvanceBlocked, NodeMan, requiresSingleFrameMode, Sit} from '../src/Globals';
 
 jest.mock('../src/Globals', () => ({
     Globals: {}, GlobalDateTimeNode: {liveMode: false},
     Sit: {frames: 100, fps: 30, aFrame: 0, bFrame: 99},
     NodeMan: {get: jest.fn(), exists: () => false}, setRenderOne: jest.fn(),
-    requiresSingleFrameMode: () => false, isFrameAdvanceBlocked: () => false,
+    requiresSingleFrameMode: jest.fn(() => false), isFrameAdvanceBlocked: jest.fn(() => false),
 }));
 jest.mock('../src/nodes/CNode', () => ({CNode: class { constructor(v) {this.id = v.id;} }}));
 jest.mock('../src/PageStructure', () => ({getControlsContainer: () => globalThis.document.body}));
@@ -44,6 +44,104 @@ function press(key, code, repeat = false) {
     document.dispatchEvent(new KeyboardEvent('keydown', {key, code, repeat, bubbles: true, cancelable: true}));
     if (!repeat) document.dispatchEvent(new KeyboardEvent('keyup', {key, code, bubbles: true}));
 }
+
+describe('Skip Video Gaps', () => {
+    beforeEach(() => {
+        Globals.orbitPreviewApply = null;
+        slider.sliderInput.style.opacity = '1';
+        const nodes = {
+            FrameSlider: slider,
+            video: {videoData: {frames: 10}},
+            video2: {startOffsetSeconds: 3, videoData: {frames: 10}},
+        };
+        NodeMan.get.mockImplementation(id => nodes[id]);
+        par.frame = 10;
+        par.paused = false;
+    });
+
+    test('keeps original frame coordinates and lets the user pause, scrub and step through the gap', () => {
+        updateFrame(1000);
+        expect(par.frame).toBe(40);
+        par.frame = 10;
+        par.skipVideoGaps = true;
+        updateFrame(1000);
+        expect(par.frame).toBe(50);
+        expect(par.time).toBe(50 / 30);
+        expect(slider.sliderInput.value).toBe('50');
+        expect(slider.gapNotice.textContent).toBe('Skipping 3 Seconds');
+        slider.sliderInput.value = '29';
+        slider.sliderInput.dispatchEvent(new Event('input', {bubbles: true}));
+        updateFrame(500);
+        expect(slider.gapNotice).toBeFalsy();
+        expect(par.frame).toBe(29);
+        slider.frameAdvanceButton.click();
+        expect(par.frame).toBe(30);
+        slider.playPauseButton.click();
+        updateFrame(1500);
+        expect(par.frame).toBe(90);
+        expect(slider.gapNotice).toBeFalsy();
+        expect(slider.sliderInput.max).toBe('99');
+    });
+
+    test('respects stream blockers and the one-frame requirement of active analysis', () => {
+        par.skipVideoGaps = true;
+        isFrameAdvanceBlocked.mockReturnValueOnce(true);
+        updateFrame(2000);
+        expect(isFrameAdvanceBlocked).toHaveBeenLastCalledWith(10, 11, 90);
+        expect(par.frame).toBe(10);
+        requiresSingleFrameMode.mockReturnValueOnce(true);
+        updateFrame(1000);
+        expect(par.frame).toBe(11);
+        expect(slider.gapNotice).toBeFalsy();
+    });
+
+    test('shows a single recording and wraps over the trailing gap at the original Out point', () => {
+        NodeMan.get('video2').videoData = null;
+        expect(slider.videoRanges()).toEqual([]);
+        par.skipVideoGaps = true;
+        expect(slider.videoRanges()).toEqual([{start: 0, end: 10}, undefined]);
+        updateFrame(1000);
+        expect(par.frame).toBe(55);
+        updateFrame(1000);
+        expect(par.frame).toBe(0);
+        expect(slider.gapNotice).toBeFalsy();
+    });
+
+    test('the timeline mute button follows both recordings across a gap', () => {
+        const audio = () => ({
+            isInitialized: true, muted: true,
+            setMuted(value) { this.muted = value; },
+            getMuted() { return this.muted; },
+        });
+        const first = NodeMan.get('video').videoData.audioHandler = audio();
+        const second = NodeMan.get('video2').videoData.audioHandler = audio();
+        par.skipVideoGaps = true;
+        slider.audioButton.click();
+        expect([first.muted, second.muted]).toEqual([false, false]);
+        updateFrame(2000);
+        expect(par.frame).toBe(90);
+        slider.audioButton.click();
+        expect([first.muted, second.muted]).toEqual([true, true]);
+        expect(slider.audioButton.title).toBe('Unmute Audio');
+        NodeMan.get('video2').startOffsetSeconds = 0;
+        slider.audioButton.click();
+        expect([first.muted, second.muted]).toEqual([false, true]);
+    });
+
+    test('keeps ping-pong playback and turning the option off in place', () => {
+        par.skipVideoGaps = true;
+        par.pingPong = true;
+        updateFrame(2400);
+        expect(par.frame).toBe(99);
+        expect(par.direction).toBe(-1);
+        updateFrame(1300);
+        expect(par.frame).toBe(50);
+        par.skipVideoGaps = false;
+        updateFrame(500);
+        expect(par.frame).toBe(35);
+        expect(slider.gapNotice).toBeFalsy();
+    });
+});
 
 test('Space stops the analysis once; another Space resumes only normal playback', () => {
     const stop = jest.fn(() => control.release());

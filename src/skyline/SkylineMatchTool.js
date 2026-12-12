@@ -1,3 +1,4 @@
+import {cameraNode} from "../CameraContext";
 // "Match Skyline": the working half of the tool, loaded the first time it is used.
 //
 // CNodeMatchSkyline is the small part that is always there: the menu, the saved settings and the
@@ -82,7 +83,7 @@ function grabFrame(node) {
 
     let exclude = null;
     if (node.useMask) {
-        const mask = NodeMan.get("videoMask", false);
+        const mask = NodeMan.get(node.overlayView.id + "Mask", false);
         if (mask && mask.maskEnabled !== false && mask.maskCanvas) {
             mask.updateMaskImageData();
             exclude = detectionMaskFromAlpha(mask.maskImageData, px.W, px.H);
@@ -202,15 +203,15 @@ export function editSkyline(node, v) {
  * The camera as it stands: where it is, its height over the ground, and its pose.
  * Read through the fit tool's node, which already owns the careful version of this.
  */
-function cameraNow(terrainNode) {
-    const fit = NodeMan.get("fitCameraPoints", false);
+function cameraNow(terrainNode, node) {
+    const fit = cameraNode("fitCameraPoints", node.cameraIndex);
     const state = fit?.currentCameraState(Math.round(par.frame));
     if (!state) return null;
     const lla = ECEFToLLAVD_radii(new Vector3(state.position[0], state.position[1], state.position[2]));
     // Height over the ground the app draws. In Above Ground Level mode that is the number in
     // the menu; otherwise it is the difference from the elevation under the camera.
-    const fixed = NodeMan.get("fixedCameraPosition", false);
-    const manual = NodeMan.get("cameraTrackSwitch", false)?.choice === "fixedCamera";
+    const fixed = cameraNode("fixedCameraPosition", node.cameraIndex);
+    const manual = cameraNode("cameraTrackSwitch", node.cameraIndex)?.choice === "fixedCamera";
     let heightAboveGround;
     if (fixed?.agl && manual) {
         heightAboveGround = fixed._LLA[2];
@@ -240,8 +241,8 @@ function refractionFor(heightHAE) {
  * lens with another curve, center or roll; or another FOV when the FOV was locked), the pose
  * would draw a different picture from the line on the video.
  */
-function lensChangedSince(match) {
-    const now = lookViewLens(match.picture[0], match.picture[1]);
+function lensChangedSince(match, node) {
+    const now = lookViewLens(match.picture[0], match.picture[1], node.cameraIndex);
     if (lensKey(now) !== match.lensKey) {
         return "The look view's lens changed after the search; click Match Skyline again";
     }
@@ -249,7 +250,7 @@ function lensChangedSince(match) {
         // The camera's own VFOV is read at the frame of the search, as the search read it: a
         // FOV from a track can differ from frame to frame, and that is not a change.
         const fovNow = now ? now.fovDeg
-            : NodeMan.get("fitCameraPoints", false)?.currentCameraState(match.searchFrame)?.vfovDeg;
+            : cameraNode("fitCameraPoints", node.cameraIndex)?.currentCameraState(match.searchFrame)?.vfovDeg;
         if (Number.isFinite(fovNow) && Math.abs(fovNow - match.lensFovAtSearch) > 1e-6) {
             return `${lensFovName(now?.kind)} changed after the search, and Lock FOV was on; click Match Skyline again`;
         }
@@ -267,9 +268,9 @@ function lensChangedSince(match) {
  */
 export function applyMatch(node, index) {
     const match = node.matches[index];
-    const fit = NodeMan.get("fitCameraPoints", false);
+    const fit = cameraNode("fitCameraPoints", node.cameraIndex);
     if (!match || !fit) return {ok: false, reason: "Could not write to the camera"};
-    const changed = lensChangedSince(match);
+    const changed = lensChangedSince(match, node);
     if (changed) return {ok: false, reason: changed};
     const before = fit.captureCameraState();
     if (!before) return {ok: false, reason: "Could not write to the camera"};
@@ -288,7 +289,7 @@ export function applyMatch(node, index) {
     // Through the fisheye or the panorama, the field of view is that projection's own
     // setting; the camera's pinhole field of view does not change what the look view draws.
     const lens = free.fov ? match.lens : null;
-    const lensBefore = lens ? getLensFov(lens) : NaN;
+    const lensBefore = lens ? getLensFov(lens, node.cameraIndex) : NaN;
     if (free.fov && !lens) {
         after.fov = match.vfovDeg;
         after.choices.fovSwitch = "userFOV";
@@ -304,7 +305,7 @@ export function applyMatch(node, index) {
     }
     const write = (state, lensFov) => {
         fit.restoreCameraState(state);
-        if (lens) setLensFov(lens, lensFov);
+        if (lens) setLensFov(lens, lensFov, node.cameraIndex);
         setRenderOne(true);
     };
     write(after, match.fovDeg);
@@ -334,7 +335,7 @@ export function applyMatch(node, index) {
  */
 export function previewSearch(node) {
     const terrainNode = NodeMan.get("terrainUI", false)?.terrainNode;
-    const fit = NodeMan.get("fitCameraPoints", false);
+    const fit = cameraNode("fitCameraPoints", node.cameraIndex);
     const state = fit?.currentCameraState(Math.round(par.frame));
     if (!state || !terrainNode?.elevationMap) {
         node.gridDisplay?.clear();
@@ -357,12 +358,12 @@ export async function matchSkyline(node, {signal, progress}) {
     const terrainNode = NodeMan.get("terrainUI", false)?.terrainNode;
     const store = appTileStore(terrainNode);
     if (!store) return {ok: false, reason: "Match Skyline needs an elevation source (Terrain menu); it is set to Flat"};
-    if (NodeMan.get("lookCamera", false)?.freeLook) {
+    if (cameraNode("lookCamera", node.cameraIndex)?.freeLook) {
         return {ok: false, reason: "Free Look is on, so the match could not move the camera; switch it off first"};
     }
     // The frame cameraNow reads, kept for applyMatch's check of the FOV.
     const searchFrame = Math.round(par.frame);
-    const camera = cameraNow(terrainNode);
+    const camera = cameraNow(terrainNode, node);
     if (!camera) return {ok: false, reason: "No look camera"};
 
     // MATCH uses the line that is on the video, with the changes made by hand in it.
@@ -381,11 +382,11 @@ export async function matchSkyline(node, {signal, progress}) {
     }
 
     // The lens the look view draws through, in the pixels of the picture the line is in.
-    const lens = lookViewLens(skyline.width, skyline.height);
+    const lens = lookViewLens(skyline.width, skyline.height, node.cameraIndex);
     // A parallel projection has no horizon that changes with the camera's place or lens. The
     // fisheye and the panorama draw through their own projections, so only the camera's own
     // lens can be orthographic.
-    if (!lens && NodeMan.get("lookCamera", false)?.orthographic) {
+    if (!lens && cameraNode("lookCamera", node.cameraIndex)?.orthographic) {
         return {ok: false, reason: "The look camera is orthographic, which has no skyline to match; clear Look View Orthographic first"};
     }
 

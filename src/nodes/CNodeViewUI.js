@@ -1,3 +1,4 @@
+import {videoForCamera} from "../CameraContext";
 // UI class for various 2D overlays
 // uses a 2d canvas that optionally sits on top of a CView
 import {cos, getTextBBox, radians, sin} from "../utils";
@@ -76,7 +77,7 @@ export class CNodeViewUI extends CNodeViewCanvas2D {
         this.overlayView = view;
         this.div = view.div;
         this.div.append(this.canvas);
-        this.visible = view.visible;
+        if (!this.separateVisibility) this.visible = view.visible;
         this.updateWH();
         setRenderOne(true);
     }
@@ -234,12 +235,12 @@ export class CNodeViewUI extends CNodeViewCanvas2D {
         this.panX = 0;
         this.panY = 0;
         if (this.syncVideoZoom && NodeMan.exists("videoZoom")) {
-            var videoZoom = NodeMan.get("videoZoom")
+            const videoView = videoForCamera(this.overlayView?.cameraNode?.cameraIndex ?? this.in.camera?.cameraIndex);
+            const videoZoom = videoView?.in?.zoom ?? NodeMan.get("videoZoom");
             if (videoZoom !== undefined) {
                 this.zoom = videoZoom.v0 / 100;
             }
             // Sync pan offset from video view for correct HUD positioning
-            const videoView = NodeMan.get("video", false);
             if (videoView) {
                 this.panX = videoView.panOffsetX ?? 0;
                 this.panY = videoView.panOffsetY ?? 0;

@@ -84,8 +84,9 @@ export const subSitchMethods = {
         this.subIncludes = {
             views: [1, "mainView", "lookView", "video", "video2", "chatView", "*View*"],
             cameras: [1, "*Camera*", "ptzAngles", "fovUI", "fovSwitch", "fovEditor", "headingEditor",
-                "anglesSwitch", "angelsSwitch", "celestialController", "orbitTargetSwitch", "orbitRadius",
-                "orbitAltitude", "orbitPeriod", "orbitStartAngle"],
+                "trackingWobbleController", "celestialController", "Fisheye", "orbitTargetSwitch",
+                "orbitRadius", "orbitAltitude", "orbitStartAngle", "orbitPeriod",
+                "anglesSwitch", "angelsSwitch"],
             dateTime: [1, "dateTimeStart", "*DateTime*"],
             measurement: [1, "globalMeasureA", "globalMeasureB"],
             markers: [1],
@@ -139,6 +140,8 @@ export const subSitchMethods = {
         // Each scope switch controls its own nodes. A camera track's graph view
         // is a View, and the Orbit Target switch is an explicit Camera input.
         const kinds = Object.keys(this.subIncludes);
+        const base = nodeId.replace(/\d+$/, "");
+        if (this.subIncludes.cameras.includes(base)) return "cameras";
         return kinds.find(kind => this.subIncludes[kind].includes(nodeId))
             ?? kinds.find(kind => this.nodeMatchesCategory(nodeId, kind));
     },
@@ -208,6 +211,8 @@ export const subSitchMethods = {
                 // Free Look or a track). Store its altitude in metres, independent of GUI units.
                 if (id === "fixedCameraPosition" && node._LLA) {
                     state.manualCameraLLA = node._LLA.slice();
+                } else if (/^fixedCameraPosition\d+$/.test(id) && node._LLA) {
+                    (state.manualCameraPositions ??= {})[id] = node._LLA.slice();
                 }
                 if (nodeMod.rootTestRemove !== undefined) {
                     delete nodeMod.rootTestRemove;
@@ -252,6 +257,12 @@ export const subSitchMethods = {
     },
 
     restoreManualCameraPosition(state, loadingSitch) {
+        for (const [id, lla] of Object.entries(state.manualCameraPositions ?? {})) {
+            if (/^fixedCameraPosition\d+$/.test(id) && state.mods[id] && this.shouldIncludeNodeForLoad(id)
+                && Array.isArray(lla) && lla.length === 3 && lla.every(Number.isFinite)) {
+                NodeMan.get(id, false)?.setLLAQuietly?.(...lla);
+            }
+        }
         const positionMod = state.mods.fixedCameraPosition;
         if (!positionMod || !this.shouldIncludeNodeForLoad("fixedCameraPosition")) return;
         const manual = NodeMan.get("fixedCameraPosition", false);

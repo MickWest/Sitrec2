@@ -1,3 +1,4 @@
+import {videoForCamera} from "../CameraContext";
 import {radians, tan, unitsToMeters} from "../utils";
 import {LineGeometry, updateLineSegmentPositions} from "../SceneLineGeometry";
 import {Line2} from "three/addons/lines/Line2.js";
@@ -146,10 +147,10 @@ export class CNodeDisplayCameraFrustum extends CNode3DGroup {
         this.showQuad = v.showQuad ?? false;
 
         this.showFrustum = v.showFrustum ?? true;
-        const gui = getFrustumFolder();
-        this.showHider(t("showHiders.cameraViewFrustum.label"), undefined, t("showHiders.cameraViewFrustum.tooltip"), gui)
-            .shareAs(viewMenuKey("mainView", "frustum"))
+        const gui = getFrustumFolder(cameraNode.cameraIndex);
+        const toggle = this.showHider(t("showHiders.cameraViewFrustum.label"), undefined, t("showHiders.cameraViewFrustum.tooltip"), gui)
             .asFolderToggle();
+        if (!(cameraNode.cameraIndex > 1)) toggle.shareAs(viewMenuKey("mainView", "frustum"));
 
         // With a target track the far end follows the target every frame (see update()),
         // so the distance slider only exists when the radius is a fixed value.
@@ -254,10 +255,11 @@ export class CNodeDisplayCameraFrustum extends CNode3DGroup {
         this.addSimpleSerial("showVideoOnGround")
 
         this.showGroundVideoInLookView = false;
-        gui.add(this, "showGroundVideoInLookView").name(t("cameraFrustum.groundVideoInLookView.label")).tooltip(t("cameraFrustum.groundVideoInLookView.tooltip")).listen().onChange((v) => {
+        this.groundVideoController = gui.add(this, "showGroundVideoInLookView").name(t("cameraFrustum.groundVideoInLookView.label")).tooltip(t("cameraFrustum.groundVideoInLookView.tooltip")).listen().onChange((v) => {
             this.updateGroundVideoLayerMask();
             setRenderOne(true);
-        }).shareAs(viewMenuKey("lookView", "groundVideo"))
+        });
+        if (!(cameraNode.cameraIndex > 1)) this.groundVideoController.shareAs(viewMenuKey("lookView", "groundVideo"));
         this.addSimpleSerial("showGroundVideoInLookView")
 
 
@@ -374,15 +376,15 @@ export class CNodeDisplayCameraFrustum extends CNode3DGroup {
             return;
         }
 
-        const videoNode = NodeMan.get("video", false);
-        if (!videoNode || !videoNode.videoData) {
+        const videoNode = videoForCamera(this.cameraNode?.cameraIndex);
+        if (!videoNode?.videoData || videoNode.outsideClip?.(f)) {
             if (this.groundVideoOverlay) {
                 this.groundVideoOverlay.group.visible = false;
             }
             return;
         }
 
-        const image = videoNode.videoData.getImage(f);
+        const image = videoNode.videoData.getImage(videoNode.streamFrame?.(f) ?? f);
         if (!image || !image.width) {
             if (this.groundVideoOverlay) {
                 this.groundVideoOverlay.group.visible = false;
@@ -449,10 +451,13 @@ export class CNodeDisplayCameraFrustum extends CNode3DGroup {
     updateVideoQuad(f) {
         if (!this.showVideoInFrustum) return;
 
-        const videoNode = NodeMan.get("video", false);
-        if (!videoNode || !videoNode.videoData) return;
+        const videoNode = videoForCamera(this.cameraNode?.cameraIndex);
+        if (!videoNode?.videoData || videoNode.outsideClip?.(f)) {
+            if (this.videoQuad) this.videoQuad.visible = false;
+            return;
+        }
 
-        const image = videoNode.videoData.getImage(f);
+        const image = videoNode.videoData.getImage(videoNode.streamFrame?.(f) ?? f);
         if (!image || !image.width) return;
 
         if (!this.videoQuad) {
@@ -599,7 +604,7 @@ export class CNodeDisplayCameraFrustum extends CNode3DGroup {
         let effectiveAspect = this.camera.aspect;
         this.videoAspect = undefined;
         if (this.matchVideoAspect) {
-            const videoNode = NodeMan.get("video", false);
+            const videoNode = videoForCamera(this.cameraNode?.cameraIndex);
             if (videoNode && videoNode.videoData && videoNode.videoData.videoWidth && videoNode.videoData.videoHeight) {
                 this.videoAspect = videoNode.videoData.videoWidth / videoNode.videoData.videoHeight;
                 effectiveAspect = this.videoAspect;
@@ -676,7 +681,7 @@ export class CNodeDisplayCameraFrustum extends CNode3DGroup {
             const frustumD = this.radius - 2;
 
             if (this.showVideoOnGround && !this.matchVideoAspect) {
-                const videoNode = NodeMan.get("video", false);
+                const videoNode = videoForCamera(this.cameraNode?.cameraIndex);
                 if (videoNode && videoNode.videoData) {
                     const videoWidth = videoNode.videoData.videoWidth;
                     const videoHeight = videoNode.videoData.videoHeight;

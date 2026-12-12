@@ -56,7 +56,7 @@ import {nudgeParams, defaultNudgeParams, nudgeQuaternion} from "./nodes/CNodeCon
 import {applyRefractionECI, refractionOptsFromUniforms, refractionUniforms} from "./atmosphere/refraction";
 import {installTerrestrialRefractionOnMaterial} from "./atmosphere/terrestrialRefraction";
 import {fisheyeUniforms, fisheyeViewToNDC, installFisheyeOnMaterial, isFisheyeCamera} from "./FisheyeProjection";
-import {isPanoramicCamera, panoramic} from "./PanoramicCamera";
+import {isPanoramicCamera, panoramaFor} from "./PanoramicCamera";
 import {panoramaFaceCamera, panoramaFaces, panoramaProject} from "./rendering/PanoramaMath";
 import {applyAnnualAberration, raDec2Celestial} from "./CelestialMath";
 import {CNode3DLight} from "./nodes/CNode3DLight";
@@ -513,6 +513,7 @@ async function renderLongExposure(mgr) {
     // projection below follows the same mode. Otherwise the splats are laid out
     // as a pinhole image on top of a scene drawn through the lens.
     const lensMode = isPanoramicCamera(camera) ? "panorama" : isFisheyeCamera(camera) ? "fisheye" : "pinhole";
+    const panoramic = panoramaFor(camera);
     const panoHFOV = panoramic.hfov * Math.PI / 180;
     const panoVFOV = panoramic.vfov * Math.PI / 180;
 
@@ -923,7 +924,7 @@ async function renderLongExposure(mgr) {
     // which can differ from it by a rounding error.
     function lensViewToPixel(v, w, h, out) {
         if (lensMode === "fisheye") {
-            if (!fisheyeViewToNDC(v, camera.aspect > 0 ? camera.aspect : w / h)) return false;
+            if (!fisheyeViewToNDC(v, camera.aspect > 0 ? camera.aspect : w / h, camera)) return false;
         } else {
             panoramaProject(v, panoramic.hfov, panoramic.vfov);
             if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1) return false;

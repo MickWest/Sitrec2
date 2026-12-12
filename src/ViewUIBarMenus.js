@@ -163,6 +163,8 @@ export const VIEW_UIBAR_MENUS = {
         {slot: "groundVideo", name: "Ground Video", folder: "videoOverlay"},
     ],
 
+    video2: [{slot: "zoom", name: "Zoom %"}],
+
     video: [
         {slot: "zoom", name: "Zoom %"},
         {slot: "starsAndPlanets", name: "Stars and Planets", folder: "nightSky"},
@@ -193,6 +195,13 @@ export const VIEW_UIBAR_MENUS = {
     ],
 };
 
+// Numbered views publish the subset of controls they own. Unpublished
+// mirrors stay deferred, just as when a scene has no sky or no video.
+function viewMenuItems(viewId) {
+    if (/^lookView\d+$/.test(viewId)) return VIEW_UIBAR_MENUS.lookView;
+    return VIEW_UIBAR_MENUS[viewId];
+}
+
 /**
  * Consumer side: fill in `view`'s header menu from the registry. Called once, from
  * CNodeView.createViewHeader, for every view — views with no registry entry are left alone.
@@ -202,7 +211,7 @@ export const VIEW_UIBAR_MENUS = {
  *          not registered yet fill in later, and sources that never appear never do)
  */
 export function populateViewUIBarMenu(view) {
-    const items = VIEW_UIBAR_MENUS[view?.id];
+    const items = viewMenuItems(view?.id);
     const menu = view?.uiBar?.titleMenu;
     if (!items || !menu) return 0;
 
@@ -474,7 +483,10 @@ const ICON_OVERRIDES = {
  * @returns {object[]} resolved items in bar order; empty for a view with no icons
  */
 export function viewIconItems(viewId) {
-    const items = VIEW_UIBAR_ICONS[viewId];
+    const items = /^lookView\d+$/.test(viewId)
+        ? VIEW_UIBAR_ICONS.lookView.filter(item => item.slot === "freeLook")
+        : viewId === "video2" ? VIEW_UIBAR_ICONS.video.filter(item => item.slot === "zoom")
+        : VIEW_UIBAR_ICONS[viewId];
     if (!items) return [];
     return items.map(item => ({...item, ...ICON_OVERRIDES[viewId]?.[item.slot]}));
 }
@@ -617,7 +629,7 @@ export function populateViewUIBarIcons(view) {
 // menu row for, keyed the way that row is keyed. A view that has no compass simply has one fewer
 // thing to declutter, with no special case anywhere.
 function groupKeys(viewId, targets) {
-    const rows = VIEW_UIBAR_MENUS[viewId] ?? [];
+    const rows = viewMenuItems(viewId) ?? [];
     return targets
         .map(slot => rows.find(row => row.slot === slot))
         .filter(Boolean)
@@ -628,7 +640,7 @@ function groupKeys(viewId, targets) {
 // after the control it mirrors, because some of those controls are named for their internals —
 // the compass overlay's own switch is called "compassMain", which is no use as a tooltip.
 function rowLabel(viewId, slot) {
-    const row = (VIEW_UIBAR_MENUS[viewId] ?? []).find(item => item.slot === slot);
+    const row = (viewMenuItems(viewId) ?? []).find(item => item.slot === slot);
     return row ? itemLabel(row) : undefined;
 }
 

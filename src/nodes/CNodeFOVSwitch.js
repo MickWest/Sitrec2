@@ -10,7 +10,7 @@ export class CNodeFOVSwitch extends CNodeSwitch {
     }
 
     getEditorOffset(frame) {
-        const editor = NodeMan.get("fovEditor", false);
+        const editor = this.editor ?? NodeMan.get("fovEditor", false);
         return editor?.useEditor ? editor.getValue(frame) : 0;
     }
 

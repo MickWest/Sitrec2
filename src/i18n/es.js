@@ -1199,6 +1199,7 @@ const es = {
             tooltip: "Usar subdivisión de baldosas adaptativa a la cámara para vista a escala global",
         },
         showBuildings: {
+            loadFailed: "No se pudo cargar el terreno 3D. Se muestra el mapa. Activa «Edificios 3D» para volver a intentarlo.",
             label: "Edificios 3D",
             tooltip: "Mostrar baldosas de edificios 3D de Cesium Ion o Google",
         },

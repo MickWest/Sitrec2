@@ -2233,7 +2233,20 @@ export class QuadTreeTile {
 
         try {
             if (elevationURL.endsWith('.png') || elevationURL.includes('.pngraw')) {
-                await this.handlePNGElevation(elevationURL);
+                const cache = this.map.terrainNode?.rasterRequests;
+                if (cache) {
+                    // The terrain sampler and the renderers consume the same PNG.
+                    // Keep worker decoding and the original elevation semantics.
+                    const blob = await cache.read(elevationURL, signal);
+                    const local = URL.createObjectURL(blob);
+                    try {
+                        await this.handlePNGElevation(local, elevationURL);
+                    } finally {
+                        URL.revokeObjectURL(local);
+                    }
+                } else {
+                    await this.handlePNGElevation(elevationURL);
+                }
             } else {
                 await this.handleGeoTIFFElevation(elevationURL, signal);
             }
@@ -2291,14 +2304,14 @@ export class QuadTreeTile {
 
     }
 
-    async handlePNGElevation(url) {
+    async handlePNGElevation(url, source = url) {
         return new Promise((resolve, reject) => {
             getPixels(url, (err, pixels) => {
                 if (err) {
                     reject(new Error(`PNG processing error: ${err.message}`));
                     return;
                 }
-                if (url.includes('.pngraw')) {
+                if (source.includes('.pngraw')) {
                     this.computeElevationFromRGBA_MB(pixels);
                 } else {
                     this.computeElevationFromRGBA(pixels);

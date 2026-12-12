@@ -1203,6 +1203,7 @@ const it = {
             tooltip: "Usa la suddivisione adattiva dei tile basata sulla telecamera per la visualizzazione a scala globale",
         },
         showBuildings: {
+            loadFailed: "Impossibile caricare il terreno 3D. Viene mostrata la mappa. Attiva «Edifici 3D» per riprovare.",
             label: "Edifici 3D",
             tooltip: "Mostra tile di edifici 3D da Cesium Ion o Google",
         },

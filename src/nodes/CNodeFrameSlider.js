@@ -6,6 +6,7 @@ import {CNode} from "./CNode";
 import {getControlsContainer} from "../PageStructure";
 import {EventManager} from "../CEventManager";
 import {KeyframeRegistry} from "../CKeyframeRegistry";
+import {clipRange, clipStart} from "../VideoTiming";
 import {lastSitFrame} from "../UpdateSitFrames";
 import {CValueBox} from "../CValueBox";
 import {TimelineMarkers} from "../TimelineMarkers";
@@ -782,6 +783,7 @@ export class CNodeFrameSlider extends CNode {
 
     dispose() {
         this.unregisterLimitInteraction?.();
+        this.gapNotice?.remove();
         super.dispose()
         // Disconnect the ResizeObserver
         if (this.resizeObserver) {
@@ -953,6 +955,13 @@ export class CNodeFrameSlider extends CNode {
             this.lastMarkerVersion = TimelineMarkers.version;
         }
 
+        const ranges = this.videoRanges();
+        const signature = ranges.map(r => r ? [r.start, r.end].join(":") : "").join("|");
+        if (signature !== this.lastVideoRanges) {
+            this.lastVideoRanges = signature;
+            this.needsCanvasRedraw = true;
+        }
+
         // Only redraw if something changed or explicitly marked for redraw
         if (!this.needsCanvasRedraw && !sizeChanged && !aFrameChanged && !bFrameChanged &&
             !hoverStateChanged && !dragStateChanged && !keyframesChanged && !markersChanged) {
@@ -979,6 +988,15 @@ export class CNodeFrameSlider extends CNode {
         this.drawTimeline(ctx, currentHeight);
     }
 
+    videoRanges() {
+        const first = NodeMan?.get?.("video", false);
+        const second = NodeMan?.get?.("video2", false);
+        const primary = clipRange(first, Sit);
+        const trailingGap = par.skipVideoGaps && primary?.end < Sit.frames;
+        if (!second?.videoData && !first?.startOffsetSeconds && !trailingGap) return [];
+        return [primary, clipRange(second, Sit)];
+    }
+
     // Everything the slider draws on top of its range input: the status lines,
     // the In and Out limits, the timeline markers and the keyframe diamonds.
     // update() draws it on the slider's own canvas. A video export draws it on
@@ -987,6 +1005,26 @@ export class CNodeFrameSlider extends CNode {
     // xOf gives the x of a frame. The slider's own canvas follows the thumb of
     // the range input; a video export passes the mapping of the thumb it draws.
     drawTimeline(ctx, height, {limitsActive = false, xOf = this.frameMapper()} = {}) {
+
+        // Put recording intervals above and below the playhead rail. The gap
+        // between recordings represents elapsed scene time, including during export.
+        this.videoRanges().forEach((range, i) => {
+            if (!range || range.end <= 0 || range.start >= Sit.frames) return;
+            const left = xOf(Math.max(0, range.start));
+            const right = xOf(Math.min(Sit.frames, range.end) - 1);
+            const y = i ? height - 9 : 1;
+            ctx.fillStyle = i ? "#ffbe63" : "#59d6f7";
+            ctx.fillRect(left, y, Math.max(2, right - left), 8);
+            if (right - left > 26) {
+                ctx.save();
+                ctx.fillStyle = "#101821";
+                ctx.font = "bold 9px sans-serif";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText("V" + (i + 1), (left + right) / 2, y + 4);
+                ctx.restore();
+            }
+        });
 
         // Draw status overlay if set. Values are drawn in their own colour, so a
         // caller can distinguish kinds of frame — Point Track uses this to show
@@ -1344,6 +1382,30 @@ export class CNodeFrameSlider extends CNode {
         }
     }
 
+    // Keep the notice visible when the transport fades away. Leave the timeline,
+    // the views and their pointer events available throughout the replay.
+    updateGapNotice(label) {
+        if (!label) {
+            if (!this.gapNotice) return;
+            this.gapNotice.remove();
+            this.gapNotice = null;
+            return;
+        }
+        if (!this.gapNotice) {
+            const notice = document.createElement("div");
+            notice.setAttribute("role", "status");
+            Object.assign(notice.style, {
+                position: "fixed", left: "50%", top: "max(44px, 10%)", transform: "translateX(-50%)",
+                zIndex: "9002", pointerEvents: "none", whiteSpace: "nowrap",
+                font: "600 clamp(16px, 2.5vh, 32px) sans-serif", color: "white",
+                background: "rgba(12, 20, 31, 0.9)", borderRadius: "0.4em", padding: "0.45em 0.8em",
+            });
+            document.body.appendChild(notice);
+            this.gapNotice = notice;
+        }
+        if (this.gapNotice.textContent !== label) this.gapNotice.textContent = label;
+    }
+
     // Function to update the play/pause button based on the state of par.paused
     updatePlayPauseButton() {
         // only do it if state changes, as it's surprisingly expensive
@@ -1380,25 +1442,31 @@ export class CNodeFrameSlider extends CNode {
             `-${spriteLocations.pin.col * spriteSize * scaleFactor}px -${spriteLocations.pin.row * spriteSize * scaleFactor}px`;
     }
 
-    toggleAudioMute() {
-        const videoNode = NodeMan.get("video", false);
-        if (videoNode && videoNode.videoData && videoNode.videoData.audioHandler) {
-            const audioHandler = videoNode.videoData.audioHandler;
-            const newMutedState = !audioHandler.getMuted();
-            audioHandler.setMuted(newMutedState);
-            this.updateAudioButton();
+    // A single mute button follows both offset recordings across a gap. Keep
+    // the primary audio for side-by-side comparisons that start together.
+    timelineAudioHandlers() {
+        const first = NodeMan.get("video", false);
+        const second = NodeMan.get("video2", false);
+        const primary = first?.videoData?.audioHandler;
+        const secondary = second?.videoData?.audioHandler;
+        const handlers = primary?.isInitialized ? [primary] : [];
+        if (secondary?.isInitialized && (!handlers.length || clipStart(first, Sit) !== clipStart(second, Sit)
+            || !secondary.getMuted())) {
+            handlers.push(secondary);
         }
+        return handlers;
+    }
+
+    toggleAudioMute() {
+        const handlers = this.timelineAudioHandlers();
+        const mute = handlers.some(handler => !handler.getMuted());
+        for (const handler of handlers) handler.setMuted(mute);
+        this.updateAudioButton();
     }
 
     updateAudioButton() {
-        const videoNode = NodeMan.get("video", false);
-        if (!videoNode || !videoNode.videoData || !videoNode.videoData.audioHandler) {
-            this.audioButton.style.display = 'none';
-            return;
-        }
-
-        const audioHandler = videoNode.videoData.audioHandler;
-        if (!audioHandler.isInitialized) {
+        const handlers = this.timelineAudioHandlers();
+        if (!handlers.length) {
             this.audioButton.style.display = 'none';
             return;
         }
@@ -1410,7 +1478,7 @@ export class CNodeFrameSlider extends CNode {
         const spriteSize = 40;
         const scaleFactor = buttonSize / spriteSize;
 
-        const isMuted = audioHandler.getMuted();
+        const isMuted = handlers.every(handler => handler.getMuted());
         const location = isMuted ? spriteLocations.muted : spriteLocations.audio;
         this.audioButton.style.backgroundPosition = 
             `-${location.col * spriteSize * scaleFactor}px -${location.row * spriteSize * scaleFactor}px`;
@@ -1580,8 +1648,9 @@ export function SetupFrameSlider() {
 
 // Updated function to update the frame slider UI
 // it does NOT change par.frame, it just updates the slider to match par.frame, and updates the play/pause button
-export function updateFrameSlider() {
+export function updateFrameSlider(gapLabel) {
     const slider = NodeMan.get("FrameSlider");
     slider.updateFrameSlider();
     slider.updatePlayPauseButton();
+    if (gapLabel !== undefined || par.paused) slider.updateGapNotice?.(gapLabel);
 }

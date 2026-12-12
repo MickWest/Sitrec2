@@ -1,3 +1,4 @@
+import {cameraNode} from "../CameraContext";
 import {Vector3} from "three";
 import {bindControllerUndo} from "../ControllerUndo";
 import {ThermalPipeline} from "../../tools/thermal/ThermalPipeline.js";
@@ -334,7 +335,7 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
     return {pipeline, set, refreshSettings() { lastSettings = null; controls?.refresh(); },
         render(scene, frame, baseVerticalFovDeg = view.camera.fov) {
         // Per-frame camera data sets this frame's lens step and polarity; the saved settings stay unchanged.
-        const cameraState = NodeMan.get("cameraState", false);
+        const cameraState = cameraNode("cameraState", view.cameraNode?.cameraIndex);
         cameraData = thermalSettingsForCameraState(thermalSettings(view.cameraNode, Sit),
             cameraState?.stateAt(frame) ?? null, {useFreeFocal: cameraState?.useFreeFocal === true});
         let configured = cameraData.settings;

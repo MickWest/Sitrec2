@@ -1,3 +1,4 @@
+import {GAP_REPLAY_SECONDS, playbackVideoGaps, timedAudio, videoGapLabel, waitForClipFrame} from "./VideoTiming";
 import {MediabunnyExporter} from "./MediabunnyExporter";
 import {waitForExportFrameSettled} from "./ExportFrameSettler";
 import {showError} from "./showError";
@@ -259,11 +260,20 @@ export async function getBestFormatForResolution(preferredFormat, width, height)
     return { formatId: null, fallback: false, reason: `No codec supports ${width}x${height}` };
 }
 
-function buildBaseFrameSequence(startFrame, endFrame, pingPong, loops) {
+function buildBaseFrameSequence(startFrame, endFrame, pingPong, loops, gaps, desiredFps) {
     const forward = [];
-    for (let frame = startFrame; frame <= endFrame; frame++) {
-        forward.push(frame);
+    let frame = startFrame;
+    for (const {start, end} of gaps) {
+        while (frame < start) forward.push(frame++);
+        // Sample the moving simulation at the requested rate. The normal output
+        // cap, reverse pass and loop count then apply to the entire sequence.
+        const count = Math.max(1, Math.round(GAP_REPLAY_SECONDS * desiredFps));
+        for (let i = 0; i < count; i++) {
+            forward.push(start + Math.floor(i * (end - start) / count));
+        }
+        frame = end;
     }
+    while (frame <= endFrame) forward.push(frame++);
 
     const oneLoop = [...forward];
     if (pingPong && forward.length > 1) {
@@ -293,13 +303,14 @@ export function createVideoExportFramePlan({
     loops = 1,
     maxOutputFps = MAX_OUTPUT_FPS,
     duplicateFrameSet = null,
+    gaps = [],
 }) {
     const speed = Number.isFinite(playbackSpeed) && playbackSpeed > 0 ? playbackSpeed : 1;
     const loopCount = Math.max(1, Math.min(20, Math.round(loops || 1)));
     const baseFps = sourceFps || 30;
-    const unfilteredSourceFrames = buildBaseFrameSequence(startFrame, endFrame, pingPong, loopCount);
-    const sourceFrames = filterDuplicateFrames(unfilteredSourceFrames, duplicateFrameSet);
     const desiredFps = baseFps * speed;
+    const unfilteredSourceFrames = buildBaseFrameSequence(startFrame, endFrame, pingPong, loopCount, gaps, desiredFps);
+    const sourceFrames = filterDuplicateFrames(unfilteredSourceFrames, duplicateFrameSet);
     const fps = speed > 1 ? Math.min(desiredFps, maxOutputFps) : desiredFps;
     const frameStep = desiredFps / fps;
     const totalFrames = sourceFrames.length === 0 ? 0 : Math.ceil(sourceFrames.length / frameStep);
@@ -307,6 +318,7 @@ export function createVideoExportFramePlan({
     return {
         startFrame,
         endFrame,
+        gaps,
         sourceFrames,
         unfilteredSourceFrames,
         totalSourceFrames: sourceFrames.length,
@@ -323,6 +335,30 @@ export function createVideoExportFramePlan({
             return sourceFrames[Math.min(Math.round(index * frameStep), sourceFrames.length - 1)];
         },
     };
+}
+
+// Rendered replays are captured with the interactive playhead paused. Draw the
+// same notice after compositing, once per output frame, including single views.
+export function drawVideoGapNotice(canvas, plan, frame, sourceFps) {
+    const label = videoGapLabel(plan.gaps, frame, sourceFps);
+    if (!label) return;
+    const ctx = canvas.getContext("2d");
+    const {width, height} = canvas;
+    const size = Math.min(width / 16, Math.max(16, height * 0.025));
+    ctx.save();
+    ctx.resetTransform();
+    ctx.font = `600 ${size}px sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const w = ctx.measureText(label).width + 1.6 * size;
+    const y = height * 0.1 + size;
+    ctx.fillStyle = "rgba(12, 20, 31, 0.9)";
+    ctx.beginPath();
+    ctx.roundRect((width - w) / 2, y - size, w, size * 2, size * 0.4);
+    ctx.fill();
+    ctx.fillStyle = "white";
+    ctx.fillText(label, width / 2, y);
+    ctx.restore();
 }
 
 // A "Render Fade" pass ignores the A-B frame range as a timeline and is driven purely by
@@ -908,13 +944,14 @@ export class VideoExportManager {
         }
     }
 
-    async buildDuplicateFrameSetForExport(videoData, startFrame, endFrame) {
+    async buildDuplicateFrameSetForExport(videoData, startFrame, endFrame, {sourceOnly = false} = {}) {
         const { ExportProgressWidget } = await import("./utils");
         if (!this.uniqueFramesOnly || !videoData) return null;
 
         const progress = new ExportProgressWidget("Scanning duplicate video frames...", endFrame - startFrame + 1);
         try {
             const duplicateFrameSet = await scanDuplicateVideoFrames(videoData, startFrame, endFrame, progress, {
+                sourceOnly,
                 meanAbsDiffThreshold: this.uniqueFrameMeanAbsDiffThreshold,
             });
             if (progress.shouldStop()) {
@@ -957,7 +994,7 @@ export class VideoExportManager {
 
         const width = sourceCanvas.width;
         const height = sourceCanvas.height;
-        const duplicateFrameSet = await this.buildDuplicateFrameSetForExport(videoData, startFrame, endFrame);
+        const duplicateFrameSet = await this.buildDuplicateFrameSetForExport(videoData, startFrame, endFrame, {sourceOnly: true});
         const plan = createVideoExportFramePlan({
             startFrame,
             endFrame,
@@ -1172,6 +1209,7 @@ export class VideoExportManager {
             plan = createVideoExportFramePlan({
                 startFrame,
                 endFrame,
+                gaps: playbackVideoGaps(NodeMan, Sit, par),
                 sourceFps: Sit.fps,
                 playbackSpeed: par.playbackSpeed ?? 1,
                 pingPong: par.pingPong,
@@ -1234,7 +1272,11 @@ export class VideoExportManager {
 
         const wantAudio = includeAudio ?? this.exportAudio;
         const canIncludeAudio = wantAudio && plan.playbackSpeed === 1 && !plan.pingPong && plan.loops === 1 && plan.skippedDuplicateFrames === 0;
-        if (canIncludeAudio) {
+        const timedClips = canIncludeAudio ? timedAudio(
+            exportView?.videoData ? [exportView] : [NodeMan.get("video", false), NodeMan.get("video2", false)],
+            Sit, startFrame, plan.totalFrames / plan.fps, plan.gaps
+        ) : null;
+        if (canIncludeAudio && !timedClips) {
             for (const entry of Object.values(NodeMan.list)) {
                 const node = entry.data;
                 if (node.videoData && node.videoData.audioHandler &&
@@ -1250,7 +1292,7 @@ export class VideoExportManager {
                     }
                 }
             }
-        } else if (wantAudio) {
+        } else if (wantAudio && !canIncludeAudio) {
             console.log("Audio export skipped: playback speed, A-B pingpong, loops, or unique-frame export would desync from video");
         }
 
@@ -1279,6 +1321,7 @@ export class VideoExportManager {
                 misbView: exportView,
                 misbSourceVideo: !!exportView?.videoData,
                 videoStartDate,
+                audioChunks: timedClips?.chunks,
                 audioBuffer,
                 audioStartTime,
                 audioDuration,
@@ -1308,9 +1351,7 @@ export class VideoExportManager {
                     if (node.update !== undefined) {
                         node.update(frame);
                     }
-                    if (node.videoData && node.videoData.waitForFrame) {
-                        await node.videoData.waitForFrame(frame);
-                    }
+                    if (node.videoData) await waitForClipFrame(node, frame);
                 }
 
                 GlobalScene.updateMatrixWorld(true);
@@ -1503,6 +1544,7 @@ export class VideoExportManager {
                 }
 
                 finishCompositeFrame();
+                drawVideoGapNotice(compositeCanvas, plan, frame, Sit.fps);
                 await exporter.addFrame(compositeCanvas, frame);
 
                 if (i % 10 === 0) {
@@ -1626,6 +1668,7 @@ export class VideoExportManager {
         const plan = createVideoExportFramePlan({
             startFrame,
             endFrame,
+            gaps: playbackVideoGaps(NodeMan, Sit, par),
             sourceFps: Sit.fps,
             playbackSpeed: par.playbackSpeed ?? 1,
             pingPong: par.pingPong,
@@ -1683,7 +1726,10 @@ export class VideoExportManager {
         let originalFps = plan.fps;
 
         const canIncludeAudio = this.exportAudio && plan.playbackSpeed === 1 && !plan.pingPong && plan.loops === 1 && plan.skippedDuplicateFrames === 0;
-        if (canIncludeAudio) {
+        const timedClips = canIncludeAudio ? timedAudio(
+            [NodeMan.get("video", false), NodeMan.get("video2", false)], Sit, startFrame, plan.totalFrames / plan.fps, plan.gaps
+        ) : null;
+        if (canIncludeAudio && !timedClips) {
             for (const entry of Object.values(NodeMan.list)) {
                 const node = entry.data;
                 if (node.videoData && node.videoData.audioHandler &&
@@ -1698,7 +1744,7 @@ export class VideoExportManager {
                     }
                 }
             }
-        } else if (this.exportAudio) {
+        } else if (this.exportAudio && !canIncludeAudio) {
             console.log("Audio export skipped: playback speed, A-B pingpong, loops, or unique-frame export would desync from video");
         }
 
@@ -1717,6 +1763,7 @@ export class VideoExportManager {
                 keyFrameInterval: 30,
                 videoFilter,
                 videoStartDate,
+                audioChunks: timedClips?.chunks,
                 audioBuffer,
                 audioStartTime,
                 audioDuration,
@@ -1739,9 +1786,7 @@ export class VideoExportManager {
 
                 for (const entry of Object.values(NodeMan.list)) {
                     const node = entry.data;
-                    if (node.videoData && node.videoData.waitForFrame) {
-                        await node.videoData.waitForFrame(frame);
-                    }
+                    if (node.videoData) await waitForClipFrame(node, frame);
                 }
 
                 const renderWindowFrame = async () => {
@@ -1765,6 +1810,7 @@ export class VideoExportManager {
 
                 drawVideoWatermark(captureCtx, width);
                 drawAttributionOnCanvas(captureCtx, width, height);
+                drawVideoGapNotice(captureCanvas, plan, frame, Sit.fps);
 
                 await exporter.addFrame(captureCanvas, frame);
 

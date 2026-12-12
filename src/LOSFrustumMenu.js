@@ -21,6 +21,8 @@ export function getLOSFolder() {
     return getShowSubFolder("linesOfSight");
 }
 
-export function getFrustumFolder() {
+export function getFrustumFolder(index = 1) {
+    if (index > 1) return guiShowHide.addFolder(`${t("menus.showHide.frustum.title")} (Camera ${index})`)
+        .close().tooltip(t("menus.showHide.frustum.tooltip"));
     return getShowSubFolder("frustum");
 }

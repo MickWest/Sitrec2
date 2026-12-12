@@ -6,12 +6,14 @@ import {par} from "./par";
 const CHANNELS = {
     pan: {label: "Pan / Az", color: "#4af"},
     tilt: {label: "Tilt / El", color: "#fa4"},
+    roll: {label: "Roll", color: "#5d9"},
 };
 
 const otherChannel = key => key === "pan" ? "tilt" : "pan";
 
 // The same point/segment gestures, snapping, context menu, timeline and undo as
-// the FOV editor, with two independently scaled curves in a single window.
+// the FOV editor. Optional roll has its own keys and does not change the
+// pan/tilt pairing used when dragging in a Look view.
 export class HeadingEditorView extends CNodeCurveEditorView2 {
     constructor(v) {
         super({...v, editorConfig: {
@@ -46,13 +48,17 @@ export class HeadingEditorView extends CNodeCurveEditorView2 {
             wrap.style.color = color;
             const checkbox = document.createElement("input");
             checkbox.type = "checkbox";
-            checkbox.checked = true;
+            checkbox.checked = !!this.channels[key]?.enabled;
             checkbox.title = `Enable ${label} animation`;
             checkbox.setAttribute("aria-label", checkbox.title);
             checkbox.addEventListener("change", () => {
+                this.channels[key] ??= {points: [], range: 10};
                 this.channels[key].enabled = checkbox.checked;
-                const other = key === "pan" ? "tilt" : "pan";
-                if (!this.channels[this.activeChannel].enabled && this.channels[other].enabled) this.selectChannel(other);
+                if (checkbox.checked) this.selectChannel(key);
+                else if (key === this.activeChannel) {
+                    const next = Object.keys(this.channels).find(k => this.channels[k].enabled);
+                    if (next) this.selectChannel(next);
+                }
                 this.onChange?.();
                 markSitchDirty();
                 setRenderOne(true);
@@ -63,7 +69,10 @@ export class HeadingEditorView extends CNodeCurveEditorView2 {
             select.title = `Select ${label} for new keyframes or overlapping curves`;
             Object.assign(select.style, {background: "none", border: "none", padding: "0",
                 color: "inherit", font: "inherit", cursor: "pointer"});
-            select.addEventListener("click", () => this.selectChannel(key));
+            select.addEventListener("click", () => {
+                if (!this.channels[key]?.enabled) checkbox.click();
+                else this.selectChannel(key);
+            });
             wrap.append(checkbox, select);
             row.appendChild(wrap);
 
@@ -99,7 +108,8 @@ export class HeadingEditorView extends CNodeCurveEditorView2 {
         const channel = this.channels[key];
         this.points = channel.points;
         this.minY = -channel.range; this.maxY = channel.range;
-        for (const [name, {select}] of Object.entries(this.channelControls)) {
+        for (const [name, {select, slider}] of Object.entries(this.channelControls)) {
+            slider.hidden = name !== "pan" && name !== (key === "roll" ? "roll" : "tilt");
             select.setAttribute("aria-pressed", String(name === key));
             select.style.textDecoration = name === key ? "underline" : "none";
         }
@@ -146,7 +156,7 @@ export class HeadingEditorView extends CNodeCurveEditorView2 {
         const {pan, tilt} = this.channels;
         const frames = [...new Set([...pan.points, ...tilt.points].map(p => p.x))].sort((a, b) => a - b);
         const paired = {};
-        for (const [key, channel] of Object.entries(this.channels)) {
+        for (const [key, channel] of Object.entries({pan, tilt})) {
             const existing = new Map(channel.points.map(p => [p.x, p]));
             paired[key] = frames.map(x => existing.get(x) ?? {x, y: this.curveValueAt(channel.points, x)});
         }
@@ -159,7 +169,7 @@ export class HeadingEditorView extends CNodeCurveEditorView2 {
     }
 
     syncEditedChannel(key) {
-        if (!this.syncKeyframes) return;
+        if (!this.syncKeyframes || key === "roll") return;
         const points = this.channels[key].points;
         const other = this.channels[otherChannel(key)];
         const current = new Set(points);
@@ -204,9 +214,10 @@ export class HeadingEditorView extends CNodeCurveEditorView2 {
         this.syncKeyframes = state.syncKeyframes ?? false;
         this.pairKeyframes();
         this.updateSyncButton();
-        for (const [key, channel] of Object.entries(this.channels)) {
-            this.channelControls[key].checkbox.checked = channel.enabled;
-            this.channelControls[key].slider.value = Math.log10(channel.range);
+        for (const [key, control] of Object.entries(this.channelControls)) {
+            const channel = this.channels[key];
+            control.checkbox.checked = !!channel?.enabled;
+            control.slider.value = Math.log10(channel?.range ?? 10);
         }
         this.selectChannel(state.activeChannel ?? "pan");
         this.onChange?.();
@@ -228,7 +239,7 @@ export class HeadingEditorView extends CNodeCurveEditorView2 {
         // A point takes priority over a crossing line; prefer the selected
         // channel when two points (or two lines) overlap.
         for (const find of ["findPointAt", "findLineAt"]) {
-            for (const key of [original, otherChannel(original)]) {
+            for (const key of new Set([original, ...Object.keys(this.channels)])) {
                 this.selectChannel(key);
                 if (this[find](x, y) !== null) return;
             }
@@ -251,25 +262,37 @@ export class HeadingEditorView extends CNodeCurveEditorView2 {
 
     valueAt(key, frame) {
         const channel = this.channels[key];
-        if (!channel.enabled) return 0;
-        const points = channel.points.filter(p => p.x < Sit.frames);
-        return this.curveValueAt(points, frame);
+        if (!channel?.enabled || !channel.points.length) return 0;
+        const points = channel.points;
+        // LOS sampling visits every frame. Avoid copying and scanning a dense
+        // motion curve for each sample, including across an empty video gap.
+        if (points[0].x >= Sit.frames) return 0;
+        if (frame <= points[0].x) return points[0].y;
+        let lo = 0, hi = points.length;
+        while (hi - lo > 1) {
+            const mid = (lo + hi) >> 1;
+            if (points[mid].x <= frame && points[mid].x < Sit.frames) lo = mid;
+            else hi = mid;
+        }
+        const a = points[lo], b = points[hi];
+        if (!b || b.x >= Sit.frames || b.x === a.x) return a.y;
+        return a.y + (b.y - a.y) * (frame - a.x) / (b.x - a.x);
     }
 
     renderCanvas(frame) {
         CNodeTabbedCanvasView.prototype.renderCanvas.call(this, frame);
         if (!this.visible || !this.channels) return;
-        this.maxX = Sit.frames;
+        this.updateCameraEditorRange();
         const ctx = this.ctx, w = this.widthPx, h = this.heightPx, m = 60;
         if (w < 240 || h < 160) return;
         const T = c => this.themeColor(c);
         const active = this.activeChannel;
         ctx.fillStyle = T("#000"); ctx.fillRect(0, 0, w, h);
         ctx.font = "11px sans-serif"; ctx.textBaseline = "middle";
-        const step = this.calculateStep(this.maxX, w - 2 * m);
+        const step = Math.max(1, this.calculateStep(this.maxX - this.minX, w - 2 * m));
         ctx.lineWidth = 1;
         ctx.textAlign = "center";
-        for (let f = 0; f <= this.maxX; f += step) {
+        for (let f = Math.ceil(this.minX / step) * step; f <= this.maxX; f += step) {
             const {x} = this.graphToScreen(f, 0);
             ctx.strokeStyle = T("#444"); ctx.beginPath();
             ctx.moveTo(x, m); ctx.lineTo(x, h - m); ctx.stroke();
@@ -280,6 +303,7 @@ export class HeadingEditorView extends CNodeCurveEditorView2 {
             ctx.strokeStyle = T(i === 2 ? "#aaa" : "#444"); ctx.beginPath();
             ctx.moveTo(m, y); ctx.lineTo(w - m, y); ctx.stroke();
             for (const [key, {color}] of Object.entries(CHANNELS)) {
+                if (key !== "pan" && key !== (active === "roll" ? "roll" : "tilt")) continue;
                 ctx.fillStyle = T(color); ctx.textAlign = key === "pan" ? "right" : "left";
                 const value = this.channels[key].range * (1 - i / 2);
                 ctx.fillText(`${Number(value.toPrecision(3))}°`, key === "pan" ? m - 5 : w - m + 5, y);
@@ -287,19 +311,27 @@ export class HeadingEditorView extends CNodeCurveEditorView2 {
         }
         ctx.save(); ctx.beginPath(); ctx.rect(m - 5, m - 5, w - 2 * m + 10, h - 2 * m + 10); ctx.clip();
         for (const [key, {color}] of Object.entries(CHANNELS)) {
+            if (!this.channels[key]) continue;
             this.selectChannelForDrawing(key);
             const channel = this.channels[key], points = this.getActivePoints();
             ctx.globalAlpha = channel.enabled ? 1 : 0.22;
             ctx.strokeStyle = T(color); ctx.fillStyle = T(color); ctx.lineWidth = active === key ? 2.5 : 1.5;
             if (points.length) {
                 ctx.beginPath();
-                let s = this.graphToScreen(0, points[0].y); ctx.moveTo(s.x, s.y);
+                let s = this.graphToScreen(Math.min(this.minX, points[0].x), points[0].y); ctx.moveTo(s.x, s.y);
                 for (const p of points) { s = this.graphToScreen(p.x, p.y); ctx.lineTo(s.x, s.y); }
-                s = this.graphToScreen(this.maxX, points[points.length - 1].y); ctx.lineTo(s.x, s.y); ctx.stroke();
+                const last = points[points.length - 1];
+                if (last.x < this.maxX) {
+                    s = this.graphToScreen(this.maxX, last.y);
+                    ctx.lineTo(s.x, s.y);
+                }
+                ctx.stroke();
             }
+            const radius = this.pointRadius(channel.points, active === key ? 5 : 4);
             for (const p of channel.points) {
+                if (p.x < this.minX || p.x > this.maxX) continue;
                 const s = this.graphToScreen(p.x, p.y);
-                ctx.beginPath(); ctx.arc(s.x, s.y, active === key ? 5 : 4, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(s.x, s.y, radius, 0, Math.PI * 2); ctx.fill();
             }
         }
         ctx.globalAlpha = 1;

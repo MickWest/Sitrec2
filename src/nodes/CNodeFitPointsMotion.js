@@ -1,3 +1,4 @@
+import {cameraId, cameraNode} from "../CameraContext";
 // The camera sources behind "Fit Keyframe Motion".
 //
 // When "Fit Camera to Points" holds two or more keyframes, each with a solved camera, these
@@ -29,7 +30,7 @@
 
 import {CNode} from "./CNode";
 import {CNodeControllerAzElZoom} from "./CNodeControllerPTZUI";
-import {NodeMan, Sit} from "../Globals";
+import {Sit} from "../Globals";
 import {Vector3} from "three";
 import {extractFOV} from "../FOVUtils";
 
@@ -74,7 +75,7 @@ class CNodeFitPointsPositionTrack extends CNode {
         // No keyframe carries a solution — the fit node's invariants keep this from happening
         // while the option is offered, but a track must still answer. Do no harm: hold the
         // camera where it already is.
-        const cam = NodeMan.get("lookCamera", false)?.camera;
+        const cam = cameraNode("lookCamera", this.fitNode?.cameraIndex)?.camera;
         return {position: cam ? cam.position.clone() : new Vector3()};
     }
 }
@@ -101,7 +102,7 @@ class CNodeControllerFitPointsHeading extends CNodeControllerAzElZoom {
         this.roll = s.rollDeg;
         // FOV comes from whatever the FOV switch says — the PTZ controller's exact rule — so
         // heading and FOV stay independently selectable.
-        const fovSwitch = NodeMan.get("fovSwitch", false);
+        const fovSwitch = cameraNode("fovSwitch", this.fitNode?.cameraIndex);
         this.fov = fovSwitch ? extractFOV(fovSwitch.getValue(f)) : s.vfovDeg;
         super.apply(f, objectNode);
     }
@@ -129,7 +130,7 @@ class CNodeFitPointsFOV extends CNode {
         // solves, and every keyframe may still be provisional. Hold the MANUAL FOV rather
         // than inventing a number, so selecting this source early changes nothing on screen.
         // Deliberately not cached: it keeps tracking the manual value until a solve arrives.
-        const manual = NodeMan.get("fovUI", false)?.value;
+        const manual = cameraNode("fovUI", this.fitNode?.cameraIndex)?.value;
         return Number.isFinite(manual) && manual > 0 ? manual : 30;
     }
 }
@@ -147,27 +148,28 @@ class CNodeFitPointsFOV extends CNode {
  *                in charge — a sitch saved on Manual must come back on Manual.
  */
 export function attachFitPointsMotion(fitNode, select = false) {
-    const lookCamera = NodeMan.get("lookCamera", false);
-    const posSwitch = NodeMan.get("cameraTrackSwitch", false);
-    const headingSwitch = NodeMan.get("CameraLOSController", false);
-    const fovSwitch = NodeMan.get("fovSwitch", false);
+    const index = fitNode.cameraIndex;
+    const lookCamera = cameraNode("lookCamera", index);
+    const posSwitch = cameraNode("cameraTrackSwitch", index);
+    const headingSwitch = cameraNode("CameraLOSController", index);
+    const fovSwitch = cameraNode("fovSwitch", index);
     if (!lookCamera || !posSwitch || !headingSwitch || !fovSwitch) return false;
 
-    const track = NodeMan.get(TRACK_ID, false)
-        ?? new CNodeFitPointsPositionTrack({id: TRACK_ID, fitNode});
-    const heading = NodeMan.get(HEADING_ID, false)
-        ?? new CNodeControllerFitPointsHeading({id: HEADING_ID, fitNode});
-    const fovNode = NodeMan.get(FOV_ID, false)
-        ?? new CNodeFitPointsFOV({id: FOV_ID, fitNode});
+    const track = cameraNode(TRACK_ID, index)
+        ?? new CNodeFitPointsPositionTrack({id: cameraId(TRACK_ID, index), fitNode});
+    const heading = cameraNode(HEADING_ID, index)
+        ?? new CNodeControllerFitPointsHeading({id: cameraId(HEADING_ID, index), fitNode});
+    const fovNode = cameraNode(FOV_ID, index)
+        ?? new CNodeFitPointsFOV({id: cameraId(FOV_ID, index), fitNode});
     // Keep the references current even when the nodes already existed.
     track.fitNode = fitNode;
     heading.fitNode = fitNode;
     fovNode.fitNode = fitNode;
 
-    if (!lookCamera.inputs[HEADING_ID]) {
+    if (!lookCamera.inputs[heading.id]) {
         lookCamera.addControllerNode(heading);
         // An absolute pose applied after Tracking Wobble would wipe the wobble; keep it last.
-        lookCamera.moveControllerToEnd?.("trackingWobbleController");
+        lookCamera.moveControllerToEnd?.(cameraId("trackingWobbleController", index));
     }
 
     if (posSwitch.inputs[FIT_POINTS_TRACK_OPTION] === undefined) {
@@ -199,11 +201,11 @@ export function attachFitPointsMotion(fitNode, select = false) {
  * below two. The nodes stay registered (they are stateless readers); only the switches and the
  * gating change.
  */
-export function detachFitPointsMotion() {
+export function detachFitPointsMotion(index = 1) {
     const entries = [
-        [NodeMan.get("cameraTrackSwitch", false), FIT_POINTS_TRACK_OPTION, "fixedCamera"],
-        [NodeMan.get("CameraLOSController", false), FIT_POINTS_HEADING_OPTION, "Manual"],
-        [NodeMan.get("fovSwitch", false), FIT_POINTS_FOV_OPTION, "userFOV"],
+        [cameraNode("cameraTrackSwitch", index), FIT_POINTS_TRACK_OPTION, "fixedCamera"],
+        [cameraNode("CameraLOSController", index), FIT_POINTS_HEADING_OPTION, "Manual"],
+        [cameraNode("fovSwitch", index), FIT_POINTS_FOV_OPTION, "userFOV"],
     ];
     for (const [sw, key, fallback] of entries) {
         if (!sw || sw.inputs[key] === undefined) continue;
@@ -217,5 +219,5 @@ export function detachFitPointsMotion() {
     // removeOption stops the switch MANAGING the enabled flag; it does not clear it. A stale
     // enabled=true would sit dormant and silently override Manual the moment the controller
     // has data again (the Star Track detach records the same lesson).
-    NodeMan.get(HEADING_ID, false)?.enableController(false);
+    cameraNode(HEADING_ID, index)?.enableController(false);
 }

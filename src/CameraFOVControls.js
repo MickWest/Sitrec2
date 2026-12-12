@@ -1,3 +1,4 @@
+import {cameraNode, selectedCameraIndex} from "./CameraContext";
 import {Globals, guiMenus} from "./Globals";
 
 // Keep mode visibility separate from lil-gui's own show/disable state. Source
@@ -14,8 +15,11 @@ export function updateCameraFOVControls() {
         doc.head.appendChild(style);
     }
 
-    const fish = !!Globals.fisheye?.enabled;
-    const pano = !!Globals.panoramic?.enabled;
+    const index = selectedCameraIndex();
+    const fisheye = index === 1 ? Globals.fisheye : cameraNode("Fisheye", index)?.settings;
+    const panoramic = index === 1 ? Globals.panoramic : cameraNode("PanoramicCamera", index)?.settings;
+    const fish = !!fisheye?.enabled;
+    const pano = !!panoramic?.enabled;
     const setActive = (controller, active) => {
         const changed = controller.domElement.classList.contains("camera-projection-inactive") !== !active
             || controller.domElement.inert !== !active;
@@ -33,7 +37,7 @@ export function updateCameraFOVControls() {
             : folder._title === "Panoramic Camera" ? pano : !fish && !pano;
         for (const controller of folder.controllers) {
             const modeSwitch = controller.property === "enabled"
-                && (controller.object === Globals.fisheye || controller.object === Globals.panoramic);
+                && (controller.object === fisheye || controller.object === panoramic);
             setActive(controller, modeSwitch || active);
         }
     }

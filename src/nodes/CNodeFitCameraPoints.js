@@ -1,3 +1,4 @@
+import {cameraNode, lookViewForCamera} from "../CameraContext";
 import {getInteractionRouter} from "../InteractionRouter";
 // "Fit Camera to Points" — recover an unknown camera from landmarks the analyst can identify.
 //
@@ -127,6 +128,7 @@ const UNIT_SCALE = new Vector3(1, 1, 1);
 export class CNodeFitCameraPoints extends CNodeActiveOverlay {
     constructor(v) {
         super(v);
+        this.cameraIndex = v.cameraIndex ?? 1;
         this.interactionProfile = "fit";
         assert(this.overlayView instanceof CNodeVideoView,
             "CNodeFitCameraPoints: overlayView must be a CNodeVideoView");
@@ -708,8 +710,8 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
     // refuse to apply anything at all, either of which makes undo fail to undo.
 
     captureCameraState() {
-        const fixed = NodeMan.get("fixedCameraPosition", false);
-        const ptz = NodeMan.get("ptzAngles", false);
+        const fixed = cameraNode("fixedCameraPosition", this.cameraIndex);
+        const ptz = cameraNode("ptzAngles", this.cameraIndex);
         if (!fixed || !ptz) return null;
         return {
             // The raw stored triple plus the flag that says what its altitude MEANS, so the
@@ -719,17 +721,17 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
             az: ptz.az, el: ptz.el, roll: ptz.roll, fov: ptz.fov,
             satellite: ptz.satellite,
             choices: {
-                cameraTrackSwitch: NodeMan.get("cameraTrackSwitch", false)?.choice,
-                fovSwitch: NodeMan.get("fovSwitch", false)?.choice,
-                CameraLOSController: NodeMan.get("CameraLOSController", false)?.choice,
+                cameraTrackSwitch: cameraNode("cameraTrackSwitch", this.cameraIndex)?.choice,
+                fovSwitch: cameraNode("fovSwitch", this.cameraIndex)?.choice,
+                CameraLOSController: cameraNode("CameraLOSController", this.cameraIndex)?.choice,
             },
         };
     }
 
     restoreCameraState(c) {
         if (!c) return;
-        const fixed = NodeMan.get("fixedCameraPosition", false);
-        const ptz = NodeMan.get("ptzAngles", false);
+        const fixed = cameraNode("fixedCameraPosition", this.cameraIndex);
+        const ptz = cameraNode("ptzAngles", this.cameraIndex);
         if (!fixed || !ptz) return;
         this.applyingFit = true;
         try {
@@ -744,7 +746,7 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
             // "Manual" fires a listener that syncs ptzAngles from the live camera, so angles
             // written before the selection are discarded.
             for (const [id, choice] of Object.entries(c.choices ?? {})) {
-                const sw = NodeMan.get(id, false);
+                const sw = cameraNode(id, this.cameraIndex);
                 if (sw && choice !== undefined && sw.choice !== choice
                     && sw.inputs?.[choice] !== undefined) {
                     sw.selectOption(choice);
@@ -977,7 +979,7 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
     }
 
     lookCameraNode() {
-        return NodeMan.get("lookCamera", false);
+        return cameraNode("lookCamera", this.cameraIndex);
     }
 
     /** The frustum display node for the look camera, which owns the video quad and its toggles. */
@@ -1015,7 +1017,7 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
         // The authoritative FOV is the switch, not camera.fov: the render path rewrites camera.fov
         // for letterboxing and video zoom, so reading it back would fold display state into the
         // fit.
-        const fovSwitch = NodeMan.get("fovSwitch", false);
+        const fovSwitch = cameraNode("fovSwitch", this.cameraIndex);
         let vfovDeg = cam.fov;
         if (fovSwitch) {
             const v = extractFOV(fovSwitch.getValueFrame(atFrame));
@@ -1246,16 +1248,16 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
 
     /** Which camera aspects the "Fit Points" motion sources currently own. */
     motionOwnsAspects() {
-        const pos = NodeMan.get("cameraTrackSwitch", false)?.choice === FIT_POINTS_TRACK_OPTION;
-        const head = NodeMan.get("CameraLOSController", false)?.choice === FIT_POINTS_HEADING_OPTION;
-        const fov = NodeMan.get("fovSwitch", false)?.choice === FIT_POINTS_FOV_OPTION;
+        const pos = cameraNode("cameraTrackSwitch", this.cameraIndex)?.choice === FIT_POINTS_TRACK_OPTION;
+        const head = cameraNode("CameraLOSController", this.cameraIndex)?.choice === FIT_POINTS_HEADING_OPTION;
+        const fov = cameraNode("fovSwitch", this.cameraIndex)?.choice === FIT_POINTS_FOV_OPTION;
         return {pos, head, fov, any: pos || head || fov};
     }
 
     /** Cascade the motion source nodes after keyframe solutions change. */
     refreshMotionNodes() {
-        NodeMan.get("fitPointsPositionTrack", false)?.recalculateCascade();
-        NodeMan.get("fitPointsFOV", false)?.recalculateCascade();
+        cameraNode("fitPointsPositionTrack", this.cameraIndex)?.recalculateCascade();
+        cameraNode("fitPointsFOV", this.cameraIndex)?.recalculateCascade();
         setRenderOne(true);
     }
 
@@ -1271,7 +1273,7 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
             attachFitPointsMotion(this);
         } else {
             if (this.motionOwnsAspects().any) this.landMotionCamera();
-            detachFitPointsMotion();
+            detachFitPointsMotion(this.cameraIndex);
         }
         this.updateKeyframeInfo();
     }
@@ -1283,7 +1285,7 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
         this.applyingFit = true;
         try {
             this.writePosition(state.position);
-            const ptz = NodeMan.get("ptzAngles", false);
+            const ptz = cameraNode("ptzAngles", this.cameraIndex);
             if (ptz) {
                 ptz.relative = false;
                 ptz.az = state.azDeg;
@@ -1965,7 +1967,7 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
         // vertical mismatch at the frame edges when blending the video over the look view,
         // while displaying as a plausible-looking image — so say it in the status rather
         // than let the overlay comparison quietly disagree with a correct fit.
-        const lookYc = NodeMan.get("lookView", false)?.yCompress;
+        const lookYc = lookViewForCamera(this.cameraIndex)?.yCompress;
         if (lookYc > 1.0001) {
             notes.push(`Look Y-comp is ${lookYc.toFixed(2)}x — the fit assumes 1.00, ` +
                 `so the look view will not overlay the video exactly`);
@@ -2119,23 +2121,23 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
         const owns = this.motionOwnsAspects();
         this.applyingFit = true;
         try {
-            const camTrack = NodeMan.get("cameraTrackSwitch", false);
+            const camTrack = cameraNode("cameraTrackSwitch", this.cameraIndex);
             if (!owns.pos && camTrack && !locks.position && camTrack.choice !== "fixedCamera"
                 && camTrack.inputs.fixedCamera !== undefined) {
                 camTrack.selectOption("fixedCamera");
             }
-            const fovSwitch = NodeMan.get("fovSwitch", false);
+            const fovSwitch = cameraNode("fovSwitch", this.cameraIndex);
             if (!owns.fov && fovSwitch && !locks.fov && fovSwitch.choice !== "userFOV"
                 && fovSwitch.inputs.userFOV !== undefined) {
                 fovSwitch.selectOption("userFOV");
             }
-            const heading = NodeMan.get("CameraLOSController", false);
+            const heading = cameraNode("CameraLOSController", this.cameraIndex);
             if (!owns.head && heading && heading.choice !== "Manual"
                 && heading.inputs.Manual !== undefined) {
                 heading.selectOption("Manual");
             }
 
-            const ptz = NodeMan.get("ptzAngles", false);
+            const ptz = cameraNode("ptzAngles", this.cameraIndex);
             if (!ptz) {
                 notes.push("no Manual PTZ controller to write orientation to");
                 return notes;
@@ -2225,7 +2227,7 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
      */
     writePosition(positionECEF) {
         const notes = [];
-        const fixed = NodeMan.get("fixedCameraPosition", false);
+        const fixed = cameraNode("fixedCameraPosition", this.cameraIndex);
         if (!fixed) {
             notes.push("no fixedCameraPosition node to write position to");
             return notes;

@@ -10,6 +10,7 @@ import {CNodeSwitch} from "./CNodeSwitch";
 import {ECEFToLLAVD_radii, updateEarthRadii} from "../LLA-ECEF-ENU";
 import {CNodeTerrain} from "./CNodeTerrain";
 import {CNodeBuildings3DTiles} from "./CNodeBuildings3DTiles";
+import {showViewMessage} from "../ViewMessage";
 import {EventManager} from "../CEventManager";
 import {TREE_FLATTEN_DEFS, makeDefaultTreeFlattenParams} from "../TilesTreeFlatten";
 import {CGroundPainter, GROUND_PAINT_DEFS, makeDefaultGroundPaintParams} from "../GroundPaint";
@@ -421,6 +422,7 @@ export class CNodeTerrainUI extends CNode {
                     const sourceKey = `CustomMap_${name}`;
                     this.mapSources[sourceKey] = {
                         name: Globals.env[prefix + 'NAME'] || `Custom Map (${name})`,
+                        xyzTemplate: template, zOffset,
                         mapURL: (z, x, y) => template.replace('{z}', Math.max(0, z + zOffset)).replace('{x}', x).replace('{y}', y),
                         maxZoom: parseInt(Globals.env[prefix + 'MAX_ZOOM']) || 20,
                         minZoom: minZoom,
@@ -573,6 +575,7 @@ export class CNodeTerrainUI extends CNode {
                     const sourceKey = `CustomElevation_${name}`;
                     const source = {
                         name: Globals.env[prefix + 'NAME'] || `Custom Elevation (${name})`,
+                        xyzTemplate: template, zOffset,
                         mapURL: (z, x, y) => template.replace('{z}', Math.max(0, z + zOffset)).replace('{x}', x).replace('{y}', y),
                         maxZoom: parseInt(Globals.env[prefix + 'MAX_ZOOM']) || 15,
                         minZoom: minZoom,
@@ -1387,6 +1390,7 @@ export class CNodeTerrainUI extends CNode {
             this.buildingsNode = new CNodeBuildings3DTiles({
                 id: "buildings3DTiles",
                 source: this.buildingsSource,
+                onGroundLoadError: (node, viewId) => this.restoreMapAfterGroundError(node, viewId),
                 cesiumIonToken: cesiumToken,
                 googleApiKey: googleKey,
                 materialMode: this.buildingsMaterialMode,
@@ -1409,6 +1413,17 @@ export class CNodeTerrainUI extends CNode {
         }
 
         this.updateAttribution();
+    }
+
+    restoreMapAfterGroundError(node, viewId) {
+        // All panes share the same root request. Only the current layer can
+        // release the basemap, and only the first failure should reload it.
+        if (Globals.disposing || node !== this.buildingsNode || !this.isGooglePhotorealisticActive()) return;
+        this.showBuildings = false;
+        this.toggleBuildings(false);
+        this.gui?.controllers?.find(c => c.property === "showBuildings")?.updateDisplay();
+        showViewMessage(NodeMan.get(viewId, false), t("terrainUI.showBuildings.loadFailed"), {wrap: true, hold: 6000});
+        setRenderOne(true);
     }
 
     isGooglePhotorealisticActive() {
@@ -2300,7 +2315,7 @@ export class CNodeTerrainUI extends CNode {
             }
 
             // Call view-independent operations once per frame for texture map
-            if (this.terrainNode.maps[this.mapType].map !== undefined) {
+            if (this.terrainNode.maps[this.mapType].map && !this.terrainNode.maps[this.mapType].map.raster) {
                 this.terrainNode.maps[this.mapType].map.subdivideTilesGeneral();
             }
 
@@ -2424,7 +2439,7 @@ export class CNodeTerrainUI extends CNode {
                     }
 
                     // For texture maps, call subdivideTilesViewSpecific separately for each view
-                    if (this.terrainNode.maps[this.mapType].map !== undefined) {
+                    if (this.terrainNode.maps[this.mapType].map && !this.terrainNode.maps[this.mapType].map.raster) {
                         const mapDef = this.mapSources[this.mapType];
                         const baseTarget = mapDef?.errorTargetPixels ?? this.textureErrorTarget;
                         // Tile Detail (Performance Tweaks) scales it for every sitch: fewer,

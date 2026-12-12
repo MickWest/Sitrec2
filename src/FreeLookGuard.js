@@ -1,3 +1,4 @@
+import {cameraNode, selectedCameraIndex} from "./CameraContext";
 // Turning Free Look OFF when the user reaches for the controls it is suspending.
 //
 // Free Look hands the look camera to the mouse, and while it is on CNodeCamera.applyControllers()
@@ -123,8 +124,8 @@ function wrapFinishChange(folder) {
  * @returns {boolean} true if Free Look was on and is now off
  */
 export function disableFreeLookForCameraPosition(positionNode) {
-    if (positionNode?.id !== CAMERA_POSITION_NODE) return false;
-    return disableFreeLook();
+    if (positionNode?.id !== CAMERA_POSITION_NODE && !positionNode?.cameraIndex) return false;
+    return disableFreeLook(positionNode.cameraIndex ?? 1);
 }
 
 /**
@@ -134,8 +135,8 @@ export function disableFreeLookForCameraPosition(positionNode) {
  *
  * @returns {boolean} true if Free Look was on and is now off
  */
-export function disableFreeLook() {
-    const camera = NodeMan.get("lookCamera", false);
+export function disableFreeLook(index = selectedCameraIndex()) {
+    const camera = cameraNode("lookCamera", index);
     if (!camera?.freeLook) return false;
 
     camera.freeLook = false;

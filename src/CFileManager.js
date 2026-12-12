@@ -2537,7 +2537,9 @@ export class CFileManager extends CManager {
                                 directoryHandle: readDirectoryHandle});
                     }
                     LoadingManager.completeLoading(loadingId);
-                    return this.parseResult(filename, arrayBuffer, null, {metadataOverride}).then(result => {
+                    return this.parseResult(filename, arrayBuffer, null, {
+                        metadataOverride, videoDecoderLoad: options.videoDecoderLoad,
+                    }).then(result => {
                         // parseResult keys entries by filename, but loadAsset's
                         // contract (matched by the URL-fetch path above) is
                         // that callers can look up the entry by the `id` they

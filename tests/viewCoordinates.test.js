@@ -58,6 +58,32 @@ beforeEach(() => {
     ViewMan.iterateVisibleIncludingOverlays.mockImplementation(() => {});
 });
 
+test("right-click picks only the pane's terrain, including tiles borrowed from another Look", () => {
+    const view = makeView();
+    view.id = "lookView2";
+    view.rasterOwner = "lookView";
+    view.findObjectID = () => undefined;
+    view.scene = new Group();
+    view.raycaster = new Raycaster();
+    const views = new Map();
+    const geometry = new BoxGeometry(20, 20, 20), material = new MeshBasicMaterial();
+    for (const id of ["mainView", "lookView"]) {
+        const group = new Group();
+        group.visible = false;
+        group.add(new Mesh(geometry, material));
+        view.scene.add(group);
+        views.set(id, {group});
+    }
+    const terrain = {UI: {mapType: "test", suppressMapImagery: () => false}, maps: {test: {map: {raster: {views}}}}};
+    const manager = {get: () => terrain, iterate() {}, list: {}};
+    try {
+        const hits = intersectContextObjects(view, 700, 340, manager, hit => hit.object.parent.visible);
+        expect(hits.length).toBeGreaterThan(0);
+        expect(hits.every(hit => hit.object.parent === views.get("lookView").group)).toBe(true);
+        expect(views.get("lookView").group.visible).toBe(false);
+    } finally {geometry.dispose(); material.dispose();}
+});
+
 test("tower picking uses its displayed rotation, gives exact hits priority and leaves open ground clickable", () => {
     const camera = new OrthographicCamera(-50,50,50,-50,.1,100);
     camera.position.z = 20;

@@ -79,3 +79,20 @@ test("FOV offsets compose with a changing source, bypass cleanly and accept reco
     source.inputs.recorded.getValue = () => ({vFOV: 1});
     expect(source.getValue(0)).toBeGreaterThan(0);
 });
+
+test("independent lens offsets share recorded data without sharing editor switches", () => {
+    const inputs = {recorded: {getValue: () => 28}};
+    const editor = {useEditor: true, getValue: () => 4};
+    NodeMan.get.mockReturnValue(editor);
+    const camera = (index, offset) => Object.assign(Object.create(CNodeFOVSwitch.prototype), {
+        id: "fovSwitch" + index, inputs, choice: "recorded",
+        editor: {useEditor: true, getValue: () => offset},
+    });
+    const second = camera(2, -5);
+    const third = camera(3, 2);
+    expect(second.getValue(10)).toBe(23);
+    expect(third.getValue(10)).toBe(30);
+    second.editor.useEditor = false;
+    expect(second.getValue(10)).toBe(28);
+    expect(third.getValue(10)).toBe(30);
+});

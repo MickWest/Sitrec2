@@ -1,4 +1,5 @@
-import {GlobalDateTimeNode, Sit} from "./Globals";
+import {videoTimelineLength} from "./VideoTiming";
+import {GlobalDateTimeNode, NodeMan, Sit} from "./Globals";
 import {assert} from "./assert";
 import {par} from "./par";
 
@@ -64,7 +65,7 @@ export function updateSitFrames() {
 
         console.log(`updateSitFrames() setting Sit.frames to Sit.videoFrames=${Sit.videoFrames}`)
         assert(Sit.videoFrames !== undefined, "Sit.videoFrames is undefined")
-        Sit.frames = Sit.videoFrames;
+        Sit.frames = videoTimelineLength(Sit, NodeMan?.get?.("video", false), NodeMan?.get?.("video2", false));
 
         if (bFrameWasAtOldEnd) {
             Sit.bFrame = lastSitFrame();

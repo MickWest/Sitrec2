@@ -1203,6 +1203,7 @@ const zh = {
             tooltip: "使用相机自适应瓦片细分进行全球尺度查看",
         },
         showBuildings: {
+            loadFailed: "无法加载 3D 地形，已显示地图。请开启“3D 建筑”以重试。",
             label: "3D 建筑",
             tooltip: "显示来自 Cesium Ion 或 Google 的 3D 建筑瓦片",
         },
