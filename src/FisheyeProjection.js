@@ -1,3 +1,4 @@
+import {cameraId, cameraNode, projectionIndex} from "./CameraContext";
 // FisheyeProjection.js — fisheye (allsky) rendering for the look view.
 //
 // Camera → FOV (Zoom) → Fisheye. Built to recreate allsky/meteor cameras: a
@@ -399,7 +400,7 @@ function restoreSceneState() {
 // ── Module state ────────────────────────────────────────────────────
 // Survives sitch switches like Flat Earth's; the CNodeFisheye state node
 // proxies it for serialization and force-disables it on sitch teardown.
-export const fisheye = {
+const defaults = {
     enabled: false,
     lensType: "equisolidFisheye",   // typical cheap CS/M12 allsky lens behaviour
     fov: 180,                       // full angle across the image circle's diameter, degrees
@@ -411,27 +412,33 @@ export const fisheye = {
     curveK: 0.5,                    // the General fisheye curve's k (1 ortho ... -1 rectilinear)
 };
 
-function activePreset() {
+export const fisheye = {...defaults};
+export function fisheyeFor(owner) {
+    const index = typeof owner === "number" ? owner : projectionIndex(owner);
+    return index > 1 ? cameraNode("Fisheye", index)?.settings ?? defaults : fisheye;
+}
+
+function activePreset(fisheye) {
     return LENS_PRESETS[fisheye.lensType] ?? LENS_PRESETS.equisolidFisheye;
 }
 
 // The active curve, its inverse and its limits, with the general curve's k supplied. The
 // named presets ignore the extra argument.
-function fishRho(theta) {
-    return activePreset().rho(theta, fisheye.curveK);
+function fishRho(theta, fisheye) {
+    return activePreset(fisheye).rho(theta, fisheye.curveK);
 }
 
-function fishTheta(rho) {
-    return activePreset().theta(rho, fisheye.curveK);
+function fishTheta(rho, fisheye) {
+    return activePreset(fisheye).theta(rho, fisheye.curveK);
 }
 
-function fishLimits() {
+function fishLimits(fisheye) {
     if (fisheye.lensType === "generalFisheye") return generalFisheyeLimits(fisheye.curveK);
-    const preset = activePreset();
+    const preset = activePreset(fisheye);
     return {maxTheta: preset.maxTheta ?? Math.PI, maxRho: preset.maxRho ?? Infinity};
 }
 
-function fovCap() {
+function fovCap(fisheye) {
     if (fisheye.lensType === "generalFisheye") {
         // Twice the curve's field limit. On the tangent side the image radius diverges at
         // 180/|k| degrees of full field, so the cap stays 20 degrees short of it - which gives
@@ -447,30 +454,31 @@ const FISHEYE_FOV_MIN = 10;   // the GUI slider's floor; also the wheel-zoom flo
 
 // The requested FOV held to the range the current projection can image
 // (same limits as the Fisheye FOV slider).
-export function clampFisheyeFov(fov) {
-    return Math.min(Math.max(fov, FISHEYE_FOV_MIN), fovCap());
+export function clampFisheyeFov(fov, index = 1) {
+    const fisheye = fisheyeFor(index);
+    return Math.min(Math.max(fov, FISHEYE_FOV_MIN), fovCap(fisheye));
 }
 
 // Set the fisheye FOV from a gesture (the look view's scroll wheel, pinch,
 // keyboard zoom) — while the fisheye is on, those zoom the FISHEYE field,
 // not the pinhole camera's fov, which the render ignores. Clamped like the
 // slider; the slider itself follows via .listen().
-export function setFisheyeFov(fov) {
-    fisheye.fov = clampFisheyeFov(fov);
-    applyFisheyeState();
+export function setFisheyeFov(fov, index = 1) {
+    fisheyeFor(index).fov = clampFisheyeFov(fov, index);
+    applyFisheyeState(index);
 }
 
 // Derived projection constants for the current settings. Small enough to
 // recompute on every gated render (a handful of trig calls).
-function refreshFisheyeParams(aspect = fisheyeUniforms.uFishAspect.value) {
+function refreshFisheyeParams(fisheye, aspect = fisheyeUniforms.uFishAspect.value) {
     const u = fisheyeUniforms;
     fisheye.curveK = clampCurveK(fisheye.curveK);
-    const limits = fishLimits();
-    fisheye.fov = Math.min(fisheye.fov, fovCap());
+    const limits = fishLimits(fisheye);
+    fisheye.fov = Math.min(fisheye.fov, fovCap(fisheye));
     const halfFovRad = fisheye.fov * Math.PI / 360;
     u.uFishType.value = FISHEYE_TYPE_INDEX[fisheye.lensType] ?? 3;
     u.uFishK.value = fisheye.curveK;
-    u.uFishRhoEdge.value = fishRho(halfFovRad);
+    u.uFishRhoEdge.value = fishRho(halfFovRad, fisheye);
     u.uFishScaleY.value = fisheye.circlePct / 100;
     u.uFishRoll.value = fisheye.roll * Math.PI / 180;
     u.uFishMaxTheta.value = limits.maxTheta;
@@ -482,7 +490,7 @@ function refreshFisheyeParams(aspect = fisheyeUniforms.uFishAspect.value) {
         1 + Math.abs(fisheye.centerY) / 50);
     const cornerRho = cornerRadius * u.uFishRhoEdge.value / Math.max(u.uFishScaleY.value, 1e-6);
     const fieldAngle = fisheye.showCircle ? halfFovRad : Math.max(halfFovRad,
-        fishTheta(Math.min(cornerRho, limits.maxRho)));
+        fishTheta(Math.min(cornerRho, limits.maxRho), fisheye));
     // Cull well past the visible field (margin keeps rim-crossing primitives
     // alive to be clamped/masked), and normally short of the antipode —
     // whose image is the entire rim circle, so coarse primitives near it
@@ -514,11 +522,12 @@ function refreshFisheyeParams(aspect = fisheyeUniforms.uFishAspect.value) {
 // so focalPx = (circlePct/100) * (h/2) / rho(fov/2). Roll is NOT part of a lens - it is a
 // rotation about the principal point, which the solver's per-frame orientation absorbs; the
 // camera sync is where it has to be put back (see StarTrackerUI). Null while the mode is off.
-export function fisheyeStarLens(size) {
+export function fisheyeStarLens(size, index = 1) {
+    const fisheye = fisheyeFor(index);
     if (!fisheye.enabled || !size) return null;
     const [w, h] = size;
     if (!(w > 0 && h > 0)) return null;
-    refreshFisheyeParams();
+    refreshFisheyeParams(fisheye);
     const rhoEdge = fisheyeUniforms.uFishRhoEdge.value;
     if (!(rhoEdge > 0) || !isFinite(rhoEdge)) return null;
     const focalPx = (fisheye.circlePct / 100) * (h / 2) / rhoEdge;
@@ -534,11 +543,8 @@ export function fisheyeStarLens(size) {
 // sites tag the copy with `_fisheyeProxyFor` pointing at the live camera,
 // and the gate unwraps it.
 export function isFisheyeCamera(camera) {
-    if (!fisheye.enabled || !camera) return false;
-    const camNode = NodeMan.get("lookCamera", false);
-    if (!camNode) return false;
-    const live = camera._fisheyeProxyFor ?? camera;
-    return camNode.camera === live;
+    const index = projectionIndex(camera);
+    return !!index && fisheyeFor(index).enabled;
 }
 
 // The fisheye lens as setAtmosphereProjection (AtmosphereProjection.js) takes
@@ -546,7 +552,8 @@ export function isFisheyeCamera(camera) {
 // the view's sky/haze rays and the volumetric clouds, so both invert the same lens.
 export function atmosphereFisheyeLens(camera) {
     if (!isFisheyeCamera(camera)) return null;
-    fisheyeStarLens([1, 1]); // Refresh the shared lens parameters.
+    const fisheye = fisheyeFor(camera);
+    refreshFisheyeParams(fisheye);
     return {
         type: FISHEYE_TYPE_INDEX[fisheye.lensType], rho: fisheyeUniforms.uFishRhoEdge.value,
         scale: fisheye.circlePct / 100, centerX: fisheye.centerX / 100,
@@ -558,13 +565,14 @@ export function atmosphereFisheyeLens(camera) {
 // range come from the camera AS RENDERED (Match Video Aspect adjusts
 // camera.aspect before the render reaches here).
 function updateFisheyeUniformsForRender(camera) {
+    const fisheye = fisheyeFor(camera);
     const u = fisheyeUniforms;
     if (!isFisheyeCamera(camera)) {
         u.uFishOn.value = 0.0;
         return;
     }
     const aspect = camera.aspect > 0 ? camera.aspect : 1;
-    refreshFisheyeParams(aspect);
+    refreshFisheyeParams(fisheye, aspect);
     u.uFishOn.value = 1.0;
     u.uFishAspect.value = aspect;
     u.uFishCenter.value.set(
@@ -599,7 +607,7 @@ function installFisheyeSceneHook(scene) {
             previous.call(this, renderer, sceneArg, camera, renderTarget);
         }
         updateFisheyeUniformsForRender(camera);
-        if (!fisheye.enabled) return;
+        if (!isFisheyeCamera(camera)) return;
         const now = performance.now();
         if (now - (this._fishLastSweepMs ?? -1e9) < SWEEP_INTERVAL_MS) return;
         this._fishLastSweepMs = now;
@@ -623,8 +631,9 @@ function installAllSceneHooks(forceSweep) {
 // Mirror of fisheyeClip for a VIEW-SPACE Vector3: mutates `v` into NDC using
 // the current fisheye state (no camera gating — the gated world-space wrapper
 // below is what rendering code uses; this form is directly unit-testable).
-export function fisheyeProjectView(v, aspect = 1, near = 1, far = 1e9) {
-    refreshFisheyeParams(aspect);
+export function fisheyeProjectView(v, aspect = 1, near = 1, far = 1e9, owner = 1) {
+    const fisheye = fisheyeFor(owner);
+    refreshFisheyeParams(fisheye, aspect);
     const d = v.length();
     if (d < 1e-9) {
         return v.set(0, 0, 2);   // degenerate: park it outside the -1..1 z window
@@ -635,7 +644,7 @@ export function fisheyeProjectView(v, aspect = 1, near = 1, far = 1e9) {
         return v.set(0, 0, 2);   // culled in the render; park labels off-screen too
     }
     theta = Math.min(theta, u.uFishMaxTheta.value);
-    const rho = fishRho(theta);
+    const rho = fishRho(theta, fisheye);
     const l = Math.hypot(v.x, v.y);
     let dx = 0, dy = 0;
     if (l > 1e-9) {
@@ -656,7 +665,7 @@ export function fisheyeProjectView(v, aspect = 1, near = 1, far = 1e9) {
 
 // Outside the image circle the render is masked to black. `ndc` is a point
 // from fisheyeProjectView.
-function outsideFisheyeCircle(ndc, aspect) {
+function outsideFisheyeCircle(ndc, aspect, fisheye) {
     if (!fisheye.showCircle) return false;
     const rx = (ndc.x - (fisheye.centerX / 100) * 2 / aspect) * aspect;
     const ry = ndc.y - (fisheye.centerY / 100) * 2;
@@ -667,12 +676,13 @@ function outsideFisheyeCircle(ndc, aspect) {
 // (the long exposure): mutates a VIEW-SPACE Vector3 into NDC like
 // fisheyeProjectView, and returns false where the render shows nothing there —
 // past the cull angle, or outside the masked image circle.
-export function fisheyeViewToNDC(v, aspect) {
-    refreshFisheyeParams(aspect);
+export function fisheyeViewToNDC(v, aspect, owner = 1) {
+    const fisheye = fisheyeFor(owner);
+    refreshFisheyeParams(fisheye, aspect);
     const d = v.length();
     if (!(d > 1e-9) || -v.z / d < Math.cos(fisheyeUniforms.uFishCullTheta.value)) return false;
-    fisheyeProjectView(v, aspect);
-    return !outsideFisheyeCircle(v, aspect);
+    fisheyeProjectView(v, aspect, 1, 1e9, owner);
+    return !outsideFisheyeCircle(v, aspect, fisheye);
 }
 
 // Mirror of fisheyeClip for CPU-side projections (night-sky label overlay).
@@ -685,18 +695,19 @@ export function fisheyeProjectVector(v, camera) {
     if (!isFisheyeCamera(camera)) return false;
     _fpV.copy(v).applyMatrix4(camera.matrixWorldInverse);
     const aspect = camera.aspect > 0 ? camera.aspect : 1;
-    fisheyeProjectView(_fpV, aspect, camera.near, camera.far);
+    fisheyeProjectView(_fpV, aspect, camera.near, camera.far, camera);
     // Park a point outside the circle outside the -1..1 z window so labels
     // don't draw over the mask.
-    if (outsideFisheyeCircle(_fpV, aspect)) _fpV.z = 2;
+    if (outsideFisheyeCircle(_fpV, aspect, fisheyeFor(camera))) _fpV.z = 2;
     v.copy(_fpV);
     return true;
 }
 
 // The pinhole VFOV with the same pixels-per-radian at the circle centre
 // (ungated form, from the current state alone).
-export function fisheyeEquivalentFOVDegRaw() {
-    refreshFisheyeParams();
+export function fisheyeEquivalentFOVDegRaw(owner = 1) {
+    const fisheye = fisheyeFor(owner);
+    refreshFisheyeParams(fisheye);
     const scaleY = Math.max(fisheye.circlePct / 100, 1e-6);
     return 2 * Math.atan(fisheyeUniforms.uFishRhoEdge.value / scaleY) * 180 / Math.PI;
 }
@@ -707,7 +718,7 @@ export function fisheyeEquivalentFOVDegRaw() {
 // the camera.
 export function fisheyeEquivalentFOVDeg(camera) {
     if (!isFisheyeCamera(camera)) return null;
-    return fisheyeEquivalentFOVDegRaw();
+    return fisheyeEquivalentFOVDegRaw(camera);
 }
 
 // ── Image circle mask ───────────────────────────────────────────────
@@ -757,6 +768,7 @@ function getMaskMaterial() {
 // has been composited to the canvas. Radius/centre are in NDC-y units scaled
 // by the aspect, matching the vertex warp's layout exactly.
 export function renderFisheyeMask(view) {
+    const fisheye = fisheyeFor(view.camera);
     if (!fisheye.enabled || !fisheye.showCircle) return;
     if (!isFisheyeCamera(view.camera)) return;
     if (!view.fullscreenQuad || !view.fullscreenQuadCamera || !view.renderer) return;
@@ -786,8 +798,8 @@ export function renderFisheyeMask(view) {
 // every frame. el=90/az=0/roll=180 is the verified N-up/E-left orientation
 // (satellite roll carries the heading; 0 leaves north at the BOTTOM).
 // Without a PTZ node the camera pose is set directly.
-export function pointCameraStraightUp() {
-    const camNode = NodeMan.get("lookCamera", false);
+export function pointCameraStraightUp(index = 1) {
+    const camNode = cameraNode("lookCamera", index);
     if (!camNode || !camNode.camera) return;
     const cam = camNode.camera;
     const up = getLocalUpVector(cam.position);
@@ -795,7 +807,7 @@ export function pointCameraStraightUp() {
     cam.up.copy(north);
     cam.lookAt(cam.position.clone().addScaledVector(up, 1000));
     cam.updateMatrixWorld(true);
-    const ptz = NodeMan.get("ptzAngles", false);
+    const ptz = cameraNode("ptzAngles", index);
     if (ptz) {
         ptz.satellite = true;
         ptz.az = 0;
@@ -819,107 +831,96 @@ export function pointCameraStraightUp() {
 class CNodeFisheye extends CNode {
     constructor(v) {
         super(v);
+        this.cameraIndex = v.cameraIndex ?? 1;
+        this.settings = this.cameraIndex === 1 ? fisheye : {...defaults};
+        this.lastNamedType = this.settings.lensType;
         this.addSimpleSerials(["fishEnabled", "fishLensType", "fishFov",
             "fishCirclePct", "fishCenterX", "fishCenterY", "fishRoll", "fishShowCircle",
             "fishCurveK"]);
     }
 
-    get fishEnabled() { return fisheye.enabled; }
-    set fishEnabled(b) { fisheye.enabled = !!b; }
-    get fishLensType() { return fisheye.lensType; }
-    set fishLensType(s) { if (LENS_PRESETS[s]) fisheye.lensType = s; }
-    get fishFov() { return fisheye.fov; }
-    set fishFov(x) { fisheye.fov = x; }
-    get fishCirclePct() { return fisheye.circlePct; }
-    set fishCirclePct(x) { fisheye.circlePct = x; }
-    get fishCenterX() { return fisheye.centerX; }
-    set fishCenterX(x) { fisheye.centerX = x; }
-    get fishCenterY() { return fisheye.centerY; }
-    set fishCenterY(x) { fisheye.centerY = x; }
-    get fishRoll() { return fisheye.roll; }
-    set fishRoll(x) { fisheye.roll = x; }
-    get fishShowCircle() { return fisheye.showCircle; }
-    set fishShowCircle(b) { fisheye.showCircle = !!b; }
-    get fishCurveK() { return fisheye.curveK; }
-    set fishCurveK(x) { fisheye.curveK = clampCurveK(x); }
+    get fishEnabled() { return this.settings.enabled; }
+    set fishEnabled(b) { this.settings.enabled = !!b; }
+    get fishLensType() { return this.settings.lensType; }
+    set fishLensType(s) { if (LENS_PRESETS[s]) this.settings.lensType = s; }
+    get fishFov() { return this.settings.fov; }
+    set fishFov(x) { this.settings.fov = x; }
+    get fishCirclePct() { return this.settings.circlePct; }
+    set fishCirclePct(x) { this.settings.circlePct = x; }
+    get fishCenterX() { return this.settings.centerX; }
+    set fishCenterX(x) { this.settings.centerX = x; }
+    get fishCenterY() { return this.settings.centerY; }
+    set fishCenterY(x) { this.settings.centerY = x; }
+    get fishRoll() { return this.settings.roll; }
+    set fishRoll(x) { this.settings.roll = x; }
+    get fishShowCircle() { return this.settings.showCircle; }
+    set fishShowCircle(b) { this.settings.showCircle = !!b; }
+    get fishCurveK() { return this.settings.curveK; }
+    set fishCurveK(x) { this.settings.curveK = clampCurveK(x); }
 
     modDeserialize(v) {
         super.modDeserialize(v);
-        applyFisheyeState();
+        applyFisheyeState(this.cameraIndex);
     }
 
     dispose() {
         // Full reset, not just the gate: a later sitch whose save carries no
         // mods.Fisheye must start from defaults, not inherit this one's lens.
         // (A save that HAS mods sets every field again through modDeserialize.)
-        const wasEnabled = fisheye.enabled;
-        Object.assign(fisheye, {
-            enabled: false, lensType: "equisolidFisheye", fov: 180, circlePct: 100,
-            centerX: 0, centerY: 0, roll: 0, showCircle: true, curveK: 0.5,
-        });
-        if (wasEnabled) applyFisheyeState();
+        const wasEnabled = this.settings.enabled;
+        Object.assign(this.settings, defaults);
+        if (wasEnabled) applyFisheyeState(this.cameraIndex);
         super.dispose();
     }
 }
 
-// The Curve k slider, shown only while the General fisheye curve is selected. Kept so a type set
-// from code (a load, a Star Track fit) shows or hides it too, not only a menu pick.
-let _curveKController = null;
-// The last NAMED projection the lens had, whoever set it - the menu, a sitch load, a Star Track
-// fit. Kept here rather than in the menu's closure, which a load after the menu is built bypasses.
-let _lastNamedType = fisheye.lensType;
-
-function updateFisheyeCurveControls() {
-    if (NAMED_CURVE_K[fisheye.lensType] !== undefined) _lastNamedType = fisheye.lensType;
-    _curveKController?.show(fisheye.lensType === "generalFisheye");
+// Each camera retains its own last named curve when switching to General.
+function updateFisheyeCurveControls(node) {
+    if (!node) return;
+    const {lensType} = node.settings;
+    if (NAMED_CURVE_K[lensType] !== undefined) node.lastNamedType = lensType;
+    node.curveKController?.show(lensType === "generalFisheye");
 }
 
-// Whether the scene hooks are armed for the ON state. Parameter changes
-// (slider drags, the wheel, a continuous pinch — every gesture frame) only
-// need the uniforms refreshed; the full renderable sweep is forced only on
-// the OFF→ON transition, otherwise it keeps its 500 ms cadence.
-let _fisheyeArmed = false;
+// Materials are shared across all views. The render hook writes the current
+// camera's uniforms, and only the last lens to turn off restores the scene.
+const activeLenses = new Set();
 
-export function applyFisheyeState() {
-    updateFisheyeCurveControls();
+export function applyFisheyeState(index = 1) {
+    const fisheye = fisheyeFor(index);
+    updateFisheyeCurveControls(NodeMan?.get?.(cameraId("Fisheye", index), false));
     if (fisheye.enabled) {
-        // Both modes preserve their own settings, but only one can render.
-        if (Globals.panoramic) Globals.panoramic.enabled = false;
-        refreshFisheyeParams();
-        installAllSceneHooks(!_fisheyeArmed);
-        _fisheyeArmed = true;
+        const panorama = index === 1 ? Globals.panoramic : cameraNode("PanoramicCamera", index)?.settings;
+        if (panorama) panorama.enabled = false;
+        refreshFisheyeParams(fisheye);
+        installAllSceneHooks(activeLenses.size === 0);
+        activeLenses.add(index);
     } else {
-        fisheyeUniforms.uFishOn.value = 0.0;
-        restoreSceneState();
-        _fisheyeArmed = false;
+        activeLenses.delete(index);
+        if (!activeLenses.size) {
+            fisheyeUniforms.uFishOn.value = 0.0;
+            restoreSceneState();
+        }
     }
     updateCameraFOVControls();
     setRenderOne(true);
 }
 
-// ── GUI ─────────────────────────────────────────────────────────────
-// The Fisheye sub-folder of Camera → FOV (Zoom). Rebuilt per sitch (the menu
-// bar empties the permanent folder shells on a sitch switch).
-export function setupFisheye() {
-    if (!NodeMan.exists("Fisheye")) {
-        new CNodeFisheye({id: "Fisheye"});
-    }
-
+export function setupFisheye(index = 1) {
+    const id = cameraId("Fisheye", index);
+    const node = NodeMan.get(id, false) ?? new CNodeFisheye({id, cameraIndex: index});
+    const fisheye = node.settings;
+    const apply = () => applyFisheyeState(index);
     const parent = guiMenus.cameraFOV;
     if (!parent) return;
-
-    // A stale folder from this session's previous sitch was destroyed with the
-    // menu contents; guard anyway in case setup runs twice.
-    const existing = (parent.folders ?? []).find(f => f._title === "Fisheye");
-    if (existing) existing.destroy();
-
-    const folder = parent.addFolder("Fisheye").close()
+    node.folder?.destroy();
+    const folder = node.folder = parent.addFolder("Fisheye").close()
         .tooltip("Render the look view through a fisheye lens, for very wide fields of view such as allsky and meteor cameras.\n" +
             "Turn it on with the checkbox in the folder title. Turning it on turns off Panoramic Camera.");
 
     folder.add(fisheye, "enabled").listen()
         .name("Fisheye Lens")
-        .onChange(applyFisheyeState)
+        .onChange(apply)
         .tooltip("Render the look view through a fisheye lens instead of the pinhole projection, "
             + "allowing fields of view of 180° and beyond — as an allsky/meteor camera sees the sky. "
             + "While this is on, the other FOV (Zoom) controls are hidden and Panoramic Camera is off; "
@@ -935,71 +936,71 @@ export function setupFisheye() {
         .onChange((type) => {
             // Start the general curve at the k that reproduces the projection it replaces, so
             // the view does not jump and k is tuned from where the lens was.
-            if (type === "generalFisheye" && NAMED_CURVE_K[_lastNamedType] !== undefined) {
-                fisheye.curveK = NAMED_CURVE_K[_lastNamedType];
+            if (type === "generalFisheye" && NAMED_CURVE_K[node.lastNamedType] !== undefined) {
+                fisheye.curveK = NAMED_CURVE_K[node.lastNamedType];
             }
-            applyFisheyeState();
+            apply();
         })
         .tooltip("The lens's radial mapping r(θ) — how far off-axis angles land from the image "
             + "center. Cheap allsky board lenses are usually close to equisolid or equidistant. "
             + "General fisheye adds a Curve k slider that blends between them. "
             + "Same curves as Star Track's camera lens model.");
 
-    _curveKController = folder.add(fisheye, "curveK", -1, 1, 0.001).listen()
+    node.curveKController = folder.add(fisheye, "curveK", -1, 1, 0.001).listen()
         .name("Curve k")
-        .onChange(applyFisheyeState)
+        .onChange(apply)
         .tooltip("The General fisheye curve, r = f·sin(kθ)/k. 1 is orthographic, 0.5 equisolid, "
             + "0 equidistant, -0.5 stereographic and -1 rectilinear; values between blend them. "
             + "Star Tracker's From Timelapse fit sets it from the stars.");
-    updateFisheyeCurveControls();
+    updateFisheyeCurveControls(node);
 
     folder.add(fisheye, "fov", FISHEYE_FOV_MIN, 360, 0.1).listen()
         .name("Fisheye FOV °")
-        .onChange(applyFisheyeState)
+        .onChange(apply)
         .tooltip("Full field of view across the image circle's DIAMETER, in degrees. 180 puts the "
             + "horizon exactly on the circle's edge for a zenith-pointing camera. Capped per "
             + "projection (rectilinear 160, orthographic 180, stereographic 340).");
 
     folder.add(fisheye, "circlePct", 10, 400, 0.1).listen()
         .name("Circle Size %")
-        .onChange(applyFisheyeState)
+        .onChange(apply)
         .tooltip("Image circle diameter as a percentage of the view height. 100 inscribes the "
             + "circle vertically; larger values crop its top and bottom, as allsky cameras "
             + "framed 16:9 do.");
 
     folder.add(fisheye, "centerX", -100, 100, 0.1).listen()
         .name("Center X %")
-        .onChange(applyFisheyeState)
+        .onChange(apply)
         .tooltip("Horizontal offset of the image circle's center from the frame center, as a "
             + "percentage of the view height (so X and Y move in the same physical units).");
 
     folder.add(fisheye, "centerY", -100, 100, 0.1).listen()
         .name("Center Y %")
-        .onChange(applyFisheyeState)
+        .onChange(apply)
         .tooltip("Vertical offset of the image circle's center from the frame center, as a "
             + "percentage of the view height. Positive moves the circle up.");
 
     folder.add(fisheye, "roll", -180, 180, 0.05).listen()
         .name("Roll °")
-        .onChange(applyFisheyeState)
+        .onChange(apply)
         .tooltip("Rotate the fisheye image about its center, matching a camera rotated in its "
             + "mount. Applied in the image plane, independent of the camera's own orientation.");
 
     folder.add(fisheye, "showCircle").listen()
         .name("Show Image Circle")
-        .onChange(applyFisheyeState)
+        .onChange(apply)
         .tooltip("Mask everything outside the image circle to black, like the unexposed area of "
             + "a real allsky frame.");
 
-    folder.add({allsky: pointCameraStraightUp}, "allsky")
+    folder.add({allsky: () => pointCameraStraightUp(index)}, "allsky")
         .name("Point Straight Up (Allsky)")
         .tooltip("Aim the look camera at the zenith in the allsky convention: north at the top "
             + "of the frame, east on the LEFT (the mirror of a map, because the camera looks up). "
             + "Use Roll to match a camera that wasn't mounted north-aligned.");
 
     // Published for MCP/console debugging; not used by any code path.
-    Globals.fisheye = fisheye;
+    if (index === 1) Globals.fisheye = fisheye;
 
-    if (fisheye.enabled) applyFisheyeState();
+    if (fisheye.enabled) apply();
     else updateCameraFOVControls();
 }

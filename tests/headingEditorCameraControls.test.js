@@ -98,3 +98,23 @@ test("Free Look direct pan does not enqueue controllers, but its PTZ FOV zoom do
     flushCameraInputUpdates(9);
     expect(cameraNode.update).toHaveBeenCalledWith(9);
 });
+
+test("wheel zoom on a second Look camera leaves the primary manual FOV alone", () => {
+    const base = {setValue: jest.fn()};
+    cameraNode.id = "terrainLookCamera";
+    ptz.independentLens = true;
+    NodeMan.get.mockImplementation(id => id === "fovUI" ? base : id);
+    Object.assign(controls, {zoomGestures: true, enableZoom: true, minZoom: 0.01, maxZoom: 150});
+    controls.zoomFovBy(-1);
+    expect(ptz.fov).toBeLessThan(30);
+    expect(base.setValue).not.toHaveBeenCalled();
+});
+
+test("dragging Look 1 when it shows Camera 3 edits only Camera 3's heading", () => {
+    const third = {isActive: () => true, dragView: jest.fn()};
+    controls.view.cameraNode = {...cameraNode, id: "lookCamera3", cameraIndex: 3, headingEditor: third};
+    controls.handleMouseMove({clientX: 120, clientY: 110, buttons: 1});
+    expect(third.dragView).toHaveBeenCalledTimes(1);
+    expect(headingEditor.dragView).not.toHaveBeenCalled();
+    expect(controls.deferCascade).toHaveBeenCalledWith(third);
+});

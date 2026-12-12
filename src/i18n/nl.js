@@ -1199,6 +1199,7 @@ const nl = {
             tooltip: "Camera-adaptieve tegelonderverdeling gebruiken voor weergave op wereldschaal",
         },
         showBuildings: {
+            loadFailed: "Het 3D-terrein kon niet worden geladen. De kaart wordt weergegeven. Zet ‘3D-gebouwen’ aan om het opnieuw te proberen.",
             label: "3D-gebouwen",
             tooltip: "3D-gebouwtegels van Cesium Ion of Google tonen",
         },

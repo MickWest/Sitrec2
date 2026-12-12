@@ -1,5 +1,6 @@
 
 export const extraCSS = `
+.lil-gui .other-camera-control { display: none !important; }
 /* ============================================================================
    SITREC DESIGN TOKENS  (single source of truth — see private/notes/ui-redesign/DESIGN-LANGUAGE.md,
    a local-only working document; git history has it under docs/ui-redesign/ before 2026-08-17)

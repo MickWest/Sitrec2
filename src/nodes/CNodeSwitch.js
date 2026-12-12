@@ -150,6 +150,11 @@ class CNodeSwitch extends CNode {
     // so we just need to set the choice (the selected option)
     modDeserialize(v) {
         super.modDeserialize(v);
+        // Loading a track can temporarily hide a source (e.g. Orbit Target).
+        // Restoring the same choice skips choiceChanged, so restore its row too.
+        if (v.visible !== undefined && this.controller?._hidden === this.visible) {
+            this.controller.show(this.visible);
+        }
 
         if (v.choice === "Satellite") {
             // check to see if the TLE data is loaded
@@ -227,15 +232,13 @@ class CNodeSwitch extends CNode {
 
 
     hide() {
-        super.hide()
-        this.controller.hide()
-        return this
+        return this.show(false);
     }
 
-    show() {
-        super.show()
-        this.controller.show()
-        return this
+    show(visible = true) {
+        super.show(visible);
+        this.controller?.show(visible);
+        return this;
     }
 
     // A runtime option can carry a display-only `label` (the GUI shows it while the
@@ -250,6 +253,7 @@ class CNodeSwitch extends CNode {
 //        console.log("+++ ADDING   "+option+" to   "+this.id)
         addOptionToGUIMenu(this.controller, this.guiLabels[option] ?? option, option)
         this.applyPendingChoiceIfAvailable();
+        this.onOptionChanged?.(option);
     }
 
     // Change the label shown for an option; its key and the stored choice stay the same.
@@ -259,6 +263,7 @@ class CNodeSwitch extends CNode {
         if (label === undefined || label === option) delete this.guiLabels[option];
         else this.guiLabels[option] = label;
         if (this.controller) relabelOptionInGUIMenu(this.controller, option, label ?? option);
+        this.onOptionChanged?.(option);
     }
 
     removeOption(option, dontSelectFirst=false) {
@@ -272,6 +277,7 @@ class CNodeSwitch extends CNode {
             // if the choice is being removed, then select the first available choice
             this.selectFirstOption();
         }
+        this.onOptionChanged?.(option, dontSelectFirst);
     }
 
     replaceOption(option, value) {

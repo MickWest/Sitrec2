@@ -37,7 +37,7 @@ import {
 } from "../atmosphere/terrestrialRefraction";
 import {currentTerrestrialLiftContext} from "../atmosphere/refractionSettings";
 import {TileViewErrorCache} from "../rendering/TileViewErrorCache";
-import {getPanoramaFrame, isPanoramicCamera, panoramic} from "../PanoramicCamera";
+import {getPanoramaFrame, isPanoramicCamera, panoramaFor} from "../PanoramicCamera";
 import {panoramaFrusta, panoramaIntersectsSphere, panoramaPixelsPerRadian} from "../rendering/PanoramaMath";
 import {inundationLoadMask, inundationMaskIntersects} from "../water/InundationLoadMask";
 import {InundationLoadSchedule} from "../water/InundationLoadSchedule";
@@ -652,7 +652,6 @@ class PerViewTiles {
             this.renderer.registerPlugin(new SharedGoogleCloudAuthPlugin({
                 apiToken: googleApiKey,
                 sharedState: googleSharedState,
-                autoRefreshToken: true,
             }));
         }
 
@@ -861,7 +860,8 @@ class PerViewTiles {
         const group = this.renderer.group;
         group.updateWorldMatrix(true, false);
         const size = view.renderer.getSize(_tilesSizeTmp);
-        const panoKey = isPanoramicCamera(cam) ? `${panoramic.hfov}/${panoramic.vfov}` : "";
+        const panoramic = isPanoramicCamera(cam) ? panoramaFor(cam) : null;
+        const panoKey = panoramic ? `${panoramic.hfov}/${panoramic.vfov}` : "";
         if (panoKey) {
             const frame = getPanoramaFrame(view);
             size.y = size.x * frame.height / frame.width;
@@ -869,7 +869,7 @@ class PerViewTiles {
         const refractionK = Sit.terrestrialRefraction ? resolveTerrestrialK(Sit) : 0;
         // Compare complete matrices: sums can cancel during a diagonal move or
         // rotation. The projection includes video pan, compression and ortho mode.
-        const moved = !this._lastCamMatrix
+        const moved = this.renderer.cameras?.[0] !== cam || !this._lastCamMatrix
             || panoKey !== this._lastPanoramaKey
             || !this._lastCamMatrix.equals(cam.matrixWorld)
             || !this._lastProjectionMatrix.equals(cam.projectionMatrix)
@@ -918,6 +918,9 @@ class PerViewTiles {
         this.renderer._terrLiftCtx = currentTerrestrialLiftContext(_tilesCamWorldPos, cam);
         this.renderer._terrLiftCtxFlat = Globals.flatEarthWarpSphere ? this.renderer._terrLiftCtx : null;
 
+        if (this.renderer.cameras?.length && this.renderer.cameras[0] !== cam) {
+            this.renderer.deleteCamera(this.renderer.cameras[0]);
+        }
         this.renderer.setCamera(cam);
         this.renderer.setResolutionFromRenderer(cam, view.renderer);
         this.renderer._panorama = panoKey ? {
@@ -973,14 +976,14 @@ export class CNodeBuildings3DTiles extends CNode {
         super(v);
 
         this.source = v.source ?? "cesium-osm"; // "cesium-osm" or "google-photorealistic"
+        this.onGroundLoadError = v.onGroundLoadError;
         this.cesiumIonToken = v.cesiumIonToken ?? null;
         this.googleApiKey = v.googleApiKey ?? null;
         // V5 material modes: "photo" (default), "flat", "halfPhoto".
         this.materialMode = v.materialMode ?? "photo";
         this.flatColor = v.flatColor ?? null;
-        // Global tile-LOD screen-space-error target (px): lower = sharper but more (billed)
-        // Google tile downloads. NOT serialized — resets per session so a saved sitch can't
-        // silently drive up another user's billed tile count.
+        // Lower error increases child tile traffic. The shared Google root
+        // request opens the billed session. Keep detail local to this device.
         this.errorTarget = v.errorTarget ?? 20;
         // Global building transparency, driven by the shared "Terrain Opacity" control
         // (CNodeTerrainUI). 1 = fully opaque.
@@ -1033,6 +1036,69 @@ export class CNodeBuildings3DTiles extends CNode {
         return null;
     }
 
+    addViewRenderer(id, source = this._activeSource) {
+        if (!source || this._perView[id]) return;
+        const shared = source === "google-photorealistic"
+            ? getSharedGooglePhotorealisticState(this.googleApiKey) : null;
+        const mask = id === "mainView" ? LAYER.MASK_MAIN : LAYER.MASK_LOOK;
+        const pv = this._perView[id] = new PerViewTiles(
+            this.group, mask, source, this.cesiumIonToken, this.googleApiKey, shared,
+            this.materialMode, this.flatColor, this.treeFlattenParams, this._effectiveOpacity(id),
+            this.errorTarget, tileCacheBudgetForView(id)
+        );
+        if (source === "google-photorealistic" && this.onGroundLoadError) {
+            // The initial tileset has no parent to fall back to. A failed child
+            // tile has a non-null tile and must not disable the whole layer.
+            pv.onLoadError = ({tile}) => {
+                if (tile === null && this._perView[id] === pv) this.onGroundLoadError(this, id);
+            };
+            pv.renderer.addEventListener("load-error", pv.onLoadError);
+        }
+        this.trackGround?.attach(pv);
+        this.updateWhilePaused = true;
+    }
+
+    syncLookRenderers(views) {
+        const owners = this.viewOwners ??= new Map();
+        owners.clear();
+        const unique = [];
+        const video = NodeMan.get("mirrorVideo", false) ?? NodeMan.get("video", false);
+        const linked = v => (v.syncVideoZoom || v.syncPixelZoomWithVideo)
+            && (video?.panOffsetX || video?.panOffsetY || (NodeMan.get("videoZoom", false)?.v0 ?? 100) !== 100)
+            || v.id === "lookView" && (video?.fovCoverage ?? 1) !== 1;
+        for (const view of views) {
+            if (!view.visible) continue;
+            const same = unique.find(other => other.cameraNode === view.cameraNode
+                && other.widthPx === view.widthPx && other.heightPx === view.heightPx
+                && (other.yCompress ?? 1) === (view.yCompress ?? 1)
+                && !other.fovOverride && !view.fovOverride
+                && !other.displayLookAt && !view.displayLookAt
+                && !other.camera.view?.enabled && !view.camera.view?.enabled
+                && !linked(other) && !linked(view));
+            if (same) {
+                owners.set(view.id, same.id);
+            } else {
+                unique.push(view);
+                this.addViewRenderer(view.id);
+            }
+        }
+    }
+
+    // Look panes share a layer bit. Scope their independently refined meshes
+    // to this draw so coarse geometry cannot obscure a sibling's fine tiles.
+    scopeView(id) {
+        id = this.viewOwners?.get(id) ?? id;
+        if (!this._perView[id] || Object.keys(this._perView).length <= 2) return;
+        const hidden = [];
+        for (const [key, pv] of Object.entries(this._perView)) {
+            if (key !== id && pv.renderer.group.visible) {
+                hidden.push(pv.renderer.group);
+                pv.renderer.group.visible = false;
+            }
+        }
+        return () => { for (const group of hidden) group.visible = true; };
+    }
+
     initTilesRenderers() {
         this.disposeTilesRenderers();
 
@@ -1042,27 +1108,9 @@ export class CNodeBuildings3DTiles extends CNode {
             return;
         }
 
-        // One TilesRenderer per view, each with its own LOD and layer mask.
-        const viewConfigs = [
-            {id: "mainView", mask: LAYER.MASK_MAIN},
-            {id: "lookView", mask: LAYER.MASK_LOOK},
-        ];
-        const googleSharedState = activeSource === "google-photorealistic"
-            ? getSharedGooglePhotorealisticState(this.googleApiKey)
-            : null;
-
         this.trackGround = activeSource === "google-photorealistic" ? new TrackGroundCache(this) : null;
-        for (const {id, mask} of viewConfigs) {
-            this._perView[id] = new PerViewTiles(
-                this.group, mask, activeSource,
-                this.cesiumIonToken, this.googleApiKey, googleSharedState,
-                this.materialMode, this.flatColor, this.treeFlattenParams, this._effectiveOpacity(id),
-                this.errorTarget,  // global tile-LOD target (slider-driven)
-                tileCacheBudgetForView(id)
-            );
-            this.trackGround?.attach(this._perView[id]);
-        }
-
+        this.addViewRenderer("mainView", activeSource);
+        this.addViewRenderer("lookView", activeSource);
         this._initialized = true;
         this._activeSource = activeSource;
 
@@ -1077,6 +1125,7 @@ export class CNodeBuildings3DTiles extends CNode {
             markShadowCastersDirty(`${this.id}:disposeTilesRenderers`);
         }
         for (const pv of Object.values(this._perView)) {
+            if (pv.onLoadError) pv.renderer.removeEventListener("load-error", pv.onLoadError);
             pv.dispose(this.group);
         }
         this._perView = {};
@@ -1688,6 +1737,8 @@ export class CNodeBuildings3DTiles extends CNode {
 
         if (!this._initialized) return;
 
+        const views = NodeMan.get("lookView", false)?.lookSystem?.views;
+        if (views) this.syncLookRenderers(views);
         this._syncGroundAnchors();
 
         let active = false;
@@ -1702,6 +1753,7 @@ export class CNodeBuildings3DTiles extends CNode {
         const applyDabs = this.treeFlattenParams.applyEdits !== false && this._dabsWorld.length > 0;
         let flattened = 0;
         for (const [viewId, pv] of Object.entries(this._perView)) {
+            if (this.viewOwners?.has(viewId)) continue;
             const view = NodeMan.get(viewId, false);
             pv.update(view);
             if (view?.visible && ((pv._updateGraceFrames ?? 0) > 0 || pv._isUpdatePending())) active = true;
@@ -1756,11 +1808,12 @@ export class CNodeBuildings3DTiles extends CNode {
      * @returns {{hasPending: boolean, perView: Object<string, Object>}}
      */
     getPendingLoadState(viewIds = null) {
-        const filter = Array.isArray(viewIds) && viewIds.length > 0 ? new Set(viewIds) : null;
+        const filter = viewIds?.length ? new Set(viewIds.map(id => this.viewOwners?.get(id) ?? id)) : null;
         const perView = {};
         let hasPending = false;
 
         for (const [viewId, pv] of Object.entries(this._perView)) {
+            if (this.viewOwners?.has(viewId)) continue;
             if (filter && !filter.has(viewId)) continue;
 
             const renderer = pv?.renderer;

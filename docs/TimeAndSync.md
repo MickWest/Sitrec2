@@ -237,9 +237,24 @@ Analysis](#timing-analysis)** report shows which method each track uses.
 
 ### How the video lines up
 
-Normally the video is frame for frame: sitch frame 0 shows video frame 0, sitch frame 100
-shows video frame 100. The two exceptions are **Dropped frames** and **Variable frame rate**
-below. The Start Time is the date and time of the first video frame.
+By default, sitch frame 0 shows video frame 0 and sitch frame 100 shows video frame 100.
+Use **Video → Video 1 start (s)** or **Video 2 start (s)** to place each recording on
+the timeline. Enter a positive number to start it later or a negative number to start
+partway through the clip. With **Lock to In Frame** on, Video 2's offset is relative to In.
+The colored V1 and V2 bars show when each recording plays. Use **Go to Video 1 start**
+or **Go to Video 2 start** to jump to the corresponding clip. Each [camera](CameraAndTarget.md#set-up-more-than-one-camera)
+can use either video as its reference. Set the starts before adding camera keys, which
+stay at their sitch frames when you retime a clip.
+
+Turn on **Video → Skip Video Gaps** to replay a long stretch without footage in two
+seconds. For example, during a five-minute gap the simulation keeps moving and
+**Skipping 300 Seconds** appears. Sitrec checks both recordings and uses only the part
+of a gap inside the In/Out range. Gaps of two seconds or less and intervals that already
+play in two seconds or less keep their usual speed.
+
+The timeline keeps its original frame numbers and times. You can pause, scrub, step,
+add markers, or edit keyframes anywhere in a gap. Playback resumes from the chosen
+position. The setting starts off and is saved with the sitch.
 
 - **Changing Video FPS.** Video FPS comes from the video file. If you change it,
   the video still shows one video frame per sitch frame, but each frame now lasts a

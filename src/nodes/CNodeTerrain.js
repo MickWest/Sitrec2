@@ -9,6 +9,10 @@ import {GlobalScene} from "../LocalFrame";
 import {assert} from "../assert";
 import {CTileMappingGoogleCRS84Quad, CTileMappingGoogleMapsCompatible} from "../WMSUtils";
 import {EventManager} from "../CEventManager";
+import {RasterTileCache} from "../RasterTileCache";
+import {rasterSources} from "../RasterTerrainPolicy";
+import {isPaidTileSource} from "../paidTileProviders";
+import {TileUsageTracker} from "../TileUsageTracker";
 import {QuadTreeMapTexture} from "../QuadTreeMapTexture";
 import {QuadTreeMapElevation} from "../QuadTreeMapElevation";
 import {badTextureUrls} from "../QuadTreeTileCache";
@@ -76,21 +80,14 @@ function createPolarCapGeometry(isNorth, lonSegments = 64, latSteps = 8) {
     return geometry;
 }
 
-/*
- * A terrain is composed of two parts:
- * A QuadTreeMapElevation which contains the geometry of the terrain
- * A QuadTreeMapTexture which contains the textures of the terrain
- *
- */
-
-
-// Removed global local object - mapType and elevationType are now instance properties
-
-//////////////////////////////////////////////////////////////////////////////////////
-//                                                                                  //
-// CNodeTerrain                                                                     //
-//                                                                                  //
-//////////////////////////////////////////////////////////////////////////////////////
+// Ground queries use the shared elevation tree. Dynamic custom XYZ terrain
+// uses per-view raster meshes. Other maps retain QuadTreeMapTexture.
+function viewRasterSources(ui, id) {
+    if (!Sit.isCustom || !Sit.lookView || !Sit.ptzAngles) return;
+    const sources = rasterSources(ui, id);
+    // Keep per-tile billing and provider-specific limits on their existing path.
+    if (sources && !isPaidTileSource(sources.imagery) && !isPaidTileSource(sources.elevation)) return sources;
+}
 
 export class CNodeTerrain extends CNode {
     constructor(v) {
@@ -479,6 +476,7 @@ export class CNodeTerrain extends CNode {
             this.elevationMap = undefined;
         }
 
+        this.rasterRequests?.dispose();
         // Clear any pending elevation updates
         if (this.pendingElevationUpdates) {
             this.pendingElevationUpdates = [];
@@ -633,6 +631,16 @@ export class CNodeTerrain extends CNode {
         assert(this.maps[id] !== undefined, "CNodeTerrain: map type " + id + " not found")
 
 
+        if (viewRasterSources(this.UI, id)) {
+            this.rasterRequests ??= new RasterTileCache({
+                fetchTile(url, options) {
+                    const service = TileUsageTracker.identifyService(url);
+                    if (TileUsageTracker.isBlocked(service)) throw Error("Tile request limit reached");
+                    TileUsageTracker.trackService(service);
+                    return fetch(url, options);
+                },
+            });
+        }
         this.loadMapElevation(id, deferLoad);
         this.loadMapTexture(id, deferLoad);
     }
@@ -660,7 +668,10 @@ export class CNodeTerrain extends CNode {
         // Always create a new map since we're reusing the group
         Globals.loadingTerrain = true;
 //        console.log("CNodeTerrain: loading map "+id+" deferLoad = "+deferLoad)
-        this.maps[id].map = new QuadTreeMapTexture(this.group, this, this.position, {
+        const raster = viewRasterSources(this.UI, id);
+        const TextureMap = raster ? ViewRasterMap : QuadTreeMapTexture;
+        this.maps[id].map = new TextureMap(this.group, this, this.position, {
+                raster,
                 dynamic: this.UI.dynamic, // if true, then init the terrain as 1x1 and use dynamic subdivision
                 nTiles: this.UI.nTiles,
                 zoom: this.UI.zoom,
@@ -825,7 +836,34 @@ export class CNodeTerrain extends CNode {
         return this.group;
     }
 
+    // Export settling must include raster refinement, even when the shared
+    // elevation tree has already finished loading.
+    getPendingLoadState(viewIds) {
+        const raster = this.maps?.[this.UI?.mapType]?.map?.raster;
+        if (!raster || !this.group.visible || this.UI.suppressMapImagery()) return;
+        const perView = {};
+        let hasPending = false;
+        for (const id of viewIds?.length ? viewIds : raster.views.keys()) {
+            const view = NodeMan.get(id, false);
+            if (!view?.visible) continue;
+            const tiles = raster.views.get(view.rasterOwner ?? id);
+            if (!tiles) continue;
+            const {queued, downloading, parsing} = tiles.stats;
+            const isLoading = !!(tiles.loadingTiles.size || tiles.dirty || tiles.isLoading);
+            if (isLoading) hasPending = true;
+            perView[id] = {queued, downloading, parsing, isLoading, visibilityVersion: tiles.visibilityVersion};
+        }
+        return {hasPending, perView};
+    }
+
     getIntersects(raycaster) {
+        const raster = this.maps?.[this.UI?.mapType]?.map?.raster;
+        if (raster) {
+            const view = raycaster.camera?.userData?.terrainViewID;
+            const surfaces = raster.views.has(view) ? [raster.views.get(view)] : [...raster.views.values()];
+            const meshes = surfaces.filter(Boolean).flatMap(t => [...t.visibleTiles].map(tile => tile.engineData.scene));
+            return raycaster.intersectObjects(meshes, false);
+        }
         const collisionSet = this.getGroup().children
         return raycaster.intersectObjects(collisionSet, true)
     }
@@ -940,3 +978,57 @@ export class CNodeTerrain extends CNode {
     }
 }
 
+
+
+// Compatibility surface for terrain clients. No texture tree is constructed here.
+// Ground queries still use the shared elevation map.
+class ViewRasterMap {
+    constructor(group, terrain, position, options) {
+        this.options = options;
+        this.raster = {...options.raster, views: new Map()};
+        this.loaded = false;
+        this.ready = setTimeout(() => {
+            this.loaded = true;
+            options.loadedCallback();
+        }, 0);
+    }
+
+    clean() {
+        clearTimeout(this.ready);
+        for (const tiles of this.raster.views.values()) {
+            tiles.group.removeFromParent();
+            tiles.dispose();
+        }
+        this.raster.views.clear();
+        this.raster.overlay = undefined;
+        this.raster.grid = undefined;
+    }
+
+    recalculateCurveMap() { this.clean(); }
+    tilesUsingElevation() { return []; }
+    // Ground paint and frame capture inspect visible meshes in XYZ coordinates.
+    forEachTile(callback) {
+        const projection = this.options.mapProjection;
+        for (const [id, tiles] of this.raster.views) {
+            const view = NodeMan.get(id, false);
+            if (!view?.visible || view.rasterOwner !== id) continue;
+            for (const tile of tiles.visibleTiles) {
+                const region = tile.boundingVolume.region;
+                const mesh = tile.engineData.scene;
+                if (!region || !mesh) continue;
+                const z = Math.min(this.options.maxZoom, Math.round(Math.log2(2 * Math.PI / (region[2] - region[0]))));
+                const x = Math.floor(projection.lon2Tile((region[0] + region[2]) * 90 / Math.PI, z));
+                const y = Math.floor(projection.lat2Tile((region[1] + region[3]) * 90 / Math.PI, z));
+                callback({x, y, z, mesh, tileLayers: mesh.layers.mask});
+            }
+        }
+    }
+
+    getAllTiles() {
+        const tiles = [];
+        this.forEachTile(tile => tiles.push(tile));
+        return tiles;
+    }
+    removeDebugGrid() {}
+    refreshDebugGrid() {}
+}

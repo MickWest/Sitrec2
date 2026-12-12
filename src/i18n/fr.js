@@ -1199,6 +1199,7 @@ const fr = {
             tooltip: "Utiliser la subdivision de tuiles adaptative à la caméra pour une vue à l'échelle du globe",
         },
         showBuildings: {
+            loadFailed: "Impossible de charger le terrain 3D. La carte s’affiche. Activez « Bâtiments 3D » pour réessayer.",
             label: "Bâtiments 3D",
             tooltip: "Afficher les tuiles de bâtiments 3D de Cesium Ion ou Google",
         },

@@ -27,7 +27,7 @@ function save({local = false, custom = false, nodes = {}, sit = {}, savingTempla
             'overlay.png': {filename: 'overlay.png', staticURL: 'https://objects.example/overlay.png', dataType: 'groundOverlayImage'},
             'source.bin': {filename: 'source.bin', staticURL: 'https://objects.example/source.bin', skipSerialization: true},
         }},
-        NodeMan: {exists: () => false, iterate: fn => Object.entries(nodes).forEach(([id, node]) => fn(id, node))},
+        NodeMan: {get: id => nodes[id], exists: () => false, iterate: fn => Object.entries(nodes).forEach(([id, node]) => fn(id, node))},
         TrackManager: {iterate: () => {}, serialize: empty, serializeBalloons: empty, serializeKites: () => [], serializeDisplayNames: () => ({})},
         Globals: {menuBar: {modSerialize: empty}},
         GlobalScene: {children: []}, par: {}, Units: {modSerialize: empty},
@@ -46,6 +46,15 @@ function save({local = false, custom = false, nodes = {}, sit = {}, savingTempla
         `return ({${source.slice(method.start, method.end)}}).getCustomSitchString`)(...Object.values(bindings));
     return JSON.parse(serializer.call({serializeFixedObjects: empty, serializeSubSitches: empty}, local, options));
 }
+
+test('custom saves include camera assignments only when the look system has settings', () => {
+    const setup = {selected: 'lookCamera2', views: [{cameraID: 'lookCamera2'}, {cameraID: 'lookCamera'}]};
+    const nodes = {lookView: {lookSystem: {serialize: () => setup}}};
+    expect(save({custom: true, nodes}).lookSetup).toEqual(setup);
+    nodes.lookView.lookSystem.serialize = () => undefined;
+    expect(save({custom: true, nodes})).not.toHaveProperty('lookSetup');
+    expect(save()).not.toHaveProperty('lookSetup');
+});
 
 test.each([false, true])('hosted imported assets survive saving a %s custom scene', custom => {
     const result = save({custom});

@@ -258,6 +258,10 @@ export const parseMethods = {
                     const parsedFile = x.parsed;
                     const parsedFilename = x.filename;
 
+                    // The requesting decoder already owns this file. Dispatching
+                    // it as a new drop also adds it to the primary video pane.
+                    if (options.videoDecoderLoad && x.dataType === "video") continue;
+
                     NodeMan.suspendRecalculate();
                     try {
                         // options.trackOptions lets a caller decide up front what

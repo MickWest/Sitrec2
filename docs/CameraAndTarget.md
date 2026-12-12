@@ -2,9 +2,9 @@
 
 **Camera** and **Target** (menu bar)
 
-The **Camera** menu controls the look camera: the camera that draws the look view, which
-is the view you match against your video. The **Target** menu controls an optional target:
-a point or a track that the camera can aim at.
+The **Camera** menu controls the camera you select at the top. A Look view shows the
+scene from that camera so you can compare it with a recording. The **Target** menu
+controls an optional point or track that a camera can aim at.
 
 ![A new custom sitch in daylight: the main view shows the frustum from the camera position, the line of sight through the target position, and the green measurements, over the sea, and the look view shows an island](docimages/camera-target-views.jpg)
 *A new custom sitch with a daytime date, and **Camera Heading** set to **To Target**. The main view (left) is moved so that the camera position and the target position are both in the frame. The look view (right) is what the camera sees. The cyan lines meet at the camera. They are the edges of the frustum, which is the volume that the look camera sees, and the two lower edges stop at the sea. The red line is the line of sight. It goes from the camera through the target and ends at the sea, and it crosses the island that is near the center of the look view. The green marks are the default items in **Show → Measurements**: `32808 ft msl` is the camera altitude, `31.24 NM` is the distance, and `16404 ft msl` is the altitude at the far end. The last two measure the [traverse](Glossary.md), not the target. In a new sitch, the traverse starts at the target. Nothing marks the target itself in this view. It is at the `16404 ft msl` mark. From the camera to that mark, the green distance line lies on top of the red line.*
@@ -24,7 +24,29 @@ This page has five parts:
 
 ## A. How the camera is defined
 
-The look camera has three independent parts. Each part has its own folder in the Camera
+### Set up more than one camera
+
+1. Use **Camera → Add Camera**. The new camera starts at the current camera's position,
+   direction and zoom. Set its **Reference Video** to the recording you want to match.
+2. Choose **View → Look Views → Add Look View** to open another pane. Choose the camera
+   in the pane's header menu or in **View → Look Views**. Two panes can share a camera.
+3. Choose the camera to edit at the top of **Camera**. Each one has its own location,
+   heading, lens, editors and fit settings. The camera number stays with the camera if
+   you swap panes. Dragging or zooming inside a Look pane always acts on the camera
+   shown there.
+4. For clips recorded at different times, set the [video starts](TimeAndSync.md#how-the-video-lines-up)
+   before adding keys. All editors use sitch frame numbers. **Fit Video Range** on an
+   editor's header menu shows the interval of its reference clip. Turn it off to edit
+   any frame, including a gap. Use the wheel over a graph to zoom in on nearby keys
+   or zoom back out. **Reset Frame Zoom** restores the full range for that graph.
+
+**Reference Video** selects the clip for aspect ratio, lens information, fitting,
+display zoom and the graph range. Camera 1 starts with Video 1 and Camera 2 with
+Video 2. Additional cameras inherit the current camera's choice.
+
+### Choose the sources
+
+Each look camera has three independent parts. Each part has its own folder in the Camera
 menu, and each folder starts with a **source** selector: a drop-down that says what drives
 that part.
 
@@ -83,7 +105,6 @@ source. **Lock Forward Vector** is also greyed out while **Relative Heading** is
 | Choice | What it does |
 |---|---|
 | **Manual** | The field of view comes from **VFOV (deg)** (or HFOV, or 35mm Equiv, which edit the same value). This is the default. |
-| **FOV Editor** | The field of view comes from the FOV Editor curve (field of view against frame). Selecting this choice opens the editor. See [The FOV Editor](#the-fov-editor). |
 | *A track or file with FOV* | An imported file with an `fov` or `zoom` column, or a track that carries a field of view, adds its own choice. An `fov` or `zoom` column is selected as soon as it loads. |
 | **Star Track** | Appears after the Star Tracker syncs the camera. |
 
@@ -179,6 +200,23 @@ and put the target at the same place with **Alt+Shift+X**, or on the same track.
 If both **Roll From MX-Style Camera** and **Roll View with Bank** are on, the MX-style roll
 wins, because it is applied last.
 
+#### The Heading Editor
+
+Open **Camera → Heading → Heading Editor** and turn on **Show Heading Editor**.
+Use the checkbox on the folder to apply the curves. Closing the graph leaves the
+animation running. The camera keeps its heading source, so a curve of zero follows
+that source exactly.
+
+- Choose **Pan / Az**, **Tilt / El**, or **Roll** to edit that angle in degrees.
+  A channel's checkbox includes or removes its contribution without deleting any keys.
+- **Ctrl+click** to add a point. Drag the line or a point to change the offset.
+  With **Use Heading Editor** on, dragging in the Look pane edits pan and tilt at
+  the current frame. **Sync Keyframes** pairs their frame positions. Roll keeps
+  its own keys.
+- For a cut, put points on the last frame of one shot and the first frame of the next.
+  Visible editor windows contribute diamonds to the timeline. Click a diamond to
+  return to a key. **Clear** removes the keys from that editor and can be undone.
+
 #### Turn to a direction with Go To
 
 Press `G` (Go To) and type a direction to turn the look camera to it. Go To sets **Camera
@@ -222,6 +260,7 @@ direction.
 | Control | Default | What it does |
 |---|---|---|
 | **Camera FOV** | Manual | The FOV source. See [Field of view sources](#field-of-view-sources-camera--fov-zoom--camera-fov). |
+| **Use FOV Editor** | Off | Adds the editor curve to the current field of view. |
 | **Show FOV Editor** | Off | Shows or hides the FOV Editor window. It is the same setting as **Show → Views → FOV Editor**, so the two checkboxes always agree. See [The FOV Editor](#the-fov-editor). |
 | **Export for FOV Editor** | — | Samples the current FOV source on every frame and saves it as a `.fov.json` file of keyframes. Drop that file on Sitrec to load it into the FOV Editor. See [Tracks](Tracks.md). |
 | **VFOV (deg)** | 30 | Vertical field of view, across the full height of the frame. This is the value the camera stores. |
@@ -240,45 +279,20 @@ the FOV numbers mean. Match Video Aspect changes how the look view is drawn.
 
 #### The FOV Editor
 
-The FOV Editor is a graph of the vertical field of view, in degrees, against the frame
-number. Use it when the camera in the video zooms: put points at the frames where the zoom
-starts and stops, and the look camera follows the line through them.
+The graph shows the **offset** in vertical field of view, in degrees. Sitrec adds
+it to the source chosen in **Camera FOV**. With a manual VFOV of 20°, an offset
+of −8° gives a 12° view. A positive offset widens the view.
 
-![The FOV Editor window. A line of help at the top says "Ctrl+click to add a point. Drag points and lines to match the video." Below it, a graph of FOV from 0 to 40 against Frame from 0 to 900 has a blue line through six points: flat at 30 until frame 180, down to 12 at frame 260, flat until frame 520, up to 22 at frame 600, then flat to the end. A yellow vertical line is at frame 390. A vertical slider is at the right edge.](docimages/camera-fov-editor.jpg)
-*The FOV Editor with six points. The camera zooms in from 30° to 12° between frames 180 and
-260, holds that zoom, then zooms out to 22° between frames 520 and 600. The yellow line is
-the current frame. The green and red lines at the left and right edges of the graph are the
-In and Out frames.*
-
-To open the editor, set **Camera → FOV (Zoom) → Camera FOV** to **FOV Editor**, or tick
-**Camera → FOV (Zoom) → Show FOV Editor**. In a custom sitch, the FOV (Zoom) folder is under
-**Advanced** in the Camera menu. **Show FOV Editor** and **Show → Views → FOV Editor** are
-the same setting, and the ✕ on the editor's header clears both.
-
-![The FOV (Zoom) folder, open under Advanced in the Camera menu. Camera FOV is set to FOV Editor, and the Show FOV Editor checkbox under it is ticked. Below are the Export for FOV Editor button and the VFOV, HFOV and 35mm Equiv rows, which are grayed out.](docimages/camera-fov-zoom-menu.jpg)
-*Camera → Advanced → FOV (Zoom). With **Camera FOV** set to **FOV Editor**, the manual VFOV,
-HFOV and 35mm Equiv rows are grayed out, and show the value that the editor gives at the
-current frame.*
-
-The editor changes the look camera only when **Camera FOV** is **FOV Editor**. When it is
-open with another source selected, the line at the top changes to **Not in use: set Camera
-FOV to FOV Editor**, in orange.
-
-**To match the zoom of a video:**
-
-1. Set **Camera FOV** to **FOV Editor**. The first time the editor opens, it has one point,
-   at the current frame and the current field of view.
-2. Drag that point to frame 0, then up or down until the look view matches the first frame
-   of the video.
-3. Find a frame where the zoom in the video starts to change. The yellow line in the editor
-   follows the current frame. **Ctrl+click** in the graph at that frame to add a point, and
-   add another point at the frame where the zoom stops changing.
-4. Drag each new point up or down until the look view matches the video at that frame.
-5. Do steps 3 and 4 again for each zoom change.
-
-A flat line is a constant zoom, and a sloped line is a zoom change. Between two points,
-the field of view changes linearly with the frame. Before the first point and after the
-last point, it stays at the value of that point.
+1. Select a camera. In **Camera → FOV (Zoom)**, choose a source and set the initial
+   framing. Open **FOV Editor**, turn on **Show FOV Editor** and tick **Use FOV Editor**
+   on the folder.
+2. Go to the first frame of the zoom. **Ctrl+click** in the graph to place a point.
+   Put it on zero if the base framing already matches.
+3. Add a point at the end of the zoom. Drag it until the scene matches the video.
+   Add points in between if the zoom changes speed.
+4. Scrub through the shot. The offset changes linearly between points and holds
+   steady outside the first and last points. Turn **Use FOV Editor** off to compare
+   with the base source. Closing the window leaves the offset in use.
 
 | To do this | Do this |
 |---|---|
@@ -289,7 +303,7 @@ last point, it stays at the value of that point.
 | Snap a point | With **Default Snap** off (the default), a dragged point snaps to the height of another point and to the current frame when it comes near them, and a red dashed line shows the snap. Hold **Shift** while you drag to move only horizontally or only vertically instead. **Default Snap**, in the menu on the editor's header, swaps the two modes. |
 | Change the current frame | Drag the yellow line. |
 | Change the In or Out frame | Drag the green (In) or red (Out) line. |
-| Change the FOV scale | Drag the slider at the right edge. It sets the top of the FOV scale, from 1° to 170°. It changes only the graph, not the points. |
+| Change the FOV scale | Drag the slider at the right edge. It changes the vertical scale around zero and leaves the points in place. |
 | Move the window | Drag its header, or drag in the margin around the graph. |
 | Undo an edit | **Ctrl+Z** (**Cmd+Z** on a Mac). |
 
@@ -297,7 +311,7 @@ A point after the last frame of the sitch, for example after you shorten the vid
 faded and is not used.
 
 The points are saved with the sitch. To copy them to a different sitch, click **Export for
-FOV Editor**, then drop the `.fov.json` file on Sitrec in the other sitch. See
+FOV Editor**, select the destination camera, then drop the `.fov.json` file on Sitrec. See
 [Sitrec Camera FOV in Tracks](Tracks.md#sitrec-camera-fov-fovjson).
 
 ### Camera → Lens

@@ -1,3 +1,4 @@
+import {selectedCameraIndex} from "../CameraContext";
 // A node that returns an ECEF vector position based on LLA input
 // Can be defined by a lat, lon, and alt
 // or a LLA array of three values
@@ -493,9 +494,10 @@ export class CNodePositionLLA extends CNodeTrack {
             // C and X are Alt shortcuts (AltShortcuts.js). Read the physical key: on a Mac,
             // Option+C gives "ç", so isKeyHeld('c') would never see it.
             const code = "Key" + this.key.toUpperCase();
-            const posHeld = isAltShortcut(code)
+            const selected = !this.cameraIndex || this.cameraIndex === selectedCameraIndex();
+            const posHeld = selected && (isAltShortcut(code)
                 ? isKeyCodeHeld(code) && altShortcutHeld()
-                : isKeyHeld(this.key.toLowerCase());
+                : isKeyHeld(this.key.toLowerCase()));
             if (posHeld) {
                 const cursorPos = getCursorPositionFromTopView();
                 if (cursorPos) {

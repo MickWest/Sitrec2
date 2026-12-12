@@ -18,6 +18,7 @@ export class MediabunnyExporter {
         this.hardwareAcceleration = options.hardwareAcceleration || 'prefer-hardware';
         this.videoStartDate = options.videoStartDate || null;
         this.audioBuffer = options.audioBuffer || null;
+        this.audioChunks = options.audioChunks;
         this.audioStartTime = options.audioStartTime || 0;
         this.audioDuration = options.audioDuration || null;
         this.originalFps = options.originalFps || this.fps;
@@ -64,7 +65,7 @@ export class MediabunnyExporter {
             frameRate: this.fps,
         });
 
-        if (this.audioBuffer) {
+        if (this.audioBuffer || this.audioChunks) {
             const audioCodec = this.format === 'webm' ? 'opus' : 'aac';
             this.audioSource = new AudioBufferSource({
                 codec: audioCodec,
@@ -202,7 +203,11 @@ export class MediabunnyExporter {
         this.encoder.close();
         this.videoSource.close();
 
-        if (this.audioSource && this.audioBuffer) {
+        if (this.audioSource && this.audioChunks) {
+            onStatus?.('Encoding audio...');
+            for await (const chunk of this.audioChunks) await this.audioSource.add(chunk);
+            this.audioSource.close();
+        } else if (this.audioSource && this.audioBuffer) {
             if (onStatus) {
                 onStatus('Encoding audio...');
                 await yieldToBrowser();

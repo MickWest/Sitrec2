@@ -391,4 +391,6 @@ Changing Map Type changes only what you see. Changing Elevation Type changes mea
 
 With **3D Buildings** on and **Buildings Source** set to **Google Photorealistic**, the situation changes again: the basemap is suppressed and the visible ground is the tile mesh, which includes buildings and trees and is a different surface from the elevation model. See [GIS Concepts in Sitrec](GIS.md) for what that means for altitudes.
 
+If Sitrec cannot load the Google Photorealistic scene, it turns off **3D Buildings** and restores the selected map and elevation model in all views. Turn **3D Buildings** on again to retry. If you save while it is off, the sitch will reopen with the map.
+
 [Terrain and Elevation](Terrain.md) describes the Terrain menu in full, and elevation-source configuration is covered in [Custom map, elevation, and water sources](dev/CustomTerrainSources.md).

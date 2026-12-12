@@ -1199,6 +1199,7 @@ const pt = {
             tooltip: "Usar subdivisão adaptativa de tiles baseada na câmera para visualização em escala de globo",
         },
         showBuildings: {
+            loadFailed: "Não foi possível carregar o terreno 3D. O mapa está visível. Ative “Edifícios 3D” para tentar novamente.",
             label: "Edifícios 3D",
             tooltip: "Mostrar tiles de edifícios 3D do Cesium Ion ou Google",
         },

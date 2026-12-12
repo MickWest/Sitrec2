@@ -8,7 +8,7 @@ import {ridgelineContours} from "./RidgelineContours";
 
 export function ridgelineEnabled(view) {
     const property = view.id === "mainView" ? "showRidgelineMain"
-        : view.id === "lookView" ? "showRidgelineLook" : null;
+        : (view.isLookView || view.id === "lookView") ? "showRidgelineLook" : null;
     const sky = NodeMan.get("NightSkyNode", false);
     return property !== null && !!(sky?.[property] || (view.id === "lookView" && sky?.showRidgelineVideo));
 }

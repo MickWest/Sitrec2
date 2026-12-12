@@ -1,3 +1,4 @@
+import {lookViewForCamera, selectedCameraNode, videoForCamera} from "./CameraContext";
 // Export the look camera — and the video frame it is matched to — as a Google Earth
 // PhotoOverlay, so the sitch's camera solution can be checked against Google Earth's
 // own imagery and 3D buildings.
@@ -507,13 +508,13 @@ function describe(pose, frame, extra = "") {
  * camera, or a plain KML with just the camera when no video frame is available.
  */
 export async function exportCameraAsKML() {
-    const cameraNode = NodeMan.get("lookCamera", false);
+    const cameraNode = selectedCameraNode("lookCamera");
     if (!cameraNode || !cameraNode.camera) {
         showError("Can't export the camera: this sitch has no look camera.");
         return null;
     }
 
-    const lookView = NodeMan.get("lookView", false);
+    const lookView = lookViewForCamera(cameraNode.cameraIndex);
     const pose = getCameraKMLPose(cameraNode, lookView);
     if (!Number.isFinite(pose.lat) || !Number.isFinite(pose.lon) || !Number.isFinite(pose.altMSL)) {
         showError("Can't export the camera: its position did not convert to a valid " +
@@ -524,7 +525,7 @@ export async function exportCameraAsKML() {
     const frame = Math.floor(par.frame);
     const baseName = `${getExportPrefix()}_camera_${String(frame).padStart(5, "0")}`;
 
-    const videoView = NodeMan.get("video", false);
+    const videoView = videoForCamera(cameraNode.cameraIndex);
     const rendered = (videoView && videoView.videoData && videoView.drawAdjustedSourceFrame)
         ? renderVideoFrameToCanvas(videoView, frame)
         : null;

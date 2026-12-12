@@ -813,9 +813,10 @@ These files drop into Sitrec in the same way, but they are not tracks.
 
 ### Sitrec Camera FOV (.fov.json)
 
-Not a track — camera zoom keyframes — but it is a droppable Sitrec data file, so it
-is listed here with the rest. Dropping one loads it into the **FOV Editor** and
-selects that editor as the camera's FOV source.
+Choose a camera at the top of the **Camera** menu before dropping a file.
+Sitrec loads the zoom keys into that camera's **FOV Editor** and enables it.
+The file holds absolute vertical angles. The editor subtracts the camera's current
+source at each key and stores the difference as an offset.
 
 Write one with **Camera → FOV (Zoom) → Export for FOV Editor**. That samples
 whatever is *currently* driving the camera FOV — the selected Camera FOV source in a

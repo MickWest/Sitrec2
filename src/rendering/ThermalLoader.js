@@ -6,7 +6,7 @@ export function thermalRenderMode(value) {
 }
 
 export function thermalUnavailable(view, {fisheye = false, flatEarth = false, panorama = false} = {}) {
-    return view.id !== "lookView" || !view.camera?.isPerspectiveCamera || view.cameraNode?.orthographic ||
+    return (!view.isLookView && view.id !== "lookView") || !view.camera?.isPerspectiveCamera || view.cameraNode?.orthographic ||
         view.isXRPresenting?.() || fisheye || flatEarth || panorama;
 }
 

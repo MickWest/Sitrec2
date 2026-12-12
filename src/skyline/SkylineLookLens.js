@@ -11,8 +11,8 @@
 // measured in the pixels of the VIDEO frame. Like fisheyeStarLens, this takes them to be the
 // same framing, which they are whenever the look view is matched to the video.
 
-import {clampFisheyeFov, fisheye, fisheyeStarLens, setFisheyeFov} from "../FisheyeProjection";
-import {applyPanoramicState, panoramic} from "../PanoramicCamera";
+import {clampFisheyeFov, fisheyeFor, fisheyeStarLens, setFisheyeFov} from "../FisheyeProjection";
+import {applyPanoramicState, panoramaFor} from "../PanoramicCamera";
 import {fisheyeFocalFromFov, fisheyeFovFromFocal} from "./SkylineProjection.js";
 
 const DEG = Math.PI / 180;
@@ -31,7 +31,8 @@ const PANORAMA_HFOV_MIN = 1, PANORAMA_HFOV_MAX = 360;
  *          lengths of the ends of that setting's range, so that the search finds no field of
  *          view that the setting cannot hold.
  */
-export function lookViewLens(width, height) {
+export function lookViewLens(width, height, index = 1) {
+    const panoramic = panoramaFor(index), fisheye = fisheyeFor(index);
     if (!(width > 0 && height > 0)) return null;
     if (panoramic.enabled) {
         // Equal pixels per degree across and down, the full width of the picture for hfov.
@@ -45,7 +46,7 @@ export function lookViewLens(width, height) {
         };
     }
     if (fisheye.enabled) {
-        const lens = fisheyeStarLens([width, height]);
+        const lens = fisheyeStarLens([width, height], index);
         if (!lens) return null;
         const curve = {type: lens.type, curveK: lens.curveK};
         const focalOf = (fov) => fisheyeFocalFromFov(curve, fov, fisheye.circlePct, height);
@@ -61,7 +62,7 @@ export function lookViewLens(width, height) {
             focalPx: lens.focalPx,
             fovDeg: fisheye.fov,
             // The Fisheye FOV ° row's range for this curve: 10 degrees up to its cap.
-            focalLimits: [focalOf(clampFisheyeFov(Infinity)), focalOf(clampFisheyeFov(0))],
+            focalLimits: [focalOf(clampFisheyeFov(Infinity, index)), focalOf(clampFisheyeFov(0, index))],
             circlePct: fisheye.circlePct,
         };
     }
@@ -91,18 +92,19 @@ export function lensFovFromFocal(lens, focalPx, width, height) {
 }
 
 /** The FOV setting of a projection now, in degrees. */
-export function getLensFov(kind) {
+export function getLensFov(kind, index = 1) {
+    const panoramic = panoramaFor(index), fisheye = fisheyeFor(index);
     return kind === "panorama" ? panoramic.hfov : kind === "fisheye" ? fisheye.fov : NaN;
 }
 
 /** Set the FOV setting of a projection, in degrees, as its menu row does. */
-export function setLensFov(kind, fovDeg) {
+export function setLensFov(kind, fovDeg, index = 1) {
     if (!Number.isFinite(fovDeg)) return;
     if (kind === "panorama") {
-        panoramic.hfov = fovDeg;
-        applyPanoramicState();
+        panoramaFor(index).hfov = fovDeg;
+        applyPanoramicState(index);
     } else if (kind === "fisheye") {
-        setFisheyeFov(fovDeg);
+        setFisheyeFov(fovDeg, index);
     }
 }
 

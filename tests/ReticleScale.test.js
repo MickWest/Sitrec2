@@ -33,7 +33,7 @@ function lookView(videoZoomPercent, {effectsEnabled = true, pixelZoomEnabled = t
     };
     const NodeMan = {exists: id => id in nodes, get: id => nodes[id]};
     const View = extractMethods("src/nodes/CNodeView.js", "CNodeView", ["preRenderCameraUpdate"],
-        {NodeMan, effectiveRenderMode});
+        {NodeMan, effectiveRenderMode, videoForCamera: () => nodes.video});
     return Object.assign(new View(), {
         id: "lookView", renderMode: "visible", widthPx: 1600, heightPx: 1000, in: {},
         syncPixelZoomWithVideo: true, effectsEnabled,

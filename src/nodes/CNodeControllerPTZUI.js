@@ -9,6 +9,7 @@ import {
     getNorthPole
 } from "../SphericalMath";
 import {guiMenus, NodeMan, Sit} from "../Globals";
+import {cameraNode, videoForCamera} from "../CameraContext";
 import {ViewMan} from "../CViewManager";
 import {par} from "../par";
 
@@ -170,6 +171,8 @@ export class CNodeControllerPTZUI extends CNodeControllerAzElZoom {
         this.roll = v.roll
         this.xOffset = v.xOffset ?? 0;
         this.yOffset = v.yOffset ?? 0;
+        this.independentLens = v.independentLens ?? false;
+        this.cameraIndex = v.cameraIndex ?? 1;
         this.nearPlane = v.nearPlane ?? 0.1;
         this.relative = false;
         // Keep the camera's direction in space while the camera moves; see holdLockedForward.
@@ -426,7 +429,7 @@ export class CNodeControllerPTZUI extends CNodeControllerAzElZoom {
 
     /** The ORIGINAL coded pixel dimensions of the loaded video (or photo). Undefined if none. */
     videoSize() {
-        const videoData = NodeMan.get("video", false)?.videoData;
+        const videoData = videoForCamera(this.cameraIndex)?.videoData;
         // Originals rather than the working dimensions: a resolution cap rewrites the working
         // pair, and metadata rotation can swap it, while the coded pair stays as delivered.
         // They are also what says the video has loaded at all. Until its coded size is known, a
@@ -553,6 +556,7 @@ export class CNodeControllerPTZUI extends CNodeControllerAzElZoom {
      * when something has changed.
      */
     followVideoAspect() {
+        if (this.independentLens) return;
         const video = this.videoAspect();
         if (video === undefined) {
             // Only a video seen to load counts as removed. A sitch that is loading has no video
@@ -587,7 +591,7 @@ export class CNodeControllerPTZUI extends CNodeControllerAzElZoom {
      * changes; show()/hide() and a string write on every frame would be wasted layout work.
      */
     updateLensReadout() {
-        const meta = NodeMan.get("video", false)?.videoData?.importMetadata;
+        const meta = videoForCamera(this.cameraIndex)?.videoData?.importMetadata;
         const focal = meta?.optics?.focalLengthMm;
         const model = meta?.camera?.lensModel;
 
@@ -713,7 +717,8 @@ export class CNodeControllerPTZUI extends CNodeControllerAzElZoom {
     }
 
     frameFOV(f) {
-        const source = NodeMan.get("fovSwitch", false);
+        if (this.independentLens) return this.fov;
+        const source = cameraNode("fovSwitch", this.cameraIndex);
         return source ? extractFOV(source.getValue(f)) : this.fov;
     }
 
@@ -923,7 +928,7 @@ export class CNodeControllerPTZUI extends CNodeControllerAzElZoom {
     // Seamless mode switch: capture the current camera orientation and decompose it
     // into the new mode's parameters so the view doesn't jump.
     syncModeTransition() {
-        const camNode = this.outputs.find(o => o.isCamera) ?? NodeMan.get("lookCamera", false);
+        const camNode = this.outputs.find(o => o.isCamera) ?? cameraNode("lookCamera", this.cameraIndex);
         const camera = camNode?.camera;
         if (camera) {
             camera.updateMatrixWorld();
@@ -1005,9 +1010,16 @@ export class CNodeControllerPTZUI extends CNodeControllerAzElZoom {
 
 
         // the FOV UI node is also updated, It's a hidden UI element that remains for backwards compatibility.
-        const fovUINode = NodeMan.get("fovUI", false)
+        this.writeFOV();
+        this.recalculateCascade();
+    }
+
+    // Sliders and the wheel display the composed angle. Only store the base
+    // angle, otherwise the next frame applies the editor offset a second time.
+    writeFOV() {
+        const fovUINode = this.independentLens ? null : cameraNode("fovUI", this.cameraIndex);
         if (fovUINode) {
-            const source = NodeMan.get("fovSwitch", false);
+            const source = cameraNode("fovSwitch", this.cameraIndex);
             // Heading/roll edits also call refresh. Preserve the stored base unless
             // the displayed FOV was edited, including when its sum hits a FOV limit.
             if (!source?.getEditorOffset || Math.abs(this.fov - this.frameFOV(par.frame)) > 1e-9) {
@@ -1017,7 +1029,6 @@ export class CNodeControllerPTZUI extends CNodeControllerAzElZoom {
         }
 
         // don't think this is needed
-        this.recalculateCascade();
     }
 
     // Extract az/el/roll from the camera's current orientation and update this controller's values.
@@ -1029,7 +1040,7 @@ export class CNodeControllerPTZUI extends CNodeControllerAzElZoom {
         // Tracking noise belongs to the rendered pose, not the PTZ settings
         // that drive the next controller pass (or a switch back to Manual).
         // Build a separate matrix so syncing never changes the displayed camera.
-        const unperturbed = baseQuaternion ?? NodeMan.get("trackingWobbleController", false)?.getUnperturbedQuaternion(camera);
+        const unperturbed = baseQuaternion ?? cameraNode("trackingWobbleController", this.cameraIndex)?.getUnperturbedQuaternion(camera);
         let matrixWorld = camera.matrixWorld;
         if (unperturbed) {
             matrixWorld = new Matrix4().compose(camera.position, unperturbed, camera.scale);
@@ -1127,6 +1138,8 @@ export class CNodeControllerCustomAzEl extends CNodeControllerAzElZoom {
     constructor(v) {
         super(v);
         this.input("azSmooth",true);
+        // Numbered cameras share the imported rows, but have their own PTZ fallback.
+        this.input("angleData", true);
         this.input("elSmooth", true);
         this.fallback = NodeMan.get(v.fallback);
         this.frames = Sit.frames;
@@ -1194,13 +1207,9 @@ export class CNodeControllerCustomAzEl extends CNodeControllerAzElZoom {
 
         // f is fractional during playback, so floor it (as TrackingWobble does) and keep it
         // inside the per-frame arrays, or the lookup is undefined and the camera goes NaN
-        if (this.azArray) {
-            angles.az = this.azArray[Math.max(0, Math.min(this.azArray.length - 1, Math.floor(f)))];
-        }
-
-        if (this.elArray) {
-            angles.el = this.elArray[Math.max(0, Math.min(this.elArray.length - 1, Math.floor(f)))];
-        }
+        const {azArray, elArray} = this.in?.angleData ?? this;
+        if (azArray) angles.az = azArray[Math.max(0, Math.min(azArray.length - 1, Math.floor(f)))];
+        if (elArray) angles.el = elArray[Math.max(0, Math.min(elArray.length - 1, Math.floor(f)))];
 
 
 

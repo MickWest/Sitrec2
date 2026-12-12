@@ -1,3 +1,4 @@
+import {cameraNode} from "../CameraContext";
 // "Match Skyline" - find the camera from the shape of the horizon in the video.
 //
 // A picture of hills against the sky is a measurement. The line where the sky ends is the
@@ -90,6 +91,7 @@ const SETTINGS = {
 export class CNodeMatchSkyline extends CNodeViewUI {
     constructor(v) {
         super(v);
+        this.cameraIndex = v.cameraIndex ?? 1;
         this.separateVisibility = true;
         this.visible = false;
         Object.assign(this, SETTINGS);
@@ -485,7 +487,7 @@ export class CNodeMatchSkyline extends CNodeViewUI {
             this.schedulePreview();
             return;
         }
-        const camera = NodeMan.get("lookCamera", false)?.camera;
+        const camera = cameraNode("lookCamera", this.cameraIndex)?.camera;
         if (camera && this.previewAt && camera.position.distanceTo(this.previewAt) > 1) {
             this.schedulePreview();
             return;
@@ -503,7 +505,7 @@ export class CNodeMatchSkyline extends CNodeViewUI {
             const tool = this.tool ?? await this.loadTool();
             // A match may have begun while the working half loaded.
             if (!this.previewWanted || this.running) return;
-            const camera = NodeMan.get("lookCamera", false)?.camera;
+            const camera = cameraNode("lookCamera", this.cameraIndex)?.camera;
             this.previewAt = camera ? camera.position.clone() : null;
             this.previewEpoch = NodeMan.get("terrainUI", false)?.terrainNode?.elevationMap?._tileEpoch ?? 0;
             this.previewTime = performance.now();
@@ -576,7 +578,7 @@ export class CNodeMatchSkyline extends CNodeViewUI {
             return;
         }
         // One brush on the video at a time: the mask brush uses the same button and keys.
-        NodeMan.get("videoMask", false)?.setEditing(false);
+        NodeMan.get(this.overlayView.id + "Mask", false)?.setEditing(false);
         this.brushController?.max(maxBrushSizeFor(this.overlayView?.videoHeight)).updateDisplay();
         this.editor.start();
         this.updateStatus("Editing: drag pushes up, Shift-drag down, right drag places, Shift-right drag makes inactive");
@@ -829,7 +831,7 @@ export class CNodeMatchSkyline extends CNodeViewUI {
     renderCanvas(frame) {
         super.renderCanvas(frame);
         // One brush on the video at a time: if the mask brush comes on, this editor goes off.
-        if (this.editing && NodeMan.get("videoMask", false)?.editing) this.setEditing(false);
+        if (this.editing && NodeMan.get(this.overlayView.id + "Mask", false)?.editing) this.setEditing(false);
         if (!this.visible || !(this.showOverlay || this.editing)) return;
         const view = this.overlayView;
         const W = view?.originalVideoWidth, H = view?.originalVideoHeight;

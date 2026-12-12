@@ -5,7 +5,7 @@ import {activeSkyPhoto, registeredPhotoCamera} from "./SkyPhotoRegistration";
 import {withDisplayedCamera} from "./ViewUtils";
 import {applyAffine, viewStabilizationMatrix} from "./CVideoData";
 import {getFlowAlignRotation} from "./FlowAlignment";
-import {isPanoramicCamera, panoramic} from "./PanoramicCamera";
+import {isPanoramicCamera, panoramaFor} from "./PanoramicCamera";
 import {fisheyeViewToNDC, isFisheyeCamera} from "./FisheyeProjection";
 import {panoramaFrame, panoramaProject} from "./rendering/PanoramaMath";
 
@@ -66,9 +66,10 @@ export function projectSkyPoint(pos, camera) {
         if (isPanoramicCamera(camera) || isFisheyeCamera(camera)) {
             pos.applyMatrix4(camera.matrixWorldInverse);
             if (isPanoramicCamera(camera)) {
+                const panoramic = panoramaFor(camera);
                 panoramaProject(pos, panoramic.hfov, panoramaFrame(panoramic.hfov, camera.aspect, 1).vfov);
                 pos.z = 0;
-            } else if (fisheyeViewToNDC(pos, camera.aspect)) pos.z = 0;
+            } else if (fisheyeViewToNDC(pos, camera.aspect, camera)) pos.z = 0;
             else pos.z = 2;
             return pos;
         }

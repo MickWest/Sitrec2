@@ -37,6 +37,17 @@ export function intersectContextObjects(view, mouseX, mouseY, nodeMan, accept) {
     const previousMask = raycaster.layers.mask;
     const restore = [], supportRoots = [];
     try {
+        // Per-view terrain is hidden between draws. Restore only the clicked
+        // pane's tiles while the visibility filter checks hit ancestors.
+        if (view.rasterOwner) {
+            const terrain = nodeMan.get("TerrainModel", false);
+            const raster = terrain?.maps?.[terrain.UI?.mapType]?.map?.raster;
+            const group = raster?.views.get(view.rasterOwner)?.group;
+            if (group && !group.visible && !terrain.UI.suppressMapImagery()) {
+                group.visible = true;
+                restore.push(() => { group.visible = false; });
+            }
+        }
         nodeMan.iterate((id,node) => {
             if (!node.group?.visible || !node.applyViewScale) return;
             if (isPowerSupport(node) && node.model) supportRoots.push(node.model);

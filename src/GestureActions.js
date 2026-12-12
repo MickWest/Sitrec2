@@ -71,6 +71,7 @@ export const GESTURE_PROFILES = Object.freeze({
     curve: {label: "Curve editor", gestures: [
         ["Drag point or segment", "Edit the curve"], ["Ctrl/Command-click", "Add a point"],
         ["Right-click a point", "Open its menu; choose Delete Point to remove it"], ["Shift-drag", "Toggle snapping"],
+        ["Wheel in a camera editor", "Zoom the frame range around the pointer"],
         ["Drag playhead / A / B", "Scrub time / edit frame limits"],
     ]},
     legacyCurve: {label: "Bezier curves", gestures: [

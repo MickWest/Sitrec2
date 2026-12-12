@@ -1203,6 +1203,7 @@ const ja = {
             tooltip: "グローブスケール表示のためのカメラ適応タイルサブディビジョン",
         },
         showBuildings: {
+            loadFailed: "3D地形を読み込めなかったため、地図を表示しています。再試行するには「3D建物」をオンにしてください。",
             label: "3D建物",
             tooltip: "Cesium IonまたはGoogleの3D建物タイルを表示",
         },

@@ -51,9 +51,9 @@ import {
 import {REFRACTION_DEFAULTS, zenithECEFFromLatLon} from "./atmosphere/refraction";
 import {excludeFromTerrestrialRefraction} from "./atmosphere/terrestrialRefraction";
 import {
-    fisheye, fisheyeUniforms, fisheyeViewToNDC, installFisheyeOnMaterial, isFisheyeCamera,
+    fisheyeFor, fisheyeUniforms, fisheyeViewToNDC, installFisheyeOnMaterial, isFisheyeCamera,
 } from "./FisheyeProjection";
-import {isPanoramicCamera, panoramic} from "./PanoramicCamera";
+import {isPanoramicCamera, panoramaFor} from "./PanoramicCamera";
 import {nudgeParams, nudgeQuaternion} from "./nodes/CNodeControllerCameraNudge";
 import {altitudeHAE, getLocalUpVector} from "./SphericalMath";
 import {withDisplayedCamera} from "./ViewUtils";
@@ -418,6 +418,7 @@ class CNodeTimelapsePreview extends CNode {
     // Camera Nudge offset, so playing the sitch with a nudge does not count as a move.
     computeSignature() {
         const camera = this.lookView.camera;
+        const panoramic = panoramaFor(camera);
         const LP = this.manager.params;
         const ctx = this.drawnCamera();
         const r = (x, d) => Number.isFinite(x) ? x.toFixed(d) : String(x);
@@ -579,8 +580,10 @@ class CNodeTimelapsePreview extends CNode {
         // pixels per radian at the image centre, for directions the lens does not
         // image, and the largest angle from the view axis that the image shows
         let pxPerRad, halfField, fisheyeState = null;
+        const panoramic = panoramaFor(camera);
         if (drawn.lensMode === "fisheye") {
-            fisheyeViewToNDC(new Vector3(0, 0, -1), aspect);   // brings the uniforms up to date
+            const fisheye = fisheyeFor(camera);
+            fisheyeViewToNDC(new Vector3(0, 0, -1), aspect, camera);   // brings the uniforms up to date
             const u = fisheyeUniforms;
             pxPerRad = u.uFishScaleY.value * H / (2 * u.uFishRhoEdge.value);
             halfField = u.uFishCullTheta.value;
@@ -650,6 +653,7 @@ class CNodeTimelapsePreview extends CNode {
         if (fineFrames.at(-1) !== offsets.at(-1)) fineFrames.push(offsets.at(-1));
         const sunAt = (date, out, i) => getGeocentricBodyPositionECEF(Astronomy.Body.Sun, date, true).normalize().toArray(out, i * 3);
         const fineTimes = fineFrames.map(f => f / ctx.fps * ctx.simSpeed);
+        const panoramic = panoramaFor(ctx.camera);
         const fineMS = fineFrames.map(f => GlobalDateTimeNode.frameToMS(f));
         const fineSun = new Array(fineFrames.length * 3);
         fineMS.forEach((ms, m) => sunAt(new Date(ms), fineSun, m));

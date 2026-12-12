@@ -34,8 +34,8 @@ import {CNodePositionXYZ} from "../nodes/CNodePositionLLA";
 import * as LAYER from "../LayerMasks";
 import {isViewDragging} from "../DragResizeUtils";
 import {fitViewSyncActive, fitViewSyncPan, fitViewSyncWheel} from "../FitViewSync";
-import {fisheye, fisheyeEquivalentFOVDeg, isFisheyeCamera, setFisheyeFov} from "../FisheyeProjection";
-import {getPanoramaFrame, isPanoramicCamera, panoramic, zoomPanorama} from "../PanoramicCamera";
+import {fisheyeFor, fisheyeEquivalentFOVDeg, isFisheyeCamera, setFisheyeFov} from "../FisheyeProjection";
+import {getPanoramaFrame, isPanoramicCamera, zoomPanorama} from "../PanoramicCamera";
 
 // Recovery height when a WASD step goes below the loaded ground surface.
 const WASD_EYE_HEIGHT = f2m(5);
@@ -692,10 +692,7 @@ class CameraMapControls {
 			if (ptzControls.fov > this.maxZoom) ptzControls.fov = this.maxZoom;
 
 			// the FOV UI node is also updated, It's a hidden UI element that remains for backwards compatibility.
-			const fovUINode = NodeMan.get("fovUI", false)
-			if (fovUINode) {
-				fovUINode.setValue(ptzControls.fov);
-			}
+			ptzControls.writeFOV?.();
 			requestCameraInputUpdate(this.view.cameraNode);
 
 		} else if (!this.view.cameraNode?.hasFOVController?.()) {
@@ -720,7 +717,7 @@ class CameraMapControls {
 	zoomBy(delta) {
 		if (!this.zoomGestures || !this.enableZoom) return;
 		if (isPanoramicCamera(this.camera)) {
-			zoomPanorama(this.zoomScale(1, delta, 1.5, 0.95));
+			zoomPanorama(this.zoomScale(1, delta, 1.5, 0.95), this.camera);
 			return;
 		}
 
@@ -728,7 +725,7 @@ class CameraMapControls {
 		// keyboard) scales the fisheye FOV. Same per-step ratio as the PTZ fov zoom;
 		// clamped to the projection's range by setFisheyeFov, slider follows via listen().
 		if (isFisheyeCamera(this.camera)) {
-			setFisheyeFov(this.zoomScale(fisheye.fov, delta, 1.5, 0.95));
+			setFisheyeFov(this.zoomScale(fisheyeFor(this.camera).fov, delta, 1.5, 0.95), this.view.cameraNode?.cameraIndex);
 			return;
 		}
 
@@ -1062,7 +1059,7 @@ class CameraMapControls {
 				// if we have ptzControls in this view, then update them
 				const headingEditor = getInteractiveHeadingEditor(this.view.cameraNode);
 				if (headingEditor) {
-					const dragFov = isPanoramicCamera(this.camera) ? panoramic.vfov
+					const dragFov = isPanoramicCamera(this.camera) ? getPanoramaFrame(this.view).vfov
 						: (fisheyeEquivalentFOVDeg(this.camera) ?? this.camera.fov);
 					headingEditor.dragView(-degrees(xRotate) * dragFov / 45, degrees(yRotate) * dragFov / 45);
 					this.deferCascade(headingEditor);
@@ -1071,7 +1068,7 @@ class CameraMapControls {
 					// Drag rate follows the field on screen: under the fisheye that is the
 					// equivalent pinhole FOV (same degrees-per-pixel at the image centre),
 					// not the ignored pinhole fov.
-					const dragFov = isPanoramicCamera(this.camera) ? panoramic.vfov : (fisheyeEquivalentFOVDeg(this.camera) ?? ptzControls.fov);
+					const dragFov = isPanoramicCamera(this.camera) ? getPanoramaFrame(this.view).vfov : (fisheyeEquivalentFOVDeg(this.camera) ?? ptzControls.fov);
 
 					if (ptzControls.satellite) {
 						// Satellite mode: camera-local rotations via quaternion
@@ -1800,8 +1797,8 @@ function getInteractivePTZController(cameraNode) {
 
 function getInteractiveHeadingEditor(cameraNode) {
 	const node = NodeMan.get(cameraNode);
-	if (node.freeLook || node.id !== "lookCamera") return undefined;
-	const editor = NodeMan.get("headingEditor", false);
+	if (node.freeLook) return undefined;
+	const editor = node.headingEditor ?? (node.id === "lookCamera" ? NodeMan.get("headingEditor", false) : undefined);
 	return editor?.isActive() ? editor : undefined;
 }
 

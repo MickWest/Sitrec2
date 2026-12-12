@@ -16,8 +16,8 @@ import {calculateAltitude} from "../threeExt";
 import {getHUDColor} from "../HUDColor";
 import {viewControlLabel, viewMenuKey} from "../ViewUIBarMenus";
 import {renderedRect, withDisplayedCamera} from "../ViewUtils";
-import {fisheye, fisheyeProjectVector, isFisheyeCamera} from "../FisheyeProjection";
-import {isPanoramicCamera, panoramic, panoramicProjectVector} from "../PanoramicCamera";
+import {fisheyeFor, fisheyeProjectVector, isFisheyeCamera} from "../FisheyeProjection";
+import {isPanoramicCamera, panoramaFor, panoramicProjectVector} from "../PanoramicCamera";
 import {labelPixelOffset} from "../LabelOffsets";
 import {drawHorizonCompassRibbon, horizonCompassFrame} from "../HorizonCompassRibbon";
 import {perViewLayerMask} from "../LayerMasks";
@@ -104,7 +104,7 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
 
         const gui = v.gui ?? guiShowHide;
 
-        if (this.overlayView.id === "lookView") {
+        if (this.overlayView.isLookView || this.overlayView.id === "lookView") {
             this.syncVideoZoom = true;
         }
 
@@ -198,7 +198,7 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
     }
 
     get showSatelliteNames() {
-        const isLookView = this.overlayView.id === "lookView";
+        const isLookView = this.overlayView.isLookView || this.overlayView.id === "lookView";
         const isMainView = this.overlayView.id === "mainView";
         return (isLookView && this.nightSky.satellites.showSatelliteNames)
             || (isMainView && this.nightSky.satellites.showSatelliteNamesMain);
@@ -487,8 +487,9 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
         // roll, keeps the selected tick/label bearings stable while dragging.
         let pixelsPerDegree;
         if (panorama) {
-            pixelsPerDegree = rect.w / panoramic.hfov;
+            pixelsPerDegree = rect.w / panoramaFor(camera).hfov;
         } else if (isFisheyeCamera(camera)) {
+            const fisheye = fisheyeFor(camera);
             pixelsPerDegree = 0.7 * rect.h * fisheye.circlePct / 100 / fisheye.fov;
         } else {
             const m = camera.projectionMatrix.elements;
@@ -665,7 +666,7 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
         const satellites = this.nightSky.satellites;
         if (!satellites.renderTLEData) return;
 
-        const isLookView = this.overlayView.id === "lookView";
+        const isLookView = this.overlayView.isLookView || this.overlayView.id === "lookView";
         const isMainView = this.overlayView.id === "mainView";
 
         const cameraPos = this.camera.position;

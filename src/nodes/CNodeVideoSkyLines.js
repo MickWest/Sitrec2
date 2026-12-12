@@ -21,7 +21,7 @@ import {directionToVideoPixel} from "../VideoPixelRay";
 import {applyRefractionECI, prepareObserverRefraction, REFRACTION_DEFAULTS} from "../atmosphere/refraction";
 import {horizonCompassFrame} from "../HorizonCompassRibbon";
 import {fisheyeStarLens, fisheyeViewToNDC, isFisheyeCamera} from "../FisheyeProjection";
-import {getPanoramaFrame, isPanoramicCamera, panoramic} from "../PanoramicCamera";
+import {getPanoramaFrame, isPanoramicCamera, panoramaFor} from "../PanoramicCamera";
 import {panoramaDirection, panoramaFrame, panoramaProject} from "../rendering/PanoramaMath";
 import {withDisplayedCamera} from "../ViewUtils";
 import {getFlowAlignRotation} from "../FlowAlignment";
@@ -131,6 +131,7 @@ export class CNodeVideoSkyLines extends CNodeViewUI {
 
         const aspect = pictureWidth / pictureHeight;
         const pinhole = !plate && lens === "pinhole";
+        const panoramic = panoramaFor(lookView.camera);
         const panoramaVFov = panoramaFrame(panoramic.hfov, pictureWidth, pictureHeight).vfov;
         const halfDiagonal = Math.atan(Math.tan(verticalFov * Math.PI / 360) * Math.hypot(1, aspect));
         const gridMinForward = Math.cos(Math.min(PINHOLE_MAX_ANGLE, halfDiagonal + GRID_CULL_MARGIN));
@@ -169,7 +170,7 @@ export class CNodeVideoSkyLines extends CNodeViewUI {
                 }
             } else {
                 if (lens === "fisheye") {
-                    if (!fisheyeViewToNDC(view, aspect)) return false;
+                    if (!fisheyeViewToNDC(view, aspect, lookView.camera)) return false;
                 } else {
                     panoramaProject(view, panoramic.hfov, panoramaVFov);
                     if (Math.abs(view.x) > 1 || Math.abs(view.y) > 1) return false;
@@ -278,7 +279,7 @@ export class CNodeVideoSkyLines extends CNodeViewUI {
         if (this.nightSky.showRidgelineVideo && lookView.ridgelinePass?.ready) {
             const outline = lookView.ridgelinePass.getVideoOutline(lookView.renderer);
             if (outline) {
-                const sourceLens = lens === "fisheye" ? fisheyeStarLens([outline.width, outline.height]) : null;
+                const sourceLens = lens === "fisheye" ? fisheyeStarLens([outline.width, outline.height], lookView.camera) : null;
                 const sourcePanorama = lens === "panorama" ? {hfov: panoramic.hfov, vfov: getPanoramaFrame(lookView).vfov} : null;
                 const sourceCamera = sourcePanorama ? withDisplayedCamera(lookView, camera => camera.clone()) : outline.camera;
                 const ray = new Vector3(), projectedA = {}, projectedB = {};

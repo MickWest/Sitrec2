@@ -83,7 +83,7 @@ test("camera preparation precedes thermal draw; pan, compression and offset rest
     const camera = cameraFor(native()); camera.updateMatrixWorld(true);
     const originalUpdate = camera.updateProjectionMatrix, originalProjection = camera.projectionMatrix.clone();
     const video = {panOffsetX: .1, panOffsetY: .2, videoWidth: 1280, videoHeight: 1024};
-    const scope = {NodeMan: {exists: key => key === "video", get: key => key === "video" ? video : {}},
+    const scope = {videoForCamera: () => video, NodeMan: {exists: key => key === "video", get: key => key === "video" ? video : {}},
         Globals: {renderDebugFlags: {}}, globalProfiler: null, Vector2, GlobalDaySkyScene: undefined,
         setLineViewHeight() {}, resizeRenderTargetsToDrawingBuffer: () => new Vector2(640,512), effectiveRenderMode};
     const View = methods("src/nodes/CNodeView3D.js", "CNodeView3D", ["renderTargetAndEffectsInternal"], scope);

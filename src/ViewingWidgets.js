@@ -26,7 +26,7 @@ function mountObserver(c, s) {
     // A newer edit or search cancels the result of an older search.
     let ticket = 0, pending = 0;
     const message = text => { s.el("locationMessage").textContent = text; };
-    s.group("altitudeControls", {onChange: () => { ticket++; }});
+    s.group("altitudeControls", {beforeEdit: () => disableFreeLook(c.cameraIndex), onChange: () => { ticket++; }});
     s.mirror(c.observer.guiAlt?.guiEntry, "altitudeControls", {name: observerText("altitude"), unitLabel: true, displayDecimals: 3})?.noSlider();
 
     const setLocation = id => {
@@ -42,6 +42,7 @@ function mountObserver(c, s) {
         const index = ["lat", "lon"].indexOf(id);
         const value = input.valueAsNumber;
         if (lla[index] !== value) {
+            disableFreeLook(c.cameraIndex);
             lla[index] = value;
             c.observer.gotoLLA(...lla, c.observer.agl);
         }
@@ -86,9 +87,13 @@ function mountObserver(c, s) {
 
     s.el("locationForm").onsubmit = event => { event.preventDefault(); findLocation(); };
     for (const id of ["lat", "lon"]) s.el(id).onchange = () => setLocation(id);
-    s.el("heightRef").onchange = () => { c.setControl(c.observer, "agl", s.el("heightRef").value === "agl"); c.sync(); };
+    s.el("heightRef").onchange = () => {
+        disableFreeLook(c.cameraIndex);
+        c.setControl(c.observer, "agl", s.el("heightRef").value === "agl");
+        c.sync();
+    };
 
-    return s.lifecycle({update: () => {
+    return s.lifecycle({dispose: () => { ticket++; pending = 0; }, update: () => {
         const manual = c.observerIsManual;
         ["lat", "lon"].forEach((id, i) => {
             syncValue(s.el(id), Number(c.observer._LLA[i].toFixed(5)));
@@ -131,8 +136,8 @@ export const viewingWidgets = {
         titleKey: "panels.widgets.camera.title", collapsed: true,
         html: `<div data-id="cameraControls"><div data-id="angles"></div><div data-id="zoom"></div></div>`,
         mount: ({context: c, scope: s}) => {
-            s.group("angles", {beforeEdit: disableFreeLook});
-            s.control("angles", NodeMan.get("CameraLOSController"), "choice");
+            s.group("angles", {beforeEdit: () => disableFreeLook(c.cameraIndex)});
+            s.control("angles", c.headingSource ?? NodeMan.get("CameraLOSController"), "choice");
             for (const controller of [c.ptz.azController, c.ptz.elController]) s.mirror(controller, "angles", {listen: true});
             s.mirror(c.ptz.fovController, "zoom", {listen: true});
             return s.lifecycle({update: () => {

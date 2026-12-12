@@ -1,5 +1,5 @@
+import {cameraNode} from "../CameraContext";
 import {CNodeController} from "./CNodeController";
-import {NodeMan} from "../Globals";
 
 import {V3} from "../threeUtils";
 import {getLocalUpVector} from "../SphericalMath";
@@ -43,6 +43,7 @@ import {aircraftUpVector, azElTurretImageRoll, PARALLEL_EPSILON} from "../Turret
 export class CNodeControllerMXRoll extends CNodeController {
     constructor(v) {
         super(v);
+        this.cameraIndex = v.cameraIndex;
         this.input("track");
         this.optionalInputs(["enabled", "scale"]);
 
@@ -83,7 +84,7 @@ export class CNodeControllerMXRoll extends CNodeController {
         // CNodeLOSFromCamera updates a DUMMY camera to sample lines of sight, and if
         // one of those passes consumed the disable transition the real camera would
         // never get its cleanup and would stay rolled with the toggle off.
-        const liveCamera = NodeMan.get("lookCamera", false)?.camera;
+        const liveCamera = cameraNode("lookCamera", this.cameraIndex)?.camera;
         const isRealCamera = liveCamera !== undefined && objectNode.camera === liveCamera;
 
         const disabling = !enabled && this.wasEnabled && isRealCamera;
@@ -103,7 +104,7 @@ export class CNodeControllerMXRoll extends CNodeController {
             // -savedPtzRoll is exactly the pose that ptz.roll === savedPtzRoll
             // produces. syncFromCamera then reads that back and lands on the user's
             // own value instead of clobbering it with zero.
-            const ptzOff = NodeMan.list.ptzAngles?.data;
+            const ptzOff = cameraNode("ptzAngles", this.cameraIndex);
             const savedDeg = this.savedPtzRoll ?? 0;
             const losD = V3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
             const upD = getLocalUpVector(camera.position);
@@ -131,7 +132,7 @@ export class CNodeControllerMXRoll extends CNodeController {
 
         // Capture the user's roll once, on the way in, so it can be restored above.
         if (enabled && isRealCamera && !this.wasEnabled) {
-            const ptzOn = NodeMan.list.ptzAngles?.data;
+            const ptzOn = cameraNode("ptzAngles", this.cameraIndex);
             if (ptzOn) {
                 this.savedPtzRoll = ptzOn.roll;
                 this.savedPtzRotation = ptzOn.rotation;

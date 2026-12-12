@@ -1,3 +1,4 @@
+import {selectedCameraNode} from "./CameraContext";
 import {beginControllerEdit, finishControllerEdit} from "./ControllerUndo";
 import {undoManager} from "./UndoManager";
 import {captureNodeMods, restoreNodeMods} from "./SceneEditState";
@@ -2877,7 +2878,7 @@ class CSitrecAPI {
     }
 
     _fitNode() {
-        return NodeMan.get("fitCameraPoints", false);
+        return selectedCameraNode("fitCameraPoints");
     }
 
     /** The refusal every off-frame edit gets, matching the UI's onCorrectFrame gate. */
@@ -2961,7 +2962,7 @@ class CSitrecAPI {
     // ---- Match Skyline helpers (see the matchSkyline* API entries) ----
 
     _skylineNode() {
-        return NodeMan.get("matchSkyline", false);
+        return selectedCameraNode("matchSkyline");
     }
 
     /** Apply the settings among API args. Returns an error string, or null when all were valid. */

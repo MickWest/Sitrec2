@@ -11,7 +11,7 @@ import {assert} from "./assert";
 import "./threeExt";
 import {EventManager} from "./CEventManager";
 import {removeMaterialByCacheKeyImpl} from "./QuadTreeTileMaterial";
-import {getPanoramaFrame, isPanoramicCamera, panoramic} from "./PanoramicCamera";
+import {getPanoramaFrame, isPanoramicCamera, panoramaFor} from "./PanoramicCamera";
 import {panoramaFrusta, panoramaIntersectsSphere, panoramaPixelsPerRadian} from "./rendering/PanoramaMath";
 
 // Reusable scratch objects to avoid garbage collection pressure.
@@ -671,6 +671,7 @@ export class QuadTreeMap {
             ? this.groundColumnUnder(camera) : null;
         camera._panoramaFrusta = null;
         if (isPanoramicCamera(camera)) {
+            const panoramic = panoramaFor(camera);
             // Black bars contain no scene pixels and must not raise tile detail.
             camera._viewportHeightPx = getPanoramaFrame(view).height;
             camera.viewFrustum = {intersectsSphere: sphere => panoramaIntersectsSphere(sphere, camera, panoramic.hfov, panoramic.vfov)};
@@ -1827,6 +1828,7 @@ export class QuadTreeMap {
             screenSpaceError = (metersPerTexel * viewportHeightPx) /
                                (projDistance * 2 * Math.tan(fovRad / 2));
             if (camera._panoramaFrusta) {
+                const panoramic = panoramaFor(camera);
                 screenSpaceError = metersPerTexel / projDistance * panoramaPixelsPerRadian(_cullingSphere,
                     camera, camera._panoramaWidth, viewportHeightPx, panoramic.hfov, panoramic.vfov);
             }

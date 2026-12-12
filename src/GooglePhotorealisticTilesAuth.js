@@ -5,6 +5,8 @@ import {isProviderBlocked} from "./BYOKUsage";
 const GOOGLE_3D_TILES_HOSTNAME = "tile.googleapis.com";
 const GOOGLE_3D_TILES_ROOT_PATH = "/v1/3dtiles/root.json";
 const GOOGLE_3D_TILES_BASE_URL = `https://${GOOGLE_3D_TILES_HOSTNAME}`;
+const SESSION_DURATION = 3 * 60 * 60 * 1000;
+const ROOT_URL = GOOGLE_3D_TILES_BASE_URL + GOOGLE_3D_TILES_ROOT_PATH;
 const LOCAL_BASE_URL = "https://local.invalid/";
 
 // Shared auth/session and root tileset cache keyed by API token.
@@ -98,8 +100,10 @@ export function _resetSharedGooglePhotorealisticStateForTests() {
 }
 
 export class SharedGoogleCloudAuthPlugin extends GoogleCloudAuthPlugin {
-    constructor({apiToken, sharedState = null, autoRefreshToken = true, ...options}) {
-        super({apiToken, autoRefreshToken, ...options});
+    constructor({apiToken, sharedState = null, ...options}) {
+        // Library auto-refresh opens a billable root on any 4xx, even
+        // throttling or a missing child. Route renewals through the cap.
+        super({apiToken, ...options, autoRefreshToken: false});
 
         this.sharedState = sharedState ?? getSharedGooglePhotorealisticState(apiToken);
         if (!this.sharedState.auth) {
@@ -112,13 +116,27 @@ export class SharedGoogleCloudAuthPlugin extends GoogleCloudAuthPlugin {
     async fetchData(uri, options) {
         const normalizedUri = normalizeGooglePhotorealisticRequestURL(uri);
 
+        const state = this.sharedState;
+        if (state.expiresAt && Date.now() >= state.expiresAt) {
+            state.rootTilesetRequests.clear();
+            this.auth.sessionToken = null;
+            state.expiresAt = 0;
+        }
         if (!isGooglePhotorealisticRootRequest(normalizedUri)) {
             if (isGooglePhotorealisticTileRequest(normalizedUri)) {
+                if (state.expiresAt === 0) {
+                    await this.sharedRoot(ROOT_URL, {});
+                }
                 TileUsageTracker.trackGoogle3DTile();
             }
             return this.auth.fetch(normalizedUri, options);
         }
 
+        return cloneRootTileset(await this.sharedRoot(normalizedUri, options));
+    }
+
+    async sharedRoot(normalizedUri, options) {
+        const state = this.sharedState;
         const cacheKey = getRootCacheKey(normalizedUri);
         let rootRequest = this.sharedState.rootTilesetRequests.get(cacheKey);
         if (!rootRequest) {
@@ -132,16 +150,20 @@ export class SharedGoogleCloudAuthPlugin extends GoogleCloudAuthPlugin {
                     + "API Keys; raise or clear it there, or wait until tomorrow."
                 );
             }
+            if (Date.now() < state.retryAfter) throw new Error("Google 3D root request temporarily unavailable");
             TileUsageTracker.trackGoogle3DRootSession();
-            rootRequest = Promise.resolve(this.auth.fetch(normalizedUri, options))
+            // The initiating pane can disappear while other views still need the session.
+            rootRequest = Promise.resolve(this.auth.fetch(normalizedUri, {...options, signal: undefined}))
                 .then(result => normalizeRootTilesetResponse(result, normalizedUri))
                 .then(rootTileset => {
                     if (!rootTileset || typeof rootTileset !== "object" || !rootTileset.root) {
                         throw new Error("SharedGoogleCloudAuthPlugin: Invalid root tileset payload.");
                     }
+                    state.expiresAt = Date.now() + SESSION_DURATION;
                     return rootTileset;
                 })
                 .catch(error => {
+                    if (state.expiresAt === 0) state.retryAfter = Date.now() + 30000;
                     this.sharedState.rootTilesetRequests.delete(cacheKey);
                     throw error;
                 });
@@ -149,8 +171,7 @@ export class SharedGoogleCloudAuthPlugin extends GoogleCloudAuthPlugin {
             this.sharedState.rootTilesetRequests.set(cacheKey, rootRequest);
         }
 
-        const rootTileset = await rootRequest;
-        return cloneRootTileset(rootTileset);
+        return rootRequest;
     }
 }
 

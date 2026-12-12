@@ -1,3 +1,4 @@
+import {selectedCameraNode} from "./CameraContext";
 // Sitrec FOV interchange format (.fov.json)
 //
 // Keyframes for the look camera's vertical field of view, in the form the FOV
@@ -174,7 +175,7 @@ export function reduceToKeyframes(values, epsilon = FOV_EPSILON_DEGREES) {
  * current choice, not a fixed source.
  */
 function getFOVSourceNode() {
-    return NodeMan.get("fovSwitch", false);
+    return selectedCameraNode("fovSwitch");
 }
 
 /**
@@ -311,7 +312,7 @@ export function importFOVJSON(filename, json) {
         return null;
     }
 
-    const fovEditor = NodeMan.get("fovEditor", false);
+    const fovEditor = selectedCameraNode("fovEditor");
     if (!fovEditor) {
         showError(`Can't import FOV file "${filename}": this sitch has no FOV Editor. ` +
             `Load it into a custom sitch.`);
@@ -321,7 +322,7 @@ export function importFOVJSON(filename, json) {
     // Work everything out BEFORE touching the editor, so nothing can fail partway
     // and leave it holding new points with a stale axis and no recalculate.
     const points = new Array(json.keyframes.length);
-    const fovSwitch = NodeMan.get("fovSwitch", false);
+    const fovSwitch = selectedCameraNode("fovSwitch");
     const layered = typeof fovSwitch?.getBaseValue === "function";
     // A plain loop rather than Math.max(...array): spreading blows the argument
     // limit (~125k) and a dense per-frame source over a long sitch gets there.

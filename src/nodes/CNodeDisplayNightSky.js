@@ -1947,7 +1947,7 @@ export class CNodeDisplayNightSky extends CNode3DGroup {
             return;
         }
 
-        const isLookView = (view.id === "lookView");
+        const isLookView = view.isLookView || view.id === "lookView";
 
         if (isLookView) {
             const uniforms = this.satellites.lightCloud.material.uniforms;

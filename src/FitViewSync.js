@@ -1,3 +1,4 @@
+import {cameraNode, videoForCamera} from "./CameraContext";
 import {wheelZoomFactor} from "./GestureActions";
 // While "Fit Camera to Points" is on, zooming or dragging the LOOK view drives the VIDEO's zoom
 // and pan instead of the 3D camera, so the two stay framed identically.
@@ -31,11 +32,11 @@ import {mouseToView, renderedRect} from "./ViewUtils";
  * See CNodeFitCameraPoints.setSyncLookCamera.
  */
 export function fitViewSyncActive(view) {
-    if (!view || view.id !== "lookView" || !view.syncVideoZoom) return false;
-    const fit = NodeMan.get("fitCameraPoints", false);
+    if (!view || (!view.isLookView && view.id !== "lookView") || !view.syncVideoZoom) return false;
+    const fit = cameraNode("fitCameraPoints", view.cameraNode?.cameraIndex);
     if (!fit || !fit.syncLookCamera) return false;
     if (!NodeMan.exists("videoZoom")) return false;
-    const video = NodeMan.get("video", false);
+    const video = videoForCamera(view.cameraNode?.cameraIndex);
     return !!video && video.videoWidth > 0 && video.videoHeight > 0;
 }
 
@@ -60,7 +61,7 @@ function videoFractionUnderPointer(view, clientX, clientY, zoom, video) {
     if (!(zoom > 0)) return null;
     const [vx, vy] = mouseToView(view, clientX, clientY);
 
-    const mirror = NodeMan.get("mirrorVideo", false);
+    const mirror = view.id === "lookView" && video?.id !== "video2" ? NodeMan.get("mirrorVideo", false) : null;
     if (mirror?.canvasToVideoCoords && mirror.videoWidth > 0 && mirror.videoHeight > 0) {
         // Bring the mirror up to date FIRST. It copies the video's pan in its own update(), once
         // per rendered frame, and a trackpad delivers wheel events a good deal faster than that:
@@ -90,8 +91,8 @@ function videoFractionUnderPointer(view, clientX, clientY, zoom, video) {
 
 /** Wheel on the look view: zoom the video about the pointer. */
 export function fitViewSyncWheel(view, event) {
-    const video = NodeMan.get("video", false);
-    const zoomNode = NodeMan.get("videoZoom", false);
+    const video = videoForCamera(view.cameraNode?.cameraIndex);
+    const zoomNode = video?.in?.zoom ?? NodeMan.get("videoZoom", false);
     if (!video || !zoomNode) return;
 
     const oldZoom = zoomNode.v0 / 100;
@@ -116,8 +117,8 @@ export function fitViewSyncWheel(view, event) {
 
 /** Left drag on the look view: pan the video by the same fraction of the frame. */
 export function fitViewSyncPan(view, dxPx, dyPx) {
-    const video = NodeMan.get("video", false);
-    const zoomNode = NodeMan.get("videoZoom", false);
+    const video = videoForCamera(view.cameraNode?.cameraIndex);
+    const zoomNode = video?.in?.zoom ?? NodeMan.get("videoZoom", false);
     if (!video || !zoomNode) return;
     const zoom = zoomNode.v0 / 100;
     if (!(zoom > 0)) return;
@@ -134,7 +135,7 @@ export function fitViewSyncPan(view, dxPx, dyPx) {
     // No mirror.update() needed here, unlike the wheel path: what is read is the RATIO
     // sWidth/dWidth, which is sourceW/fullW — a function of the zoom and the pane, not of the
     // pan. Clipping shrinks both terms together, so a stale pan cannot bias it.
-    const mirror = NodeMan.get("mirrorVideo", false);
+    const mirror = view.id === "lookView" && video?.id !== "video2" ? NodeMan.get("mirrorVideo", false) : null;
     if (mirror?.dWidth > 0 && mirror?.dHeight > 0
         && mirror.videoWidth > 0 && mirror.videoHeight > 0) {
         mirror.getSourceAndDestCoords();

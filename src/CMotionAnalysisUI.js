@@ -24,6 +24,7 @@ import {
 } from "./Globals";
 import {isAdmin} from "./configUtils";
 import {par} from "./par";
+import {clipRange} from "./VideoTiming";
 import {ExportProgressWidget, getExportPrefix} from "./utils";
 import {Color} from "three";
 import {getCV, loadOpenCV} from "./openCVLoader";
@@ -875,6 +876,15 @@ function resetVideoThrashDetector(videoData) {
 }
 
 export async function scanDuplicateFramesForVideoExport(startFrame, endFrame, progress = null, expectedVideoData = null, options = {}) {
+    // The analyzer compares frames of the primary recording. A scene render
+    // can run well past it, through a gap and into a different recording.
+    const range = options.sourceOnly ? null : clipRange(NodeMan.get("video", false), Sit);
+    const offset = range?.start ?? 0;
+    if (range) {
+        startFrame = Math.max(range.start, startFrame) - offset;
+        endFrame = Math.min(range.end - 1, endFrame) - offset;
+        if (endFrame <= startFrame) return new Set();
+    }
     const result = await ensureOpenCVAndAnalyzer(null, "", "");
     if (!result) return new Set();
 
@@ -910,8 +920,8 @@ export async function scanDuplicateFramesForVideoExport(startFrame, endFrame, pr
                     progress.setStatus(`Scanning duplicate video frames... ${Math.round(100 * current / total)}%`);
                 }
             }, (frame) => {
-                par.frame = frame;
-                GlobalDateTimeNode?.update(frame);
+                par.frame = frame + offset;
+                GlobalDateTimeNode?.update(par.frame);
             });
         }
 
@@ -920,13 +930,13 @@ export async function scanDuplicateFramesForVideoExport(startFrame, endFrame, pr
             const duplicateInfo = motionAnalyzer.duplicateFrameCache.get(f);
             if (duplicateInfo?.isDuplicate ||
                 (Number.isFinite(meanAbsDiffThreshold) && duplicateInfo?.meanAbsDiff <= meanAbsDiffThreshold)) {
-                duplicateFrameSet.add(f);
+                duplicateFrameSet.add(f + offset);
             }
         }
 
         // Always keep the first exported frame, even if it duplicates the
         // frame immediately before the A-B range.
-        duplicateFrameSet.delete(startFrame);
+        duplicateFrameSet.delete(startFrame + offset);
         return duplicateFrameSet;
     } finally {
         Globals.justVideoAnalysis = savedJustVideoAnalysis;

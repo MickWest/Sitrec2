@@ -19,7 +19,7 @@ import {
     FOV_FILE_VERSION,
 } from "../src/FOVInterchange";
 
-// Replays the FOV Editor's interpolation (CNodeCurveEditor2.interpolateValue:
+// Replays the FOV Editor's interpolation (CNodeCurveEditor2.recalculate:
 // linear between points, held flat outside the range) so a reduction can be
 // checked against the samples it claims to reproduce.
 function interpolate(keyframes, frame) {

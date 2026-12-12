@@ -5,7 +5,8 @@ var mockTrackCesiumOSM3DBytes;
 
 jest.mock("3d-tiles-renderer/plugins", () => {
     class GoogleCloudAuthPlugin {
-        constructor({apiToken}) {
+        constructor({apiToken, autoRefreshToken}) {
+            this.autoRefreshToken = autoRefreshToken;
             this.apiToken = apiToken;
             this.auth = {
                 fetch: async () => ({})
@@ -147,6 +148,22 @@ describe("Google Photorealistic root request caching", () => {
 
         expect(fetchMock).toHaveBeenCalledTimes(1);
         expect(mockTrackGoogle3DRootSession).toHaveBeenCalledTimes(1);
+    });
+
+    test("Main and three Looks share one renewal and never auto-refresh on child 4xx", async () => {
+        const views = Array.from({length: 4}, () => new SharedGoogleCloudAuthPlugin({apiToken: "test-key"}));
+        const root = "https://tile.googleapis.com/v1/3dtiles/root.json";
+        const child = "/v1/3dtiles/tiles/missing.b3dm";
+        expect(views.every(v => v.autoRefreshToken === false)).toBe(true);
+        const fetch = views[0].auth.fetch = jest.fn(async uri =>
+            uri === root ? {root: {}} : {ok: false, status: 404});
+        await Promise.all(views.map(v => v.fetchData(root, {})));
+        await Promise.all(views.map(v => v.fetchData(child, {})));
+        expect(mockTrackGoogle3DRootSession).toHaveBeenCalledTimes(1);
+        views[0].sharedState.expiresAt = Date.now() - 1;
+        await Promise.all(views.map(v => v.fetchData(child, {})));
+        expect(fetch.mock.calls.filter(([url]) => url === root)).toHaveLength(2);
+        expect(mockTrackGoogle3DRootSession).toHaveBeenCalledTimes(2);
     });
 
     test("does not cache non-root tile content requests", async () => {

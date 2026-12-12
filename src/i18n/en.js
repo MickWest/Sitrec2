@@ -3952,6 +3952,7 @@ const en = {
         },
         showBuildings: {
             label: "3D Buildings",
+            loadFailed: "3D terrain could not load. Showing the map. Turn on 3D Buildings to retry.",
             tooltip: "Show 3D building tiles from Google Photorealistic or Cesium OSM Buildings. The tiles load from the provider and use your 3D tile quota.\nGoogle Photorealistic tiles replace the terrain. Cesium OSM buildings are drawn on top of it.\nTurning it on also turns on Dynamic Subdivision and Use Ellipsoid Earth Model.",
         },
         buildingEdges: {

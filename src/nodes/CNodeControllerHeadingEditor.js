@@ -13,8 +13,9 @@ export class CNodeControllerHeadingEditor extends CNodeController {
         this.simpleSerials.push("useEditor");
         this.basePoses = new WeakMap();
         this.editorView = new HeadingEditorView({
-            id: `${this.id}View`, menuName: "Heading Editor", visible: false,
-            left: 0.05, top: 0.5, width: 0.45, height: 0.45,
+            cameraIndex: v.cameraIndex,
+            id: `${this.id}View`, menuName: v.cameraIndex > 1 ? `Heading Editor (Camera ${v.cameraIndex})` : "Heading Editor", visible: false,
+            left: 0.02, top: 0.5, width: 0.47, height: 0.45,
             draggable: true, resizable: true, freeAspect: true, shiftDrag: false,
         });
         this.editorView.hintWarning = () => !this.isActive() ? "Not in use: enable Use Heading Editor in Camera → Heading" : null;
@@ -43,6 +44,8 @@ export class CNodeControllerHeadingEditor extends CNodeController {
         const before = camera.quaternion.clone();
         camera.rotateY(-radians(this.editorView.valueAt("pan", f)));
         camera.rotateX(radians(this.editorView.valueAt("tilt", f)));
+        const roll = this.editorView.valueAt("roll", f);
+        if (roll) camera.rotateZ(radians(roll));
         camera.updateMatrix();
         this.basePoses.set(camera, {before, after: camera.quaternion.clone()});
     }

@@ -71,6 +71,7 @@ import {CNodeFitCameraPoints} from "./nodes/CNodeFitCameraPoints";
 import {CNodeMatchSkyline} from "./nodes/CNodeMatchSkyline";
 import {CNodeLensGhost} from "./nodes/CNodeLensGhost";
 import {CNodeCloudLayers} from "./nodes/CNodeCloudLayers";
+import {installLookViews} from "./LookViews";
 import {makeBespoke3DView} from "./BespokeView";
 import {getCelestialDirection} from "./CelestialMath";
 import * as LAYER from "./LayerMasks";
@@ -99,6 +100,7 @@ import {BUILT_IN_OBJECT_IDS} from "./UserObjects";
 import {sharedMenuKey, viewMenuKey} from "./ViewUIBarMenus";
 import {Vector3} from "three";
 
+import {cameraId, cameraNode} from "./CameraContext";
 import {connectTraverseOutput} from "./TraverseOutput";
 
 export const setupMethods = {
@@ -121,144 +123,7 @@ export const setupMethods = {
         this.upgradeCameraSmoothingControls();
         connectTraverseOutput(NodeMan);
 
-        // Add the runtime "Camera Heading" options to the CameraLOSController switch.
-        // The switch's static def (SitCustom.js) only carries the two always-built
-        // options ("Manual" = ptzAngles, "To Target" = trackToTrackController). These
-        // three are added here — not in the def — because their controllers need the
-        // lookCamera reference and (for Celestial/Flare) bespoke construction. The
-        // switch enables only the selected controller; the rest stay disabled.
-        //
-        // Each addOption is guarded: addInput() asserts on a duplicate key, and a
-        // re-loaded save (or a half-migrated old save) could already carry one of
-        // these in its embedded inputs.
-        const cameraLOSController = NodeMan.get("CameraLOSController", false);
-        if (cameraLOSController) {
-            const lookCamera = NodeMan.get("lookCamera", false);
-
-            if (cameraLOSController.inputs["Celestial Lock"] === undefined) {
-                const celestialController = new CNodeControllerCelestial({
-                        id: "celestialController",
-                        celestialObject: "Moon",
-                        camera: "lookCamera",
-                        gui: "cameraHeading",   // the "Celestial Object" box lives with Heading
-                    });
-                lookCamera.addControllerNode(celestialController);
-                cameraLOSController.addOption("Celestial Lock", celestialController);
-            }
-
-            // "Horizon Flare Region": points at the Sun's azimuth but just above the
-            // horizon (10% up), where Starlink horizon flares appear — and follows the
-            // Sun along the horizon over time. Used by the "Open in Sitrec" handoff.
-            if (cameraLOSController.inputs["Horizon Flare Region"] === undefined) {
-                const horizonFlareController = new CNodeControllerHorizonFlareRegion({
-                    id: "horizonFlareController",
-                    el: 9,
-                    camera: "lookCamera",
-                });
-                lookCamera.addControllerNode(horizonFlareController);
-                cameraLOSController.addOption("Horizon Flare Region", horizonFlareController);
-            }
-
-            // NOTE: "Custom Az/El" is NOT added here. An empty customAzElController just
-            // passes through to the manual PTZ angle (its per-element fallback), so the
-            // option does nothing until a file with Az/El columns is dropped. It is added
-            // to this switch on demand, when CFileManagerParse feeds the controller real
-            // az/el data (see setAzFile/setElFile). For a saved sitch that used it, the
-            // file re-parses on load and re-adds the option, resolving the pending choice.
-            //
-            // CRITICAL: customAzElController is a DIRECT lookCamera controller, and the
-            // ONLY thing that gates its `enabled` flag is this switch's enableController
-            // (which runs over the switch's inputs). While it is NOT a switch option it is
-            // ungated, so it would stay enabled and apply its ptzAngles-fallback az/el on
-            // top of the real selected heading — silently clobbering To-Target / track-angle
-            // cameras. Disable it here until it becomes a real (gated) option. Once a file
-            // adds it and it is selected, the switch's recalculate re-enables it; when any
-            // other option is selected the switch disables it again.
-            const azElController = NodeMan.get("customAzElController", false);
-            if (azElController && cameraLOSController.inputs["Custom Az/El"] === undefined) {
-                azElController.enableController(false);
-            }
-
-            setupHeadingEditor();
-
-            // "Tracking Wobble": simulated manual-tracking drift/recenter noise,
-            // layered on the final pointing. Attached DIRECTLY to lookCamera
-            // (deliberately after the pose controllers, so insertion order puts
-            // its apply last) and NOT added to the switch — it composes with
-            // whatever heading source is selected. It self-gates on its own
-            // wobbleEnabled flag (default off), so unlike customAzElController
-            // it is safe ungated. Params live in Camera menu → Tracking Wobble
-            // and serialize with the node (id is stable for the mods pass).
-            if (lookCamera && !NodeMan.exists("trackingWobbleController")) {
-                const trackingWobbleController = new CNodeControllerTrackingWobble({
-                    id: "trackingWobbleController",
-                });
-                lookCamera.addControllerNode(trackingWobbleController);
-            }
-        }
-
-        // ── Grey-out manual camera controls when a computed source drives them ──
-        // Each Camera sub-folder (Location / Heading / FOV) leads with a Source
-        // selector; its manual sliders only do anything when the source is the
-        // "Manual" option. Disable (grey out) the rest rather than hide them, so the
-        // panel layout stays stable and the controls remain discoverable. (Genuinely
-        // absent options — Custom Az/El with no file, Rotation outside Satellite Mode —
-        // are hidden elsewhere; this is purely enable/disable.)
-        const syncCameraControlGreyout = () => {
-            const set = (c, on) => { if (c && c.enable && c.disable) { on ? c.enable() : c.disable(); } };
-
-            // Location: Lat/Lon/Alt/AGL/Lookup/Geolocate are editable only for the
-            // Manual (fixed) position. "Go To" is a viewport action — always enabled.
-            const posSwitch = NodeMan.get("cameraTrackSwitch", false);
-            const pos = NodeMan.get("fixedCameraPosition", false);
-            if (posSwitch && pos) {
-                const manual = posSwitch.choice === "fixedCamera";
-                set(pos.guiLat?.guiEntry, manual);
-                set(pos.guiLon?.guiEntry, manual);
-                set(pos.guiAlt?.guiEntry, manual);
-                set(pos.aglController, manual);
-                set(pos.smallAltitudesController, manual);
-                set(pos.lookupController, manual);
-                set(pos.geolocateController, manual);
-                set(pos.goToController, true);
-            }
-
-            // Heading: Pan/Tilt/Relative/Satellite/Rotation are Manual-only. Roll stays
-            // enabled for any source that actually consumes ptzAngles.roll (Manual and
-            // "To Target"); greyed for sources that fully define orientation.
-            const headSwitch = NodeMan.get("CameraLOSController", false);
-            const ptz = NodeMan.get("ptzAngles", false);
-            if (headSwitch && ptz) {
-                const heading = headSwitch.choice;
-                const manual = heading === "Manual";
-                const consumesRoll = manual || heading === "To Target";
-                set(ptz.azController, manual);
-                set(ptz.pan360Controller, manual);
-                set(ptz.elController, manual);
-                set(ptz.relativeController, manual);
-                set(ptz.satelliteController, manual);
-                set(ptz.rotationController, manual);
-                set(ptz.rollController, consumesRoll);
-                ptz.setHeadingManual?.(manual);   // Lock Forward Vector: Manual, not Relative
-            }
-
-            // FOV: the Zoom slider is editable only for the Manual (userFOV) source. HFOV and the
-            // 35mm equivalent are the same stored angle seen through an aspect ratio, and write
-            // back through it, so a computed source overwrites an edit to any of the three on the
-            // next apply() - they grey out together.
-            const fovSwitch = NodeMan.get("fovSwitch", false);
-            if (fovSwitch && ptz) {
-                const userFOV = fovSwitch.choice === "userFOV";
-                set(ptz.fovController, userFOV);
-                set(ptz.hfovController, userFOV);
-                set(ptz.focal35Controller, userFOV);
-            }
-        };
-        EventManager.addEventListener("Switch.choiceChanged.cameraTrackSwitch", syncCameraControlGreyout);
-        EventManager.addEventListener("Switch.choiceChanged.CameraLOSController", syncCameraControlGreyout);
-        EventManager.addEventListener("Switch.choiceChanged.fovSwitch", syncCameraControlGreyout);
-        // Apply the initial state once all controllers + deserialized choices exist.
-        setTimeout(syncCameraControlGreyout, 0);
+        this.setupCameraHeading();
 
         // Create the "Camera + Point Track" LOS adapter node and wire it into the JetLOS switch.
         // Added here (rather than in SitCustom.js) so that sitches saved before this node was
@@ -474,160 +339,7 @@ export const setupMethods = {
             });
         }
 
-        // When the PTZ controller is disabled (i.e. another angles source like a track
-        // is driving the camera), sync the PTZ az/el/roll from the resulting camera orientation.
-        // This way switching back to Manual PTZ preserves the current view.
-        const ptzController = NodeMan.get("ptzAngles", false);
-        const lookCamera = NodeMan.get("lookCamera", false);
-        if (lookCamera && ptzController) {
-            lookCamera.postApplyControllers = () => {
-                // The slider shows the composed FOV even when a non-PTZ heading
-                // owns the camera, so a later heading-only edit cannot feed a stale
-                // displayed FOV back into the Manual source.
-                ptzController.fov = lookCamera.camera.fov;
-                if (!ptzController.enabled && !Globals.deserializing) {
-                    // When "Roll View with Bank" is on, CameraBankRollController
-                    // is actively writing ptz.roll = -bankAngle each frame so
-                    // trackToTrackController can pick it up on the next pass.
-                    // syncFromCamera would extract whatever roll the camera
-                    // currently has (set by *last* frame's ptz.roll) and write
-                    // it back over our value — silently undoing the bank write
-                    // every frame and pinning the slider at a stale value.
-                    // Skip the sync while bank-roll is on so our write persists.
-                    const bankRollOn = NodeMan.list.lookCameraBankRoll?.data?.value;
-                    if (bankRollOn) return;
-                    const source = NodeMan.get("CameraLOSController", false)?.choice;
-                    const editor = NodeMan.get("headingEditor", false);
-                    const targetRoll = source === "To Target";
-                    ptzController.syncFromCamera(lookCamera.camera, targetRoll, editor?.getBaseQuaternion(lookCamera.camera));
-                }
-            };
-
-            // Camera Heading: switching to "Manual" should preserve the current
-            // camera orientation, mirroring how syncModeTransition preserves
-            // orientation when toggling PTZ Satellite mode. ("Manual" is the
-            // flattened equivalent of the old "Use Angles" + "Manual PTZ", i.e.
-            // ptzAngles driving the camera.) The per-frame sync in
-            // postApplyControllers above keeps ptz angles warm while another
-            // source (e.g. "To Target") drives the camera, but that's not enough
-            // on its own: between the last driven frame and the first "Manual"
-            // frame the camera *position* can shift (any moving track), which
-            // makes the previous-frame's az/el slightly wrong against the new
-            // local frame. Capture orientation at the moment of switch so the
-            // transition is exact in both normal and satellite (near-vertical)
-            // cases — syncFromCamera handles both. Use choiceChanged (not
-            // onChange) so the same fix-up also fires for programmatic switches
-            // (e.g. TrackManager auto-selecting).
-            EventManager.addEventListener("Switch.choiceChanged.CameraLOSController", (choice) => {
-                if (choice !== "Manual") return;
-                if (Globals.deserializing) return;
-                lookCamera.camera.updateMatrixWorld();
-                ptzController.syncFromCamera(lookCamera.camera, false,
-                    NodeMan.get("headingEditor", false)?.getBaseQuaternion(lookCamera.camera));
-                ptzController.fov = lookCamera.camera.fov;
-                ptzController.refresh();
-                setRenderOne(true);
-            });
-        }
-
-        // ── Keep the Manual Location / FOV values on the camera it actually has ──
-        //
-        // The Heading folder already does this (the two blocks above): while a computed
-        // source drives the camera, the manual Pan/Tilt/Roll are kept on the live
-        // orientation, so the greyed-out sliders read the truth and selecting "Manual"
-        // is a no-op rather than a jump.
-        //
-        // Location and FOV had no equivalent, and they are the two a dropped file
-        // usually claims. An NTF image nominates its own camera track (TrackManager's
-        // autoSelectAsCamera) and its own FOV, so both switches move off "Manual" on
-        // import — leaving Cam Lat/Lon/Alt showing the sitch's default 31.98°, -118.43°
-        // 10000 ft, and fovUI on 30°, while the camera is a satellite over England at
-        // 8.8°. Picking "Manual" back then teleports the camera half a world away, and
-        // the Location boxes never described where the camera was in the first place.
-        //
-        // Two directions, two different right answers for what the manual value is:
-        //
-        //   arriving at a computed source — the value that source has at THIS frame.
-        //     Read from the switch, which has already changed by the time choiceChanged
-        //     fires, so this is the incoming source.
-        //
-        //   going back to Manual — what the camera has RIGHT NOW. The pose is applied in
-        //     the render loop, not in the cascade, so at this moment the camera is still
-        //     as the outgoing source left it; capturing it here is what makes the switch
-        //     exact at any frame, for a moving track as well as a fixed one. (Same
-        //     moment-of-switch capture, and same reasoning, as the Heading block above.)
-        //
-        // choiceChanged rather than onChange so programmatic selections (TrackManager
-        // claiming the switches on import — the whole case this exists for) are covered
-        // too. It fires twice for one selectOption(); both writes are no-ops after the
-        // first, since each store skips a write it already holds.
-        const fixedCameraPosition = NodeMan.get("fixedCameraPosition", false);
-        const cameraTrackSwitch = NodeMan.get("cameraTrackSwitch", false);
-        if (lookCamera && fixedCameraPosition && cameraTrackSwitch) {
-            // "flightSimCamera" and "orbitCamera" are not alternatives to the manual
-            // position, they are BUILT ON it — the jet takes off from it and the orbit
-            // circles it. Mirroring a camera into fixedCameraPosition while one of those
-            // is selected would move the origin the source is being generated from, so
-            // the whole simulated track would slide along behind the camera. The same
-            // three-way "manual family" already appears in the PositionLLA.onChange
-            // handler below, which promotes to "fixedCamera" from a track but leaves
-            // these two alone for the same reason.
-            const manualFamily = (c) =>
-                c === "fixedCamera" || c === "flightSimCamera" || c === "orbitCamera";
-            let previousChoice = cameraTrackSwitch.choice;
-
-            EventManager.addEventListener("Switch.choiceChanged.cameraTrackSwitch", (choice) => {
-                // Tracked before the guards, not after: a load restores the choice with
-                // the guards active, and leaving previousChoice on the pre-load value
-                // would make the next real change look like it came from somewhere else.
-                const from = previousChoice;
-                previousChoice = choice;
-                if (Globals.deserializing || Globals.disposing) return;
-                if (choice === from) return;
-
-                let position = null;
-                if (!manualFamily(choice)) {
-                    // A track has taken the Location. Mirror what it says at this frame,
-                    // so the greyed-out Lat/Lon/Alt describe the camera you can see.
-                    // p(), not getValueFrame(): a track's per-frame value may be a row
-                    // object rather than a bare Vector3, and p() is what unwraps it.
-                    position = cameraTrackSwitch.p(par.frame);
-                } else if (choice === "fixedCamera" && !manualFamily(from)) {
-                    // Coming back from a track. Capture the pose it left the camera in.
-                    lookCamera.camera.updateMatrixWorld();
-                    position = lookCamera.camera.position;
-                }
-
-                if (position && fixedCameraPosition.mirrorECEF(position)) {
-                    setRenderOne(true);
-                }
-            });
-        }
-
-        const fovUI = NodeMan.get("fovUI", false);
-        const fovSwitchNode = NodeMan.get("fovSwitch", false);
-        if (lookCamera && fovUI && fovSwitchNode) {
-            EventManager.addEventListener("Switch.choiceChanged.fovSwitch", (choice) => {
-                if (Globals.deserializing || Globals.disposing) return;
-
-                // camera.fov, not ptzAngles.fov: the PTZ controller only refreshes its
-                // own fov inside apply(), and apply() does not run while some other
-                // heading source owns the camera — which is exactly the state a dropped
-                // angles track leaves it in. The camera's own fov is written every frame
-                // by fovController from whichever source is selected, so it is the one
-                // reading that is always live.
-                const fov = (choice === "userFOV")
-                    ? lookCamera.camera.fov - (fovSwitchNode.getEditorOffset?.(par.frame) ?? 0)
-                    : extractFOV(fovSwitchNode.getBaseValue?.(par.frame) ?? fovSwitchNode.getValue(par.frame));
-                if (!(fov > 0)) return;
-
-                if (Math.abs(fovUI.value - fov) > 1e-9) fovUI.setValue(fov);
-                // The Zoom slider is bound to ptzAngles.fov (listened), so it shows a
-                // stale number until this lands even though fovUI is now correct.
-                if (ptzController) ptzController.fov = fov + (fovSwitchNode.getEditorOffset?.(par.frame) ?? 0);
-                setRenderOne(true);
-            });
-        }
+        this.setupCameraSourceSync();
 
         // "Render Camera Use Traverse Track": display-only tracking of the
         // traverse solution (the yellow cube) in the look view. The LOS — and
@@ -658,11 +370,11 @@ export const setupMethods = {
             }
 
             const _aim = new Vector3();
-            NodeMan.get("lookView").displayLookAtProvider = (frame) => {
+            NodeMan.get("lookView").displayLookAtProvider = function (frame) {
                 // No Globals.deserializing guard here: the apply/restore render
                 // window is safe mid-load (display-only, restored in finally),
                 // and the flag only reads true once mods have applied it anyway.
-                const flag = NodeMan.get("renderCameraTrackTraverse", false);
+                const flag = cameraNode("renderCameraTrackTraverse", this.cameraNode?.cameraIndex);
                 if (!flag?.v0) return null;
                 // Primary target: the cube's rendered world position — already
                 // final after the node-update sweep (moveTargetAlongPath), and
@@ -2456,20 +2168,18 @@ export const setupMethods = {
         });
 
         EventManager.addEventListener("PositionLLA.onChange", (data) => {
+            const position = NodeMan.get(data.id, false);
             if (data.id === "fixedCameraPosition") {
-                noteCameraPositionChange(NodeMan.get("fixedCameraPosition", false));
+                noteCameraPositionChange(position);
                 noteTemplateLocationChange(Sit);
-                setSitchEstablished(true)
+                setSitchEstablished(true);
+            } else if (!position?.cameraIndex) return;
 
-                // if there's a camera track switch, then we need to update the camera track
-                if (NodeMan.exists("cameraTrackSwitch")) {
-                    const cameraTrackSwitch = NodeMan.get("cameraTrackSwitch");
-                    // if the camera track switch is not set to "fixedCamera", "flightSimCamera", or "orbitCamera", then set it to "fixedCamera"
-                    if (cameraTrackSwitch.choice !== "fixedCamera" && cameraTrackSwitch.choice !== "flightSimCamera" && cameraTrackSwitch.choice !== "orbitCamera") {
-                        console.log("Setting camera track switch to fixedCamera");
-                        cameraTrackSwitch.selectOption("fixedCamera");
-                    }
-                }
+            // Placing a camera by hand leaves its imported track, but moving
+            // the origin of a flight or an orbit keeps that mode active.
+            const source = cameraNode("cameraTrackSwitch", position?.cameraIndex);
+            if (source && !["fixedCamera", "flightSimCamera", "orbitCamera"].includes(source.choice)) {
+                source.selectOption("fixedCamera");
             }
         });
 
@@ -2722,50 +2432,7 @@ export const setupMethods = {
             });
         }
 
-        // The FOV editor is an optional offset over the selected source.
-        if (!NodeMan.exists("fovEditor")) {
-
-            // only currently makes sense if we have a fovSwitch
-            // although we could hook it up to bespoke sitches, we probably won't
-            const fovSwitch = NodeMan.get("fovSwitch", false);
-            if (fovSwitch) {
-
-                const fovEditor = new CNodeCurveEditor2(
-                    {
-                        id: "fovEditor",
-                        menuName: "FOV Editor",
-                        visible: false,
-                        left: 0, top: 0.5, width: -1, height: 0.5,
-                        draggable: true, resizable: true, freeAspect: true, shiftDrag: false,
-                        editorConfig: {
-                            useRegression: true,
-                            minX: 0, maxX: "Sit.frames", minY: -40, maxY: 40, symmetricY: true,
-                            xLabel: "Frame", xStep: 1, yLabel: "FOV Offset (deg)", yStep: 5,
-                            points: [0, 0],
-                            // The line of help above the graph. Ctrl+click adds a point on every
-                            // platform, including macOS (commandModifier also accepts Cmd).
-                            hint: () => t("misc.fovEditorHint"),
-                            // The editor can be open while another source sets the FOV. Then
-                            // edits change nothing, so say why in place of the help.
-                            hintWarning: () => !fovEditor.useEditor
-                                ? "Not in use: enable Use FOV Editor in Camera → FOV" : null,
-                        },
-                        frames: -1, // -1 will inherit from Sit.frames
-                    },
-                )
-
-
-                fovEditor.useEditor = false;
-                fovEditor.simpleSerials.push("useEditor");
-                // The effective switch reads this curve without adding it to the source
-                // selector. Propagate edits to all FOV consumers, including LOS tracks.
-                fovEditor.editorView.onChange = () => {
-                    fovEditor.onPointsChanged();
-                    fovSwitch.recalculateCascade();
-                };
-                setupCameraEditorMenu(guiMenus.cameraFOV, fovEditor, "FOV", () => fovSwitch.recalculateCascade());
-            }
-        }
+        this.setupFOVEditor();
 
         this.setupVideoInfoMenu();
 
@@ -2821,93 +2488,7 @@ export const setupMethods = {
             setupPanoramicCamera();
         }
 
-        // Orbit camera - orbits around a selected target track at a given radius and period
-        if (!NodeMan.exists("orbitCameraPosition") && NodeMan.exists("fixedCameraPosition")) {
-            new CNodeTrackSwitch({
-                id: "orbitTargetSwitch",
-                inputs: {
-                    "fixedCamera": NodeMan.get("fixedCameraPosition"),
-                },
-                // Display-only; the stored choice key is unchanged.
-                labels: {"fixedCamera": "Manual Camera"},
-                desc: "Orbit Target",
-                gui: "cameraTweaks",
-                tooltip: "Track or position that the orbit camera circles.\n" +
-                    "Used only when Camera > Location > Position is Orbit.",
-            });
-
-            new CNodeGUIValue({
-                id: "orbitRadius",
-                value: 5000, start: 1, end: 100000, step: 1,
-                desc: "Orbit Radius (m)", gui: "cameraTweaks",
-                tooltip: "Horizontal distance from the Orbit Target to the camera, in meters.\n" +
-                    "Used only when Camera > Location > Position is Orbit.",
-            });
-
-            // Dedicated orbit altitude (HAE, meters). Replaces using the manual
-            // camera altitude ("Cam [C] Alt" / fixedCameraPosition), which is
-            // disabled/greyed-out while the camera follows a track — leaving the
-            // orbit at a stale altitude. This slider is always live.
-            new CNodeGUIValue({
-                id: "orbitAltitude",
-                value: 1000, start: 1, end: 20000, step: 1,
-                desc: "Orbit Altitude (m)", gui: "cameraTweaks",
-                tooltip: "Camera altitude for the whole orbit, in meters HAE (height above the ellipsoid).\n" +
-                    "Used only when Camera > Location > Position is Orbit.",
-            });
-
-            // Compass azimuth (degrees, clockwise from north) of the orbit's
-            // starting point at frame 0. 0 = due north (the historical default),
-            // 90 = east, 180 = south, 270 = west. Applied as a phase offset to
-            // the orbit angle in CNodeOrbitTrack.
-            new CNodeGUIValue({
-                id: "orbitStartAngle",
-                value: 0, start: 0, end: 360, step: 0.1,
-                desc: "Start Angle (°)", gui: "cameraTweaks",
-                tooltip: "Compass direction from the Orbit Target to the camera at frame 0, in degrees (0 = north, 90 = east).\n" +
-                    "The camera then moves clockwise, seen from above.",
-            });
-
-            new CNodeGUIValue({
-                id: "orbitPeriod",
-                value: 120, start: 60, end: 300, step: 1,
-                desc: "Orbit Period (s)", gui: "cameraTweaks",
-                tooltip: "Time for the camera to go once around the Orbit Target, in seconds.",
-            });
-
-            new CNodeOrbitTrack({
-                id: "orbitCameraPosition",
-                target: "orbitTargetSwitch",
-                radius: "orbitRadius",
-                period: "orbitPeriod",
-                altitude: "orbitAltitude",
-                startAngle: "orbitStartAngle",
-            });
-
-            // Backward-compat: before the Orbit Altitude control existed, the orbit
-            // took its altitude from the fixed camera. Preserve that framing for
-            // older saves — when this load is a save (has mods) with no stored
-            // orbitAltitude, seed it from the fixed camera's current HAE, the exact
-            // value the old orbit used (ECEFToLLAVD_radii(p).z). New saves carry an
-            // orbitAltitude mod (left untouched); fresh sitches keep the default.
-            // Runs before CustomManager.deserialize(), so a real saved value still
-            // wins. fixedCameraPosition's LLA is authoritative here (custom saves
-            // re-emit it in the def; its mods carry only visible/agl, default false).
-            if (Sit.mods && Sit.mods.orbitAltitude === undefined) {
-                const fixedCam = NodeMan.get("fixedCameraPosition", false);
-                const orbitAlt = NodeMan.get("orbitAltitude", false);
-                if (fixedCam && orbitAlt) {
-                    const altHAE = ECEFToLLAVD_radii(fixedCam.p(0)).z;
-                    orbitAlt.value = altHAE;
-                    orbitAlt.guiEntry?.setValueQuietly?.(altHAE);
-                }
-            }
-
-            const cameraTrackSwitch = NodeMan.get("cameraTrackSwitch", false);
-            if (cameraTrackSwitch) {
-                cameraTrackSwitch.addOption("orbitCamera", NodeMan.get("orbitCameraPosition"), "Orbit");
-            }
-        }
+        this.setupCameraOrbit();
 
         // The target's own fixed positions show as "Manual", as the camera's does ("Manual" in
         // Camera Track), not as their node ids. Display only: the stored choice keys stay the
@@ -2957,6 +2538,7 @@ export const setupMethods = {
         const cameraMenuSources = ["lookView", "mainView", "fixedCameraPosition", "cameraTrackSwitch", "ptzAngles", "CameraLOSController"];
         if (Sit.isCustom && cameraMenuSources.every(id => NodeMan.exists(id))) {
             const cameraMenu = new CNodeCameraMenu({id: "cameraMenu"});
+            installLookViews(this);
             if (!Sit.mods) {
                 if (Sit.startSkyLayout) cameraMenu.setViewLayout(false);
                 applyViewingMenuLayout(Sit, guiMenus, Globals.menuBar);
@@ -2966,6 +2548,447 @@ export const setupMethods = {
         this.setupSubSitches();
 
     }, // end of setup()
+
+    setupCameraHeading(index = 1) {
+        const id = name => cameraId(name, index);
+        // Add the runtime "Camera Heading" options to the CameraLOSController switch.
+        // The switch's static def (SitCustom.js) only carries the two always-built
+        // options ("Manual" = ptzAngles, "To Target" = trackToTrackController). These
+        // three are added here — not in the def — because their controllers need the
+        // lookCamera reference and (for Celestial/Flare) bespoke construction. The
+        // switch enables only the selected controller; the rest stay disabled.
+        //
+        // Each addOption is guarded: addInput() asserts on a duplicate key, and a
+        // re-loaded save (or a half-migrated old save) could already carry one of
+        // these in its embedded inputs.
+        const cameraLOSController = cameraNode("CameraLOSController", index);
+        if (cameraLOSController) {
+            const lookCamera = cameraNode("lookCamera", index);
+
+            if (cameraLOSController.inputs["Celestial Lock"] === undefined) {
+                const celestialController = new CNodeControllerCelestial({
+                        id: id("celestialController"),
+                        celestialObject: "Moon",
+                        camera: id("lookCamera"),
+                        gui: "cameraHeading",   // the "Celestial Object" box lives with Heading
+                    });
+                lookCamera.addControllerNode(celestialController);
+                cameraLOSController.addOption("Celestial Lock", celestialController);
+            }
+
+            // "Horizon Flare Region": points at the Sun's azimuth but just above the
+            // horizon (10% up), where Starlink horizon flares appear — and follows the
+            // Sun along the horizon over time. Used by the "Open in Sitrec" handoff.
+            if (cameraLOSController.inputs["Horizon Flare Region"] === undefined) {
+                const horizonFlareController = new CNodeControllerHorizonFlareRegion({
+                    id: id("horizonFlareController"),
+                    el: 9,
+                    camera: id("lookCamera"),
+                });
+                lookCamera.addControllerNode(horizonFlareController);
+                cameraLOSController.addOption("Horizon Flare Region", horizonFlareController);
+            }
+
+            // NOTE: "Custom Az/El" is NOT added here. An empty customAzElController just
+            // passes through to the manual PTZ angle (its per-element fallback), so the
+            // option does nothing until a file with Az/El columns is dropped. It is added
+            // to this switch on demand, when CFileManagerParse feeds the controller real
+            // az/el data (see setAzFile/setElFile). For a saved sitch that used it, the
+            // file re-parses on load and re-adds the option, resolving the pending choice.
+            //
+            // CRITICAL: customAzElController is a DIRECT lookCamera controller, and the
+            // ONLY thing that gates its `enabled` flag is this switch's enableController
+            // (which runs over the switch's inputs). While it is NOT a switch option it is
+            // ungated, so it would stay enabled and apply its ptzAngles-fallback az/el on
+            // top of the real selected heading — silently clobbering To-Target / track-angle
+            // cameras. Disable it here until it becomes a real (gated) option. Once a file
+            // adds it and it is selected, the switch's recalculate re-enables it; when any
+            // other option is selected the switch disables it again.
+            const azElController = cameraNode("customAzElController", index);
+            if (azElController && cameraLOSController.inputs["Custom Az/El"] === undefined) {
+                azElController.enableController(false);
+            }
+
+            setupHeadingEditor(index);
+
+            // "Tracking Wobble": simulated manual-tracking drift/recenter noise,
+            // layered on the final pointing. Attached DIRECTLY to lookCamera
+            // (deliberately after the pose controllers, so insertion order puts
+            // its apply last) and NOT added to the switch — it composes with
+            // whatever heading source is selected. It self-gates on its own
+            // wobbleEnabled flag (default off), so unlike customAzElController
+            // it is safe ungated. Params live in Camera menu → Tracking Wobble
+            // and serialize with the node (id is stable for the mods pass).
+            if (lookCamera && !NodeMan.exists(id("trackingWobbleController"))) {
+                const trackingWobbleController = new CNodeControllerTrackingWobble({
+                    id: id("trackingWobbleController"),
+                });
+                lookCamera.addControllerNode(trackingWobbleController);
+            }
+        }
+
+        // ── Grey-out manual camera controls when a computed source drives them ──
+        // Each Camera sub-folder (Location / Heading / FOV) leads with a Source
+        // selector; its manual sliders only do anything when the source is the
+        // "Manual" option. Disable (grey out) the rest rather than hide them, so the
+        // panel layout stays stable and the controls remain discoverable. (Genuinely
+        // absent options — Custom Az/El with no file, Rotation outside Satellite Mode —
+        // are hidden elsewhere; this is purely enable/disable.)
+        const syncCameraControlGreyout = () => {
+            const set = (c, on) => { if (c && c.enable && c.disable) { on ? c.enable() : c.disable(); } };
+
+            // Location: Lat/Lon/Alt/AGL/Lookup/Geolocate are editable only for the
+            // Manual (fixed) position. "Go To" is a viewport action — always enabled.
+            const posSwitch = cameraNode("cameraTrackSwitch", index);
+            const pos = cameraNode("fixedCameraPosition", index);
+            if (posSwitch && pos) {
+                const manual = posSwitch.choice === "fixedCamera";
+                set(pos.guiLat?.guiEntry, manual);
+                set(pos.guiLon?.guiEntry, manual);
+                set(pos.guiAlt?.guiEntry, manual);
+                set(pos.aglController, manual);
+                set(pos.smallAltitudesController, manual);
+                set(pos.lookupController, manual);
+                set(pos.geolocateController, manual);
+                set(pos.goToController, true);
+            }
+
+            // Heading: Pan/Tilt/Relative/Satellite/Rotation are Manual-only. Roll stays
+            // enabled for any source that actually consumes ptzAngles.roll (Manual and
+            // "To Target"); greyed for sources that fully define orientation.
+            const headSwitch = cameraNode("CameraLOSController", index);
+            const ptz = cameraNode("ptzAngles", index);
+            if (headSwitch && ptz) {
+                const heading = headSwitch.choice;
+                const manual = heading === "Manual";
+                const consumesRoll = manual || heading === "To Target";
+                set(ptz.azController, manual);
+                set(ptz.pan360Controller, manual);
+                set(ptz.elController, manual);
+                set(ptz.relativeController, manual);
+                set(ptz.satelliteController, manual);
+                set(ptz.rotationController, manual);
+                set(ptz.rollController, consumesRoll);
+                ptz.setHeadingManual?.(manual);   // Lock Forward Vector: Manual, not Relative
+            }
+
+            // FOV: the Zoom slider is editable only for the Manual (userFOV) source. HFOV and the
+            // 35mm equivalent are the same stored angle seen through an aspect ratio, and write
+            // back through it, so a computed source overwrites an edit to any of the three on the
+            // next apply() - they grey out together.
+            const fovSwitch = cameraNode("fovSwitch", index);
+            if (fovSwitch && ptz) {
+                const userFOV = fovSwitch.choice === "userFOV";
+                set(ptz.fovController, userFOV);
+                set(ptz.hfovController, userFOV);
+                set(ptz.focal35Controller, userFOV);
+            }
+        };
+        EventManager.addEventListener("Switch.choiceChanged." + id("cameraTrackSwitch"), syncCameraControlGreyout);
+        EventManager.addEventListener("Switch.choiceChanged." + id("CameraLOSController"), syncCameraControlGreyout);
+        EventManager.addEventListener("Switch.choiceChanged." + id("fovSwitch"), syncCameraControlGreyout);
+        // Apply the initial state once all controllers + deserialized choices exist.
+        setTimeout(syncCameraControlGreyout, 0);
+    },
+
+    setupCameraSourceSync(index = 1) {
+        const id = name => cameraId(name, index);
+        // When the PTZ controller is disabled (i.e. another angles source like a track
+        // is driving the camera), sync the PTZ az/el/roll from the resulting camera orientation.
+        // This way switching back to Manual PTZ preserves the current view.
+        const ptzController = cameraNode("ptzAngles", index);
+        const lookCamera = cameraNode("lookCamera", index);
+        if (lookCamera && ptzController) {
+            lookCamera.postApplyControllers = () => {
+                // The slider shows the composed FOV even when a non-PTZ heading
+                // owns the camera, so a later heading-only edit cannot feed a stale
+                // displayed FOV back into the Manual source.
+                ptzController.fov = lookCamera.camera.fov;
+                if (!ptzController.enabled && !Globals.deserializing) {
+                    // When "Roll View with Bank" is on, CameraBankRollController
+                    // is actively writing ptz.roll = -bankAngle each frame so
+                    // trackToTrackController can pick it up on the next pass.
+                    // syncFromCamera would extract whatever roll the camera
+                    // currently has (set by *last* frame's ptz.roll) and write
+                    // it back over our value — silently undoing the bank write
+                    // every frame and pinning the slider at a stale value.
+                    // Skip the sync while bank-roll is on so our write persists.
+                    const bankRollOn = cameraNode("lookCameraBankRoll", index)?.value;
+                    if (bankRollOn) return;
+                    const source = cameraNode("CameraLOSController", index)?.choice;
+                    const editor = cameraNode("headingEditor", index);
+                    const targetRoll = source === "To Target";
+                    ptzController.syncFromCamera(lookCamera.camera, targetRoll, editor?.getBaseQuaternion(lookCamera.camera));
+                }
+            };
+
+            // Camera Heading: switching to "Manual" should preserve the current
+            // camera orientation, mirroring how syncModeTransition preserves
+            // orientation when toggling PTZ Satellite mode. ("Manual" is the
+            // flattened equivalent of the old "Use Angles" + "Manual PTZ", i.e.
+            // ptzAngles driving the camera.) The per-frame sync in
+            // postApplyControllers above keeps ptz angles warm while another
+            // source (e.g. "To Target") drives the camera, but that's not enough
+            // on its own: between the last driven frame and the first "Manual"
+            // frame the camera *position* can shift (any moving track), which
+            // makes the previous-frame's az/el slightly wrong against the new
+            // local frame. Capture orientation at the moment of switch so the
+            // transition is exact in both normal and satellite (near-vertical)
+            // cases — syncFromCamera handles both. Use choiceChanged (not
+            // onChange) so the same fix-up also fires for programmatic switches
+            // (e.g. TrackManager auto-selecting).
+            EventManager.addEventListener("Switch.choiceChanged." + id("CameraLOSController"), (choice) => {
+                if (choice !== "Manual") return;
+                if (Globals.deserializing) return;
+                lookCamera.camera.updateMatrixWorld();
+                ptzController.syncFromCamera(lookCamera.camera, false,
+                    cameraNode("headingEditor", index)?.getBaseQuaternion(lookCamera.camera));
+                ptzController.fov = lookCamera.camera.fov;
+                ptzController.refresh();
+                setRenderOne(true);
+            });
+        }
+
+        // ── Keep the Manual Location / FOV values on the camera it actually has ──
+        //
+        // The Heading folder already does this (the two blocks above): while a computed
+        // source drives the camera, the manual Pan/Tilt/Roll are kept on the live
+        // orientation, so the greyed-out sliders read the truth and selecting "Manual"
+        // is a no-op rather than a jump.
+        //
+        // Location and FOV had no equivalent, and they are the two a dropped file
+        // usually claims. An NTF image nominates its own camera track (TrackManager's
+        // autoSelectAsCamera) and its own FOV, so both switches move off "Manual" on
+        // import — leaving Cam Lat/Lon/Alt showing the sitch's default 31.98°, -118.43°
+        // 10000 ft, and fovUI on 30°, while the camera is a satellite over England at
+        // 8.8°. Picking "Manual" back then teleports the camera half a world away, and
+        // the Location boxes never described where the camera was in the first place.
+        //
+        // Two directions, two different right answers for what the manual value is:
+        //
+        //   arriving at a computed source — the value that source has at THIS frame.
+        //     Read from the switch, which has already changed by the time choiceChanged
+        //     fires, so this is the incoming source.
+        //
+        //   going back to Manual — what the camera has RIGHT NOW. The pose is applied in
+        //     the render loop, not in the cascade, so at this moment the camera is still
+        //     as the outgoing source left it; capturing it here is what makes the switch
+        //     exact at any frame, for a moving track as well as a fixed one. (Same
+        //     moment-of-switch capture, and same reasoning, as the Heading block above.)
+        //
+        // choiceChanged rather than onChange so programmatic selections (TrackManager
+        // claiming the switches on import — the whole case this exists for) are covered
+        // too. It fires twice for one selectOption(); both writes are no-ops after the
+        // first, since each store skips a write it already holds.
+        const fixedCameraPosition = cameraNode("fixedCameraPosition", index);
+        const cameraTrackSwitch = cameraNode("cameraTrackSwitch", index);
+        if (lookCamera && fixedCameraPosition && cameraTrackSwitch) {
+            // "flightSimCamera" and "orbitCamera" are not alternatives to the manual
+            // position, they are BUILT ON it — the jet takes off from it and the orbit
+            // circles it. Mirroring a camera into fixedCameraPosition while one of those
+            // is selected would move the origin the source is being generated from, so
+            // the whole simulated track would slide along behind the camera. The same
+            // three-way "manual family" already appears in the PositionLLA.onChange
+            // handler below, which promotes to "fixedCamera" from a track but leaves
+            // these two alone for the same reason.
+            const manualFamily = (c) =>
+                c === "fixedCamera" || c === "flightSimCamera" || c === "orbitCamera";
+            let previousChoice = cameraTrackSwitch.choice;
+
+            EventManager.addEventListener("Switch.choiceChanged." + id("cameraTrackSwitch"), (choice) => {
+                // Tracked before the guards, not after: a load restores the choice with
+                // the guards active, and leaving previousChoice on the pre-load value
+                // would make the next real change look like it came from somewhere else.
+                const from = previousChoice;
+                previousChoice = choice;
+                if (Globals.deserializing || Globals.disposing) return;
+                if (choice === from) return;
+
+                let position = null;
+                if (!manualFamily(choice)) {
+                    // A track has taken the Location. Mirror what it says at this frame,
+                    // so the greyed-out Lat/Lon/Alt describe the camera you can see.
+                    // p(), not getValueFrame(): a track's per-frame value may be a row
+                    // object rather than a bare Vector3, and p() is what unwraps it.
+                    position = cameraTrackSwitch.p(par.frame);
+                } else if (choice === "fixedCamera" && !manualFamily(from)) {
+                    // Coming back from a track. Capture the pose it left the camera in.
+                    lookCamera.camera.updateMatrixWorld();
+                    position = lookCamera.camera.position;
+                }
+
+                if (position && fixedCameraPosition.mirrorECEF(position)) {
+                    setRenderOne(true);
+                }
+            });
+        }
+
+        const fovUI = cameraNode("fovUI", index);
+        const fovSwitchNode = cameraNode("fovSwitch", index);
+        if (lookCamera && fovUI && fovSwitchNode) {
+            EventManager.addEventListener("Switch.choiceChanged." + id("fovSwitch"), (choice) => {
+                if (Globals.deserializing || Globals.disposing) return;
+
+                // camera.fov, not ptzAngles.fov: the PTZ controller only refreshes its
+                // own fov inside apply(), and apply() does not run while some other
+                // heading source owns the camera — which is exactly the state a dropped
+                // angles track leaves it in. The camera's own fov is written every frame
+                // by fovController from whichever source is selected, so it is the one
+                // reading that is always live.
+                const fov = (choice === "userFOV")
+                    ? lookCamera.camera.fov - (fovSwitchNode.getEditorOffset?.(par.frame) ?? 0)
+                    : extractFOV(fovSwitchNode.getBaseValue?.(par.frame) ?? fovSwitchNode.getValue(par.frame));
+                if (!(fov > 0)) return;
+
+                if (Math.abs(fovUI.value - fov) > 1e-9) fovUI.setValue(fov);
+                // The Zoom slider is bound to ptzAngles.fov (listened), so it shows a
+                // stale number until this lands even though fovUI is now correct.
+                if (ptzController) ptzController.fov = fov + (fovSwitchNode.getEditorOffset?.(par.frame) ?? 0);
+                setRenderOne(true);
+            });
+        }
+    },
+
+    setupFOVEditor(index = 1) {
+        const id = name => cameraId(name, index);
+        // The FOV editor is an optional offset over the selected source.
+        if (!NodeMan.exists(id("fovEditor"))) {
+
+            // only currently makes sense if we have a fovSwitch
+            // although we could hook it up to bespoke sitches, we probably won't
+            const fovSwitch = cameraNode("fovSwitch", index);
+            if (fovSwitch) {
+
+                const fovEditor = new CNodeCurveEditor2(
+                    {
+                        id: id("fovEditor"),
+                        menuName: index > 1 ? `FOV Editor (Camera ${index})` : "FOV Editor",
+                        cameraIndex: index,
+                        visible: false,
+                        left: 0.51, top: 0.5, width: 0.47, height: 0.45,
+                        draggable: true, resizable: true, freeAspect: true, shiftDrag: false,
+                        editorConfig: {
+                            useRegression: true,
+                            minX: 0, maxX: "Sit.frames", minY: -40, maxY: 40, symmetricY: true,
+                            xLabel: "Frame", xStep: 1, yLabel: "FOV Offset (deg)", yStep: 5,
+                            points: [0, 0],
+                            // The line of help above the graph. Ctrl+click adds a point on every
+                            // platform, including macOS (commandModifier also accepts Cmd).
+                            hint: () => t("misc.fovEditorHint"),
+                            // The editor can be open while another source sets the FOV. Then
+                            // edits change nothing, so say why in place of the help.
+                            hintWarning: () => !fovEditor.useEditor
+                                ? "Not in use: enable Use FOV Editor in Camera → FOV" : null,
+                        },
+                        frames: -1, // -1 will inherit from Sit.frames
+                    },
+                )
+
+
+                fovSwitch.editor = fovEditor;
+                fovEditor.useEditor = false;
+                fovEditor.simpleSerials.push("useEditor");
+                // The effective switch reads this curve without adding it to the source
+                // selector. Propagate edits to all FOV consumers, including LOS tracks.
+                fovEditor.editorView.onChange = () => {
+                    fovEditor.onPointsChanged();
+                    fovSwitch.recalculateCascade();
+                };
+                setupCameraEditorMenu(guiMenus.cameraFOV, fovEditor, "FOV", () => fovSwitch.recalculateCascade());
+            }
+        }
+    },
+
+    setupCameraOrbit(index = 1) {
+        const id = name => cameraId(name, index);
+        // Orbit camera - orbits around a selected target track at a given radius and period
+        if (!NodeMan.exists(id("orbitCameraPosition")) && NodeMan.exists(id("fixedCameraPosition"))) {
+            new CNodeTrackSwitch({
+                id: id("orbitTargetSwitch"),
+                inputs: {
+                    "fixedCamera": NodeMan.get(id("fixedCameraPosition")),
+                },
+                // Display-only; the stored choice key is unchanged.
+                labels: {"fixedCamera": "Manual Camera"},
+                desc: "Orbit Target",
+                gui: "cameraTweaks",
+                tooltip: "Track or position that the orbit camera circles.\n" +
+                    "Used only when Camera > Location > Position is Orbit.",
+            });
+
+            new CNodeGUIValue({
+                id: id("orbitRadius"),
+                value: 5000, start: 1, end: 100000, step: 1,
+                desc: "Orbit Radius (m)", gui: "cameraTweaks",
+                tooltip: "Horizontal distance from the Orbit Target to the camera, in meters.\n" +
+                    "Used only when Camera > Location > Position is Orbit.",
+            });
+
+            // Dedicated orbit altitude (HAE, meters). Replaces using the manual
+            // camera altitude ("Cam [C] Alt" / fixedCameraPosition), which is
+            // disabled/greyed-out while the camera follows a track — leaving the
+            // orbit at a stale altitude. This slider is always live.
+            new CNodeGUIValue({
+                id: id("orbitAltitude"),
+                value: 1000, start: 1, end: 20000, step: 1,
+                desc: "Orbit Altitude (m)", gui: "cameraTweaks",
+                tooltip: "Camera altitude for the whole orbit, in meters HAE (height above the ellipsoid).\n" +
+                    "Used only when Camera > Location > Position is Orbit.",
+            });
+
+            // Compass azimuth (degrees, clockwise from north) of the orbit's
+            // starting point at frame 0. 0 = due north (the historical default),
+            // 90 = east, 180 = south, 270 = west. Applied as a phase offset to
+            // the orbit angle in CNodeOrbitTrack.
+            new CNodeGUIValue({
+                id: id("orbitStartAngle"),
+                value: 0, start: 0, end: 360, step: 0.1,
+                desc: "Start Angle (°)", gui: "cameraTweaks",
+                tooltip: "Compass direction from the Orbit Target to the camera at frame 0, in degrees (0 = north, 90 = east).\n" +
+                    "The camera then moves clockwise, seen from above.",
+            });
+
+            new CNodeGUIValue({
+                id: id("orbitPeriod"),
+                value: 120, start: 60, end: 300, step: 1,
+                desc: "Orbit Period (s)", gui: "cameraTweaks",
+                tooltip: "Time for the camera to go once around the Orbit Target, in seconds.",
+            });
+
+            new CNodeOrbitTrack({
+                id: id("orbitCameraPosition"),
+                target: id("orbitTargetSwitch"),
+                radius: id("orbitRadius"),
+                period: id("orbitPeriod"),
+                altitude: id("orbitAltitude"),
+                startAngle: id("orbitStartAngle"),
+            });
+
+            // Backward-compat: before the Orbit Altitude control existed, the orbit
+            // took its altitude from the fixed camera. Preserve that framing for
+            // older saves — when this load is a save (has mods) with no stored
+            // orbitAltitude, seed it from the fixed camera's current HAE, the exact
+            // value the old orbit used (ECEFToLLAVD_radii(p).z). New saves carry an
+            // orbitAltitude mod (left untouched); fresh sitches keep the default.
+            // Runs before CustomManager.deserialize(), so a real saved value still
+            // wins. fixedCameraPosition's LLA is authoritative here (custom saves
+            // re-emit it in the def; its mods carry only visible/agl, default false).
+            if (Sit.mods && Sit.mods[id("orbitAltitude")] === undefined) {
+                const fixedCam = cameraNode("fixedCameraPosition", index);
+                const orbitAlt = cameraNode("orbitAltitude", index);
+                if (fixedCam && orbitAlt) {
+                    const altHAE = ECEFToLLAVD_radii(fixedCam.p(0)).z;
+                    orbitAlt.value = altHAE;
+                    orbitAlt.guiEntry?.setValueQuietly?.(altHAE);
+                }
+            }
+
+            const cameraTrackSwitch = cameraNode("cameraTrackSwitch", index);
+            if (cameraTrackSwitch) {
+                cameraTrackSwitch.addOption("orbitCamera", NodeMan.get(id("orbitCameraPosition")), "Orbit");
+            }
+        }
+    },
 
     // ── Gimbal Preset menu (Physics → Scenarios → Gimbal Analysis) ──
     // Built lazily by the ScenarioManager when the Scenarios menu is first

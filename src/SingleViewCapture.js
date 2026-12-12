@@ -1,3 +1,4 @@
+import {waitForClipFrame} from "./VideoTiming";
 import {GlobalDateTimeNode, NodeMan, Sit} from "./Globals";
 import {ViewMan} from "./CViewManager";
 import {GlobalScene, LocalFrame} from "./LocalFrame";
@@ -43,7 +44,7 @@ export async function createSingleViewCapture(view, {fps = Sit.fps, retina = fal
             for (const {data: node} of Object.values(NodeMan.list)) {
                 if (node.isController && !node.allowUpdate) continue;
                 node.update?.(frame);
-                if (node.videoData?.waitForFrame) await node.videoData.waitForFrame(frame);
+                if (node.videoData) await waitForClipFrame(node, frame);
             }
             GlobalScene.updateMatrixWorld(true);
             LocalFrame?.updateMatrixWorld(true);

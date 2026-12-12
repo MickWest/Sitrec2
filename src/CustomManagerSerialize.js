@@ -539,6 +539,7 @@ export const serializeMethods = {
             "frame",
             "paused",
             "mainFOV",
+            "skipVideoGaps",
 
 
             // these are JetGUI.js specific, form SetupJetGUI
@@ -691,6 +692,8 @@ export const serializeMethods = {
 
         // MORE STUFF HERE.......
 
+        const lookSetup = NodeMan.get("lookView", false)?.lookSystem?.serialize();
+        if (lookSetup) out.lookSetup = lookSetup;
         out.modUnits = Units.modSerialize()
 
         out.guiMenus = Globals.menuBar.modSerialize()
@@ -1376,6 +1379,9 @@ export const serializeMethods = {
             if (sitchData.modUnits) {
                 Units.modDeserialize(sitchData.modUnits)
             }
+
+            // Recreate the additional view nodes before applying their normal view mods.
+            if (sitchData.lookSetup) NodeMan.get("lookView", false)?.lookSystem?.restore(sitchData.lookSetup);
 
             // Deserialize synthetic tracks BEFORE applying mods
             // This recreates the track nodes so that mods can be applied to them

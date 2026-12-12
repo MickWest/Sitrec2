@@ -1,3 +1,4 @@
+import {cameraNode as cameraSource} from "../CameraContext";
 import {VIDEO_OPTIONAL_INPUTS} from "../VideoControlDefinitions";
 import {shouldAnalyzeImportedStarImage} from "../starTrack/StarChartPolicy";
 import {shouldAnalyzeTemplateMedia} from "../TemplateOptions";
@@ -54,6 +55,7 @@ import {assert} from "../assert";
 import {EventManager} from "../CEventManager";
 import {getFlowAlignRotation} from "../FlowAlignment";
 import {VideoLoadingManager} from "../CVideoLoadingManager";
+import {clipFrame, clipRange, clipRate, clipStart} from "../VideoTiming";
 import {clampSitFrameRange, setSitFpsFromVideo, updateSitFrames} from "../UpdateSitFrames";
 import {applyImportedImageMetadata, extractJPEGImportMetadata, stripImageRotationMetadata} from "../EXIFUtils";
 import {EXIFInfoPanel} from "../EXIFInfoPanel";
@@ -216,7 +218,8 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         // When true, this video plays relative to the "in frame" (Sit.aFrame):
         // its own frame 0 is shown when the global playhead reaches Sit.aFrame.
         // Used mainly by the secondary video view to sync a second clip to the in point.
-        this.lockToInFrame = v.lockToInFrame ?? false;
+        this.lockToInFrame ??= v.lockToInFrame ?? false;
+        this.startOffsetSeconds ??= v.startOffsetSeconds ?? 0;
         this.lockToInFrameController = null;
         // VFR Fix (VFRTimeline.js): play a variable-frame-rate video on a constant-rate
         // timeline. On by default; saved only for such a video (see modSerialize). ??=
@@ -897,7 +900,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
         // Setup/update rotation dropdown now that video is loaded
         this.setupRotationDropdown();
-        this.setupLockToInFrameControl();
+        this.setupClipTimingControls();
 
         // Apply EXIF metadata if present and not yet applied (single convergence point
         // for drag-drop, newVideo, and importMedia paths)
@@ -927,6 +930,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         this.updateVFRFixControl();
         const importedVideoSelected = vd === this.videoData;
         this.settleVFR();
+        if (this.startOffsetSeconds || (!this.ownsTimeline && NodeMan.get("video", false)?.startOffsetSeconds)) this.refreshClipTiming();
         // Timeline wrappers must retain the one-shot actions belonging to this import.
         if (importedVideoSelected) Object.assign(this.videoData, importActions);
         // After the wrap decision: what other nodes can rely on for the video's frame
@@ -1409,7 +1413,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
                 this.panOffsetY = (mouseFracY - 0.5) * (1 - ratio) + this.panOffsetY * ratio;
             }
 
-            const videoZoom = NodeMan.get("videoZoom", false);
+            const videoZoom = this.in.zoom ?? NodeMan.get("videoZoom", false);
             if (videoZoom !== undefined) {
                 videoZoom.setValue(newZoom * 100);
             }
@@ -1426,8 +1430,11 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         const trackingOverlay = NodeMan.get("trackingOverlay", false);
         if (trackingOverlay && trackingOverlay.draggable
             && trackingOverlay.draggable.some(d => d.isWithin(canvasX, canvasY))) return true;
-        const fit = NodeMan.get("fitCameraPoints", false);
-        return !!(fit && fit.enabled && fit.pointNear(canvasX, canvasY));
+        const cameras = NodeMan.get("lookView", false)?.lookSystem?.cameras ?? [{}];
+        return cameras.some(camera => {
+            const fit = cameraSource("fitCameraPoints", camera.cameraIndex);
+            return fit?.overlayView === this && fit.enabled && fit.pointNear(canvasX, canvasY);
+        });
     }
 
     setupMouseHandler() {
@@ -1487,7 +1494,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
                     var scale = 100 / (100 - this.mouse.dx);
                     const oldZoom = this.in.zoom.v0 / 100;
                     const newZoom = oldZoom * scale;
-                    const videoZoom = NodeMan.get("videoZoom", false);
+                    const videoZoom = this.in.zoom ?? NodeMan.get("videoZoom", false);
                     if (videoZoom !== undefined) {
                         videoZoom.setValue(newZoom * 100);
                     }
@@ -1501,7 +1508,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
                 this.panOffsetX = 0;
                 this.panOffsetY = 0;
                 if (this.in.zoom !== undefined) {
-                    const videoZoom = NodeMan.get("videoZoom", false);
+                    const videoZoom = this.in.zoom ?? NodeMan.get("videoZoom", false);
                     if (videoZoom !== undefined) {
                         videoZoom.setValue(100);
                     }
@@ -1549,6 +1556,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         if (this.videos && this.videos.length > 1) {
             result.currentVideoIndex = this.currentVideoIndex;
         }
+        if (this.startOffsetSeconds) result.startOffsetSeconds = this.startOffsetSeconds;
         // Only for a variable-frame-rate video. Its presence also records that the saved
         // frame numbers belong to this setting; a save without it predates the VFR Fix,
         // and settleVFR converts its frame numbers.
@@ -1558,6 +1566,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
     modDeserialize(v) {
         super.modDeserialize(v)
+        if (Number.isFinite(v.startOffsetSeconds)) this.startOffsetSeconds = v.startOffsetSeconds;
         // Selecting different footage resets the crop. Apply the saved framing afterwards.
         if (v.currentVideoIndex !== undefined && this.videos && this.videos.length > 1) {
             this.selectVideo(v.currentVideoIndex);
@@ -1670,6 +1679,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
         this.positioned = false;
         this.defaultPosition();
+        if (this.startOffsetSeconds || (!this.ownsTimeline && NodeMan.get("video", false)?.startOffsetSeconds)) this.refreshClipTiming();
         this._lastSwitchDebug = true;
         setRenderOne(true);
 
@@ -1731,7 +1741,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         if (guiMenus.view) {
             this.updateVideoSelector();
             this.setupRotationDropdown();
-            this.setupLockToInFrameControl();
+            this.setupClipTimingControls();
             this.refreshEXIFUI();
         } else if (retries > 0) {
             setTimeout(() => this.ensureVideoSelectorUpdated(retries - 1), 100);
@@ -1792,23 +1802,45 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         return this.id === "video" ? "" : " (2)";
     }
 
-    /**
-     * Set up the "Lock to In Frame" checkbox in the Video menu.
-     * Only shown for secondary video views (not the primary "video"),
-     * since the primary defines the master timeline.
-     */
-    setupLockToInFrameControl() {
-        if (!guiMenus.video) return;
+    refreshClipTiming() {
+        if (Sit.framesFromVideo && Sit.videoFrames && GlobalDateTimeNode) updateSitFrames();
+        setRenderOne(true);
+    }
+
+    removeClipTimingControls() {
+        for (const key of ["offsetController", "jumpController", "lockToInFrameController"]) {
+            this[key]?.destroy();
+            this[key] = null;
+        }
+    }
+
+    setupClipTimingControls() {
+        if (!guiMenus.video || !this.videoData || this.isMirrorView) return;
+        if (!this.offsetController) {
+            const label = this.id === "video" ? "Video 1" : "Video 2";
+            this.offsetController = guiMenus.video.add(this, "startOffsetSeconds", undefined, undefined, 0.001)
+                .name(label + " start (s)").listen()
+                .tooltip("Seconds from the scene start, or from In when locked. Positive starts later. Negative skips footage.")
+                .onFinishChange(() => {
+                    this.refreshClipTiming();
+                    markSitchDirty();
+                });
+            this.jumpController = guiMenus.video.add({jump: () => {
+                par.paused = true;
+                par.frame = Math.min(Sit.bFrame, Math.max(Sit.aFrame, clipStart(this, Sit)));
+                setRenderOne(true);
+            }}, "jump").name("Go to " + label + " start");
+        }
         if (this.id === "video") return;       // primary defines the timeline
         if (this.lockToInFrameController) return;
-        if (!this.videoData) return;
 
         this.lockToInFrameController = guiMenus.video.add(this, "lockToInFrame")
             .name("Lock to In Frame" + this.viewMenuSuffix())
             .tooltip("Play this video relative to the in frame (set with the I key). " +
-                "Its first frame is shown when the playhead reaches the in frame.")
+                "The start offset is added to the in frame.")
             .onChange(() => {
-                setRenderOne(true);
+                this.refreshClipTiming();
+                markSitchDirty();
             });
     }
 
@@ -2046,6 +2078,10 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
         this.stopStreaming();
         this.disposeAllVideos();
+        this.removeClipTimingControls();
+        const hadOffset = this.startOffsetSeconds;
+        this.startOffsetSeconds = 0;
+        if (!this.ownsTimeline && (hadOffset || NodeMan.get("video", false)?.startOffsetSeconds)) this.refreshClipTiming();
 
         // Only the files this view brought in. A DROPPED video is registered in FileManager
         // under its own name (DragDropHandler), where it would otherwise be written into the
@@ -2171,7 +2207,8 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
             if (isPlaying) {
                 // A wrapped video's audio counts in its source's frames (CVideoPatchedData.audioTiming).
-                const audio = this.videoData.audioTiming?.(Math.floor(frame), Sit.fps) ?? {frame: Math.floor(frame), fps: Sit.fps};
+                const fps = clipRate(this, Sit);
+                const audio = this.videoData.audioTiming?.(Math.floor(frame), fps) ?? {frame: Math.floor(frame), fps};
                 this.videoData.audioHandler.play(audio.frame, audio.fps, par.playbackSpeed ?? 1);
             } else {
                 this.videoData.audioHandler.pause();
@@ -2186,6 +2223,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
     dispose() {
         unregisterFrameBlocker(`video-stream-${this.id}`);
         unregisterBufferingView(this);
+        this.removeClipTimingControls();
         this._streamRetryButton?.remove();
         // Dispose of all video data including audio
         this.disposeAllVideos();
@@ -2631,22 +2669,33 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         if (!this.visible) return true;
         if (this.videoLoadPending || this.pendingVideoRestore) return false;
         if (!this.videoData) return true;
-        let frame = Math.round(par.frame ?? 0);
-        if (this.lockToInFrame) frame = Math.max(0, frame - (Sit.aFrame ?? 0));
+        if (this.outsideClip(par.frame)) return true;
+        const frame = this.streamFrame(Math.round(par.frame ?? 0));
         if (typeof this.videoData.isFrameLoaded !== 'function') return true;
         return this.videoData.isFrameLoaded(frame);
     }
 
     streamFrame(frame) {
-        return this.lockToInFrame ? Math.max(0, frame - (Sit.aFrame ?? 0)) : frame;
+        return clipFrame(this, Sit, frame);
+    }
+
+    outsideClip(frame) {
+        const range = clipRange(this, Sit);
+        if (!range || this.videoData instanceof CVideoImageData) return false;
+        if (!par.skipVideoGaps && !this.startOffsetSeconds && this.ownsTimeline && !NodeMan.get("video2", false)?.startOffsetSeconds) return false;
+        return (frame < range.start && !!this.startOffsetSeconds) || frame >= range.end;
+    }
+
+    streamReady(frame) {
+        return this.outsideClip(frame) || this.videoData.isStreamFrameReady(this.streamFrame(frame));
     }
 
     blockForStream(current, target) {
         this._blockedStreamTarget = null;
         const video = this.videoData;
         if (!this.visible || !video?.isStreamFrameReady) return false;
-        const missing = !video.isStreamFrameReady(this.streamFrame(current)) ? current
-            : !video.isStreamFrameReady(this.streamFrame(target)) ? target : null;
+        const missing = !this.streamReady(current) ? current
+            : !this.streamReady(target) ? target : null;
         if (missing === null) return false;
         this._blockedStreamTarget = {current, target: missing};
         return true;
@@ -2656,9 +2705,9 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         const video = this.videoData;
         if (!this.visible || !video?.isStreamFrameReady) return null;
         const current = Math.floor(par.frame);
-        if (!video.isStreamFrameReady(this.streamFrame(current))) return this.streamFrame(current);
+        if (!this.streamReady(current)) return this.streamFrame(current);
         const blocked = this._blockedStreamTarget;
-        if (!par.paused && blocked?.current === current && !video.isStreamFrameReady(this.streamFrame(blocked.target))) {
+        if (!par.paused && blocked?.current === current && !this.streamReady(blocked.target)) {
             return this.streamFrame(blocked.target);
         }
         return null;
@@ -2765,12 +2814,29 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
             return;
         }
 
-        // "Lock to in frame": play this video relative to the in point (Sit.aFrame)
-        // so its first frame appears when the global playhead reaches the in frame.
-        // Clamp to 0 so the video shows its first frame before the in point.
-        if (this.lockToInFrame) {
-            frame = Math.max(0, frame - (Sit.aFrame ?? 0));
+        if (!this.videoLoadPending && this.outsideClip(frame)) {
+            if (this.wasPlayingLastFrame) this.videoData.audioHandler?.pause();
+            this.wasPlayingLastFrame = false;
+            // The linked Look still renders during gaps. Keep its letterbox
+            // correction current even before the first decoded frame, so
+            // seeking back or resizing cannot change the projected horizon.
+            if (this.in.zoom !== undefined) this.getSourceAndDestCoords();
+            const ctx = this.canvas.getContext("2d");
+            const start = clipStart(this, Sit);
+            const label = this.id === "video" ? "Video 1" : "Video 2";
+            ctx.save();
+            ctx.resetTransform();
+            ctx.fillStyle = "#111821";
+            ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+            ctx.fillStyle = this.id === "video" ? "#59d6f7" : "#ffbe63";
+            ctx.textAlign = "center";
+            ctx.font = (16 * this.canvas.width / this.widthPx) + "px sans-serif";
+            ctx.fillText(label + (frame < start ? " starts at " + (start / Sit.fps).toFixed(2) + " s" : " ended"),
+                this.canvas.width / 2, this.canvas.height / 2);
+            ctx.restore();
+            return;
         }
+        frame = this.streamFrame(frame);
 
         // While loading, don't render video - the loading message is shown via overlay
         if (this.videoLoadPending) {
@@ -3078,8 +3144,15 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
     lockedToVideoAspect() {
         const look = NodeMan.get("lookView", false);
         if (!look || !look.cameraNode) return false;
-        const frustum = NodeMan.get(look.cameraNode.id + "_Frustum", false);
-        return !!(frustum && frustum.matchVideoAspect && frustum.videoAspect);
+        const source = this.in.mirror ?? this;
+        return (look.lookSystem?.views ?? [look]).some(view => {
+            // A video can be the reference for several cameras. Preserve its
+            // framing if any of those Look panes has locked the video aspect.
+            const video = view.cameraVideo;
+            if ((video?.in?.mirror ?? video) !== source) return false;
+            const frustum = view.aspectSource;
+            return !!(frustum?.matchVideoAspect && frustum.videoAspect);
+        });
     }
 
 

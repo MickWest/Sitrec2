@@ -816,11 +816,14 @@ export async function SetupFromKeyAndData(key, _data, depth=0) {
             // has a primary video view; stays hidden/empty until a second video
             // is dropped (see DragDropHandler) or a two-video preset is chosen.
             if (!NodeMan.exists("video2")) {
+                const zoom = new CNodeGUIValue({
+                    id: "videoZoom2", value: 100, start: 5, end: 2000, step: 1,
+                    desc: "Video 2 Zoom %", tip: "Zoom the second video and its linked Look views.",
+                }, guiMenus.view);
+                zoom.guiEntry.shareAs(viewMenuKey("video2", "zoom"));
                 const video2 = new CNodeVideoWebCodecView({
                     id: "video2",
-                    inputs: {
-                        zoom: "videoZoom"
-                    },
+                    inputs: {zoom},
                     visible: false,
                     frames: Sit.frames,
                     videoSpeed: Sit.videoSpeed,

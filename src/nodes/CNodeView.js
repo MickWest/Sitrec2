@@ -1,3 +1,4 @@
+import {videoForCamera} from "../CameraContext";
 import {rebindSurfaceInteractions} from "../SurfaceInteraction";
 import {getInteractionRouter} from "../InteractionRouter";
 import {hasKeyboardFocusWithin} from "../NativeKeyRouting";
@@ -974,9 +975,10 @@ class CNodeView extends CNode {
         // Sync the zoom on this camera to the video zoom
         // check if it's flagged, and we actually have a videoZoom UI control
         if (NodeMan.exists("videoZoom")) {
+            const videoView = videoForCamera(this.cameraNode?.cameraIndex);
+            const videoZoom = videoView?.in?.zoom ?? NodeMan.get("videoZoom");
             const physicalThermal = effectiveRenderMode(this) === "physicalThermal";
             if (!physicalThermal && this.effectsEnabled && this.syncPixelZoomWithVideo && NodeMan.get("pixelZoomNode").enabled) {
-                var videoZoom = NodeMan.get("videoZoom")
                 var pixelZoom = NodeMan.get("pixelZoom");
                 const totalZoom = videoZoom.v0 / 100;
 
@@ -998,7 +1000,6 @@ class CNodeView extends CNode {
                     renderH = this.heightPx;
                 }
 
-                const videoView = NodeMan.get("video", false);
                 let pixelMatchZoom = Infinity;
                 if (videoView && videoView.videoWidth > 0 && renderW > 0 && renderH > 0) {
                     pixelMatchZoom = Math.max(
@@ -1012,7 +1013,6 @@ class CNodeView extends CNode {
                 pixelZoom.value = Math.max(100, totalZoom / this.camera.zoom * 100);
             }
             else if (this.syncVideoZoom || (physicalThermal && this.syncPixelZoomWithVideo)) {
-                var videoZoom = NodeMan.get("videoZoom")
                 this.camera.zoom = videoZoom.v0 / 100;
             }
         }

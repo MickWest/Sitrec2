@@ -1,3 +1,4 @@
+import {lookViewForCamera, selectedCameraIndex} from "./CameraContext";
 /**
  * Module: main Sitrec browser entrypoint.
  *
@@ -8,6 +9,7 @@
  * - Coordinate startup lifecycle, GUI initialization, and main loop wiring.
  */
 import {ColorManagement, Group, REVISION, Scene, WebGLRenderer,} from "three";
+import {Scheduler as TileScheduler} from "3d-tiles-renderer";
 import {WEBGL_POWER_PREFERENCE} from "./RendererGPUInfo";
 import {disposeVideoFormatLayer, setupVideoFormatEffectsMenu} from "./videoFilters/VideoFormatLayer";
 import {disposeRefractionTool} from "./refraction/RefractionLoader";
@@ -422,6 +424,10 @@ function startKeepAwakeTicker() {
         keepAwakeWorker = new Worker(URL.createObjectURL(new Blob([src], {type: "text/javascript"})));
         keepAwakeWorker.onmessage = () => {
             if (!document.hidden || !(forceRenderLoop || mcpKeepAwake())) return;
+            // Terrain downloads, parsing and redraw notifications have their
+            // own rAF queue. Drain it even when a paused view is waiting for
+            // the tiles themselves to schedule the next render.
+            TileScheduler.flushPending();
             // A frame is scheduled but its setTimeout may be visibility-clamped
             // to seconds away — fire it now so the loop paces at ~30 fps. When
             // the loop has SLEPT (nothing scheduled) this is a no-op; the next
@@ -2175,10 +2181,26 @@ async function initializeOnce() {
     // SitMap is a native macOS app reached only through the SitrecBridge extension,
     // so its controls are shown on local hosts only.
     if (isLocal) {
-        guiMenus.camera.add({sendToSitMap: () => sendToSitMap().catch(error => showError(error.message))}, "sendToSitMap")
+        const selectedView = () => {
+            const view = lookViewForCamera(selectedCameraIndex());
+            if (!view) showError("Assign the selected camera to a Look view before sending it to SitMap.");
+            return view?.id;
+        };
+        guiMenus.camera.add({sendToSitMap: () => {
+            const view = selectedView();
+            if (view) sendToSitMap({view}).catch(error => showError(error.message));
+        }}, "sendToSitMap")
             .name("Send Look Camera to SitMap").perm();
-        const sitMapControls = {get follow() { return getSitMap().sync.enabled; },
-            set follow(value) { syncSitMap({enabled: value}).catch(error => showError(error.message)); }};
+        const sitMapControls = {
+            get follow() {
+                const sync = getSitMap().sync;
+                return sync.enabled && sync.view === lookViewForCamera(selectedCameraIndex())?.id;
+            },
+            set follow(value) {
+                const view = selectedView();
+                if (view) syncSitMap({enabled: value, view}).catch(error => showError(error.message));
+            },
+        };
         guiMenus.camera.add(sitMapControls, "follow").name("Live Sync to SitMap").listen().perm()
             .tooltip("Mirror the look camera in the native SitMap app through SitrecBridge. Sends changed poses after each rendered frame.");
     }

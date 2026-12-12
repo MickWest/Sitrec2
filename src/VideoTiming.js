@@ -1,0 +1,150 @@
+// The primary clip follows the project rate, including an explicit fps override.
+// A second camera may record at a different rate.
+export function clipRate(view, sit) {
+    const data = view.videoData;
+    const rate = data?.vfr ? data.fps : data?.originalFps ?? data?.fps;
+    return view.ownsTimeline === false && Number.isFinite(rate) && rate > 0 ? rate : sit.fps;
+}
+
+export function clipStart(view, sit) {
+    return (view.lockToInFrame ? sit.aFrame ?? 0 : 0) + Math.round((view.startOffsetSeconds || 0) * sit.fps);
+}
+
+export function clipRange(view, sit) {
+    const data = view?.videoData;
+    if (!data?.frames || !sit.fps) return;
+    const start = clipStart(view, sit);
+    const count = data.frames * (data.videoSpeed ?? 1);
+    return {start, end: start + Math.ceil(count * sit.fps / clipRate(view, sit) - 1e-8)};
+}
+
+export function clipFrame(view, sit, frame) {
+    const local = Math.max(0, frame - clipStart(view, sit));
+    const fps = clipRate(view, sit);
+    return fps === sit.fps ? local : Math.floor(local * fps / sit.fps + 1e-8);
+}
+
+export function videoTimelineLength(sit, primary, secondary) {
+    // Keep the original primary-only length for older projects.
+    if (!primary?.startOffsetSeconds && !secondary?.startOffsetSeconds) return sit.videoFrames;
+    return Math.max(1, sit.videoFrames + (primary ? clipStart(primary, sit) : 0),
+        clipRange(secondary, sit)?.end ?? 0);
+}
+
+export const GAP_REPLAY_SECONDS = 2;
+
+// Keep all ranges in original project frames, with an exclusive end. Taking
+// the union first prevents skipping footage from a camera that started earlier
+// or continued recording after the other camera stopped.
+export function videoGaps(views, sit, speed = 1) {
+    if (views.some(view => view?.videoLoadPending || view?.pendingVideoRestore)) return [];
+    const ranges = views.map(view => clipRange(view, sit)).filter(Boolean)
+        .sort((a, b) => a.start - b.start);
+    if (!ranges.length) return [];
+
+    const gaps = [];
+    let cursor = sit.aFrame ?? 0;
+    const limit = (sit.bFrame ?? sit.frames - 1) + 1;
+    const minFrames = GAP_REPLAY_SECONDS * sit.fps * Math.max(1, speed);
+    function addGap(end) {
+        // Leave a short gap alone, including one already quick at the chosen speed.
+        if (end - cursor > minFrames) gaps.push({start: cursor, end});
+    }
+    for (const range of ranges) {
+        if (range.start >= limit) break;
+        addGap(range.start);
+        cursor = Math.max(cursor, range.end);
+    }
+    addGap(limit);
+    return gaps;
+}
+
+export function playbackVideoGaps(nodeMan, sit, par) {
+    if (!par.skipVideoGaps) return [];
+    return videoGaps([nodeMan.get("video", false), nodeMan.get("video2", false)], sit, par.playbackSpeed);
+}
+
+// Consume the tick on both sides of each boundary at the appropriate rate.
+// The playhead is the only state, so seeking, reversing, or pausing mid-gap
+// never leaves a pending jump or a timer to cancel.
+export function advanceVideoPlayback(frame, seconds, rate, gaps) {
+    const direction = seconds < 0 ? -1 : 1;
+    let remaining = Math.abs(seconds);
+    for (let i = 0; i < gaps.length; i++) {
+        const {start, end} = gaps[direction > 0 ? i : gaps.length - 1 - i];
+        const entry = direction > 0 ? start : end;
+        const exit = direction > 0 ? end : start;
+        if ((exit - frame) * direction <= 0) continue;
+        const before = (entry - frame) * direction / rate;
+        if (before > remaining + 1e-9) break;
+        if (before > 0) {
+            frame = entry;
+            remaining = Math.max(0, remaining - before);
+        }
+        const gapRate = (end - start) / GAP_REPLAY_SECONDS;
+        const through = (exit - frame) * direction / gapRate;
+        if (through > remaining + 1e-9) return frame + remaining * direction * gapRate;
+        frame = exit;
+        remaining = Math.max(0, remaining - through);
+    }
+    return frame + remaining * direction * rate;
+}
+
+export function videoGapLabel(gaps, frame, fps) {
+    const gap = gaps?.find(({start, end}) => frame >= start && frame < end);
+    return gap ? `Skipping ${Math.round((gap.end - gap.start) / fps)} Seconds` : "";
+}
+
+// Request the same source frame that the pane will draw. No decoder should
+// block an export during a gap between recordings.
+export function waitForClipFrame(view, frame) {
+    if (!view.videoData?.waitForFrame || view.outsideClip?.(frame)) return;
+    return view.videoData.waitForFrame(view.streamFrame?.(frame) ?? frame);
+}
+
+// A viewport with timed clips needs silence between recordings and the
+// correct source offset when exporting only part of a recording.
+export function timedAudio(views, sit, firstFrame, duration, gaps = []) {
+    if (!gaps.length && !views.some(v => v?.startOffsetSeconds)) return null;
+    const clips = [];
+    for (const view of views) {
+        const handler = view?.videoData?.audioHandler;
+        if (!handler?.decodingComplete) continue;
+        const range = clipRange(view, sit);
+        if (range && range.end <= firstFrame) continue;
+        const sourceStart = range?.start ?? clipStart(view, sit);
+        let outputStart = sourceStart - firstFrame;
+        for (const {start, end} of gaps) {
+            if (end <= sourceStart) outputStart -= end - start - Math.round(GAP_REPLAY_SECONDS * sit.fps);
+        }
+        const start = outputStart / sit.fps;
+        if (start >= duration) continue;
+        const buffer = handler.getAudioBufferForExport?.();
+        if (!buffer) continue;
+        // Encoded audio can include padding beyond the last picture. End it
+        // at the clip boundary so the gap itself stays silent.
+        const length = range ? Math.min(buffer.duration, (range.end - range.start) / sit.fps) : buffer.duration;
+        if (start + length > 0) clips.push({start, buffer, length});
+    }
+    return {chunks: clips.length ? mixAudio(clips, duration) : null};
+}
+
+// Bound memory even when the two recordings are many minutes apart.
+async function* mixAudio(clips, duration) {
+    const rate = 48000;
+    const samples = Math.round(duration * rate);
+    for (let i = 0; i < samples; i += 4 * rate) {
+        const length = Math.min(4 * rate, samples - i);
+        const ctx = new OfflineAudioContext(2, length, rate);
+        for (const {start, buffer, length: clipLength} of clips) {
+            const offset = start - i / rate;
+            if (offset >= length / rate || offset + clipLength <= 0) continue;
+            const source = ctx.createBufferSource();
+            source.buffer = buffer;
+            source.connect(ctx.destination);
+            const trim = Math.max(0, -offset);
+            source.start(Math.max(0, offset), trim, clipLength - trim);
+        }
+        yield await ctx.startRendering();
+    }
+}

@@ -1,3 +1,4 @@
+import {cameraNode} from "../CameraContext";
 import {CNode} from "./CNode";
 import {guiMenus, markSitchDirty, NodeMan, setRenderOne} from "../Globals";
 import {ViewMan} from "../CViewManager";
@@ -40,22 +41,7 @@ export class CNodeCameraMenu extends CNode {
         this.host.dataset.interactionNative = "true";
         this.host.dataset.widgetPath = menu.$title.textContent;
         routeNativeKeys(this.host);
-        this.parts = [];
-        const position = document.createElement("div");
-        position.innerHTML = '<div data-id="positionSource"></div>';
-        this.host.append(position);
-        const positionScope = this.createScope(position);
-        positionScope.control("positionSource", NodeMan.get("cameraTrackSwitch"), "choice");
-        this.parts.push(positionScope.lifecycle());
-        for (const type of ["observer", "camera"]) {
-            const definition = viewingWidgets[type];
-            const body = document.createElement("div");
-            body.dataset.section = type;
-            body.innerHTML = definition.html;
-            localizeElements(body);
-            this.host.append(body);
-            this.parts.push(definition.mount({body, context: this, scope: this.createScope(body)}));
-        }
+        this.setCamera(1);
         menu.$children.prepend(this.host, ...directElements, this.advanced);
         this.layoutMenu = guiMenus.view.addFolder(t("panels.widgets.viewLayout.title")).close();
         this.layoutMenu._folderId = "view-layout";
@@ -66,13 +52,41 @@ export class CNodeCameraMenu extends CNode {
         this.sync();
     }
 
+    // Native mirrors bind to a specific controller. Rebuild just the compact
+    // widgets when the selector changes, keeping the main folders open.
+    setCamera(index) {
+        if (index === this.cameraIndex) return;
+        for (const part of this.parts ?? []) part.dispose?.();
+        this.host.replaceChildren();
+        this.cameraIndex = index;
+        this.parts = [];
+        const position = document.createElement("div");
+        position.innerHTML = '<div data-id="positionSource"></div>';
+        this.host.append(position);
+        const positionScope = this.createScope(position);
+        positionScope.control("positionSource", this.positionSource, "choice");
+        this.parts.push(positionScope.lifecycle());
+        for (const type of ["observer", "camera"]) {
+            const definition = viewingWidgets[type];
+            const body = document.createElement("div");
+            body.dataset.section = type;
+            body.innerHTML = definition.html;
+            localizeElements(body);
+            this.host.append(body);
+            this.parts.push(definition.mount({body, context: this, scope: this.createScope(body)}));
+        }
+        this.sync();
+    }
+
+    get positionSource() { return cameraNode("cameraTrackSwitch", this.cameraIndex); }
+    get headingSource() { return cameraNode("CameraLOSController", this.cameraIndex); }
     get sky() { return NodeMan.get("NightSkyNode"); }
-    get observer() { return NodeMan.get("fixedCameraPosition"); }
-    get ptz() { return NodeMan.get("ptzAngles"); }
+    get observer() { return cameraNode("fixedCameraPosition", this.cameraIndex); }
+    get ptz() { return cameraNode("ptzAngles", this.cameraIndex); }
     get skyOverviewLayout() { return this.look.width > 0.9 && this.main.height < 0.5; }
     get splitLayout() { return this.look.width === 0.5 && this.main.width === 0.5; }
-    get observerIsManual() { return NodeMan.get("cameraTrackSwitch").choice === "fixedCamera"; }
-    get headingIsManual() { return NodeMan.get("CameraLOSController").choice === "Manual"; }
+    get observerIsManual() { return this.positionSource.choice === "fixedCamera"; }
+    get headingIsManual() { return this.headingSource.choice === "Manual"; }
     changed() { markSitchDirty(); setRenderOne(true); }
 
     findSource(property, object) {
