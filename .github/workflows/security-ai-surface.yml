@@ -55,7 +55,7 @@ jobs:
           # No job here pushes with the checkout token.
           persist-credentials: false
       - name: use node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
       - name: config script setup
@@ -107,7 +107,7 @@ jobs:
           fi
       - name: focused security review
         if: steps.haskey.outputs.present == 'true'
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1
+        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           prompt: |
