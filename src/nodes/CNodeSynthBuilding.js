@@ -1510,12 +1510,12 @@ export class CNodeSynthBuilding extends CNode3DGroup {
             .onChange(() => this.rebuildMaterial())
             .onFinishChange(() => { CustomManager.saveGlobalSettings(true); });
         
-        this.materialFolder.addColor(this, 'wallColor')
+        this.wallColorController = this.materialFolder.addColor(this, 'wallColor')
             .name(t("synthBuilding.wallColor.label")).tooltip(t("synthBuilding.wallColor.tooltip"))
             .onChange(() => this.rebuildMaterial())
             .onFinishChange(() => { CustomManager.saveGlobalSettings(true); });
         
-        this.materialFolder.addColor(this, 'roofColor')
+        this.roofColorController = this.materialFolder.addColor(this, 'roofColor')
             .name(t("synthBuilding.roofColor.label")).tooltip(t("synthBuilding.roofColor.tooltip"))
             .onChange(() => this.rebuildMaterial())
             .onFinishChange(() => { CustomManager.saveGlobalSettings(true); });
@@ -1541,6 +1541,8 @@ export class CNodeSynthBuilding extends CNode3DGroup {
         const actions = {
             delete: () => this.deleteBuilding()
         };
+        this.updateBoxOnlyControls();
+
         this.guiFolder.add(actions, 'delete').name(t("synthBuilding.deleteBuilding.label")).tooltip(t("synthBuilding.deleteBuilding.tooltip")).keepLiveWhenFolderOff();
         
         this.guiFolder.close();

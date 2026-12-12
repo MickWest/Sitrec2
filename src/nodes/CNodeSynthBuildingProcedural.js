@@ -22,7 +22,7 @@ export const BUILDING_PRESETS = GROUND_PRESETS.filter(p => p.category.endsWith("
 const SHAPE_KEYS = new Set(["width", "length", "height", "roofRise", "overallScale"]);
 
 let generator = null, loading = null;
-function loadGenerator() {
+export function loadGenerator() {
     loading ??= import(/* webpackChunkName: "vehicle-generator" */ "../procedural/BuildingGenerator")
         .then(module => (generator = module))
         .catch(error => {loading = null; throw error;});
@@ -113,11 +113,14 @@ export const proceduralBuildingMethods = {
             }
             piece.computeVertexNormals();
             pieces.push(piece);
-            const material = object.material.clone();
-            material.transparent = this.materialTransparent && this.materialOpacity < 1;
-            material.opacity = this.materialOpacity;
-            material.depthTest = this.materialDepthTest;
-            material.wireframe = this.materialWireframe;
+            // The building's Material Type, opacity and flags, in the design's color. Lit windows
+            // keep their glow (a basic material has none: it shows the lit color unshaded).
+            const source = object.material, material = this.createMaterial(source.color);
+            material.side = source.side;
+            if (source.emissive && material.emissive) {
+                material.emissive.copy(source.emissive);
+                material.emissiveIntensity = source.emissiveIntensity;
+            }
             materials.push(material);
         });
         model.root.traverse(object => {
@@ -138,11 +141,20 @@ export const proceduralBuildingMethods = {
             .onChange(() => {
                 this.buildingParameters = {};
                 this.rebuildDesignFolder();
+                this.updateBoxOnlyControls();
                 this.buildMesh();
                 setRenderOne(true);
             })
             .onFinishChange(() => CustomManager.saveGlobalSettings(true));
         this.rebuildDesignFolder();
+    },
+
+    // Wall Color, Roof Color, Ridgeline Inset and Roof Eaves shape the plain box only. A design
+    // has its own colors and roof (its Design folder), so they are hidden while one is in use.
+    updateBoxOnlyControls() {
+        const box = !this.isProceduralBuilding();
+        for (const control of [this.wallColorController, this.roofColorController,
+            this.ridgelineInsetController, this.roofEavesController]) control?.[box ? "show" : "hide"]();
     },
 
     rebuildDesignFolder() {
