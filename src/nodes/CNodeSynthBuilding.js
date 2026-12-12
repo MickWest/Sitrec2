@@ -41,6 +41,7 @@ import {getVisiblePointBelow, patchMaterialForLinearOutput, pointAbove} from "..
 import {isInLeftSidebar, isInRightSidebar} from "../PageStructure";
 import {t} from "../i18n";
 import {eventMethods} from "./CNodeSynthBuildingEvents";
+import {BOX_BUILDING, proceduralBuildingMethods, readBuildingParameters} from "./CNodeSynthBuildingProcedural";
 
 export class CNodeSynthBuilding extends CNode3DGroup {
     constructor(v) {
@@ -68,6 +69,11 @@ export class CNodeSynthBuilding extends CNode3DGroup {
         this.buildingID = v.id;
         this.name = v.name || v.id;
         
+        // Procedural design drawn in the handle volume (CNodeSynthBuildingProcedural.js):
+        // a Custom Object Designer building preset ID, or "box" for the plain box and roof.
+        this.buildingType = typeof v.buildingType === "string" ? v.buildingType : BOX_BUILDING;
+        this.buildingParameters = readBuildingParameters(v.buildingParameters);
+
         // Material properties
         this.materialType = v.material || 'lambert';
         
@@ -1031,6 +1037,9 @@ export class CNodeSynthBuilding extends CNode3DGroup {
         // Position wireframe at local origin to match solidMesh
         this.wireframe.position.copy(this.meshLocalOrigin);
         this.group.add(this.wireframe);
+
+        // A procedural design replaces the box geometry; the edges then show only in Edit Mode.
+        this.applyProceduralMesh();
     }
     
     /**
@@ -1073,6 +1082,11 @@ export class CNodeSynthBuilding extends CNode3DGroup {
      * Rebuild the material when properties change
      */
     rebuildMaterial() {
+        if (this.isProceduralBuilding()) {
+            this.buildMesh();
+            setRenderOne(true);
+            return;
+        }
         if (this.solidMesh) {
             const oldMaterial = this.solidMesh.material;
             
@@ -1337,7 +1351,8 @@ export class CNodeSynthBuilding extends CNode3DGroup {
         if (this.editModeController) {
             this.editModeController.setValue(enable);
         }
-        
+        if (this.wireframe && this.isProceduralBuilding()) this.wireframe.visible = enable;
+
         setRenderOne(true);
     }
     
@@ -1416,7 +1431,9 @@ export class CNodeSynthBuilding extends CNode3DGroup {
             }
             this.setEditMode(value);
         });
-        
+
+        this.addBuildingTypeControls();
+
         const heightFolder = this.guiFolder.addFolder('Height').close()
             .tooltip(t("synthBuilding.heightFolder.tooltip"));
         
@@ -1567,9 +1584,11 @@ export class CNodeSynthBuilding extends CNode3DGroup {
             opacity: serialized.opacity,
             transparent: serialized.transparent,
             depthTest: serialized.depthTest,
-            wireframe: serialized.wireframe
+            wireframe: serialized.wireframe,
+            buildingType: serialized.buildingType,
+            buildingParameters: serialized.buildingParameters
         };
-        
+
         // Use the manager's addBuilding to properly create and register the duplicate
         const duplicate = Synth3DManager.addBuilding(buildingData);
         
@@ -1624,7 +1643,10 @@ export class CNodeSynthBuilding extends CNode3DGroup {
             opacity: this.materialOpacity,
             transparent: this.materialTransparent,
             depthTest: this.materialDepthTest,
-            wireframe: this.materialWireframe
+            wireframe: this.materialWireframe,
+            // Written only for a procedural design, so a plain building saves as before.
+            ...(this.isProceduralBuilding() ? {buildingType: this.buildingType,
+                buildingParameters: {...this.buildingParameters}} : {})
         };
     }
     
@@ -1651,7 +1673,9 @@ export class CNodeSynthBuilding extends CNode3DGroup {
                 opacity: data.opacity,
                 transparent: data.transparent,
                 depthTest: data.depthTest,
-                wireframe: data.wireframe
+                wireframe: data.wireframe,
+                buildingType: data.buildingType,
+                buildingParameters: data.buildingParameters
             });
         } else if (data.vertices) {
             // Old format - convert to new format
@@ -1801,3 +1825,4 @@ export class CNodeSynthBuilding extends CNode3DGroup {
 
 // Install pointer event / handle-interaction prototype methods.
 Object.assign(CNodeSynthBuilding.prototype, eventMethods);
+Object.assign(CNodeSynthBuilding.prototype, proceduralBuildingMethods);

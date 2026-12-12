@@ -134,7 +134,10 @@ test.each(ground.map(p => [p.id,p]))("%s restores its design in metres at ground
     const model = generateVehicle(restored);
     try {
         expect(model.bounds.min.y).toBeCloseTo(0, 4);
-        expect(Math.abs(model.stats.size.y - recipe.parameters.height)).toBeLessThan(.05);
+        // A building's height is the wall height to the eaves; its roof rises roofRise above that.
+        const building = ["archedHangar", "officeBlock", "warehouse"].includes(recipe.parameters.groundKind);
+        const top = recipe.parameters.height + (building ? recipe.parameters.roofRise : 0);
+        expect(Math.abs(model.stats.size.y - top)).toBeLessThan(.05);
         expect(model.stats.size.toArray().every(v => Number.isFinite(v) && v > 0)).toBe(true);
         expect(model.root.children.filter(part => part.isMesh).length).toBeLessThan(10);
         expect(model.lamps).toHaveLength(recipe.parameters.groundKind === "radioTower" ? 4 : 0);
@@ -180,7 +183,9 @@ test("the radio tower's beacon follows the saved timing and its three side marke
 test.each(ground.filter(p => p.parameters.seed).map(p => [p.id,p]))("%s regenerates the same shape from its saved seed", (_,preset) => {
     const shape = seed => {
         const model = generateVehicle(createVehicleRecipe({...preset.parameters, seed}));
-        try {return model.root.children.flatMap(mesh => Array.from(mesh.geometry.attributes.position.array.slice(-30)));}
+        // All the vertices: a building's seed only chooses which windows are lit, which can leave
+        // the last few vertices of each mesh the same for two seeds.
+        try {return model.root.children.flatMap(mesh => Array.from(mesh.geometry.attributes.position.array));}
         finally {disposeVehicle(model.root);}
     };
     expect(shape(47)).toEqual(shape(47));

@@ -7,6 +7,7 @@
 // Only the menu widget, the terrain height, the geoid and the clouds/overlay lookup are
 // stubbed, and the camera and target position nodes are fakes that record setLLA.
 import {menuMethods} from '../src/CustomManagerMenus';
+import {BUILDING_PRESETS} from '../src/nodes/CNodeSynthBuildingProcedural';
 import {CNodeManager} from '../src/nodes/CNodeManager';
 import {Globals, setNodeMan, setSit, setSynth3DManager, setTrackManager, TrackManager} from '../src/Globals';
 import {ECEFToLLAVD_radii, LLAToECEF} from '../src/LLA-ECEF-ENU';
@@ -38,9 +39,19 @@ let nodeMan, menu, menuData, camera, target;
 function makeMenu() {
     const controller = {name: () => controller, tooltip: () => controller, disable: () => controller};
     const folders = new Map();
+    // A folder can hold folders (the Add folder holds the Building Type palette).
+    const makeFolder = () => {
+        const folder = {add: jest.fn(() => controller), close: jest.fn().mockReturnThis(), folders: new Map()};
+        folder.addFolder = jest.fn(label => {
+            const child = makeFolder();
+            folder.folders.set(label, child);
+            return child;
+        });
+        return folder;
+    };
     return {
         folders, addFolder: jest.fn(label => {
-            const folder = {add: jest.fn(() => controller), close: jest.fn().mockReturnThis()};
+            const folder = makeFolder();
             folders.set(label, folder);
             return folder;
         }),
@@ -135,6 +146,12 @@ test("the Add and Add (Legacy) folders are adjacent, closed and have distinct ac
     expect(actions("Add")).toEqual(["dropPin", "addFixedObject", "addFlyingObject", "addGroundedObject",
         "addBalloon", "addKite", "addSpotlight", "addBuilding", "addOverlay", "addGrid", "addRegion"]);
     expect(actions("Add (Legacy)")).toEqual(["createTrackWithObject", "createSyntheticTrack", "addClouds"]);
+    // The Building Type palette in Add: one closed folder, one entry per building preset.
+    const palette = menu.folders.get("Add").folders.get("Building Type");
+    expect([...menu.folders.get("Add").folders.keys()]).toEqual(["Building Type"]);
+    expect(palette.close).toHaveBeenCalledTimes(1);
+    expect(palette.add.mock.calls.map(([, key]) => key)).toEqual(BUILDING_PRESETS.map(p => p.id));
+    expect(BUILDING_PRESETS.length).toBeGreaterThan(0);
 });
 
 test.each([

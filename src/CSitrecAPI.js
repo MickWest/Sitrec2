@@ -1832,6 +1832,8 @@ class CSitrecAPI {
                     opacity: "Material opacity 0..1 (float, optional)",
                     transparent: "Material transparency flag (bool, optional)",
                     visible: "Visibility flag (bool, optional)",
+                    buildingType: "Procedural design drawn in the building's volume: a Custom Object Designer building preset ID such as 'ground-arched-hangar', 'ground-office-block', 'ground-banded-office', 'ground-warehouse', or 'box' for the plain box (string, optional, defaults to 'box')",
+                    buildingParameters: "Changes to the design's parameters, for example {bays: 4, plinthHeight: 2.6, wallColor: '#d3d1c4'}. Width, length, height and roofRise come from the footprint, roofAGL and rooflineHeightAGL (object, optional)",
                     editMode: "Leave building in edit mode after creation (bool, optional, defaults to false)"
                 },
                 fn: (v) => this._createSynthBuilding(v)
@@ -4362,6 +4364,8 @@ class CSitrecAPI {
                 transparent: v.transparent,
                 depthTest: v.depthTest,
                 wireframe: v.wireframe,
+                buildingType: v.buildingType,
+                buildingParameters: v.buildingParameters,
             });
             this._setVisibilityIfProvided(building, v.visible);
             if (v.editMode === true) building.setEditMode(true);

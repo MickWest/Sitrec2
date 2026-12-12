@@ -1,0 +1,172 @@
+// A synthetic building (CNodeSynthBuilding) can draw a procedural building from the Custom
+// Object Designer (tools/vehicles/buildings.js) in place of its plain box. The handles keep their
+// meaning: the four corners give the footprint, Roof Edge Height the wall height, and Ridgeline
+// Height the top of the roof. The design is built at the size of the footprint, then each vertex
+// is mapped bilinearly into the four corners, so the building fills any four-sided footprint.
+//
+// Model axes (tools/vehicles/buildings.js): X across the gable ends, from corner 0 to corner 1;
+// Z along the ridge, from the edge 0-1 to the edge 2-3; Y up.
+//
+// Installed on CNodeSynthBuilding.prototype via Object.assign.
+
+import {Vector3} from "three";
+import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
+import {GROUND_PRESETS, groundShapeGroup} from "../../tools/vehicles/groundParameters";
+import {CustomManager, Globals, NodeMan, setRenderOne} from "../Globals";
+import {getLocalUpVector} from "../SphericalMath";
+import {t} from "../i18n";
+
+export const BOX_BUILDING = "box";
+export const BUILDING_PRESETS = GROUND_PRESETS.filter(p => p.category.endsWith("· Buildings"));
+// The handles set these; a saved design does not hold them.
+const SHAPE_KEYS = new Set(["width", "length", "height", "roofRise", "overallScale"]);
+
+let generator = null, loading = null;
+function loadGenerator() {
+    loading ??= import(/* webpackChunkName: "vehicle-generator" */ "../procedural/BuildingGenerator")
+        .then(module => (generator = module))
+        .catch(error => {loading = null; throw error;});
+    return loading;
+}
+
+// Keep only the design values that differ from shape keys, as plain JSON values.
+export function readBuildingParameters(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    return Object.fromEntries(Object.entries(value).filter(([key, v]) =>
+        !SHAPE_KEYS.has(key) && ["number", "string", "boolean"].includes(typeof v) &&
+        (typeof v !== "number" || Number.isFinite(v))));
+}
+
+export const proceduralBuildingMethods = {
+    isProceduralBuilding() {
+        return !!this.buildingPreset();
+    },
+
+    buildingPreset() {
+        return this.buildingType && this.buildingType !== BOX_BUILDING
+            ? BUILDING_PRESETS.find(p => p.id === this.buildingType) : undefined;
+    },
+
+    // The preset's parameters, then the changes made in the Design folder.
+    buildingDesign() {
+        const preset = this.buildingPreset();
+        return preset ? {...preset.parameters, ...this.buildingParameters} : null;
+    },
+
+    // Called at the end of buildMesh. The box mesh stays until the generator has loaded.
+    applyProceduralMesh() {
+        if (!this.solidMesh || !this.isProceduralBuilding()) return;
+        if (this.wireframe) this.wireframe.visible = this.editMode;
+        if (!generator) {
+            if (!this._waitingForGenerator) {
+                this._waitingForGenerator = true;
+                Globals.pendingActions++;
+                loadGenerator().then(() => {
+                    if (NodeMan.get(this.id, false) === this) {this.buildMesh(); setRenderOne(true);}
+                }).catch(error => console.error("Could not load the building generator", error))
+                    .finally(() => {this._waitingForGenerator = false; Globals.pendingActions--;});
+            }
+            return;
+        }
+        if (this.vertices.length < 8) return;
+        const geometry = this.buildProceduralGeometry();
+        if (!geometry) return;
+        const old = this.solidMesh;
+        old.geometry.dispose();
+        (Array.isArray(old.material) ? old.material : [old.material]).forEach(m => m.dispose());
+        old.geometry = geometry.geometry;
+        old.material = geometry.materials;
+    },
+
+    buildProceduralGeometry() {
+        const corners = [0, 1, 2, 3].map(i => this.vertices[i].position);
+        const origin = this.meshLocalOrigin, up = getLocalUpVector(origin);
+        const high = this.highPoint ?? corners[0];
+        const level = v => v.clone().sub(up.clone().multiplyScalar(v.dot(up)));
+        const mid01 = corners[0].clone().add(corners[1]).multiplyScalar(.5);
+        const mid23 = corners[2].clone().add(corners[3]).multiplyScalar(.5);
+        const width = (level(corners[1].clone().sub(corners[0])).length() + level(corners[2].clone().sub(corners[3])).length()) / 2;
+        const length = level(mid23.sub(mid01)).length();
+        if (!(width > .01 && length > .01)) return null;
+
+        const model = generator.buildVehicle({...this.buildingDesign(), width, length,
+            height: this.roofAGL, roofRise: this.rooflineHeightAGL, overallScale: 1});
+        const p = model.root.userData.parameters;
+        model.root.updateMatrixWorld(true);
+        const pieces = [], materials = [], ground = new Vector3(), point = new Vector3();
+        model.root.traverse(object => {
+            if (!object.isMesh || object.userData.thermalOnly) return;
+            const piece = (object.geometry.index ? object.geometry.toNonIndexed() : object.geometry.clone()).applyMatrix4(object.matrixWorld);
+            for (const name of Object.keys(piece.attributes)) if (name !== "position") piece.deleteAttribute(name);
+            const position = piece.attributes.position;
+            for (let i = 0; i < position.count; i++) {
+                const u = position.getX(i) / p.width + .5, v = position.getZ(i) / p.length + .5, y = position.getY(i);
+                ground.set(0, 0, 0)
+                    .addScaledVector(corners[0], (1 - u) * (1 - v)).addScaledVector(corners[1], u * (1 - v))
+                    .addScaledVector(corners[2], u * v).addScaledVector(corners[3], (1 - u) * v);
+                // Walls stretch from the ground under them to the roof edge, which is level at
+                // roofAGL above the highest corner; the roof above it keeps its shape.
+                const drop = -ground.clone().sub(high).dot(up);
+                const h = y <= p.height ? y * (p.height + drop) / p.height : y + drop;
+                point.copy(ground).addScaledVector(up, h).sub(origin);
+                position.setXYZ(i, point.x, point.y, point.z);
+            }
+            piece.computeVertexNormals();
+            pieces.push(piece);
+            const material = object.material.clone();
+            material.transparent = this.materialTransparent && this.materialOpacity < 1;
+            material.opacity = this.materialOpacity;
+            material.depthTest = this.materialDepthTest;
+            material.wireframe = this.materialWireframe;
+            materials.push(material);
+        });
+        model.root.traverse(object => {
+            if (object.isMesh) {object.geometry.dispose(); object.material.dispose();}
+        });
+        if (!pieces.length) return null;
+        const geometry = mergeGeometries(pieces, true);
+        pieces.forEach(piece => piece.dispose());
+        return {geometry, materials};
+    },
+
+    // "Building Type" and its Design folder, in the building's menu folder.
+    addBuildingTypeControls() {
+        const options = {[t("synthBuilding.buildingType.box")]: BOX_BUILDING};
+        for (const preset of BUILDING_PRESETS) options[preset.name] = preset.id;
+        this.buildingTypeController = this.guiFolder.add(this, "buildingType", options)
+            .name(t("synthBuilding.buildingType.label")).tooltip(t("synthBuilding.buildingType.tooltip"))
+            .onChange(() => {
+                this.buildingParameters = {};
+                this.rebuildDesignFolder();
+                this.buildMesh();
+                setRenderOne(true);
+            })
+            .onFinishChange(() => CustomManager.saveGlobalSettings(true));
+        this.rebuildDesignFolder();
+    },
+
+    rebuildDesignFolder() {
+        if (this.designFolder) {this.designFolder.destroy(); this.designFolder = null;}
+        const design = this.buildingDesign();
+        if (!design || !this.guiFolder) return;
+        this.designFolder = this.guiFolder.addFolder(t("synthBuilding.designFolder.label")).close()
+            .tooltip(t("synthBuilding.designFolder.tooltip"));
+        this.designValues = {};
+        for (const field of groundShapeGroup(design).fields) {
+            if (SHAPE_KEYS.has(field.key)) continue;
+            this.designValues[field.key] = design[field.key] ?? field.value;
+            let control;
+            if (field.type === "color") control = this.designFolder.addColor(this.designValues, field.key);
+            else if (field.type === "select") control = this.designFolder.add(this.designValues, field.key,
+                Object.fromEntries(Object.entries(field.options).map(([key, label]) => [label, key])));
+            else if (field.type === "number") control = this.designFolder.add(this.designValues, field.key, field.min, field.max, field.step);
+            else control = this.designFolder.add(this.designValues, field.key);
+            control.name(field.label).onChange(value => {
+                const typed = field.type === "select" && typeof field.value === "number" ? Number(value) : value;
+                this.buildingParameters = {...this.buildingParameters, [field.key]: typed};
+                this.buildMesh();
+                setRenderOne(true);
+            }).onFinishChange(() => CustomManager.saveGlobalSettings(true));
+        }
+    },
+};

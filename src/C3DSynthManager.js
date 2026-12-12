@@ -165,7 +165,13 @@ export class C3DSynthManager extends CManager {
      * @param {Vector3} centerPoint - The center point on the ground (in ECEF coordinates)
      * @returns {CNodeSynthBuilding} The created building
      */
-    createBuildingAtPoint(centerPoint) {
+    /**
+     * @param {Vector3} centerPoint - Ground point (ECEF) for the middle of the footprint
+     * @param {object|null} preset - A building preset (BUILDING_PRESETS): the footprint, the
+     *   wall height and the roof rise come from its parameters, and the building uses it.
+     *   Without one, a 15 x 15 m box with a 4 m roof edge.
+     */
+    createBuildingAtPoint(centerPoint, preset = null) {
         // Get local coordinate system at the center point
         const localUp = getLocalUpVector(centerPoint);
         
@@ -191,26 +197,29 @@ export class C3DSynthManager extends CManager {
             console.log(`Applied saved rotation to new building: ${(savedRotation * 180 / Math.PI).toFixed(1)}°`);
         }
         
-        // Create a 15x15 meter footprint centered at the point
-        const halfSize = 7.5; // Half of 15 meters
+        // A 15 x 15 m footprint centered at the point, or the preset's. Corner 0 to 1 is the
+        // model's width (across the gable ends), corner 0 to 3 its length (along the ridge).
+        const p = preset?.parameters;
+        const halfWidth = (p?.width ?? 15) / 2, halfLength = (p?.length ?? 15) / 2;
         const corners = [
-            centerPoint.clone().add(north.clone().multiplyScalar(-halfSize))
-                                .add(east.clone().multiplyScalar(-halfSize)),
-            centerPoint.clone().add(north.clone().multiplyScalar(halfSize))
-                                .add(east.clone().multiplyScalar(-halfSize)),
-            centerPoint.clone().add(north.clone().multiplyScalar(halfSize))
-                                .add(east.clone().multiplyScalar(halfSize)),
-            centerPoint.clone().add(north.clone().multiplyScalar(-halfSize))
-                                .add(east.clone().multiplyScalar(halfSize))
+            centerPoint.clone().add(north.clone().multiplyScalar(-halfWidth))
+                                .add(east.clone().multiplyScalar(-halfLength)),
+            centerPoint.clone().add(north.clone().multiplyScalar(halfWidth))
+                                .add(east.clone().multiplyScalar(-halfLength)),
+            centerPoint.clone().add(north.clone().multiplyScalar(halfWidth))
+                                .add(east.clone().multiplyScalar(halfLength)),
+            centerPoint.clone().add(north.clone().multiplyScalar(-halfWidth))
+                                .add(east.clone().multiplyScalar(halfLength))
         ];
-        
-        // Create building with 4 meter height
+
         const building = this.addBuilding({
             footprint: corners,
-            height: 4,
-            name: `Building ${this.nextBuildingID}`
+            height: p?.height ?? 4,
+            name: preset ? `${preset.name.split(" · ")[0]} ${this.nextBuildingID}` : `Building ${this.nextBuildingID}`,
+            ...(preset ? {buildingType: preset.id} : {}),
         });
-        
+        if (building && p?.roofRise > 0) building.updateRooflineHeight(p.roofRise);
+
         console.log(`Created building: ${building.buildingID} at center point`);
         return building;
     }

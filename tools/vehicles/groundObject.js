@@ -6,6 +6,7 @@ import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
 
 import {buildTransmissionTower, towerCapacity, towerClamp} from "./transmissionTower.js";
 import {brickWall, chainLink, woodFence, railing} from "./wallsAndFences.js";
+import {archedHangar, officeBlock, warehouse} from "./buildings.js";
 
 const tau = Math.PI * 2;
 const point = (x, y, z) => new Vector3(x, y, z);
@@ -24,8 +25,9 @@ function randomSequence(seed) {
 // material so that placing several towers or trees costs only a few draws each.
 function groundParts(simple) {
     const batches = new Map();
-    function add(name, color, shape) {
-        if (!batches.has(name)) batches.set(name, {color, shapes: []});
+    // `emissive` makes the batch glow at night (lit windows); a batch keeps its first value.
+    function add(name, color, shape, emissive) {
+        if (!batches.has(name)) batches.set(name, {color, emissive, shapes: []});
         const geometry = shape.index ? shape.toNonIndexed() : shape;
         geometry.deleteAttribute("uv");
         batches.get(name).shapes.push(geometry);
@@ -38,16 +40,17 @@ function groundParts(simple) {
         shape.translate(midpoint.x, midpoint.y, midpoint.z);
         add(name, color, shape);
     }
-    function box(name, color, x, y, z, width, height, depth) {
-        add(name, color, new BoxGeometry(width, height, depth).translate(x, y, z));
+    function box(name, color, x, y, z, width, height, depth, emissive) {
+        add(name, color, new BoxGeometry(width, height, depth).translate(x, y, z), emissive);
     }
     function lathe(name, color, profile) {
         add(name, color, new LatheGeometry(profile.map(([r, y]) => new Vector2(r, y)), 64));
     }
     function finish() {
         const root = new Group();
-        for (const [name, {color, shapes}] of batches) {
-            const material = new MeshStandardMaterial({color, side: DoubleSide, roughness: .9});
+        for (const [name, {color, emissive, shapes}] of batches) {
+            const material = new MeshStandardMaterial({color, side: DoubleSide, roughness: .9,
+                ...(emissive ? {emissive, emissiveIntensity: 1} : {})});
             const mesh = new Mesh(mergeGeometries(shapes), material);
             mesh.name = name;
             root.add(mesh);
@@ -319,7 +322,7 @@ function triangles(vertices) {
 export function buildGroundObject(p, {simple = false} = {}) {
     const parts = groundParts(simple), random = randomSequence(p.seed);
     const builders = {pylon: buildTransmissionTower, pole: telegraphPole, radioTower, chimney, cooling: coolingTower, tree, boulder,
-        brickWall, chainLink, woodFence, railing};
+        brickWall, chainLink, woodFence, railing, archedHangar, officeBlock, warehouse};
     const obstructionLamps = builders[p.groundKind](p, parts, random);
     const root = parts.finish();
     if (p.groundKind === "pole" || p.groundKind === "pylon") {

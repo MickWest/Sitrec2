@@ -57,6 +57,7 @@ import {initializeSettings, SettingsSaver} from "./SettingsManager";
 import {CNodeCurveEditor2} from "./nodes/CNodeCurveEdit2";
 import {CNodeViewDAG} from "./nodes/CNodeViewDAG";
 import {CNodeNotes} from "./nodes/CNodeNotes";
+import {BUILDING_PRESETS} from "./nodes/CNodeSynthBuildingProcedural";
 import {createCustomModalWithCopy, saveFilePrompted, saveFileToDirectory, saveFileToHandle} from "./FileUtils";
 import {deserializeMotionAnalysis, serializeMotionAnalysis} from "./CMotionAnalysisUI";
 import {deserializeAutoTracking, serializeAutoTracking} from "./CObjectTracking";
@@ -985,12 +986,29 @@ export const menuMethods = {
                 folder.add(menuData, action).name(t("custom.contextMenu." + key))
                     .tooltip(t("custom.contextMenu.tooltips." + key));
             }
+            return folder;
         };
-        addGroup("groupAdd", [
+        const addFolder = addGroup("groupAdd", [
             ["dropPin"], ["addFixedObject"], ["addFlyingObject"], ["addGroundedObject"],
             ["addBalloon"], ["addKite"], ["addSpotlight"], ["addBuilding"],
             ["addOverlay", "addGroundOverlay"], ["addGrid", "addGroundGrid"], ["addRegion"],
         ]);
+        // The building palette: one entry per building preset, sized from the preset. The
+        // handles then reshape it, and Building Type in its menu changes the kind.
+        const palette = addFolder.addFolder(t("custom.contextMenu.addProceduralBuilding")).close();
+        const paletteActions = {};
+        for (const preset of BUILDING_PRESETS) {
+            paletteActions[preset.id] = () => {
+                closeMenu();
+                const building = Synth3DManager.createBuildingAtPoint(groundPoint, preset);
+                if (building) {
+                    Synth3DManager.recordPresence(building, true);
+                    building.setEditMode(true);
+                }
+            };
+            palette.add(paletteActions, preset.id).name(preset.name)
+                .tooltip(t("custom.contextMenu.tooltips.addProceduralBuilding"));
+        }
         addGroup("groupAddLegacy", [
             ["createTrackWithObject"], ["createSyntheticTrack", "createTrackNoObject"], ["addClouds"],
         ]);

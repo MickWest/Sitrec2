@@ -7,6 +7,15 @@ const height = (min, max, value) => number("height", "Height · m", min, max, .1
 const runLength = number("length", "Length · m", .5, 24, .1, 5.4);
 const postSpacing = number("postSpacing", "Max post spacing · m", .6, 3.6, .05, 1.8);
 const style = (key, value, options) => ({key, label: "Regional design", type: "select", value, options});
+// X is the width (across the gable ends), Z the length (along the ridge or vault axis).
+const buildingBox = (width, length, height, rise) => [
+    number("width", "Width (gable end) · m", 1, 600, .1, width),
+    number("length", "Length (along the ridge) · m", 1, 600, .1, length),
+    number("height", "Wall height (to the eaves) · m", .5, 300, .05, height),
+    number("roofRise", "Roof rise above the eaves · m", 0, 100, .05, rise),
+];
+const roofStyle = {key: "roofStyle", label: "Pitched roof", type: "select", value: "gable",
+    options: {gable: "Gable · ridge along the length", hip: "Hip · sloped ends"}};
 
 // These are visual starting dimensions in metres. The style key is also the
 // sitrec:design value accepted on a mapped transmission support.
@@ -97,6 +106,40 @@ const forms = {
         number("density", "Crown density", 1, 5, 1, 3), seed,
         color("woodColor", "Bark", "#645044"), color("leafColor", "Foliage", "#587340"),
     ]},
+    // Buildings. The four shape keys width, length, height and roofRise are the ones that Add
+    // Building sets from its handles (src/nodes/CNodeSynthBuildingProcedural.js).
+    archedHangar: {name: "Arched hangar", fields: [
+        ...buildingBox(120, 60, 7, 9),
+        number("bays", "Arched bays", 1, 16, 1, 4),
+        {key: "archProfile", label: "Arch profile", type: "select", value: "segment",
+            options: {segment: "Circular segment", ellipse: "Half ellipse"}},
+        number("endEave", "End-wall eave · m (0 = the wall height; lower: the outer vaults carry on down)", 0, 300, .05, 0),
+        number("plinthHeight", "Brick plinth · m", 0, 10, .05, 2.6),
+        number("doorHeight", "Doors on the front end · m (0 = none)", 0, 40, .1, 0),
+        color("wallColor", "Wall cladding", "#d3d1c4"), color("plinthColor", "Plinth", "#86503f"),
+        color("roofColor", "Roof", "#a2a39c"), color("doorColor", "Doors", "#7d8284"),
+    ]},
+    officeBlock: {name: "Office block", fields: [
+        ...buildingBox(30, 12, 10.5, 0),
+        roofStyle, number("storeys", "Storeys", 1, 60, 1, 3),
+        number("parapet", "Parapet (flat roof) · m", 0, 3, .05, .6),
+        number("windowSpacing", "Window spacing · m", .8, 12, .05, 2.7),
+        number("windowWidth", "Window width · fraction of spacing", .1, 1, .01, .6),
+        number("windowHeight", "Window height · fraction of storey", .1, .95, .01, .5),
+        number("litFraction", "Lit windows · fraction", 0, 1, .01, .15), seed,
+        color("wallColor", "Walls", "#e4e0d6"), color("bandColor", "Bands between window rows", "#e4e0d6"),
+        color("windowColor", "Glass", "#262c31"), color("litColor", "Lit glass", "#ffd8a0"),
+        color("roofColor", "Roof", "#55585a"),
+    ]},
+    warehouse: {name: "Warehouse or shed", fields: [
+        ...buildingBox(30, 50, 7, 3),
+        roofStyle, number("plinthHeight", "Plinth · m", 0, 10, .05, 1),
+        number("doorCount", "Doors on the front end", 0, 12, 1, 2),
+        number("doorWidth", "Door width · m", .8, 300, .1, 5),
+        number("doorHeight", "Door height · m", 1, 60, .1, 5),
+        color("wallColor", "Wall cladding", "#b9bcb8"), color("plinthColor", "Plinth", "#8c8c86"),
+        color("roofColor", "Roof", "#6d7275"), color("doorColor", "Doors", "#5b6266"),
+    ]},
     boulder: {name: "Boulder", fields: [
         height(.3, 15, 2), number("width", "Width · m", .3, 24, .1, 3.4),
         number("depth", "Depth · m", .3, 24, .1, 2.6),
@@ -143,4 +186,17 @@ export const GROUND_PRESETS = [
     preset("pine", "Pine tree", "tree", "Trees", {treeForm: "pine", height: 18, crownWidth: 7.5, leafColor: "#395e46"}),
     preset("palm", "Feather palm tree", "tree", "Trees", {treeForm: "palm", height: 11, crownWidth: 8, woodColor: "#887a64", leafColor: "#567d3f"}),
     preset("boulder", "Weathered boulder", "boulder", "Rocks"),
+    preset("arched-hangar", "Arched hangar · four barrel-vault bays", "archedHangar", "Buildings"),
+    preset("arched-hangar-single", "Arched hangar · one bay", "archedHangar", "Buildings",
+        {width: 40, length: 50, height: 4, roofRise: 12, bays: 1, archProfile: "ellipse", plinthHeight: 1.2, doorHeight: 9}),
+    preset("office-block", "Flat-roof office block", "officeBlock", "Buildings"),
+    preset("banded-office", "Banded office building · low hip roof", "officeBlock", "Buildings",
+        {width: 36, length: 13, height: 7, roofRise: 1.6, roofStyle: "hip", storeys: 2, windowSpacing: 3.2,
+            windowWidth: .55, bandColor: "#a49c90", wallColor: "#ddd7c9", roofColor: "#4c4f51"}),
+    preset("apartment-block", "Apartment block", "officeBlock", "Buildings",
+        {width: 40, length: 14, height: 24, storeys: 8, windowSpacing: 3.4, windowHeight: .45, litFraction: .35,
+            wallColor: "#cfc2ae", bandColor: "#cfc2ae"}),
+    preset("warehouse", "Gabled warehouse", "warehouse", "Buildings"),
+    preset("aircraft-hangar", "Aircraft hangar · gabled, one wide door", "warehouse", "Buildings",
+        {width: 70, length: 60, height: 16, roofRise: 4, doorCount: 1, doorWidth: 62, doorHeight: 15, plinthHeight: 1.5}),
 ];
