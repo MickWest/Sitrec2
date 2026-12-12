@@ -5,7 +5,7 @@ import {cameraNode, videoForCamera} from "./CameraContext";
 import {createLookCamera, watchCameraSources} from "./LookCamera";
 import {CNodeView3D} from "./nodes/CNodeView3D";
 import {CNodeDisplaySkyOverlay} from "./nodes/CNodeDisplaySkyOverlay";
-import {beginViewTerrain} from "./ViewTerrain";
+import {beginViewTerrain, selectPanoramaTerrain} from "./ViewTerrain";
 
 const displayFields = ["effectsEnabled", "atmosphereEnabled", "atmosphereHaze", "atmosphereVisibilityKm",
     "toneMappingEnabled", "skyGradient", "viewExposure", "opticsBeforeSensor", "shadowsEnabled", "renderMode"];
@@ -174,6 +174,7 @@ class LookSystem {
         view.lookSystem = this;
         view.displayLookAtProvider = this.primary.displayLookAtProvider;
         view.beginViewTerrain = beginViewTerrain;
+        view.selectPanoramaTerrain = selectPanoramaTerrain;
         view.tileError = 3;
         this.bind(view, id);
         const title = "Look " + this.views.length;

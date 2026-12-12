@@ -458,17 +458,11 @@ export class   CNodeMQ9UI extends CNodeViewUI {
 
     // Get terrain elevation at a lat/lon position (returns meters)
     getTerrainElevation(lla) {
-        const terrainNode = NodeMan.get("TerrainModel", false);
-        if (terrainNode && terrainNode.maps && terrainNode.UI) {
-            const map = terrainNode.maps[terrainNode.UI.mapType]?.map;
-            if (map) {
-                let elevation = map.getElevationInterpolated(lla.x, lla.y);
-                const seaLevel = meanSeaLevelOffset(lla.x, lla.y);
-                if (elevation < seaLevel) elevation = seaLevel;
-                return elevation;
-            }
-        }
-        return meanSeaLevelOffset(lla.x, lla.y);
+        // The elevation map, not the imagery map: per-view raster imagery has no heights.
+        const map = NodeMan.get("TerrainModel", false)?.elevationMap;
+        const seaLevel = meanSeaLevelOffset(lla.x, lla.y);
+        if (!map) return seaLevel;
+        return Math.max(map.getElevationInterpolated(lla.x, lla.y), seaLevel);
     }
 
 

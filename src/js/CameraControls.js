@@ -20,6 +20,7 @@ import {
 	pointOnSphereBelow,
 } from "../SphericalMath";
 import {Globals, NodeFactory, NodeMan, setRenderOne, Sit, UndoManager} from "../Globals";
+import {cameraNode, selectedCameraIndex} from "../CameraContext";
 import {CNodeControllerPTZUI} from "../nodes/CNodeControllerPTZUI";
 import {requestCameraInputUpdate} from "../CameraInputUpdates";
 import {intersectSphere2, V3} from "../threeUtils";
@@ -271,8 +272,8 @@ class CameraMapControls {
 			}
 
 			// WASD walking controls with below-ground correction
-			// Only active for lookView
-			if (this.view && this.view.id === "lookView") {
+			// Only active for Look views
+			if (this.walksWithKeys()) {
 				this.updateWASDWalking();
 			}
 
@@ -1464,6 +1465,23 @@ class CameraMapControls {
 		}
 	}
 
+	// The position node of the camera this Look view shows.
+	// Keys are global, and each shown Look pane runs these controls. Walk only the
+	// selected camera, from the first shown pane that shows it, so that one key press
+	// moves one camera once.
+	walksWithKeys() {
+		if (!this.view?.isLookView) return false;
+		const panes = this.view.lookSystem?.views;
+		if (!panes) return true;
+		const selected = selectedCameraIndex();
+		return panes.find(pane => pane.visible && pane._effectivelyVisible !== false
+			&& (pane.cameraNode?.cameraIndex ?? 1) === selected) === this.view;
+	}
+
+	walkedPosition() {
+		return cameraNode("fixedCameraPosition", this.view.cameraNode?.cameraIndex ?? 1);
+	}
+
 	updateWASDWalking() {
 		// WASD moves horizontally; Page Up/Down changes altitude at the same speed.
 
@@ -1535,7 +1553,7 @@ class CameraMapControls {
 				this.camera.updateMatrix();
 				this.camera.updateMatrixWorld();
 			}
-			const fixedCamera = NodeMan.get("fixedCameraPosition", false);
+			const fixedCamera = this.walkedPosition();
 			if (fixedCamera) {
 				const lla = ECEFToLLAVD_radii(newPos);
 				const altitude = fixedCamera.agl
@@ -1575,7 +1593,7 @@ class CameraMapControls {
 		// Only the custom sitch and the model inspector have a fixedCameraPosition node. In the
 		// other sitches this walker has nothing to move. (The old Night Sky sitch has its own WASD
 		// handler, CNodeControllerManualPosition.)
-		const fixedCamera = NodeMan.get("fixedCameraPosition", false);
+		const fixedCamera = this.walkedPosition();
 		if (!fixedCamera) return;
 
 		if (fixedCamera.agl) {

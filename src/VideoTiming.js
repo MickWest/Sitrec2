@@ -18,10 +18,20 @@ export function clipRange(view, sit) {
     return {start, end: start + Math.ceil(count * sit.fps / clipRate(view, sit) - 1e-8)};
 }
 
+// The mapping from project frames to clip frames, fixed at one moment. A long
+// analysis run keeps it, so that moving the In point during the run does not
+// change the mapping part-way through.
+export function clipTiming(view, sit) {
+    return {start: clipStart(view, sit), rate: clipRate(view, sit), fps: sit.fps};
+}
+
+export function clipFrameAt(timing, frame) {
+    const local = Math.max(0, frame - timing.start);
+    return timing.rate === timing.fps ? local : Math.floor(local * timing.rate / timing.fps + 1e-8);
+}
+
 export function clipFrame(view, sit, frame) {
-    const local = Math.max(0, frame - clipStart(view, sit));
-    const fps = clipRate(view, sit);
-    return fps === sit.fps ? local : Math.floor(local * fps / sit.fps + 1e-8);
+    return clipFrameAt(clipTiming(view, sit), frame);
 }
 
 export function videoTimelineLength(sit, primary, secondary) {

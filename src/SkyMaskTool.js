@@ -142,7 +142,10 @@ export function applyGroundMask(skySeeds, groundSeeds = [], opts = {}) {
     const mask = NodeMan.get("videoMask", false);
     if (!view || !mask) return {error: "no video or mask"};
 
-    const img = view.videoData?.getImage(Math.round(par.frame));
+    const frame = Math.round(par.frame);
+    // Outside the clip the pane shows no picture; its frame number would read the clip's edge.
+    if (view.outsideClip?.(frame)) return {error: "the video has no frame at this time"};
+    const img = view.videoData?.getImage(view.streamFrame(frame));
     if (!img || !img.width) return {error: "no frame available"};
 
     const O = {...SKY_MASK_DEFAULTS, ...opts};

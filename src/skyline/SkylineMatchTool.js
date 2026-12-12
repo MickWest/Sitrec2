@@ -54,6 +54,8 @@ export {createSkylineEditor} from "./SkylineEditor.js";
 
 const wrap180 = (a) => ((a + 180) % 360 + 360) % 360 - 180;
 
+const NO_FRAME_NOW = "The video has no frame at this time";
+
 /**
  * The frame that the video view shows now: its number in the video, and its picture.
  * @returns {{view, frame, image}|{error: string}}
@@ -62,7 +64,8 @@ function currentFrame(node) {
     const view = node.overlayView;
     const videoData = view?.videoData;
     if (!videoData) return {error: "No video or image is loaded"};
-    const frame = view.lockToInFrame ? Math.max(0, Math.round(par.frame) - (Sit.aFrame ?? 0)) : Math.round(par.frame);
+    if (view.outsideClip(Math.round(par.frame))) return {error: NO_FRAME_NOW};
+    const frame = view.streamFrame(Math.round(par.frame));
     const image = videoData.getImage(frame);
     if (!image || !image.width) return {error: "This video frame is not decoded yet; try again in a moment"};
     return {view, frame, image};
@@ -363,6 +366,8 @@ export async function matchSkyline(node, {signal, progress}) {
     }
     // The frame cameraNow reads, kept for applyMatch's check of the FOV.
     const searchFrame = Math.round(par.frame);
+    // A line kept from another frame does not belong to a time the video does not show.
+    if (node.overlayView?.videoData && node.overlayView.outsideClip(searchFrame)) return {ok: false, reason: NO_FRAME_NOW};
     const camera = cameraNow(terrainNode, node);
     if (!camera) return {ok: false, reason: "No look camera"};
 

@@ -86,15 +86,21 @@ test("camera preparation precedes thermal draw; pan, compression and offset rest
     const scope = {videoForCamera: () => video, NodeMan: {exists: key => key === "video", get: key => key === "video" ? video : {}},
         Globals: {renderDebugFlags: {}}, globalProfiler: null, Vector2, GlobalDaySkyScene: undefined,
         setLineViewHeight() {}, resizeRenderTargetsToDrawingBuffer: () => new Vector2(640,512), effectiveRenderMode};
-    const View = methods("src/nodes/CNodeView3D.js", "CNodeView3D", ["renderTargetAndEffectsInternal"], scope);
+    const View = methods("src/nodes/CNodeView3D.js", "CNodeView3D", ["renderTargetAndEffectsInternal", "withViewTerrain"], scope);
+    // Per-view raster terrain is hidden between draws; the thermal draw must see it.
+    const tiles = {group: {visible: false}};
+    const beginViewTerrain = jest.fn(() => { tiles.group.visible = true; return tiles; });
     const draw = jest.fn(() => {expect(camera.projectionMatrix.elements[8]).not.toBe(0);
-        expect(camera.projectionMatrix.elements[5]).toBeLessThan(originalProjection.elements[5]); throw Error("draw");});
+        expect(camera.projectionMatrix.elements[5]).toBeLessThan(originalProjection.elements[5]);
+        expect(tiles.group.visible).toBe(true); throw Error("draw");});
     const view = Object.assign(new View(), {id: "lookView", renderMode: "physicalThermal", visible: true,
         widthPx: 640, heightPx: 512, in: {}, camera, cameraNode: {id: "lookCamera"}, syncVideoZoom: true, yCompress: 2,
         renderer: {getPixelRatio: () => 1, setSize() {}, setRenderTarget() {}},
-        getColorPolicy: () => ({}), applyCameraOffset: () => "offset", removeCameraOffset: jest.fn(), renderPhysicalThermal: draw});
+        getColorPolicy: () => ({}), applyCameraOffset: () => "offset", removeCameraOffset: jest.fn(), renderPhysicalThermal: draw,
+        beginViewTerrain});
     expect(() => view.renderTargetAndEffectsInternal()).toThrow("draw");
     expect(draw).toHaveBeenCalledTimes(1); expect(view.removeCameraOffset).toHaveBeenCalledWith("offset");
+    expect(beginViewTerrain).toHaveBeenCalledWith(view, undefined); expect(tiles.group.visible).toBe(false);
     expect(draw).toHaveBeenCalledWith(native().verticalFovDeg);
     expect(camera.updateProjectionMatrix).toBe(originalUpdate); expect(camera.projectionMatrix).toEqual(originalProjection);
 });

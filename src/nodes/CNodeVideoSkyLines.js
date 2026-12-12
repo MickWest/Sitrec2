@@ -15,7 +15,8 @@ import {lensToRay} from "../CameraLens";
 // the horizon.
 
 import {CNodeViewUI} from "./CNodeViewUI";
-import {GlobalDateTimeNode, Globals, NodeMan, Sit} from "../Globals";
+import {GlobalDateTimeNode, Globals, Sit} from "../Globals";
+import {lookViewForVideo} from "../CameraContext";
 import {Matrix4, Vector3} from "three";
 import {directionToVideoPixel} from "../VideoPixelRay";
 import {applyRefractionECI, prepareObserverRefraction, REFRACTION_DEFAULTS} from "../atmosphere/refraction";
@@ -92,7 +93,7 @@ export class CNodeVideoSkyLines extends CNodeViewUI {
 
         const sets = this.lineSets();
         const video = this.overlayView;
-        const lookView = NodeMan.get("lookView", false);
+        const lookView = lookViewForVideo(video);
         if ((!sets.length && !this.nightSky.showRidgelineVideo) || !lookView?.camera) return;
         const pictureWidth = video.videoWidth, pictureHeight = video.videoHeight;
         if (!(pictureWidth > 0) || !(pictureHeight > 0)) return;

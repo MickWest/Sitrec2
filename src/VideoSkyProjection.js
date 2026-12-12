@@ -1,6 +1,7 @@
 // Project through the photo's saved plate, or through Look when no photo is
 // registered, before the video's crop, zoom, pan and stabilization.
-import {GlobalDateTimeNode, NodeMan} from "./Globals";
+import {GlobalDateTimeNode} from "./Globals";
+import {lookViewForVideo} from "./CameraContext";
 import {activeSkyPhoto, registeredPhotoCamera} from "./SkyPhotoRegistration";
 import {withDisplayedCamera} from "./ViewUtils";
 import {applyAffine, viewStabilizationMatrix} from "./CVideoData";
@@ -10,7 +11,7 @@ import {fisheyeViewToNDC, isFisheyeCamera} from "./FisheyeProjection";
 import {panoramaFrame, panoramaProject} from "./rendering/PanoramaMath";
 
 export function videoSkyProjection(video, frame) {
-    const look = NodeMan.get("lookView", false);
+    const look = lookViewForVideo(video);
     const width = video.videoWidth, height = video.videoHeight;
     if (!look?.camera || !(width > 0 && height > 0)) return null;
     const fov = look._lodSavedFov ?? look.camera.fov;

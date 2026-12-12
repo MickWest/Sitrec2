@@ -55,7 +55,7 @@ import {assert} from "../assert";
 import {EventManager} from "../CEventManager";
 import {getFlowAlignRotation} from "../FlowAlignment";
 import {VideoLoadingManager} from "../CVideoLoadingManager";
-import {clipFrame, clipRange, clipRate, clipStart} from "../VideoTiming";
+import {clipFrame, clipRange, clipRate, clipStart, videoTimelineLength} from "../VideoTiming";
 import {clampSitFrameRange, setSitFpsFromVideo, updateSitFrames} from "../UpdateSitFrames";
 import {applyImportedImageMetadata, extractJPEGImportMetadata, stripImageRotationMetadata} from "../EXIFUtils";
 import {EXIFInfoPanel} from "../EXIFInfoPanel";
@@ -207,6 +207,21 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         // Passed down to each videoData so the data-layer Sit.* writes are gated.
         // Defaults true so single-video behavior is unchanged.
         this.ownsTimeline = v.ownsTimeline ?? true;
+        if (!this.ownsTimeline) {
+            // A clip locked to In moves with In, and the end of the timeline can move with it.
+            this.onInOutChanged = () => {
+                if (this.lockToInFrame && Sit.framesFromVideo
+                    && videoTimelineLength(Sit, NodeMan.get("video", false), this) !== Sit.frames) {
+                    const out = Sit.bFrame;
+                    this.refreshClipTiming();
+                    // Out was at the end and moved with it. The other listeners of this
+                    // round saw the old Out, so send the change again when the round ends.
+                    // Then the length agrees, and this listener does nothing.
+                    if (Sit.bFrame !== out) queueMicrotask(() => EventManager.dispatchEvent("abFrameChanged"));
+                }
+            };
+            EventManager.addEventListener("abFrameChanged", this.onInOutChanged);
+        }
 
         this.lastAudioSyncFrame = -1;
         this.wasPlayingLastFrame = false;
@@ -1566,12 +1581,19 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
     modDeserialize(v) {
         super.modDeserialize(v)
-        if (Number.isFinite(v.startOffsetSeconds)) this.startOffsetSeconds = v.startOffsetSeconds;
+        const timing = [this.startOffsetSeconds, this.lockToInFrame];
+        // modSerialize leaves out an offset of 0, so a missing offset is 0. Otherwise a
+        // chapter switch keeps the offset of the chapter before it.
+        this.startOffsetSeconds = Number.isFinite(v.startOffsetSeconds) ? v.startOffsetSeconds : 0;
         // Selecting different footage resets the crop. Apply the saved framing afterwards.
         if (v.currentVideoIndex !== undefined && this.videos && this.videos.length > 1) {
             this.selectVideo(v.currentVideoIndex);
         }
         this.simpleDeserialize(v, this.toSerializeCNodeVideoView)
+        // A clip that is still loading gets the new timing from loadedCallback.
+        if (this.videoData?.frames && (timing[0] !== this.startOffsetSeconds || timing[1] !== this.lockToInFrame)) {
+            this.refreshClipTiming();
+        }
         if (typeof v.vfrFix === "boolean") {
             this.vfrFix = v.vfrFix;
             this.vfrFixSaved = true;
@@ -2221,6 +2243,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
      * Critical for stopping audio playback when switching views
      */
     dispose() {
+        if (this.onInOutChanged) EventManager.removeEventListener("abFrameChanged", this.onInOutChanged);
         unregisterFrameBlocker(`video-stream-${this.id}`);
         unregisterBufferingView(this);
         this.removeClipTimingControls();
@@ -2684,6 +2707,16 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         if (!range || this.videoData instanceof CVideoImageData) return false;
         if (!par.skipVideoGaps && !this.startOffsetSeconds && this.ownsTimeline && !NodeMan.get("video2", false)?.startOffsetSeconds) return false;
         return (frame < range.start && !!this.startOffsetSeconds) || frame >= range.end;
+    }
+
+    // The project frames in [first, last] that show this clip, as [first, last], or
+    // undefined when none do. Frames outside the clip are a run at each end.
+    // An analysis must not read them: they all give the clip's first or last picture.
+    shownWindow(first, last) {
+        const range = clipRange(this, Sit);
+        const a = range && this.outsideClip(first) ? Math.max(first, range.start) : first;
+        const b = range && this.outsideClip(last) ? Math.min(last, range.end - 1) : last;
+        return a <= b && !this.outsideClip(a) && !this.outsideClip(b) ? [a, b] : undefined;
     }
 
     streamReady(frame) {

@@ -7,6 +7,7 @@ import {SIMULATED_SATELLITE_COLOR} from "../SatelliteSimulation";
 // and displays star names on an overlay
 import {CNodeViewUI} from "./CNodeViewUI";
 import {FileManager, GlobalDateTimeNode, Globals, guiShowHide, NodeMan, setRenderOne, Sit} from "../Globals";
+import {lookViewForVideo} from "../CameraContext";
 import {applyAnnualAberration, getStarDirectionECEF, raDec2Celestial} from "../CelestialMath";
 import {applyRefractionECI, refractionUniforms, refractionOptsFromUniforms} from "../atmosphere/refraction";
 import {wgs84} from "../LLA-ECEF-ENU";
@@ -144,7 +145,7 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
     // projection would then disagree with the Earth-occlusion tests below, which
     // read the camera POSITION through this same handle.
     get camera() {
-        return this.isVideo ? NodeMan.get("lookView", false)?.camera : this.overlayView.camera;
+        return this.isVideo ? lookViewForVideo(this.overlayView)?.camera : this.overlayView.camera;
     }
 
     // A projection-only copy of the camera the host view was actually RENDERED with.

@@ -1,5 +1,5 @@
 import {
-    advanceVideoPlayback, clipFrame, clipRange, videoGaps, videoGapLabel, videoTimelineLength, timedAudio, waitForClipFrame
+    advanceVideoPlayback, clipFrame, clipFrameAt, clipRange, clipTiming, videoGaps, videoGapLabel, videoTimelineLength, timedAudio, waitForClipFrame
 } from "../src/VideoTiming";
 
 const sit = {fps: 30, aFrame: 120, videoFrames: 2155};
@@ -31,6 +31,17 @@ test("a negative primary start skips footage at time zero", () => {
     const view = {...primary, startOffsetSeconds: -1.5};
     expect(clipFrame(view, sit, 0)).toBe(45);
     expect(videoTimelineLength(sit, view)).toBe(2110);
+});
+
+test("a timing snapshot keeps its mapping when In moves during a long run", () => {
+    const view = {...secondary, startOffsetSeconds: 0.5, lockToInFrame: true,
+        videoData: {originalFps: 24, frames: 48}};
+    const timing = clipTiming(view, sit);
+    expect(timing).toEqual({start: 135, rate: 24, fps: 30});
+    expect(clipFrameAt(timing, 165)).toBe(clipFrame(view, sit, 165));
+    const moved = {...sit, aFrame: 300};
+    expect(clipFrame(view, moved, 165)).toBe(0);
+    expect(clipFrameAt(timing, 165)).toBe(24);
 });
 
 describe("video gap replay", () => {

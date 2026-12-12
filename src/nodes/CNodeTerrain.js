@@ -10,9 +10,9 @@ import {assert} from "../assert";
 import {CTileMappingGoogleCRS84Quad, CTileMappingGoogleMapsCompatible} from "../WMSUtils";
 import {EventManager} from "../CEventManager";
 import {RasterTileCache} from "../RasterTileCache";
+import {fetchRasterTile} from "../RasterTileFetch";
 import {rasterSources} from "../RasterTerrainPolicy";
 import {isPaidTileSource} from "../paidTileProviders";
-import {TileUsageTracker} from "../TileUsageTracker";
 import {QuadTreeMapTexture} from "../QuadTreeMapTexture";
 import {QuadTreeMapElevation} from "../QuadTreeMapElevation";
 import {badTextureUrls} from "../QuadTreeTileCache";
@@ -631,20 +631,28 @@ export class CNodeTerrain extends CNode {
         assert(this.maps[id] !== undefined, "CNodeTerrain: map type " + id + " not found")
 
 
-        if (viewRasterSources(this.UI, id)) {
-            this.rasterRequests ??= new RasterTileCache({
-                fetchTile(url, options) {
-                    const service = TileUsageTracker.identifyService(url);
-                    if (TileUsageTracker.isBlocked(service)) throw Error("Tile request limit reached");
-                    TileUsageTracker.trackService(service);
-                    return fetch(url, options);
-                },
-            });
-        }
+        if (viewRasterSources(this.UI, id)) this.getRasterRequests();
         this.loadMapElevation(id, deferLoad);
         this.loadMapTexture(id, deferLoad);
     }
 
+
+    // One download cache per terrain, shared by the views, their imagery and heights,
+    // and the elevation tree. Created when a raster map first needs it.
+    getRasterRequests() {
+        return this.rasterRequests ??= new RasterTileCache({
+            fetchTile: (url, options) => fetchRasterTile(url, options, {
+                isElevation: this.isElevationURL(url),
+                cached: tileURL => this.rasterRequests?.peek(tileURL),
+            }),
+        });
+    }
+
+    // A tile of the current elevation source, which has no imagery usage limit.
+    isElevationURL(url) {
+        const template = rasterSources(this.UI, this.UI.mapType)?.heightURL;
+        return !!template && url.startsWith(template.slice(0, template.indexOf("{")));
+    }
 
     loadMapTexture(id, deferLoad) {
         const mapDef = this.maps[id].sourceDef;
@@ -846,6 +854,10 @@ export class CNodeTerrain extends CNode {
         for (const id of viewIds?.length ? viewIds : raster.views.keys()) {
             const view = NodeMan.get(id, false);
             if (!view?.visible) continue;
+            // A view that is not drawn (under a fullscreen view, or popped out) does
+            // not update its tiles, so they would stay pending. Only a view asked
+            // for by name, as an export does, counts then.
+            if (!viewIds?.length && view._effectivelyVisible === false) continue;
             const tiles = raster.views.get(view.rasterOwner ?? id);
             if (!tiles) continue;
             const {queued, downloading, parsing} = tiles.stats;

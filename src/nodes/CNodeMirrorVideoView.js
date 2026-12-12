@@ -7,6 +7,15 @@ export class CNodeMirrorVideoView extends CNodeVideoView {
     // before this.in.mirror has been wired up. See CNodeVideoView.isMirrorView.
     get isMirrorView() { return true; }
 
+    // The overlay shows the same clip as its source, at the same place on the timeline.
+    // Until the base constructor has wired up this.in.mirror, these hold the view's own values.
+    get startOffsetSeconds() { return this.in?.mirror ? this.in.mirror.startOffsetSeconds : this._startOffsetSeconds; }
+    set startOffsetSeconds(v) { this._startOffsetSeconds = v; }
+    get lockToInFrame() { return this.in?.mirror ? this.in.mirror.lockToInFrame : this._lockToInFrame; }
+    set lockToInFrame(v) { this._lockToInFrame = v; }
+    get ownsTimeline() { return this.in?.mirror ? this.in.mirror.ownsTimeline : this._ownsTimeline; }
+    set ownsTimeline(v) { this._ownsTimeline = v; }
+
     constructor(v) {
         super(v);
         this.input("mirror")
@@ -23,7 +32,8 @@ export class CNodeMirrorVideoView extends CNodeVideoView {
 
     // update just checks to see if the video has changed
     renderCanvas(frame) {
-        if (activeSkyPhoto(this.in.mirror)) {
+        // Outside the clip the overlay is empty; the source view shows the notice.
+        if (activeSkyPhoto(this.in.mirror) || (this.videoData && this.outsideClip(frame))) {
             CNodeViewCanvas.prototype.renderCanvas.call(this, frame);
             this.ctx.clearRect(0, 0, this.widthPx, this.heightPx);
             return;

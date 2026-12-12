@@ -340,6 +340,9 @@ export const subSitchMethods = {
             TimelineMarkers.restore(state.markers);
         }
         if (Number.isFinite(state.frame)) {
+            // A video's start offset in the chapter can change the timeline length, so
+            // the frame was clamped to the old length above. Clamp it again to the new one.
+            par.frame = Math.max(0, Math.min(Sit.frames - 1, Math.round(state.frame)));
             UIChangedFrame();
         }
         setRenderOne(true);

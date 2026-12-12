@@ -92,6 +92,10 @@ export class CNodeGroundOverlay extends CNode3DGroup {
         this.originalTexture = null;
         this.flatMesh = null;
         this.overlayTileMeshes = new Map();
+        // Per-view raster terrain: tile mesh -> {tiles, version, drape}. See syncRasterDrapes.
+        this.rasterDrapes = new Map();
+        this.rasterDrapeListeners = new WeakMap();
+        this.drapeVersion = 0;
         this.overlayMaterial = null;
         this.texture = null;
         
@@ -788,13 +792,14 @@ export class CNodeGroundOverlay extends CNode3DGroup {
         }
 
         this.updateGroupPosition();
+        this.drapeVersion++;
         this.syncOverlayTiles();
         setRenderOne(true);
     }
 
     getDesiredOverlayTiles() {
         const terrainMap = this.getTerrainMap();
-        if (!terrainMap) return new Map();
+        if (!terrainMap || terrainMap.raster) return new Map();
 
         const mapProjection = terrainMap.options?.mapProjection;
         if (!mapProjection) return new Map();
@@ -816,6 +821,10 @@ export class CNodeGroundOverlay extends CNode3DGroup {
 
         const terrainMap = this.getTerrainMap();
         if (!terrainMap) return;
+        if (terrainMap.raster) {
+            this.syncRasterDrapes();
+            return;
+        }
 
         const mapProjection = terrainMap.options?.mapProjection;
         if (!mapProjection) return;
@@ -842,6 +851,113 @@ export class CNodeGroundOverlay extends CNode3DGroup {
         }
 
         setRenderOne(true);
+    }
+
+    // Per-view raster terrain (ViewRasterMap) gives each view its own tile meshes, and
+    // shows them only while that view draws. Each tile mesh under the overlay gets a
+    // draped copy as its child, so the overlay is drawn in the same views and at the
+    // same detail as the ground. Runs every frame from update(); a tile is draped once
+    // per drapeVersion, which buildMesh() increments.
+    syncRasterDrapes() {
+        const raster = this.getTerrainMap()?.raster;
+        if (!raster && !this.rasterDrapes.size) return;
+        const current = new Set(raster?.views.values());
+        for (const [mesh, entry] of this.rasterDrapes) {
+            if (!current.has(entry.tiles)) this.disposeRasterDrape(mesh);
+        }
+        const show = this.showRasterDrapes();
+        let changed = false;
+        for (const tiles of current) {
+            if (!this.rasterDrapeListeners.has(tiles)) {
+                // A tile can become visible during a view's draw, after this update.
+                // Drape it then, so a refined tile is never drawn for a frame without it.
+                const listeners = {
+                    "dispose-model": ({scene}) => this.disposeRasterDrape(scene),
+                    "tile-visibility-change": ({tile, visible}) => {
+                        if (visible && this.showRasterDrapes()) this.drapeRasterTile(tiles, tile);
+                    },
+                };
+                for (const [type, listener] of Object.entries(listeners)) tiles.addEventListener(type, listener);
+                this.rasterDrapeListeners.set(tiles, listeners);
+            }
+            if (!show) continue;
+            for (const tile of tiles.visibleTiles) changed = this.drapeRasterTile(tiles, tile) || changed;
+        }
+        for (const [mesh, {drape}] of this.rasterDrapes) {
+            if (!drape) continue;
+            if (drape.visible !== show) {
+                drape.visible = show;
+                changed = true;
+            }
+            drape.material = this.overlayMaterial;
+            // The scene does not update world matrices by itself; the tile set
+            // keeps its meshes' matrices current, so follow the tile mesh.
+            drape.matrixWorld.copy(mesh.matrixWorld);
+        }
+        if (changed) setRenderOne(true);
+    }
+
+    showRasterDrapes() {
+        return this.altitude <= 0 && this.visible && !!this.overlayMaterial;
+    }
+
+    // Drape one raster tile, unless it already has the current drape. True when a drape was made.
+    drapeRasterTile(tiles, tile) {
+        const mesh = tile.engineData.scene;
+        const region = tile.boundingVolume.region;
+        if (!mesh?.geometry || !region || this.rasterDrapes.get(mesh)?.version === this.drapeVersion) return false;
+        this.disposeRasterDrape(mesh);
+        const overlaps = this.tilesOverlap(degrees(region[3]), degrees(region[1]), degrees(region[2]), degrees(region[0]));
+        this.rasterDrapes.set(mesh, {tiles, version: this.drapeVersion, drape: overlaps ? this.createRasterDrape(mesh) : null});
+        return overlaps;
+    }
+
+    createRasterDrape(mesh) {
+        const source = mesh.geometry;
+        const position = source.attributes.position;
+        const uvs = new Float32Array(position.count * 2);
+        mesh.updateWorldMatrix(true, false);
+        const world = new Vector3();
+        for (let i = 0; i < position.count; i++) {
+            world.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+            const lla = ECEFToLLAVD_radii(world);
+            const {u, v} = this.latLonToUV(lla.x, lla.y);
+            uvs[i * 2] = u;
+            uvs[i * 2 + 1] = v;
+        }
+        const geometry = new BufferGeometry();
+        geometry.setAttribute('position', position.clone());
+        if (source.attributes.normal) geometry.setAttribute('normal', source.attributes.normal.clone());
+        geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+        if (source.index) geometry.setIndex(source.index.clone());
+        if (source.boundingSphere) geometry.boundingSphere = source.boundingSphere.clone();
+        const drape = new Mesh(geometry, this.overlayMaterial);
+        drape.matrixAutoUpdate = false;
+        drape.matrixWorld.copy(mesh.matrixWorld);
+        drape.layers.mask = mesh.layers.mask;
+        drape.userData.ignoreContextMenu = true;  // Allow right-clicks to pass through to ground
+        drape.userData.thermal = false;
+        mesh.add(drape);
+        return drape;
+    }
+
+    disposeRasterDrape(mesh) {
+        const entry = this.rasterDrapes.get(mesh);
+        if (!entry) return;
+        if (entry.drape) {
+            mesh.remove(entry.drape);
+            entry.drape.geometry.dispose();
+        }
+        this.rasterDrapes.delete(mesh);
+    }
+
+    disposeRasterDrapes() {
+        for (const mesh of [...this.rasterDrapes.keys()]) this.disposeRasterDrape(mesh);
+        for (const tiles of this.getTerrainMap()?.raster?.views.values() ?? []) {
+            const listeners = this.rasterDrapeListeners.get(tiles) ?? {};
+            for (const [type, listener] of Object.entries(listeners)) tiles.removeEventListener(type, listener);
+        }
+        this.rasterDrapeListeners = new WeakMap();
     }
 
     disposeFlatMesh() {
@@ -1348,6 +1464,7 @@ export class CNodeGroundOverlay extends CNode3DGroup {
     update(f) {
         super.update(f);
         this.dropPrunedTileMeshes();
+        this.syncRasterDrapes();
     }
 
     /**
@@ -1367,6 +1484,11 @@ export class CNodeGroundOverlay extends CNode3DGroup {
         if (this.altitude > 0) return;
         const terrainMap = this.getTerrainMap();
         if (!terrainMap) return;
+        // Raster terrain has no shared tile tree; syncRasterDrapes handles it.
+        if (terrainMap.raster) {
+            if (this.overlayTileMeshes.size) this.disposeTileMeshes();
+            return;
+        }
 
         const epoch = terrainMap._tileEpoch || 0;
         if (terrainMap === this._prunedWatchMap && epoch === this._prunedWatchEpoch) return;
@@ -1814,6 +1936,7 @@ export class CNodeGroundOverlay extends CNode3DGroup {
         
         this.removeControlPoints();
         this.disposeTileMeshes();
+        this.disposeRasterDrapes();
         this.disposeFlatMesh();
         this.disposeHighlightBorder();
         

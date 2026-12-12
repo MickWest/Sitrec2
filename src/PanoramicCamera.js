@@ -166,6 +166,16 @@ export class PanoramicRenderer {
         const density = Math.max(width / (panoramic.hfov * Math.PI / 180), height / (vfov * Math.PI / 180));
         const limit = Math.min(renderer.capabilities.maxTextureSize, Math.max(width, height) * 2);
         const faces = panoramaFaces(panoramic.hfov, vfov);
+        const faceSize = ([left, right, bottom, top]) => [
+            Math.max(2, Math.min(limit, Math.ceil((right - left) * density))),
+            Math.max(2, Math.min(limit, Math.ceil((top - bottom) * density)))];
+        if (view.selectPanoramaTerrain) {
+            this.terrainCameras ??= [];
+            view.selectPanoramaTerrain(view, faces.map((face, i) => {
+                const [width, height] = faceSize(face.bounds);
+                return {camera: this.terrainCameras[i] = panoramaFaceCamera(face, camera, this.terrainCameras[i]), width, height};
+            }));
+        }
         const names = ["renderTargetAntiAliased", "renderTargetA", "renderTargetB"];
         const savedTargets = names.map(name => view[name]);
         try {
@@ -185,9 +195,7 @@ export class PanoramicRenderer {
                 });
                 names.forEach((name, j) => { view[name] = targets[j]; });
                 this.camera = panoramaFaceCamera(face, camera, this.camera);
-                const [left, right, bottom, top] = face.bounds;
-                const w = Math.max(2, Math.min(limit, Math.ceil((right - left) * density)));
-                const h = Math.max(2, Math.min(limit, Math.ceil((top - bottom) * density)));
+                const [w, h] = faceSize(face.bounds);
                 view._panoramaCamera = this.camera;
                 view._panoramaFace = {width: w, height: h, index: i};
                 const source = view.renderTargetAndEffectsInternal(null, view._panoramaFace);

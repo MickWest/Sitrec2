@@ -1,5 +1,6 @@
 import {
-    cameraNode, lookViewForCamera, projectionIndex, selectedCameraIndex, selectedCameraNode, videoForCamera,
+    cameraNode, lookViewForCamera, lookViewForVideo, projectionIndex, selectedCameraIndex, selectedCameraNode,
+    videoForCamera,
 } from "../src/CameraContext";
 import {NodeMan} from "../src/Globals";
 
@@ -52,4 +53,22 @@ test("a single-camera scene keeps the original node IDs and unnumbered view", ()
     expect(lookViewForCamera()).toBe(nodes.lookView);
     expect(videoForCamera()).toBe(nodes.video);
     expect(projectionIndex(nodes.lookCamera.camera)).toBe(1);
+});
+
+test("Video 1 overlays use a shown pane, then the lowest camera that uses Video 1", () => {
+    const pane = (cameraNode, visible = true) => ({cameraNode, visible});
+    const look1 = pane(nodes.lookCamera2), look2 = pane(nodes.lookCamera), look3 = pane(nodes.lookCamera, false);
+    nodes.lookView = look1;
+    look1.lookSystem = {views: [look1, look2, look3]};
+    // Camera 2 also uses Video 1, but camera 1 comes first, whatever the pane order.
+    expect(lookViewForVideo({id: "video"})).toBe(look2);
+    look1.lookSystem.views = [look3, look1, look2];
+    expect(lookViewForVideo({id: "video"})).toBe(look2);
+    // A shown pane of camera 2 comes before a hidden pane of camera 1.
+    look2.visible = false;
+    expect(lookViewForVideo({id: "video"})).toBe(look1);
+    // With no shown pane, a hidden pane of the lowest camera.
+    look1.visible = false;
+    expect(lookViewForVideo({id: "video"})).toBe(look3);
+    expect(lookViewForVideo({id: "video2"})).toBeUndefined();
 });

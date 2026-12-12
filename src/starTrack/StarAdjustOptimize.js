@@ -30,7 +30,7 @@
 // at the identifier's own anchor budget and multiplied by a purity term, so junk costs something
 // instead of being free.
 
-import {NodeMan, Sit, setRenderOne} from "../Globals";
+import {NodeMan, setRenderOne} from "../Globals";
 import {isLocal} from "../configUtils";
 import {par} from "../par";
 import {backgroundAt, detectSources, estimateBackground, gaussianBlur, lumaFromRGBA, rejectReason,
@@ -525,7 +525,9 @@ function currentTarget() {
         return {error: "turn on Star Tracker > Apply adjustments first"};
     }
     const globalFrame = Math.floor(par.frame);
-    const frame = view.lockToInFrame ? Math.max(0, globalFrame - (Sit.aFrame ?? 0)) : globalFrame;
+    // Outside the clip the pane shows no picture; its frame number would read the clip's edge.
+    if (view.outsideClip(globalFrame)) return {error: "the video has no frame at this time"};
+    const frame = view.streamFrame(globalFrame);
     const image = view.videoData.getImage(frame);
     if (!image || !image.width) return {error: "current frame is not decoded yet"};
     return {view, frame, image};

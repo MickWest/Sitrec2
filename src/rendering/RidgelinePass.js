@@ -5,12 +5,18 @@ import {createSceneRenderTarget} from "../ViewRenderTargets";
 import {installTerrestrialRefractionOnMaterial} from "../atmosphere/terrestrialRefraction";
 import {installFisheyeOnMaterial} from "../FisheyeProjection";
 import {ridgelineContours} from "./RidgelineContours";
+import {lookViewForVideo} from "../CameraContext";
+
+// The Look pane whose ridgeline mask the Video 1 overlay reads (CNodeVideoSkyLines).
+function makesVideoRidgeline(view) {
+    return view.isLookView && view === lookViewForVideo(NodeMan.get("video", false));
+}
 
 export function ridgelineEnabled(view) {
     const property = view.id === "mainView" ? "showRidgelineMain"
         : (view.isLookView || view.id === "lookView") ? "showRidgelineLook" : null;
     const sky = NodeMan.get("NightSkyNode", false);
-    return property !== null && !!(sky?.[property] || (view.id === "lookView" && sky?.showRidgelineVideo));
+    return property !== null && !!(sky?.[property] || (sky?.showRidgelineVideo && makesVideoRidgeline(view)));
 }
 
 // Called with the world draw's exact projection, observer and tile visibility.
@@ -29,7 +35,7 @@ export function captureRidgeline(view) {
 export function renderRidgeline(view, mask = view.ridgelinePass?.target) {
     if (!ridgelineEnabled(view) || !view.ridgelinePass?.ready || !mask) return;
     const sky = NodeMan.get("NightSkyNode", false);
-    if (view.id === "lookView" && sky?.showRidgelineVideo) {
+    if (sky?.showRidgelineVideo && makesVideoRidgeline(view)) {
         view.ridgelinePass.publishVideoMask(view, mask);
         if (!sky.showRidgelineLook) return;
     }

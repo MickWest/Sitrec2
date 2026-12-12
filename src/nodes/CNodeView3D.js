@@ -1029,11 +1029,32 @@ export class CNodeView3D extends CNodeViewCanvas {
             _restoreShadowScopeXR = this._enterShadowRenderScope();
         }
         try {
-            this.renderAtmosphereScene(GlobalScene, this.xrCamera);
+            this.withViewTerrain(() => this.renderAtmosphereScene(GlobalScene, this.xrCamera), this.xrTerrainCameras());
         } finally {
             if (_restoreShadowScopeXR) _restoreShadowScopeXR();
         }
 
+    }
+
+    // Draw with this view's raster terrain tiles shown. They are hidden between
+    // draws, so that each view shows only the tiles chosen for its own camera.
+    // The normal render path does the same steps around its world draw.
+    // `cameras` ([{camera, width, height}]) chooses the tiles for other cameras than this view's.
+    withViewTerrain(draw, cameras) {
+        const tiles = this.beginViewTerrain?.(this, cameras);
+        try {
+            return draw();
+        } finally {
+            if (tiles) tiles.group.visible = false;
+        }
+    }
+
+    // The headset moves the eyes away from this view's camera, so choose the terrain
+    // for the eye cameras. renderXR has already updated them for this frame.
+    xrTerrainCameras() {
+        const eyes = this.renderer.xr.getCamera()?.cameras;
+        if (!eyes?.length) return undefined;
+        return eyes.map(camera => ({camera, width: camera.viewport?.z || this.widthPx, height: camera.viewport?.w || this.heightPx}));
     }
 
 
@@ -2500,7 +2521,7 @@ export class CNodeView3D extends CNodeViewCanvas {
                 let _panOrigUpdatePM = null;
                 if (this.syncVideoZoom && !panoramaPass) {
                     const panSyncView = videoForCamera(this.cameraNode?.cameraIndex);
-                    if (panSyncView !== null) {
+                    if (panSyncView) {
                         const panX = panSyncView.panOffsetX ?? 0;
                         const panY = panSyncView.panOffsetY ?? 0;
                         if (panX !== 0 || panY !== 0) {
@@ -2574,7 +2595,7 @@ export class CNodeView3D extends CNodeViewCanvas {
                         this.camera.updateProjectionMatrix();
                     }
                     if (globalProfiler) globalProfiler.pop();
-                    this.renderPhysicalThermal(oldFOV);
+                    this.withViewTerrain(() => this.renderPhysicalThermal(oldFOV));
                     return;
                 }
 

@@ -26,6 +26,27 @@ export function lookViewForCamera(index) {
     return first.lookSystem.views.find(view => view.cameraID === cameraId("lookCamera", index));
 }
 
+// The Look view that shows a camera whose reference video is this video view.
+// Overlays drawn on a video project through that view. With no camera selector
+// it is Look 1. It is undefined when no Look view shows such a camera.
+// A shown pane comes first: only a pane that is drawn makes the Video 1 ridgeline.
+// Then the lowest camera number, so the order of the panes does not decide.
+export function lookViewForVideo(video) {
+    const first = NodeMan.get("lookView", false);
+    const views = first?.lookSystem?.views;
+    if (!views) return first;
+    const number = video?.id === "video" ? 1 : Number(/^video(\d+)$/.exec(video?.id ?? "")?.[1]);
+    const cameraOf = view => view.cameraNode?.cameraIndex ?? 1;
+    const hidden = view => !(view.visible && view._effectivelyVisible !== false);
+    const rank = view => (hidden(view) ? 1e6 : 0) + cameraOf(view);
+    let best;
+    for (const view of views) {
+        if ((view.cameraNode?.videoIndex ?? cameraOf(view)) !== number) continue;
+        if (!best || rank(view) < rank(best)) best = view;
+    }
+    return best;
+}
+
 export function videoForCamera(index = 1, mirror = false) {
     const number = cameraNode("lookCamera", index)?.videoIndex ?? index;
     if (mirror) {

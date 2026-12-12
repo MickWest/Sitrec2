@@ -37,8 +37,8 @@ It advances the same frame sequence as the others and captures the screen at eac
 the result is the same clip, not a screencast. A-B in a label or tooltip means the In/Out range.
 
 [**Video → Skip Video Gaps**](TimeAndSync.md#how-the-video-lines-up) applies to
-In/Out renders of the scene. Each long gap plays in two seconds with a notice showing
-the elapsed time. When audio is included, the next recording starts with its picture.
+In/Out renders of the scene. Each long gap plays in two seconds with a notice that shows
+the length of the gap. When audio is included, the next recording starts with its picture.
 **Render Source Video** uses the source recording's own frames.
 
 For a side-by-side of video and simulation, use **Render Viewport Video** and set up the

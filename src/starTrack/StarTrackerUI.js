@@ -34,6 +34,7 @@ import {applyQuadTreeGroundMask} from "../SkyMaskTool";
 import {applyAffine, invertAffine, viewStabilizationMatrix, viewVideoFrame} from "../CVideoData";
 import {registerFrameRemap} from "../VFRTimeline";
 import {par} from "../par";
+import {clipFrameAt, clipTiming} from "../VideoTiming";
 import {abFrameRange} from "../TraverseAnalysisData";
 import {hideProgress, initProgress, updateProgress} from "../CProgressIndicator";
 
@@ -349,7 +350,7 @@ function videoView() {
  * of the clip analysed at one offset and the second half at another.
  */
 function sourceFrameOf(ctx, globalFrame) {
-    return ctx.lockToInFrame ? Math.max(0, globalFrame - ctx.aFrame) : globalFrame;
+    return clipFrameAt(ctx.timing, globalFrame);
 }
 
 /**
@@ -445,8 +446,8 @@ export function starTrackerVideoMask() {
     if (!maskNode || maskNode.maskEnabled === false) return null;
     if (maskNode?.maskCanvas) maskNode.updateMaskImageData();
     const view = videoView();
-    if (view?.videoData && videoForegroundMaskEnabled(view)) {
-        const frame = view.lockToInFrame ? Math.max(0, Math.round(par.frame) - (Sit.aFrame ?? 0)) : Math.round(par.frame);
+    if (view?.videoData && videoForegroundMaskEnabled(view) && !view.outsideClip(Math.round(par.frame))) {
+        const frame = view.streamFrame(Math.round(par.frame));
         const image = view.videoData.getImage(frame);
         if (image?.width) {
             const px = view.getFramePixels(image, frame, !!params.applyAdjustments);
@@ -647,7 +648,8 @@ function startForegroundPreview(view, enabled) {
     const videoData = view.videoData, sequence = new ForegroundMaskSequence();
     const provider = frame => {
         if (view.videoData !== videoData || !params.useMask || !params.autoMaskVideo) return null;
-        const sourceFrame = view.lockToInFrame ? Math.max(0, Math.round(frame) - (Sit.aFrame ?? 0)) : Math.round(frame);
+        if (view.outsideClip(Math.round(frame))) return null;
+        const sourceFrame = view.streamFrame(Math.round(frame));
         return sequence.get(sourceFrame);
     };
     foregroundPreview = {node, provider};
@@ -703,8 +705,7 @@ async function detectStarSizeAtResolution(opts, resolutionSession) {
     // measured THIS video.
     dropCalibrationForOtherVideo(videoData);
     const ctx = {
-        lockToInFrame: !!view.lockToInFrame,
-        aFrame: Sit.aFrame ?? 0,
+        timing: clipTiming(view, Sit),
         applyAdjustments: !!params.applyAdjustments,
         stale: () => resolutionSession.cancelled || Globals.loadGeneration !== generation
             || videoView() !== view || view.videoData !== videoData,
@@ -713,6 +714,10 @@ async function detectStarSizeAtResolution(opts, resolutionSession) {
     calibrationPending = true;
     try {
         params.status = "measuring current frame";
+        if (view.outsideClip(Math.round(par.frame))) {
+            params.status = "the video has no frame at this time";
+            return true;
+        }
         const px = await framePixels(view, Math.round(par.frame), ctx);
         // The decode wait can outlive the sitch, and it can also outlive a NEWER calibration
         // click on the same video. After it, nothing here may touch state unless this is still
@@ -734,15 +739,27 @@ async function detectStarSizeAtResolution(opts, resolutionSession) {
             // median so one bad probe cannot drag the pick. When every probe refuses (too
             // few blobs to read a plateau from), the slider's value stands - refusing to
             // guess IS the sparse guard.
-            const [af, bf] = abFrameRange(Sit.frames, 1);
+            const ab = abFrameRange(Sit.frames, 1);
+            const [af, bf] = view.shownWindow(ab.frame0, ab.frame1) ?? [];
+            const probes = af === undefined ? [] : [...new Set([af, Math.round((af + bf) / 2), bf])];
             const sigmas = [];
-            for (const f of [...new Set([af, Math.round((af + bf) / 2), bf])]) {
-                const ppx = await framePixels(view, f, ctx);
-                if (ctx.stale() || request !== calibrationRequest) return false;
-                if (!ppx) continue;
-                const pick = chooseDetectionSigma(ppx.data, ppx.W, ppx.H,
-                    {excludeMask: calibrationMask(ppx)});
-                if (pick.ok) sigmas.push(pick.sigma);
+            // Each probe moves the playhead to decode its frame. Put it back on the
+            // frame that was measured, which is the frame the user is looking at.
+            const home = par.frame;
+            try {
+                for (const f of probes) {
+                    const ppx = await framePixels(view, f, ctx);
+                    if (ctx.stale() || request !== calibrationRequest) return false;
+                    if (!ppx) continue;
+                    const pick = chooseDetectionSigma(ppx.data, ppx.W, ppx.H,
+                        {excludeMask: calibrationMask(ppx)});
+                    if (pick.ok) sigmas.push(pick.sigma);
+                }
+            } finally {
+                if (!ctx.stale() && probes.length) {
+                    par.frame = home;
+                    setRenderOne(true);
+                }
             }
             if (sigmas.length) {
                 sigmas.sort((x, y) => x - y);
@@ -2641,6 +2658,15 @@ async function runStarTrackerAtResolution(opts) {
     const quiet = !!opts.quiet;
     const view = videoView();
     if (!view || !view.videoData || running) return null;
+    // Only the frames that show the clip. Before a delayed clip or after its end,
+    // every frame would read the clip's first or last picture.
+    const ab = abFrameRange(Sit.frames, 1);
+    const shown = view.shownWindow(ab.frame0, ab.frame1);
+    if (!shown || (singleFrame && view.outsideClip(Math.floor(par.frame)))) {
+        params.status = singleFrame ? "the video has no frame at this time"
+            : "the video has no frames between In and Out";
+        return null;
+    }
     running = true;
     aborted = false;
     enough = false;
@@ -2727,8 +2753,7 @@ async function runStarTrackerAtResolution(opts) {
                 clusterMinSpeed: STAR_CLUSTER_DEFAULTS.clusterMinSpeed * pxScaleSpeed * fpsScale,
             };
         })(),
-        lockToInFrame: !!view.lockToInFrame,
-        aFrame: Sit.aFrame ?? 0,
+        timing: clipTiming(view, Sit),
         applyAdjustments: !!params.applyAdjustments,
         stale: () => aborted
             || Globals.loadGeneration !== generation
@@ -2736,13 +2761,12 @@ async function runStarTrackerAtResolution(opts) {
             || view.videoData !== videoData,
     };
 
-    const ab = abFrameRange(Sit.frames, 1);
-    // A single-frame run analyses the frame on screen, clamped into the A-B window so it cannot
-    // measure a frame the rest of the run would refuse to look at.
+    // A single-frame run analyses the frame on screen, clamped into the shown A-B window so it
+    // cannot measure a frame the rest of the run would refuse to look at.
     const frame0 = singleFrame
-        ? Math.max(ab.frame0, Math.min(ab.frame1, Math.floor(par.frame)))
-        : ab.frame0;
-    const frame1 = singleFrame ? frame0 : ab.frame1;
+        ? Math.max(shown[0], Math.min(shown[1], Math.floor(par.frame)))
+        : shown[0];
+    const frame1 = singleFrame ? frame0 : shown[1];
     const total = frame1 - frame0 + 1;
     const savedFrame = par.frame;
 
@@ -3867,7 +3891,8 @@ export async function identifyByBrightTriples(opts = {}) {
  */
 function snapToPointSource(view, r, vx, vy) {
     const vd = view.videoData;
-    const f = view.lockToInFrame ? Math.max(0, Math.round(par.frame) - (Sit.aFrame ?? 0)) : Math.round(par.frame);
+    if (view.outsideClip(Math.round(par.frame))) return [vx, vy];
+    const f = view.streamFrame(Math.round(par.frame));
     const img = vd?.getImage?.(f);
     if (!img?.width) return [vx, vy];
     const px = view.getFramePixels(img, f, !!params.applyAdjustments);

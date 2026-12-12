@@ -1,4 +1,4 @@
-import {GAP_REPLAY_SECONDS, playbackVideoGaps, timedAudio, videoGapLabel, waitForClipFrame} from "./VideoTiming";
+import {clipRange, GAP_REPLAY_SECONDS, playbackVideoGaps, timedAudio, videoGapLabel, waitForClipFrame} from "./VideoTiming";
 import {MediabunnyExporter} from "./MediabunnyExporter";
 import {waitForExportFrameSettled} from "./ExportFrameSettler";
 import {showError} from "./showError";
@@ -977,10 +977,17 @@ export class VideoExportManager {
         }
 
         const videoData = videoView.videoData;
-        const startFrame = Math.max(0, Sit.aFrame ?? 0);
+        // In and Out are project frames. Export the part of the clip that plays between them.
+        const range = clipRange(videoView, Sit) ?? {start: 0, end: Infinity};
+        const firstShown = Math.max(0, Sit.aFrame ?? 0, range.start);
+        const lastShown = Math.min(Sit.bFrame ?? Infinity, range.end - 1);
+        const startFrame = videoView.streamFrame(firstShown);
+        // Video 1 plays at the project rate, so a source frame and the project frame
+        // that shows it differ by this fixed number of frames.
+        const projectOffset = firstShown - startFrame;
         const lastVideoFrame = Math.max(0, (videoData.frames ?? Sit.frames ?? 1) - 1);
-        const endFrame = Math.min(Sit.bFrame ?? lastVideoFrame, lastVideoFrame);
-        if (endFrame < startFrame) {
+        const endFrame = Math.min(videoView.streamFrame(lastShown), lastVideoFrame);
+        if (lastShown < firstShown || endFrame < startFrame) {
             alert("Invalid A-B range for source video render.");
             return;
         }
@@ -1043,7 +1050,7 @@ export class VideoExportManager {
         par.paused = true;
 
         const progress = new ExportProgressWidget("Rendering source video...", plan.totalFrames);
-        const videoStartDate = GlobalDateTimeNode ? GlobalDateTimeNode.frameToDate(startFrame) : null;
+        const videoStartDate = GlobalDateTimeNode ? GlobalDateTimeNode.frameToDate(firstShown) : null;
 
         try {
             const exporter = await createVideoExporter(formatId, {
@@ -1068,15 +1075,16 @@ export class VideoExportManager {
                 if (progress.shouldStop()) break;
 
                 const frame = plan.frameAt(i);
-                par.frame = frame;
-                if (GlobalDateTimeNode) GlobalDateTimeNode.update(frame);
+                const projectFrame = frame + projectOffset;
+                par.frame = projectFrame;
+                if (GlobalDateTimeNode) GlobalDateTimeNode.update(projectFrame);
                 await requestSourceFrameForExport(videoData, frame);
 
                 if (videoView.drawAdjustedSourceFrame(frame, sourceCanvas)) {
                     // Composite annotations on top, at original-video resolution.
                     const annotateOverlay = NodeMan.get("annotateOverlay", false);
                     if (annotateOverlay?.renderToVideoCanvas) {
-                        annotateOverlay.renderToVideoCanvas(sourceCanvas, frame);
+                        annotateOverlay.renderToVideoCanvas(sourceCanvas, projectFrame);
                     }
                     await exporter.addFrame(sourceCanvas, i);
                 }

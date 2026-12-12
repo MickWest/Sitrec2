@@ -5,7 +5,6 @@ import {Globals, NodeMan, setRenderOne} from "./Globals";
 import {geoidCorrectionForTile, interpolateGeoidOffset} from "./EGM96Geoid";
 import {CTileMappingGoogleMapsCompatible} from "./WMSUtils";
 import {createTerrainDayNightMaterial} from "./js/map33/material/TerrainDayNightMaterial";
-import {RasterTileCache} from "./RasterTileCache";
 import {TERRESTRIAL_REFRACTION_DEFAULTS} from "./atmosphere/terrestrialRefraction";
 import {rasterErrorScale, rasterHorizon, sampleHeight} from "./RasterTerrainPolicy";
 
@@ -112,7 +111,7 @@ class RasterTiles extends TilesRenderer {
 
 function createTiles(view, terrain, raster) {
     const ui = terrain.UI;
-    const requests = terrain.rasterRequests ??= new RasterTileCache();
+    const requests = terrain.getRasterRequests();
     const fetchData = async (url, options) => new Response(await requests.read(url, options?.signal));
     // Both library caches reference-count pending and decoded tiles. Share
     // them per map, but keep camera selection, meshes and eviction per view.
@@ -141,6 +140,10 @@ function createTiles(view, terrain, raster) {
         return true;
     };
     const tiles = new RasterTiles();
+    // The library places every mesh on tiles.ellipsoid (tiles.surface is the
+    // same object), which is WGS84. A sitch can use a sphere, and the elevation
+    // map, the objects and the old terrain then stand on that sphere.
+    tiles.ellipsoid.radius.set(Globals.equatorRadius, Globals.equatorRadius, Globals.polarRadius);
     tiles.lruCache = new LRUCache();
     tiles.lruCache.unloadPriorityCallback = DEFAULT_LRU_CACHE.unloadPriorityCallback;
     tiles.lruCache.minBytesSize = 128 * 1024 * 1024;
@@ -163,18 +166,35 @@ function createTiles(view, terrain, raster) {
     return tiles;
 }
 
-export function beginViewTerrain(view) {
+function terrainState(view) {
     const terrain = NodeMan.get("TerrainModel", false);
     const ui = terrain?.UI;
     const raster = terrain?.maps?.[ui?.mapType]?.map?.raster;
     if (!raster || ui.suppressMapImagery() || !terrain.group.visible) return;
-    const camera = view.camera;
     const errorTarget = (view.tileError ?? 3) / (ui.textureDetail * (Globals.settings?.tileDetail ?? 1));
+    return {terrain, ui, raster, errorTarget};
+}
+
+// `cameras` ([{camera, width, height}]) is given when the draw does not use view.camera,
+// as in WebXR, where the eye cameras follow the headset.
+export function beginViewTerrain(view, cameras) {
+    const state = terrainState(view);
+    if (!state) return;
+    const {raster, errorTarget} = state;
+    // A panorama chose the tiles for all its faces before the first face was drawn.
+    if (view._panoramaFace) {
+        const tiles = raster.views.get(view.id);
+        if (tiles) tiles.group.visible = true;
+        return tiles;
+    }
+    if (cameras?.length) return updateTiles(view, state, cameras);
+    const camera = view.camera;
     camera.updateMatrixWorld();
     // Two panes drawing the same frustum can draw the very same meshes.
     // Compare actual matrices, including asymmetric pan and projection zoom.
     for (const [id, other] of raster.views) {
-        if (id === view.id || other.cameras[0] !== camera || !NodeMan.get(id, false)?._effectivelyVisible) continue;
+        if (id === view.id || other.cameras.length !== 1 || other.cameras[0] !== camera
+            || !NodeMan.get(id, false)?._effectivelyVisible) continue;
         if (other.lastWidth !== view.widthPx || other.lastHeight !== view.heightPx
             || other.lastError !== errorTarget || !other.lastWorld?.equals(camera.matrixWorld)
             || !other.lastProjection?.equals(camera.projectionMatrix)) continue;
@@ -186,21 +206,48 @@ export function beginViewTerrain(view) {
         other.group.visible = true;
         return other;
     }
+    return updateTiles(view, state, [{camera, width: view.widthPx, height: view.heightPx}]);
+}
+
+// Choose the tiles of a panoramic pane for all its faces in one update. An update for
+// each face would cancel the downloads that the face before it asked for.
+// faces: [{camera, width, height}], one persistent camera for each face.
+export function selectPanoramaTerrain(view, faces) {
+    const state = terrainState(view);
+    if (!state) return;
+    for (const {camera} of faces) camera.updateMatrixWorld();
+    const tiles = updateTiles(view, state, faces);
+    tiles.group.visible = false;
+}
+
+// Bring the tiles of a view up to date for its cameras: [{camera, width, height}].
+// The first camera's frame is kept in lastWidth, lastWorld and so on, for borrowing.
+function updateTiles(view, {terrain, ui, raster, errorTarget}, cameras) {
     const tiles = raster.views.get(view.id) ?? createTiles(view, terrain, raster);
-    const cameraChanged = tiles.cameras[0] !== camera;
+    const cameraChanged = cameras.length !== tiles.cameras.length
+        || cameras.some(({camera}, i) => tiles.cameras[i] !== camera);
     if (cameraChanged) {
-        if (tiles.cameras.length) tiles.deleteCamera(tiles.cameras[0]);
-        tiles.setCamera(camera);
+        for (const camera of [...tiles.cameras]) tiles.deleteCamera(camera);
+        for (const {camera} of cameras) tiles.setCamera(camera);
+        tiles.frames = [];
         tiles.dirty = true;
     }
     view.rasterOwner = view.id;
-    camera.userData.terrainViewID = view.id;
-    const resized = tiles.lastWidth !== view.widthPx || tiles.lastHeight !== view.heightPx || cameraChanged;
-    if (resized) {
-        tiles.setResolution(camera, view.widthPx, view.heightPx);
-        tiles.lastWidth = view.widthPx;
-        tiles.lastHeight = view.heightPx;
-    }
+    let resized = cameraChanged, moved = false;
+    cameras.forEach(({camera, width, height}, i) => {
+        camera.userData.terrainViewID = view.id;
+        const frame = tiles.frames[i] ??= {world: camera.matrixWorld.clone(), projection: camera.projectionMatrix.clone()};
+        if (frame.width !== width || frame.height !== height) {
+            tiles.setResolution(camera, width, height);
+            frame.width = width;
+            frame.height = height;
+            resized = true;
+        }
+        if (!frame.world.equals(camera.matrixWorld) || !frame.projection.equals(camera.projectionMatrix)) moved = true;
+    });
+    const first = tiles.frames[0];
+    tiles.lastWidth = first.width;
+    tiles.lastHeight = first.height;
     tiles.errorTarget = errorTarget;
     // Keep the full standard refraction allowance even if the current bend
     // is smaller. Ray-traced and flat projections have different horizons.
@@ -227,8 +274,7 @@ export function beginViewTerrain(view) {
             tiles.maxDepth = tiles.maxDepth >= 12 ? Infinity : tiles.maxDepth + 3;
             tiles.dirty = true;
         }
-        const moved = resized || tiles.lastError !== tiles.errorTarget ||
-            !tiles.lastWorld?.equals(camera.matrixWorld) || !tiles.lastProjection?.equals(camera.projectionMatrix);
+        moved ||= resized || tiles.lastError !== tiles.errorTarget;
         // Pending downloads alone do not change the tree. Completion and error
         // events wake us. Give the library a final pass when all queues drain
         // so it clears isLoading and exports can settle.
@@ -237,8 +283,12 @@ export function beginViewTerrain(view) {
         if (moved || tiles.dirty || drained) {
             tiles.dirty = false;
             tiles.lastError = tiles.errorTarget;
-            (tiles.lastWorld ??= camera.matrixWorld.clone()).copy(camera.matrixWorld);
-            (tiles.lastProjection ??= camera.projectionMatrix.clone()).copy(camera.projectionMatrix);
+            cameras.forEach(({camera}, i) => {
+                tiles.frames[i].world.copy(camera.matrixWorld);
+                tiles.frames[i].projection.copy(camera.projectionMatrix);
+            });
+            tiles.lastWorld = first.world;
+            tiles.lastProjection = first.projection;
             tiles.update();
         }
     } catch (error) {

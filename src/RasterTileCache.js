@@ -13,6 +13,13 @@ export class RasterTileCache {
         this.disposed = false;
     }
 
+    // The stored bytes of a tile, or undefined. Never waits and never downloads, so a
+    // download in progress can use it without waiting for a slot of its own pool.
+    peek(url) {
+        const cached = this.recent.get(url);
+        return cached && cached.expiry > Date.now() ? cached.blob : undefined;
+    }
+
     async read(url, signal) {
         if (this.disposed || signal?.aborted) throw new DOMException("Cancelled", "AbortError");
         const cached = this.recent.get(url);
