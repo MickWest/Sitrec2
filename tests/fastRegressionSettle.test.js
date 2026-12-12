@@ -2,6 +2,34 @@ const {spawnSync} = require('node:child_process');
 const {pathToFileURL} = require('node:url');
 const path = require('node:path');
 
+test('compare-only checks coverage and uses the preview to resolve saved references', () => {
+    const runner = pathToFileURL(path.resolve(__dirname, '../tests_regression/fast-regression/run.mjs')).href;
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        import assert from 'node:assert/strict';
+        import {existsSync} from 'node:fs';
+        import {join} from 'node:path';
+        const base = 'http://localhost:45000/sitrec/';
+        const name = 'MissingFixture' + process.pid;
+        process.argv = [process.execPath, 'fixture', '--compare-only', '--list', '--base=' + base, '--sitches=' + name];
+        const {main, CONFIG, baselineDir, buildLoadUrl, slug} = await import(${JSON.stringify(runner)});
+        const saved = {version:'1', ref:'sitrec://saved/test', url:'https://storage.invalid/test'};
+        const page = new URL(buildLoadUrl(saved));
+        assert.equal(page.origin + page.pathname, base);
+        assert.equal(page.searchParams.get('custom'), saved.ref);
+        assert.equal(new URL(buildLoadUrl({url:saved.url})).searchParams.get('custom'), saved.url);
+        globalThis.fetch = async () => Response.json([saved]);
+        assert.equal(await main(), 2);
+        assert.equal(existsSync(join(baselineDir, slug(name) + '.png')), false);
+        globalThis.fetch = async () => Response.json([]);
+        await assert.rejects(main(), /no versions found/);
+        CONFIG.update = true;
+        assert.equal(await main(), 2);
+    `], {encoding:'utf8'});
+    expect(result.status).toBe(0);
+    expect(result.stderr).toMatch(/Missing baselines/);
+    expect(result.stderr).toMatch(/cannot be combined with --update/);
+});
+
 test('regression grace renders and restarts when loading resumes, within the timeout', () => {
     const runner = pathToFileURL(path.resolve(__dirname, '../tests_regression/fast-regression/run.mjs')).href;
     const result = spawnSync(process.execPath, ['--input-type=module', '-e', `

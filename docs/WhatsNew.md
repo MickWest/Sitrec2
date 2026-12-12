@@ -9,6 +9,19 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.218.0 (2026-12-12)
+
+### New Features
+- **More than one camera** (Camera → Add Camera, View → Look Views → Add Look View): add cameras, each with its own position, heading, field of view and editors, and show each one in its own Look view. Camera settings and the view layout are saved with the sitch.
+- **Video start times** (Video → Video 1 start (s), Video 2 start (s)): place each recording on the timeline. Colored bars show when each video plays.
+- **Skip Video Gaps** (Video → Skip Video Gaps): plays a long stretch with no footage in two seconds and shows the time skipped. This also applies to In/Out renders.
+
+### Improvements
+- Each view loads terrain at the detail it needs, and the views share tile downloads. If 3D terrain cannot load, Sitrec shows the map again.
+
+### Bug Fixes
+- Fixed the star tracker calibration, which always stopped with an error when Auto sigma was on.
+
 ## Version 2.217.1 (2026-12-11)
 
 ### Improvements

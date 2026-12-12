@@ -124,6 +124,7 @@ export const CONFIG = {
     // whichever mode you run in (baselines are local-only — see README).
     headless: !flag('headed'),
     update: flag('update'),
+    compareOnly: flag('compare-only'),
     noRetry: flag('no-retry'),          // disable the fresh-context flake-recovery retry pass
     list: flag('list'),
     filter: opt('filter', null),
@@ -172,7 +173,7 @@ export function buildLaunchOpts(config = CONFIG) {
 }
 
 export const baselineDir = join(__dirname, 'baseline');
-export const outputDir = join(__dirname, 'output');
+export const outputDir = process.env.SITREC_REGRESS_OUTPUT_DIR || join(__dirname, 'output');
 // The Chrome profile deliberately stays warm between runs (that is the whole
 // speedup - see the header), so nothing ever prunes it. It reaches ~2.4 GB of
 // HTTP/tile/IndexedDB cache across ~45k files. It therefore lives in the OS
@@ -196,7 +197,8 @@ const checkoutKey = basename(checkoutRoot) + '-' +
     createHash('sha1').update(checkoutRoot).digest('hex').slice(0, 8);
 
 export const profileDir = join(cacheRoot, 'sitrec-fast-regression', checkoutKey, 'chrome-profile');
-for (const d of [baselineDir, outputDir, profileDir]) mkdirSync(d, {recursive: true});
+if (!CONFIG.compareOnly) mkdirSync(baselineDir, {recursive: true});
+for (const d of [outputDir, profileDir]) mkdirSync(d, {recursive: true});
 
 export const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
@@ -248,6 +250,7 @@ export async function enumerateSitches() {
             try {
                 meta = await fetchJson(tu(server + 'metadata.php', uid));
             } catch (e) {
+                if (CONFIG.compareOnly) throw e;
                 console.warn(`  ! metadata fetch failed for user ${uid}: ${e.message}`);
                 continue;
             }
@@ -283,7 +286,9 @@ export async function enumerateSitches() {
             }
         }
         if (!versions) {
-            console.warn(`  ! no versions found for "${name}" (users tried: ${CONFIG.testUserIDs.join(', ')})`);
+            const message = `no versions found for "${name}" (users tried: ${CONFIG.testUserIDs.join(', ')})`;
+            if (CONFIG.compareOnly) throw new Error(message);
+            console.warn('  ! ' + message);
             continue;
         }
         const latest = versions[versions.length - 1];
@@ -293,12 +298,12 @@ export async function enumerateSitches() {
 }
 
 export function buildLoadUrl(sitch) {
-    // A built-in sitch loads via ?sitch=<key>; a saved/Regression sitch via ?custom=<url>.
-    // (The existing pixel suite only ever passes ?custom= sitch objects — they have no
-    // `builtin` field, so this branch is behavior-neutral for run.mjs's own use.)
+    // Let the tested installation resolve saved sitches when comparing. A
+    // preview's port may not be allowed to read the storage URL directly.
+    const saved = (CONFIG.compareOnly && sitch.ref) || sitch.url;
     const loadParam = sitch.builtin
         ? 'sitch=' + encodeURIComponent(sitch.sitch ?? sitch.name)
-        : 'custom=' + encodeURIComponent(sitch.url);
+        : 'custom=' + encodeURIComponent(saved);
     const params = [
         loadParam,
         'regression=1',
@@ -678,7 +683,11 @@ export async function processSitch(context, sitch) {
         const baselinePath = join(baselineDir, sitch.slug + '.png');
 
         const hadBaseline = existsSync(baselinePath);
-        if (CONFIG.update || !hadBaseline) {
+        if (CONFIG.compareOnly && !hadBaseline) {
+            result.cause = 'baseline missing during comparison';
+            return result;
+        }
+        if (!CONFIG.compareOnly && (CONFIG.update || !hadBaseline)) {
             writeFileSync(baselinePath, buf);
             result.status = hadBaseline ? 'updated' : 'baseline';
             // Clean any stale diff artifacts for this sitch.
@@ -758,6 +767,10 @@ export async function runPool(items, n, worker) {
 // Main
 // ---------------------------------------------------------------------------
 export async function main() {
+    if (CONFIG.compareOnly && CONFIG.update) {
+        console.error('--compare-only cannot be combined with --update.');
+        return 2;
+    }
     const guardPath = join(__dirname, '../../private/probes/SafeHeadlessBrowser.cjs');
     const localGuard = platform() === 'darwin' && CONFIG.headless && existsSync(guardPath)
         ? createRequire(import.meta.url)(guardPath) : null;
@@ -774,6 +787,14 @@ export async function main() {
     console.log(`Found ${sitches.length} "${CONFIG.label}" sitch(es):`);
     for (const s of sitches) console.log(`  - ${s.name}  [${s.version}]`);
 
+    if (CONFIG.compareOnly) {
+        const missing = sitches.filter(s => !existsSync(join(baselineDir, s.slug + '.png')));
+        console.log(`Baselines: ${sitches.length - missing.length}/${sitches.length} in ${baselineDir} (compare only)`);
+        if (!sitches.length || missing.length) {
+            console.error(sitches.length ? 'Missing baselines: ' + missing.map(s => s.slug).join(', ') : 'No sitches to compare.');
+            return 2;
+        }
+    }
     if (CONFIG.list) {
         writeFileSync(join(outputDir, 'sitches.json'), JSON.stringify(sitches, null, 2));
         return 0;

@@ -9,6 +9,19 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.218.0 (2026-12-12)
+
+### New Features
+- Look cameras are now independent: `LookCamera.js` and `LookViews.js` let the user add cameras and Look panes, assign a camera to each pane, and edit each camera's location, heading, lens, editors and fit settings. Each camera has a **Reference Video**. The assignments and layout are saved with custom sitches; a single-camera scene keeps its original node IDs. (5a4415a3; src/LookCamera.js, src/LookViews.js, src/CameraContext.js, src/CustomManagerSetup.js)
+- Each video has a start time on the timeline, with V1/V2 bars and **Go to Video 1 start** / **Go to Video 2 start**. Camera keys stay at their sitch frames when a clip is retimed. (5a4415a3; src/VideoTiming.js, docs/TimeAndSync.md)
+- **Skip Video Gaps** plays gaps longer than two seconds inside In/Out in two seconds, shows "Skipping N Seconds", and keeps original frame numbers so the user can pause, scrub and step in a gap. Video export uses the same behavior. Off by default and saved with the sitch. (5a4415a3; src/VideoTiming.js, src/VideoExporter.js, docs/Video.md)
+
+### Improvements
+- Per-view terrain loads at the detail each view needs and shares tile downloads through a raster tile cache with LRU eviction. When 3D terrain fails, the map is restored with the message "3D terrain could not load. Showing the map. Turn on 3D Buildings to retry." Terrain keeps loading in background MCP tabs. (5a4415a3; src/ViewTerrain.js, src/RasterTileCache.js, src/RasterTerrainPolicy.js, src/GooglePhotorealisticTilesAuth.js)
+
+### Bug Fixes
+- Star tracker calibration with Auto sigma on no longer stops with an error. (0b814a66; src/starTrack/StarTrackerUI.js)
+
 ## Version 2.217.1 (2026-12-11)
 
 ### Improvements

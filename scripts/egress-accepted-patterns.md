@@ -564,14 +564,18 @@ entry here: an id, what the code does, where the data goes, the release, and its
   label that the user wrote on a pin) and their positions. The model can already read the same
   pins in the serialized sitch (`exportSitchState`, its `featureMarkers`). An id holds no
   position: it is `feature_<time of creation>`, or `feature_<n>_<label>` for a pin from an
-  imported features file.
+  imported features file. So the id of an imported pin holds that pin's label.
 - **Destination:** the AI model that the user chose: a hosted provider through the site's
   server, the site's own model server (`site-model-server`), or the provider of the user's own
   key. A local MCP client that calls the same API gets the same result.
 - **Limits:** only when the model calls `listPins` in a chat turn that the user started, or a
-  local MCP client calls it. The pins' labels or positions in a console line (the dispatcher's
-  `api-call-console-log` line has the call's parameters, which for `removePin` is an id only),
-  in a URL, in a request of its own, or sent with no call from the model is a finding.
+  local MCP client calls it. The pins' labels or positions in a console line, in a URL, in a
+  request of its own, or sent with no call from the model is a finding, with two exceptions.
+  The id that `removePin` takes can appear in the dispatcher's `api-call-console-log` line,
+  which has each call's parameters. It can also appear in the log of the maintainer's own chat
+  turns (`logNLU.php`, which gets a turn's API calls only from the accounts that
+  `isNLULoggingUser` names). For an imported pin that id holds its label. A pin's position in
+  either log is a finding. (The 2.217.1 13a check found this; the maintainer accepted it.)
 
 ## Refused — never covered by an entry
 

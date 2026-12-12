@@ -53,11 +53,27 @@ node tests_regression/fast-regression/run-scenarios.mjs --scenario=local-compute
 > matching `config/config-install.js`), so run `npm run build` after editing `src/`
 > before re-testing.
 
+### Compare a preview against main
+
+Run the suite from the main checkout in a normal Mac Terminal so it uses the
+same renderer and local baseline directory as a main build. Set `--base` to the
+running preview's URL, including its port and installation path. For example,
+
+```bash
+node tests_regression/fast-regression/run.mjs --base=http://localhost:3000/sitrec/ --compare-only --list
+node tests_regression/fast-regression/run.mjs --base=http://localhost:3000/sitrec/ --compare-only
+```
+
+The first command checks baseline coverage without launching a browser. Both
+commands leave the baselines untouched. Set `SITREC_REGRESS_OUTPUT_DIR` to a
+separate directory to keep reports and diff images for different previews.
+
 ### Flags
 
 | flag | default | meaning |
 |---|---|---|
 | `--update` | off | write/refresh baselines instead of comparing |
+| `--compare-only` | off | require an existing baseline for every selected sitch, resolve saved references on the target build, and reject `--update` |
 | `--filter=SUBSTR` | — | only sitches whose name contains SUBSTR (case-insensitive) |
 | `--sitches=A,B,C` | — | test these exact saved-sitch names, bypassing the label (vet candidates / one-off checks) |
 | `--concurrency=N` | 3 | run N sitches in parallel (one Chrome page each). ~2× faster; pixel-identical to serial on a real GPU. Use 1 for CI/SwiftShader or strict ordering |
