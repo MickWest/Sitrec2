@@ -1,6 +1,6 @@
 import {Vector3} from "three";
 import {isPointOccludedByGlobe} from "../src/GlobeOcclusion";
-import {isMeasurementOccluded} from "../src/MeasurementGeometry";
+import {isMeasurementTextOccluded, occludedMeasurementHeads} from "../src/MeasurementGeometry";
 import {Globals} from "../src/Globals";
 
 const R = 6378137;
@@ -27,16 +27,24 @@ test("the active polar radius determines whether a line passes above the globe",
     expect(isPointOccludedByGlobe(camera, target, R, R)).toBe(true);
 });
 
-test("both distance endpoints and V/B measurements obey the same per-view check", () => {
+test("only the end marks and the text that are behind the globe hide, for V/B measurements too", () => {
     const radius = Globals.equatorRadius;
-    const A = point(radius + 500), B = point(radius + 1000);
     const camera = point(radius + 2000), otherCamera = point(-radius - 2000);
+    // A is in front of the first camera. B is a quarter of the way round: past its horizon.
+    const A = point(radius + 500), B = point(0, radius + 500);
+    const from = point(radius * 0.8, radius * 0.8);
+    const arrowTo = end => ({position: from.clone(), direction: end.clone().sub(from).normalize(),
+        length: from.distanceTo(end), cone: {end}});
+    const toA = arrowTo(A), toB = arrowTo(B);
     for (const flags of [{isMeasurement: true}, {isVBMeasure: true}]) {
-        const measurement = {...flags, A, B};
-        expect(isMeasurementOccluded(measurement, camera)).toBe(false);
-        expect(isMeasurementOccluded(measurement, otherCamera)).toBe(true);
-        measurement.B = point(-radius);
-        expect(isMeasurementOccluded(measurement, camera)).toBe(true);
+        const measurement = {...flags, group: {children: [toA, toB, {name: "not an arrow"}]}, textPosition: A};
+        expect(occludedMeasurementHeads(measurement, camera)).toEqual([toB.cone]);
+        expect(occludedMeasurementHeads(measurement, otherCamera)).toEqual([toA.cone, toB.cone]);
+        expect(isMeasurementTextOccluded(measurement, camera)).toBe(false);
+        expect(isMeasurementTextOccluded(measurement, otherCamera)).toBe(true);
     }
-    expect(isMeasurementOccluded({position: point(-radius)}, camera)).toBe(false);
+    // Labels that are not measurements are left alone.
+    const label = {group: {children: [toB]}, textPosition: point(-radius)};
+    expect(occludedMeasurementHeads(label, camera)).toEqual([]);
+    expect(isMeasurementTextOccluded(label, camera)).toBe(false);
 });

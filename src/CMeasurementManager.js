@@ -54,6 +54,22 @@ const DEFAULT_MEASUREMENTS = [
     {id: "distanceLabel", type: "distance", from: CAMERA, to: TRAVERSE},
 ];
 
+// The two defaults that use the traverse. They draw nothing while the traverse has no real
+// target (traverseHasRealTarget): in a sitch with no target they would measure to the placeholder
+// target position, often thousands of kilometres away. A measurement that a user adds to the
+// traverse always draws.
+const DEFAULT_TRAVERSE_MEASUREMENTS = new Set(["altitudeLabel2", "distanceLabel"]);
+
+// The traverse has a real target unless it is "Target Object" and the target is the fixed
+// target that nobody has placed (still at the Target position the sitch defines). A loaded
+// track, a moved target, or any other traverse method is real.
+export function traverseHasRealTarget() {
+    if (NodeMan.get("LOSTraverseSelectTrack", false)?.choice !== "Target Object") return true;
+    const target = NodeMan.get("targetTrackSwitch", false)?.choice;
+    if (target !== "fixedTarget" && target !== "fixedTarget + Wind") return true;
+    return !NodeMan.get("fixedTargetPositionWind", false)?.isAtDefinedLLA?.();
+}
+
 // Fill in every field, so a hand-edited or old entry cannot leave one undefined.
 export function normalizeMeasurementConfig(config = {}) {
     const type = config.type === "altitude" ? "altitude" : "distance";
@@ -163,7 +179,8 @@ class CMeasurementManager {
         const node = new CNodeMeasurement({
             id,
             config: normalizeMeasurementConfig(config),
-            resolvePosition: (ref, f) => this.resolvePosition(ref, f),
+            resolvePosition: (ref, f) => ref?.kind === "traverse" && DEFAULT_TRAVERSE_MEASUREMENTS.has(id)
+                && !traverseHasRealTarget() ? null : this.resolvePosition(ref, f),
         });
         this.list[id] = node;
         setRenderOne(true);

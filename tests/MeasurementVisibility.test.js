@@ -32,15 +32,27 @@ test("labeled arrow geometry shares the label's visibility group", () => {
     } finally { arrow.mockRestore(); }
 });
 
-test("measurement text and all geometry hide per camera without changing saved visibility", () => {
+test("measurement text and end marks hide per camera; the lines and the saved visibility do not change", () => {
     const camera = new PerspectiveCamera(60, 1, 0.1, R * 5);
+    const group = new Group();
+    const arrowTo = (from, to) => {
+        const arrow = new Object3D();
+        arrow.position.copy(from);
+        Object.assign(arrow, {direction: to.clone().sub(from).normalize(), length: from.distanceTo(to)});
+        arrow.line = new Object3D(); arrow.cone = new Object3D();
+        arrow.add(arrow.line, arrow.cone);
+        group.add(arrow);
+        return arrow;
+    };
+    const A = new Vector3(R + 100, 0, 0), B = new Vector3(R, 0, 0), mid = new Vector3(R + 50, 0, 0);
+    const arrows = [arrowTo(mid, A), arrowTo(mid, B)];
     const measurement = {
-        isMeasurement: true, group: new Group(), groupNode: {group: new Group()}, layerMask: 1,
-        A: new Vector3(R + 100, 0, 0), B: new Vector3(R, 0, 0),
-        textPosition: new Vector3(R + 50, 0, 0), text: "100 m", shouldRender: () => true,
+        isMeasurement: true, group, groupNode: {group: new Group()}, layerMask: 1, A, B,
+        textPosition: mid.clone(), text: "100 m", shouldRender: () => true,
     };
     const ctx = {fillText: jest.fn()};
     const overlay = {camera, overlayView: {camera}, ctx, labelXY: () => [100, 100]};
+    const headsShown = () => arrows.map(arrow => arrow.cone.visible);
     registerLabel3D(measurement);
     try {
         for (const side of [1, -1, 1]) {
@@ -49,15 +61,19 @@ test("measurement text and all geometry hide per camera without changing saved v
             ctx.fillText.mockClear();
             CNodeDisplaySkyOverlay.prototype.renderLabels3D.call(overlay, 0, camera);
             expect(ctx.fillText).toHaveBeenCalledTimes(side === 1 ? 1 : 0);
-            withVisibleMeasurements(camera, () => expect(measurement.group.visible).toBe(side === 1));
-            expect(measurement.group.visible).toBe(true);
+            withVisibleMeasurements(camera, () => {
+                expect(group.visible).toBe(true);
+                expect(arrows.map(arrow => arrow.line.visible)).toEqual([true, true]);
+                expect(headsShown()).toEqual(side === 1 ? [true, true] : [false, false]);
+            });
+            expect(headsShown()).toEqual([true, true]);
         }
         camera.position.x *= -1;
         expect(() => withVisibleMeasurements(camera, () => { throw new Error("render failed"); })).toThrow("render failed");
-        expect(measurement.group.visible).toBe(true);
-        measurement.group.visible = false;
-        withVisibleMeasurements(camera, () => {});
-        expect(measurement.group.visible).toBe(false);
+        expect(headsShown()).toEqual([true, true]);
+        group.visible = false;
+        withVisibleMeasurements(camera, () => expect(headsShown()).toEqual([true, true]));
+        expect(group.visible).toBe(false);
     } finally { unregisterLabel3D(measurement); }
 });
 

@@ -47,6 +47,8 @@ export class CNodePositionLLA extends CNodeTrack {
         if (v.LLA !== undefined) {
             // copy the array in v.LLA to this._LLA
             this._LLA = v.LLA.slice()
+            // The position the sitch defines, before any edit or restore (isAtDefinedLLA).
+            this.definedLLA = v.LLA.slice()
             // if there's a gui specified, the add GUI inputs
             if (v.gui) {
                 // The ids of the three value nodes come from the description, so two position
@@ -259,6 +261,16 @@ export class CNodePositionLLA extends CNodeTrack {
 
     getAltitude() {
         return this._LLA[2];
+    }
+
+    // True while nobody has moved the position from the one the sitch defines: a placeholder
+    // such as the default target of a custom sitch.
+    isAtDefinedLLA() {
+        const lla = this._LLA, defined = this.definedLLA;
+        return !!(lla && defined)
+            && Math.abs(lla[0] - defined[0]) < 1e-9
+            && Math.abs(lla[1] - defined[1]) < 1e-9
+            && Math.abs(lla[2] - defined[2]) < 1e-3;
     }
 
     // Restore the position and its controls without treating it as a user edit

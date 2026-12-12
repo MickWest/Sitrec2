@@ -9,6 +9,12 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.218.1 (2026-12-12)
+
+### Improvements
+- **Measurements**: The two default traverse measurements (the traverse altitude and the distance from the camera to the traverse) are not drawn until the traverse has a real target: a traverse method other than **Target Object**, a loaded target track, or a Target position that you set. Before, they could measure to a placeholder target far away.
+- **Measurements**: When one end of a measurement is behind the Earth in a view, now only that end mark and the part of the line behind the Earth are hidden, not the whole measurement. The label hides only when its own point is behind the Earth. This also applies to V/B measurements.
+
 ## Version 2.218.0 (2026-12-12)
 
 ### New Features

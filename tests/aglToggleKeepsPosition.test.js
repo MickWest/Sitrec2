@@ -177,3 +177,13 @@ test("loading a saved AGL flag does not convert the altitude", () => {
     expect(node._LLA[2]).toBe(80);
     expect(node.guiAlt.getValue()).toBeCloseTo(80, 9);
 });
+
+test("a position knows whether it is still where the sitch defines it", () => {
+    const at = (lla, defined) => CNodePositionLLA.prototype.isAtDefinedLLA.call({_LLA: lla, definedLLA: defined});
+    const defined = [32.5, -118.428486, 5000];
+    expect(at(defined.slice(), defined)).toBe(true);
+    expect(at([32.5, -118.428486, 5000.0004], defined)).toBe(true);   // a units round trip
+    expect(at([32.6, -118.428486, 5000], defined)).toBe(false);
+    expect(at([32.5, -118.428486, 4000], defined)).toBe(false);
+    expect(at(defined.slice(), undefined)).toBe(false);                // no defined position
+});

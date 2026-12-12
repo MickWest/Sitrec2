@@ -9,6 +9,12 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.218.1 (2026-12-12)
+
+### Improvements
+- The default measurements `altitudeLabel2` and `distanceLabel` resolve their traverse end to `null` while `traverseHasRealTarget()` is false: the traverse is "Target Object" and the target is the fixed target still at the position the sitch defines. `CNodePositionLLA` now keeps `definedLLA` and has `isAtDefinedLLA()` for this test. A measurement that the user adds to the traverse always draws. (src/CMeasurementManager.js; src/nodes/CNodePositionLLA.js; docs/UserInterface.md)
+- Globe occlusion of measurements is now per end mark: `occludedMeasurementHeads()` hides, for each camera's draw only, the arrowheads or dots whose tip is behind the globe, and the depth test hides the part of the line behind it. Before, `isMeasurementOccluded()` hid the whole measurement when either end was occluded. The text now hides only when its `textPosition` is behind the globe (`isMeasurementTextOccluded()`, tested after `preRender`). (src/MeasurementGeometry.js; src/nodes/CNodeDisplaySkyOverlay.js)
+
 ## Version 2.218.0 (2026-12-12)
 
 ### New Features

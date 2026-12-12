@@ -2,12 +2,31 @@ import {Vector3} from "three";
 import {getAzElFromPositionAndForward, getLocalEastVector, getLocalUpVector} from "./SphericalMath";
 import {isPointOccludedByGlobe} from "./GlobeOcclusion";
 
-export function isMeasurementOccluded(measurement, observer) {
-    if (!measurement.isMeasurement && !measurement.isVBMeasure) return false;
-    const start = measurement.A ?? measurement.start ?? measurement.position;
-    const end = measurement.B ?? measurement.end;
-    return !!((start && isPointOccludedByGlobe(observer, start))
-        || (end && isPointOccludedByGlobe(observer, end)));
+export function isMeasurementLabel(label) {
+    return !!(label.isMeasurement || label.isVBMeasure);
+}
+
+// The end marks (arrowheads or dots) of a measurement that are behind the globe from observer.
+// Only these hide: the globe hides the part of a line that is behind it (the depth test, or the
+// far-side discard of an always-visible overlay), so a line from a satellite to a point past the
+// horizon still shows up to the horizon. A mark is at the end of its arrow, where scaleArrows
+// finds it.
+const tip = new Vector3();
+export function occludedMeasurementHeads(measurement, observer) {
+    if (!isMeasurementLabel(measurement)) return [];
+    const heads = [];
+    for (const arrow of measurement.group?.children ?? []) {
+        if (!arrow.cone || !arrow.direction) continue;
+        tip.copy(arrow.position).addScaledVector(arrow.direction, arrow.length);
+        if (isPointOccludedByGlobe(observer, tip)) heads.push(arrow.cone);
+    }
+    return heads;
+}
+
+// A measurement's text is hidden where its own point (textPosition) is behind the globe.
+export function isMeasurementTextOccluded(measurement, observer) {
+    return isMeasurementLabel(measurement) && !!measurement.textPosition
+        && isPointOccludedByGlobe(observer, measurement.textPosition);
 }
 
 // The two ends of a measurement stay at least this far apart horizontally (one foot), so a
