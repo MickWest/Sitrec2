@@ -260,7 +260,7 @@ Metadata describes the camera before image cropping, rotation, and simulated len
 | **Include Audio** | **on** | Carries the source video's audio through — but only when the export would stay in sync with it. Audio is silently dropped if playback speed is not 1×, ping-pong is on, Loops is above 1, *Unique frames only* actually skipped a frame, or the audio has not finished decoding. **Render Fade** never includes audio |
 | **Unique frames only** | off | Scans the In/Out range of the source video first and skips source frames that duplicate the previous one (for example, repeated frames from a frame-rate conversion). The output keeps its frame rate, so the clip becomes shorter. Has no effect without a video |
 | **Unique threshold** | 1.0 | How different a frame has to be to be kept, as mean absolute difference in grey level. Lower keeps more frames |
-| **Background loading** | No wait | Controls how long the exporter waits for the scene to load before it captures each frame |
+| **Background loading** | Balanced | Controls how long the exporter waits for the scene to load before it captures each frame |
 
 - **No wait** uses the tiles already loaded. Use it for a quick check of timing and layout.
 - **Balanced** gives a new camera angle time to fill in. As the camera moves, smaller

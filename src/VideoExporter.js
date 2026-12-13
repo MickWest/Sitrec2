@@ -628,7 +628,7 @@ export class VideoExportManager {
         this.uniqueFramesOnly = false;
         this.uniqueFrameMeanAbsDiffThreshold = DEFAULT_UNIQUE_FRAME_MEAN_ABS_DIFF_THRESHOLD;
         this.videoExportLoops = 1;
-        this.backgroundLoadingMode = "off";
+        this.backgroundLoadingMode = "balanced";
         this.videoFormat = null;
         this.renderVideoFolder = null;
 

@@ -17,15 +17,15 @@ import {downloadRenderedImage} from "../src/ImageExporter";
 describe('per-view render dialog', () => {
     afterEach(() => jest.restoreAllMocks());
 
-    test('the original background switch selects full settling and starts off', () => {
+    test('background loading defaults to Balanced and the original switch still selects full or off', () => {
         const manager = new VideoExportManager();
-        expect(manager.backgroundLoadingMode).toBe('off');
+        expect(manager.backgroundLoadingMode).toBe('balanced');
+        expect(manager.waitForBackgroundLoading).toBe(true);
         manager.waitForBackgroundLoading = true;
         expect(manager.backgroundLoadingMode).toBe('full');
-        manager.backgroundLoadingMode = 'balanced';
-        expect(manager.waitForBackgroundLoading).toBe(true);
         manager.waitForBackgroundLoading = false;
         expect(manager.backgroundLoadingMode).toBe('off');
+        expect(manager.waitForBackgroundLoading).toBe(false);
     });
 
     test('uses the clicked view and the shared export options without changing the selected view', async () => {

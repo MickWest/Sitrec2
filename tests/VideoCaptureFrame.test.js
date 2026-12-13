@@ -75,7 +75,8 @@ afterEach(() => {
     delete global.VideoEncoder;
 });
 
-test.each([null, "mainView"])("capture %s follows the aircraft on every draw without live animation ticks", async viewId => {
+test.each([null, "mainView"])("No wait capture %s follows the aircraft on every draw without live animation ticks", async viewId => {
+    manager.backgroundLoadingMode = "off";
     const rendered = [];
     NodeMan.add("observer", {preRender(v) {
         const position = new Vector3().setFromMatrixPosition(v.camera.matrixWorld);
@@ -196,8 +197,7 @@ test("the preview refreshes through the last tile and preserves a newly restored
     }
 });
 
-test.each([0, 2])("Enough during loading keeps only the %i completed frames", async completed => {
-    manager.backgroundLoadingMode = "balanced";
+test.each([0, 2])("Enough during default loading keeps only the %i completed frames", async completed => {
     NodeMan.add("tiles", {advanceExportTiles() {
         const stop = mockAddFrame.mock.calls.length === completed;
         if (stop) document.getElementById("exportEnough").click();
