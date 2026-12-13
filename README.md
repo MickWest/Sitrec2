@@ -54,6 +54,7 @@ The shared webpack build regenerates `docs/search-index.json` from those registe
 ### The world: camera, terrain and sky
 
 - [The Camera and Target Menus](docs/CameraAndTarget.md) — where the camera is, where it points, its field of view, and the target.
+- [Cockpit and Passenger Views](docs/AircraftViews.md) — choose a pilot or passenger seat, adjust the view through the window, and follow one flight from two cameras.
 - [Camera View Modes: Normal and Satellite](docs/satcam.md) — the two orientation modes of the look camera, and the 0-360 option for Pan.
 - [Fisheye (Allsky) Projection](docs/Fisheye.md) — match an allsky camera or another fisheye lens, with fields of view of 180° and more.
 - [Panoramic Camera](docs/PanoramicCamera.md) — the look view as one wide image, up to 360° around the camera.

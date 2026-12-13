@@ -27,7 +27,9 @@ This page has five parts:
 ### Set up more than one camera
 
 1. Use **Camera → Add Camera**. The new camera starts at the current camera's position,
-   direction and zoom. Set its **Reference Video** to the recording you want to match.
+   direction and zoom, with **Position** set to **Manual**. To follow the same flight,
+   select its track again under **Camera → Location → Position**. Set **Reference Video**
+   to the recording you want to match.
 2. Choose **View → Look Views → Add Look View** to open another pane. Choose the camera
    in the pane's header menu or in **View → Look Views**. Two panes can share a camera.
 3. Choose the camera to edit at the top of **Camera**. Each one has its own location,
@@ -114,6 +116,9 @@ Sitrec stores only the **vertical** field of view. The horizontal field of view 
 
 ### Other camera modes, in short
 
+- [Cockpit and Passenger Views](AircraftViews.md) put the camera in a pilot's seat
+  or at a cabin window. Choose the flight under **Location → Position**, then a seat
+  under **Advanced → Camera Tweaks → Camera Position Offset**.
 - **Satellite Mode** (**Camera → Heading**) gives screen-space camera movement that works
   better when the camera looks almost straight up or down, for example at a satellite
   overhead. It hides Pan, Tilt and Roll, and shows **Rotation** instead. It only works
@@ -133,7 +138,8 @@ lens mode replaces them. Fisheye and Panoramic Camera cannot both be on.
 ## B. The Camera menu, folder by folder
 
 The defaults below are for a new custom sitch. Loading a track, video or photo can change
-them.
+them. Expand **Advanced** below **FOV (Zoom)** to find **Camera Tweaks**, **Smoothing**
+and the other advanced folders.
 
 ### Camera → Location
 
@@ -188,7 +194,7 @@ and put the target at the same place with **Alt+Shift+X**, or on the same track.
 | **Tilt (El)** | 0 | Elevation in degrees, from -89 to 89. Positive is up. Manual only. |
 | **Roll** | 0 | Roll around the view axis, in degrees. Manual and To Target only. |
 | **Lock Forward Vector** | Off | When on, moving the camera does not change the direction it points in space. Pan, Tilt and Roll (or the Satellite Mode angles) change to match the new position, so the stars and other sky objects stay where they are in the view. Changing Pan, Tilt or Roll yourself sets the new direction to hold. Manual only, and not with Relative Heading. |
-| **Relative Heading** | Off | When on, Pan is measured from the direction the camera track is moving, not from north. Pan 0 looks forward along the track, and -90 looks left. For a ground-locked track with **Road Track** on, Tilt 0 follows the slope of the smoothed road. For other tracks, Tilt is measured from level. Manual only. |
+| **Relative Heading** | Off | When on, Pan 0 looks forward along the track and -90 looks left. In a [cockpit or passenger seat](AircraftViews.md), the angles follow the aircraft, including its pitch and bank. For a ground-locked track with **Road Track** on, Tilt 0 follows the slope of the smoothed road. For other tracks, Tilt is measured from level. Manual only. |
 | **Satellite Mode** | Off | Screen-space camera movement for high and low elevation angles. See [Camera View Modes](satcam.md). Manual only. |
 | **Rotation** | 0 | Screen-space rotation around the view axis. Shown only in Satellite Mode. Manual only. |
 | **Use 0-360 for Pan** | Off | Shows Pan as a 0 to 360 compass bearing instead of -180 to 180. It changes only how the angle is written, not where the camera points. Typing a value above 180 into Pan ticks it for you. Manual only. |
@@ -333,7 +339,7 @@ Less common adjustments.
 | **Look Y-comp** | 1 | Stretches the look view's frustum vertically, to fit more into the same height. This distorts the view. 1 is off. |
 | **xOffset**, **yOffset** | 0 | Turn the look view off-center by this many degrees, horizontally or vertically (-20 to 20). Useful when the tracked object is not at the center of the video frame. |
 | **Near Plane (m)** | 0.1 | Near clipping distance of the look camera. Sometimes useful for very close objects, or to cut out near objects. |
-| **Camera Position Offset** (folder) | X/Y/Z = 0 | Moves the camera relative to its path: positive X is right, Y is up, and Z is forward. Uses feet or meters according to your small-distance units. The offsets follow the path's heading and slope independently of Pan and Tilt, and are saved with the camera. On a ground-locked track without **Road Track** they stay level: Y is straight up. The track and model stay in place. |
+| **Camera Position Offset** (folder) | Manual offset, X/Y/Z = 0 | Choose a [cockpit or passenger seat](AircraftViews.md) or move the camera relative to its path. Positive X is right, Y is up, and Z is forward. Uses feet or meters according to your small-distance units. The offsets follow the path's heading and slope independently of Pan and Tilt, and are saved with the camera. On a ground-locked track without **Road Track** they stay level. The track and model stay in place. |
 | **Diffraction Glare** (folder) | — | Adds glare from an imported point spread function. See [Diffraction Glare](DiffractionGlare.md). |
 | **Orbit Target** | Manual Camera | What the Orbit position circles. **Manual Camera** is the Manual camera position (**Cam [C] Lat/Lon**). Imported tracks are added to the list, and so is a 3D object whose **Position** is **Manual**. |
 | **Orbit Radius (m)** | 5000 | Radius of the circle, in meters. |
@@ -356,16 +362,21 @@ do not depend on a model's size or banking animation.
 
 ### Cockpit and passenger views
 
-1. Under **Camera → Location**, choose the aircraft's track as **Position**. With a fixed position you can still inspect the cabin.
-2. Open **Camera → Camera Tweaks → Camera Position Offset**. Set **Aircraft view** to **Passenger view** or **Cockpit view**.
-3. Pick the aircraft and **Seat**. For example, try the **737-300 · Classic** and **12A** for a view over the left wing. With a compatible custom aircraft on the path, the camera starts with that design. **Current design** brings it back after trying a different preset.
-4. Adjust **Window cleanliness (%)**. At 100 the glass is clear. Lower values show dust and wipe marks. Use **Pan**, **Tilt** and **FOV** to look around or move the eye with the X, Y and Z offsets.
+Select the Look camera, then choose the flight under **Camera → Location → Position**.
+Open **Camera → Advanced → Camera Tweaks → Camera Position Offset**.
 
-Changing seats resets the offsets and view angles. **Manual offset** restores the camera settings from before you entered the cabin. Saving the sitch preserves the seat, design, lens, offsets and window setting. Each look camera has its own interior. You can also choose a seat while editing a model in the [Custom Object Designer](CustomModels.md#procedural-custom-objects) and click **Use in Look View**.
+| Control | What it does |
+|---|---|
+| **Aircraft view** | **Cockpit view** looks ahead. **Passenger view** aims through a side window. **Manual offset** leaves the cabin and restores the previous offsets, heading and zoom. |
+| **Aircraft** | Choose a reference interior or **Current design** when a compatible model is available. |
+| **Seat** | Sets the eye position, aim and field of view. Try **737-300 · Classic** and **12A** for a view over the left wing. |
+| **Offset X, Y, Z** | Move the eye right, up or forward as you increase the value. Choose the seat first, since changing seats resets all three. |
+| **Window cleanliness (%)** | Starts at 95. Lower it to add dust and wipe marks. At 100 the glass is clear. |
 
-The seat follows the aircraft object's position track, including its smoothing and banking when enabled. Adjust smoothing on the **track** to change both together. A path without a linked object uses the camera's own smoothing. The exterior view shows the aircraft instead of a second camera marker. The onboard view draws the cabin and the visible parts of the aircraft around the eye.
-
-These are simplified reference interiors with open windows. The 737-300 uses Boeing's single-class example. Other cabins use the model dimensions and window spacing. Airline seat plans vary. The panel graphics are static.
+See the illustrated [Cockpit and Passenger Views](AircraftViews.md) guide for
+the seat plan, the designer preview and [two cameras on one flight](AircraftViews.md#two-cameras-on-one-flight).
+Each camera needs its own **Position** selection. A camera on **Manual** stays
+in place even with the cockpit visible.
 
 ### Camera → Smoothing
 
@@ -922,10 +933,12 @@ Wind**.
    Track**.
 3. If the video shows a tilted horizon, try **Camera → Heading → Roll From MX-Style
    Camera** for a ball-turret camera, and adjust **MX Roll Amount** until the horizon
-   matches. For a view from the cockpit, use **Roll View with Bank** in **Physics → Simple
-   Flight Sim**.
-4. If the camera shakes because the track is noisy, increase **Camera → Smoothing →
-   Camera Smooth Window**.
+   matches. For a view through the windshield, follow
+   [Cockpit and Passenger Views](AircraftViews.md). Choosing a seat switches the
+   heading to **Manual**. Select **To Target** again to keep aiming at the other plane.
+4. If the camera shakes because the track is noisy, adjust [smoothing on the
+   track](Tracks.md#smoothing-and-interpolation) for a seat on a linked aircraft.
+   Otherwise try **Camera → Advanced → Smoothing → Camera Smooth Window**.
 5. To simulate the operator losing lock, set **Target → Stop At** to the frame where lock
    was lost.
 

@@ -48,7 +48,7 @@ To replace a model's own materials with the settings in the Material folder, che
 
 Select a family tile such as **Boeing 737**, **DJI drones** or **Pylons** to expand its variants. A search for `B737 300` goes directly to the Classic. Favorites, recent designs and personal copies remain individually selectable. For passenger aircraft you can try airline paint in the picker and edit the upper and lower wing colors separately under **Livery & details**.
 
-**Cockpit** and **Passenger** in the preview put you inside an aircraft. Drag to look around, scroll to zoom and click **Use in Look View** to give the current look camera the same seat, direction, vertical field of view and window cleanliness. This leaves the scene object unchanged. [Choose a seat and adjust its offsets](CameraAndTarget.md#cockpit-and-passenger-views)
+To see the flight from inside, select the Look camera and set **Camera → Location → Position** to the aircraft's track. In the designer, turn off **IR** and choose **Cockpit** or **Passenger**. Pick a **Seat**, drag to look around and scroll to zoom. **Use in Look View** copies the design, seat, aim, zoom and window cleanliness to that camera. The scene object and the camera's **Position** source stay unchanged. See [Cockpit and Passenger Views](AircraftViews.md#preview-a-seat-in-the-designer).
 
 **Mesh quality** adjusts the number of polygons used for curved and detailed parts. Use **IR** beside **Grid**, **Wireframe**, **Orbit** and **Night** for a thermal preview. The preview uses a faster pass while you drag, then redraws at full quality.
 

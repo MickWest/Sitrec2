@@ -212,6 +212,11 @@ export const helpDocs = [
         chatDesc: "Every control in the Camera and Target menus: where the camera is (Manual position, Flight Sim, Orbit, an imported track), which way it points (Manual pan/tilt, To Target, Custom Az/El, Relative Heading, MX-style roll) and its field of view (VFOV/HFOV, 35mm equivalent, Lock Aspect), plus Camera Tweaks, Smoothing, Tracking Wobble, Fit Camera to Points, Match Skyline, Export Camera as KML, and the target's position, Target Track and Stop At. Read for 'how do I put the camera at a spot', 'how do I point the camera at another plane', 'how do I aim a ground camera at an aircraft track', 'how do I find an unknown camera position from landmarks', 'how do I find where a photo was taken from the mountains or the horizon in it', 'how do I orbit around something', or 'what does this camera setting do'.",
     },
     {
+        file: "docs/AircraftViews", labelKey: "menus.help.documentation.aircraftViews",
+        section: "world", role: "tutorial",
+        chatDesc: "How do I put a camera in the cockpit or at a passenger seat such as 12A? Choose the aircraft track, use Aircraft view and Camera Position Offset, adjust the window, move the eye, or use a seat from the Custom Object Designer. Set up two Look views on the same flight and troubleshoot a stationary cockpit.",
+    },
+    {
         file: "docs/GIS", labelKey: "menus.help.documentation.gis",
         section: "world", role: "reference",
         chatDesc: "Coordinate systems, geography and altitude: the WGS84 ellipsoid, the sphere-vs-ellipsoid Earth model setting and its scale error, ECEF/LLA/ENU, the EGM96 geoid, and the altitude datums (HAE vs MSL vs AGL vs barometric pressure altitude). Includes a table of geoid undulation by city and a diagnostic table for recognising a datum error from its signature — read that for 'my track is underground', 'my track is too high', 'the altitude is wrong', or any question about which altitude a data source really reports.",
