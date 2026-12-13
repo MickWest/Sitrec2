@@ -1,6 +1,6 @@
 # Rendering and Exporting Video
 
-**Video → Video Render & Export**
+**Video → Render Video**
 
 Once you have a sitch that shows what you want, this is how you get it out — as a video file
 to post, or as a single still frame. This page also covers video with MISB (Motion Imagery
@@ -11,8 +11,8 @@ Standards Board) metadata, and the optional simulations of analog video and of f
 ## Quick export
 
 1. Set the In and Out frames (`Alt`+`I` and `Alt`+`O`) around the part you want.
-2. In **Video → Video Render & Export**, press **Render Viewport Video**.
-3. The render dialog opens. Leave it as it is and press **Render Video**.
+2. Press the green **Render Video** button in **Video**. The preview opens with **Viewport** selected.
+3. Drag the timebar to check the shot. Press **Render Video** in the preview to export it.
 
 The viewport preview shows all visible views at the current frame and updates
 as 3D tiles arrive. The loading option takes effect when you press **Render Video**,
@@ -25,30 +25,34 @@ The browser downloads the video file when the render ends. For a better result, 
 
 ## The render buttons
 
-They differ in *what* they capture:
+Choose **Video** or **Single Image** at the top of the sidebar, then choose what to render.
 
-| Button | What it captures |
+| Target | What it captures |
 |---|---|
-| **Render Single View** | One view and its labels and overlays. Pick the view with *View to Render*, then export the In/Out range as video or the current frame as PNG/JPEG |
-| **Render Viewport Video** | All visible views and their overlays, composited and laid out as you see them |
-| **Render Source Video** | The video alone, at its original resolution, without the 3D scene — but **not** an untouched copy. See the warning below |
-| **Render Fullscreen Video** | The same viewport render, but it hides the menu bar and puts the browser into fullscreen first, so you get the layout at full screen size with no UI in shot |
-| **Record Browser Window** | A screen capture of the tab, via the browser's own screen-sharing prompt. The tab is captured as shown, except that the render menus are closed first |
+| **Viewport** | All visible views, insets and overlays in the current layout, as a video or still image |
+| **Single View** | The view selected in *View to Render* with its labels and overlays, as a video or still image |
+| **Fullscreen** | The viewport after Sitrec hides the menus and enters fullscreen |
+| **Browser** | The tab or window you choose in the browser's sharing prompt, including its visible controls |
+| **Source Video** | The source recording at its original resolution with adjustments and annotations applied |
+| **Render Fade** | A [crossfade](#render-fade) between a view and its video overlay |
+| **Video Frame** | A still of the displayed video with annotations |
+| **Look Panorama** | A PNG stitched from the Look view across the In/Out range |
 
-Video exports step through the **In/Out range** frame by frame — including
-*Record Browser Window*, which despite the name is not a live recording of you using the app.
-It advances the same frame sequence as the others and captures the screen at each step, so
-the result is the same clip, not a screencast. A-B in a label or tooltip means the In/Out range.
+Ordinary video exports advance through the **In/Out range** one frame at a time.
+**Browser** captures the shared surface at each step. Choose the Sitrec tab when
+prompted. Sitrec waits for the shared picture size to settle as the sharing bar
+appears. If you resize the window later, the picture keeps its proportions and
+may have black borders. A-B in a label or tooltip means the In/Out range.
 
 [**Video → Skip Video Gaps**](TimeAndSync.md#how-the-video-lines-up) applies to
 In/Out renders of the scene. Each long gap plays in two seconds with a notice that shows
 the length of the gap. When audio is included, the next recording starts with its picture.
-**Render Source Video** uses the source recording's own frames.
+**Source Video** uses the source recording's own frames.
 
-For a side-by-side of video and simulation, use **Render Viewport Video** and set up the
+For a side-by-side of video and simulation, use **Viewport** and set up the
 layout first with the view presets (`Alt`+`1` to `Alt`+`8`).
 
-**Render Viewport Video** and **Render Fullscreen Video** use each thermal view's
+**Viewport** and **Fullscreen** use each thermal view's
 **Fast physical IR preview** setting. Views with **Use Look 1 display settings**
 checked follow Look 1. Leave fast preview on for playback quality at the selected
 detector resolution. Turn it off for reference optics and subpixel sampling.
@@ -60,20 +64,19 @@ video view include the Video Readout, annotations, the Motion Analysis overlay, 
 [celestial overlays](Celestial.md) and, while **Enable Point Track** is on, the Point Track cursor
 and trail. Celestial names and lines enabled after a star solve use this normal export path,
 including their label density and a photo's saved sky registration. The Star Tracker's separate
-diagnostic circles, quad lines and analysis names are left out. To record those, use *Record Browser
-Window*, which captures the tab as shown. *Render Source Video* adds annotations only.
+diagnostic circles, quad lines and analysis names are left out. To record those, use *Browser*,
+which captures the tab as shown. *Source Video* adds annotations only.
 
 Other tools have their own video exports, for example stabilized video in
 [Point Tracking](PointTrack.md#c-stabilization-and-stabilized-rendering), panorama videos in
 [Motion Analysis](MotionAnalysis.md#d-panoramas) and a widening video in
 [Frequency Analysis](FrequencyAnalysis.md#render-a-widening-video). Motion Analysis has no export for its
 [background stabilization](MotionAnalysis.md#stabilize-the-video-on-the-background). To save that
-stabilization, use *Render Source Video*.
+stabilization, use *Source Video*.
 
-> ### "Render Source Video" is not a pristine copy of your footage
+> ### Source Video applies your adjustments
 >
-> It re-encodes the video at its original resolution without the 3D scene, which makes it
-> sound like a passthrough. It is not. Everything you have done to the *picture* is baked in:
+> Sitrec re-encodes the video at its original resolution and includes these changes.
 >
 > - **Video Adjustments** — brightness, contrast, levels, curves, any filter you enabled
 > - **Video Rotation**
@@ -87,45 +90,43 @@ stabilization, use *Render Source Video*.
 
 ## Choosing the view
 
-*View to Render* lists every view that can export — by default `lookView`. Overlay views
-are not offered on their own; they composite into the render of their parent view and into the
-viewport render.
-
-The headers of the main view, the look view and the video view each have a render-video icon. It
-runs **Render Single View** for that view directly, without changing the *View to Render*
-selection.
+Choose **Single View** and pick a view from *View to Render*. Each overlay appears
+with its parent view. For a shortcut, click the camera icon in a view's header.
+The same preview opens with **Single View** and that view already selected.
 
 ## The render dialog
 
-Every render button opens a settings dialog first. No file is exported until you press
-**Render Video** or **Render Single Image**; **Cancel** or Escape backs out without starting. For a plain export, leave the
-dialog as it opens: [Signal format](#signal-format) and
-[Recorded off a screen](#recorded-off-a-screen) are optional, and both start off.
+The sidebar shows options for the selected output. Drag the timebar under the preview
+or use the playback buttons. With the timebar focused, these keys control the preview.
 
-The dialog fills the window, with a scrollable settings column and the largest preview that fits beside it. **Render Video** exports the In/Out range. In **Render Single View**, **Render Single Image** saves the current frame. Image compression starts at **None (PNG)**; choose **JPEG (.jpg)** and a quality level for a smaller, lossy image.
+| Key | Action |
+|---|---|
+| Space | Play or pause |
+| Left / Right or comma / period | Step back or forward one frame |
+| Shift + Left / Right | Jump ten frames |
+| Home / End | Go to the first or last frame |
+| Escape | Cancel and restore the main playhead |
 
-**Render Viewport Video** previews the whole layout, including insets and overlays.
-**Render Single View** previews the view selected in *View to Render*.
-A view's header icon previews that view directly. **Render Source Video** previews the video view.
+The timebar follows the output sequence, including loops and fades. **Unique frames only**
+removes duplicates during export. The preview still shows each frame. For a single
+image you can choose a frame anywhere in the sitch.
 
-Viewport and single-view previews use the same compositor as their exports. They show
-the visible labels, scene effects, watermark and attribution. The dialog applies your
-settings at export resolution and scales the result to fit. **Preview → Single image**
-shows the decoded PNG or JPEG that will be saved. **Preview → Video frame** shows the
-frame before video compression.
+**Viewport** and **Single View** use the export compositor, including visible labels,
+effects, watermark and attribution. **Fullscreen** and **Browser** show a viewport
+sample until you start the export. **Look Panorama** previews the Look view before stitching.
+Video previews show the picture before compression. Pause a JPEG preview to check
+the effect of the quality setting.
 
-Tick **Test pattern (preview only)** to inspect analog artifacts on saturated vertical
+Tick **Test pattern** to inspect analog artifacts on saturated vertical
 edges and a fine grating. The export still uses the scene.
 
-**An export always starts unfiltered**: *Pure digital (no filter)*, with *Recorded off a screen* off,
-however the last one was set up. The filter setting is not remembered between exports. Pressing
+Each preview starts with *Pure digital (no filter)* and *Recorded off a screen* off. Pressing
 **Render Video** or **Render Single Image** does save your camera settings, *Output resolution*, *Bitrate* and *Keyframe interval*,
 so re-ticking *Recorded off a screen* brings the camera settings back. **Cancel** saves nothing.
 
 If the [live video format effects](#live-video-format-effects) are switched on and the
-render includes the look view, they are baked into the output. When the dialog previews the
-look view, it says so:
-*"The scene's Video Format Effects are included. Settings below add further effects."*
+render includes the look view, they are baked into the output. The preview indicates
+when the scene already includes those effects.
 The dialog's own signal format and off-a-screen settings are then applied on top, so the
 two can stack.
 
@@ -209,15 +210,19 @@ Three **Camera** presets — **Phone, handheld**, **Phone, handheld (unsteady)**
   between that grid and the output raster, not from a drawn-on pattern), the rolling refresh
   beat, a reflection on the glass, the monitor bezel, vignette and sensor noise.
 
+All three camera presets start with **Barrel distortion** at **0.015**. Positive
+values bow straight edges outward. Set it to **0** for straight lines, or move
+the slider below zero for pincushion distortion, which bows edges inward.
+
 ### Image Compression
 
-Available in **Render Single View**. **None (PNG)** preserves the rendered pixels without quality loss and is the default each time the dialog opens. **JPEG (.jpg)** uses the independent **JPEG quality** slider. The video bitrate and keyframe interval do not affect still images.
+Choose **Single Image**. **None (PNG)** preserves the rendered pixels without quality loss and is the default each time the dialog opens. **JPEG (.jpg)** uses the independent **JPEG quality** slider. The video bitrate and keyframe interval do not affect still images. Panoramas always use PNG.
 
 ### Video Compression
 
 | Control | Default | What it does |
 |---|---|---|
-| **Container / codec** | MP4 (H.264) | As the *Video Format* control below, and shown only when the browser supports more than one |
+| **Container / codec** | MP4 (H.264) | Choose a [format](#format) when the browser supports more than one |
 | **Bitrate** | 8 Mbit/s | Used for every render started from this menu or a view header. The render type and the HD/Retina setting do not change it, so raise it by hand for HD/Retina exports |
 | **Keyframe interval** | 30 frames | Frames between keyframes. Lower seeks better and compresses worse |
 
@@ -237,11 +242,10 @@ can encode instead.
 
 The dropdown appears when your browser supports more than one option. If it supports only one, that one
 is used and the control is hidden. Support is probed by asking the browser's video encoder
-whether it can handle each configuration. If none work, the folder is replaced by a
-disabled *Video Export Not Available* row.
+whether it can handle each configuration. If none work, you can still use **Single Image**.
 
-Choose **MISB TS (H.264)** in **Video → Video Render & Export → Video Format**, or in the
-render dialog's **Container / codec** selector. The file includes camera position, orientation,
+Choose **MISB TS (H.264)** in **Video Compression → Container / codec**.
+The file includes camera position, orientation,
 field of view, and the source frame's UTC time. The selected target track is included when
 available. A selected **Truth Track** in the traverse analysis controls is included as a separate
 metadata stream and is recognized as truth when the file is opened in Sitrec.
@@ -250,7 +254,7 @@ MISB TS does not fall back to another format: if the browser cannot encode it at
 render's resolution, the export stops with an error rather than silently dropping the
 metadata.
 
-For **Render Single View**, metadata describes that view's camera. Source-video and
+For **Single View**, metadata describes that view's camera. Source-video and
 combined-view exports use the look camera. A combined-view export therefore describes the
 look camera, rather than every panel in the image.
 Metadata describes the camera before image cropping, rotation, and simulated lens or screen effects.
@@ -260,7 +264,7 @@ Metadata describes the camera before image cropping, rotation, and simulated len
 | Control | Default | What it does |
 |---|---|---|
 | **Loops** | 1 | Repeat the clip up to 20 times in one file. Useful for short events you want people to be able to watch repeatedly |
-| **Use HD/Retina Export** | off | Renders at your display's device pixel ratio instead of CSS pixels (2 on a Retina display, so 4× the pixels). It applies to **Render Viewport Video**, **Render Fullscreen Video**, a whole-viewport **Render Fade**, **Render Widening Video** and a single-view render of the video view. Other renders ignore it. The bitrate does not scale with it, so raise **Bitrate** in the render dialog to keep the same quality |
+| **Use HD/Retina Export** | off | Renders at your display's device pixel ratio (2 on a Retina display, so 4× the pixels). It applies to **Viewport**, **Fullscreen**, a whole-viewport **Render Fade**, **Render Widening Video** and a single-view render of the video view. Raise **Bitrate** for larger video frames to keep the same quality |
 | **Include Audio** | **on** | Carries the source video's audio through — but only when the export would stay in sync with it. Audio is silently dropped if playback speed is not 1×, ping-pong is on, Loops is above 1, *Unique frames only* actually skipped a frame, or the audio has not finished decoding. **Render Fade** never includes audio |
 | **Unique frames only** | off | Scans the In/Out range of the source video first and skips source frames that duplicate the previous one (for example, repeated frames from a frame-rate conversion). The output keeps its frame rate, so the clip becomes shorter. Has no effect without a video |
 | **Unique threshold** | 1.0 | How different a frame has to be to be kept, as mean absolute difference in grey level. Lower keeps more frames |
@@ -274,9 +278,9 @@ Metadata describes the camera before image cropping, rotation, and simulated len
 - **Wait for all** waits for the terrain, 3D tiles and other background work to
   settle on every frame. Choose it when a change of detail would spoil the shot.
 
-**Render Single View** can save the preview as a still image. In either wait mode,
-it waits for the full image before opening that preview. **Record Browser Window**
-captures the live display and uses the full wait in either wait mode.
+The preview opens immediately and updates as the scene loads. For a still of the
+scene, either wait mode waits for the full image when you press **Render Single Image**.
+**Browser** also uses the full wait in either wait mode.
 
 ## While it is running
 
@@ -285,8 +289,8 @@ A progress panel appears with two buttons:
 - **Enough** — stop early and keep what has rendered so far.
 - **Abort** — stop and discard the output.
 
-*Record Browser Window* is the exception: it has no progress panel, and uses the keyboard
-instead — **`Enter`** to stop early, **`Esc`** to abort.
+During a **Browser** recording the title bar shows progress. Press **Enter** to stop
+early and save, or **Escape** to abort.
 
 Odd pixel dimensions are rounded up to even before encoding, since the codecs require it. If
 your chosen resolution is not supported, the exporter falls back to another format
@@ -295,28 +299,29 @@ the view and try again.
 
 ## Exporting a single frame
 
-**Export Video Frame (JPG)** and **Export Video Frame (PNG)** write the current frame at the size of
-the video view on screen, not at the file's resolution, compositing the annotation overlay if you
-have one. Enlarge the view for more pixels. PNG is lossless. JPEG is written at quality 0.92. Files
-are named `<prefix>_frame_00000.jpg` or `.png` to match the button you used.
+1. Open **Video → Render Video** and choose **Single Image**.
+2. Choose **Viewport**, **Single View** or **Video Frame**. Scrub to the frame you want.
+3. Choose PNG or JPEG under **Image Compression** and press **Render Single Image**.
 
-These write what is **on screen**, so — exactly as with Render Source Video above — any video
-adjustments, rotation and zoom are baked in.
+**Video Frame** saves the displayed video at the size of the video view with annotations,
+adjustments, rotation and zoom. Enlarge the view for more pixels.
 
-**Export Look Panorama**, in the same folder, builds a PNG panorama from the look view across the
+**Look Panorama** builds a PNG panorama from the look view across the
 In/Out range. It places each frame from the point where the look camera's line of sight meets the
 terrain or the globe.
 
 ## Render Fade
 
-**Video → Video Render & Export → Render Fade**
+**Video → Render Video → Render Fade**
 
 Renders the chosen view while crossfading between the simulation and the video overlay, as
 if the look view's *Vid Overlay Trans %* slider were being moved up and down. Useful for a
 direct comparison of the recreation against the footage.
 
-The fade needs a loaded video, and *View to Render* must be a view with that overlay, normally
-`lookView`. A view without it stops with an error, even with *Render Whole Viewport* on.
+Load a video and choose a view with a video overlay, normally the Look view.
+To compare the same instant, scrub to a frame before selecting **Render Fade**.
+The timebar then lets you preview the crossfade. Press **Render Video** to save it.
+The duration is Initial Delay + Fades × (Fade Time + Hold Time).
 
 | Control | Default | What it does |
 |---|---|---|
@@ -327,7 +332,6 @@ The fade needs a loaded video, and *View to Render* must be a view with that ove
 | **Fades** | 2 | Number of crossfades. Each goes to the other view, so 2 goes there and back |
 | **Hold Current Frame** | on | Freezes on the current frame for a still comparison. Off plays the In/Out range while fading, looping it if the fades outlast the clip |
 | **Render Whole Viewport** | off | Renders every visible view as laid out on screen, not just the one view. The fade still runs on the look view's overlay |
-| **Render Fade Video** | — | Opens the render dialog, then renders the view chosen in *View to Render* (or the whole viewport). Length is Initial Delay + Fades × (Fade Time + Hold Time) |
 
 ---
 
@@ -337,7 +341,7 @@ A few things that make more difference than the settings do:
 
 1. **Set the layout first.** Use a view preset (`Alt`+`1` to `Alt`+`8`), then hold `Q` to fine-tune. The viewport
    render captures that layout. Every render also stamps the Sitrec version at the top right and
-   the map and data attribution at the bottom right, except *Render Source Video*.
+   the map and data attribution at the bottom right, except *Source Video*.
 2. **Set the In/Out range** (`Alt`+`I` and `Alt`+`O`) so you export the part that matters.
 3. **Choose Background loading**. Start with **Balanced** and use **Wait for all**
    if you can see tiles changing during the shot.
@@ -345,12 +349,12 @@ A few things that make more difference than the settings do:
    Speeding playback up past 1× caps the output at 60 fps (dropping frames rather than
    producing an unplayable rate); slowing it down gives you a slow-motion file. Below 1× the output frame rate drops with the
    speed (0.5× of a 30 fps sitch gives 15 fps), so slow motion is also choppier.
-   *Render Source Video* uses the frame rate in the video file's own header, not a
+   *Source Video* uses the frame rate in the video file's own header, not a
    frame rate you set by hand for the video. If ping-pong is on, every render in this menu except
    *Render Fade* plays the In/Out range forward and back.
 5. **Consider the burned-in readouts.** The Video Readout puts frame numbers, timecode and dates
    into the frame. The Look View Readout puts the date and time, and the traverse object's speed,
-   g-force and altitude, there. The numbers then travel with the picture. *Render Source Video*
+   g-force and altitude, there. The numbers then travel with the picture. *Source Video*
    leaves them out.
 
 ---

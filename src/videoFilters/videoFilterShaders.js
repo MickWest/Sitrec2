@@ -566,11 +566,13 @@ vec2 screenUV(vec2 uv, float scale, out float framed) {
     float s = sin(-uHandheld.z), co = cos(-uHandheld.z);
     p = vec2(p.x * co - p.y * s, p.x * s + p.y * co);
 
-    // Barrel distortion, as a phone's wide lens has: dividing (rather than
-    // multiplying) pulls the sampled radius in, so the picture stretches outward at
-    // the edges rather than exposing anything past them.
+    // Match forwardScreenUV. Sample farther out for barrel, closer for
+    // pincushion. Ease the strongest bends at the corners of wide frames.
     float r2 = dot(p, p);
-    p /= 1.0 + uBarrel * r2 + uBarrel * 0.35 * r2 * r2;
+    float bend = abs(uBarrel) * r2 * (1.0 + 0.35 * r2);
+    float excess = max(0.0, bend - 0.45);
+    float radial = 1.0 + min(bend, 0.45) + excess / (1.0 + 4.0 * excess);
+    p *= uBarrel >= 0.0 ? radial : 1.0 / radial;
     p *= scale;
 
     // The phone is never quite square-on to the screen.

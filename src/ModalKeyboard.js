@@ -3,11 +3,11 @@ import {isTextEntry} from "./NativeKeyRouting";
 export const MODAL_OPEN_EVENT = "sitrec-modal-open";
 
 const activeModals = [];
-const FOCUSABLE = 'button, input, textarea, select, a[href], [tabindex]';
+const FOCUSABLE = 'button, input, textarea, select, summary, a[href], [tabindex]';
 
 // Shared by choice dialogs and text prompts. Capture before the application's
 // document shortcuts, while leaving native typing and caret movement intact.
-export function captureModalKeyboard(modal, {initialFocus, onCancel, onConfirm} = {}) {
+export function captureModalKeyboard(modal, {initialFocus, onCancel, onConfirm, onKeyDown} = {}) {
     const doc = modal.ownerDocument;
     const win = doc.defaultView;
     const previousFocus = doc.activeElement;
@@ -32,7 +32,7 @@ export function captureModalKeyboard(modal, {initialFocus, onCancel, onConfirm} 
     modal.tabIndex = -1;
 
     const controls = () => [...modal.querySelectorAll(FOCUSABLE)].filter(element =>
-        !element.disabled && element.tabIndex >= 0 && !element.closest('[hidden], [inert]')
+        !element.disabled && element.tabIndex >= 0 && !element.closest('[hidden], [inert], details:not([open]) > :not(summary)')
         && win.getComputedStyle(element).display !== 'none'
         && win.getComputedStyle(element).visibility !== 'hidden');
 
@@ -75,6 +75,10 @@ export function captureModalKeyboard(modal, {initialFocus, onCancel, onConfirm} 
         if (event.key === 'Escape') {
             event.preventDefault();
             if (!event.repeat) onCancel?.();
+            return;
+        }
+        if (onKeyDown?.(event, focused)) {
+            event.preventDefault();
             return;
         }
 

@@ -1153,10 +1153,11 @@ const en = {
     },
     videoExport: {
         notAvailable: "Video Export Not Available",
-        folder: {
-            title: "Video Render & Export",
-            tooltip: "Options for rendering and exporting video files from Sitrec views or full viewport",
+        open: {
+            label: "Render Video",
+            tooltip: "Preview the viewport, a single view or the source video. Export a video or still image.",
         },
+        preview: "Render Preview",
         renderView: {
             label: "View to Render",
             tooltip: "Select which view to export as a video or single image",
@@ -1212,13 +1213,9 @@ const en = {
             full: "Wait for all",
             tooltip: "No wait uses the tiles already loaded. Balanced gives each view time to fill in missing detail and lets small refinements load as the video advances. Wait for all waits for terrain and 3D tiles to settle on every frame. Both wait modes also check video and thermal images.",
         },
-        exportFrameJpg: {
-            label: "Export Video Frame (JPG)",
-            tooltip: "Export the current video frame as displayed (with effects) as a JPEG file",
-        },
-        exportFramePng: {
-            label: "Export Video Frame (PNG)",
-            tooltip: "Export the current video frame as displayed (with effects) as a PNG file",
+        exportFrame: {
+            label: "Video Frame",
+            tooltip: "Save the displayed video frame with its adjustments and annotations as PNG or JPEG.",
         },
         fade: {
             folder: {

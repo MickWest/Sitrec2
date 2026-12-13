@@ -326,6 +326,7 @@ async function advanceVideoTiles(video, frame, viewIds) {
  * @param {number} [options.stableChecks=2] - Consecutive "quiet" checks required before accepting settled.
  * @param {number} [options.postSettleRenders=1] - Extra renders after settled to ensure on-screen presentation caught up.
  * @param {string} [options.logPrefix='Video export'] - Prefix for timeout/debug logs.
+ * @param {Function} [options.shouldStop] - Stop waiting if the dialog or export was cancelled.
  * @returns {Promise<{timedOut:boolean, elapsedMs:number, checks:number, state:Object}>}
  */
 export async function waitForExportFrameSettled({
@@ -337,6 +338,7 @@ export async function waitForExportFrameSettled({
     postSettleRenders = 1,
     logPrefix = "Video export",
     video = null,
+    shouldStop = () => video?.progress.shouldStop(),
 } = {}) {
     const start = video?.start ?? performance.now();
     let stableCount = 0;
@@ -344,11 +346,10 @@ export async function waitForExportFrameSettled({
     const balanced = video?.balanced && Globals.capturingVideo;
     const visibilityVersions = balanced ? video.visibility : new Map();
     const terrainEpochs = balanced ? video.terrain : new Map();
-    const stopped = () => video?.progress.shouldStop();
     const cancelled = () => ({cancelled: true, timedOut: false, elapsedMs: Math.round(performance.now() - start), checks});
 
     while (true) {
-        if (stopped()) return cancelled();
+        if (shouldStop()) return cancelled();
         const state = getPendingState(frame, viewIds, balanced);
         state.pendingTerrainRefinement = detectTerrainRefinement(terrainEpochs);
         // Treat visibility flips themselves as pending work even if queue counts are zero.
@@ -366,7 +367,7 @@ export async function waitForExportFrameSettled({
                 let postSettleComplete = true;
                 for (let i = 0; i < postSettleRenders; i++) {
                     await nextAnimationFrame();
-                    if (stopped()) return cancelled();
+                    if (shouldStop()) return cancelled();
                     if (renderFrame) {
                         await renderFrame();
                     }
@@ -407,7 +408,7 @@ export async function waitForExportFrameSettled({
         }
 
         await nextAnimationFrame();
-        if (stopped()) return cancelled();
+        if (shouldStop()) return cancelled();
         // Render during waiting so tile traversal/fades can continue toward a stable state.
         if (renderFrame) {
             await renderFrame();

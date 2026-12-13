@@ -100,8 +100,8 @@ so playback runs at the speed of the analysis until those frames are done.
    if you have changed In/Out or the Tracking Parameters. To use new settings, reload the sitch.
    Then, with Analyze Motion on, set the In/Out range and the Tracking Parameters again, and press
    **Stabilize Video**. A reload keeps only what the sitch saved.
-4. To save the result, leave stabilization on and press **Render Source Video** in
-   **Video → Video Render & Export**.
+4. To save the result, leave stabilization on, open **Video → Render Video**,
+   choose **Source Video** and press **Render Video**.
 
 Stabilize Video reduces the shake of a camera that stays pointed roughly the same way. It does
 not undo a pan: the shift adds up over the range, so on a pan the picture slides out of the view

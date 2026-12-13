@@ -453,6 +453,34 @@ export function isFullscreen() {
     return !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
 }
 
+// Modern browsers reject a denied request without firing fullscreenchange.
+// Older WebKit can return no promise, so listen before requesting and bound the wait.
+export function requestExportFullscreen() {
+    if (isFullscreen()) return Promise.resolve(true);
+    return new Promise(resolve => {
+        const changed = () => finish(isFullscreen());
+        const denied = () => finish(false);
+        const timer = setTimeout(changed, 3000);
+        function finish(entered) {
+            clearTimeout(timer);
+            document.removeEventListener("fullscreenchange", changed);
+            document.removeEventListener("webkitfullscreenchange", changed);
+            document.removeEventListener("fullscreenerror", denied);
+            document.removeEventListener("webkitfullscreenerror", denied);
+            resolve(entered);
+        }
+        document.addEventListener("fullscreenchange", changed);
+        document.addEventListener("webkitfullscreenchange", changed);
+        document.addEventListener("fullscreenerror", denied);
+        document.addEventListener("webkitfullscreenerror", denied);
+        try {
+            openFullscreen()?.then(changed, denied);
+        } catch {
+            denied();
+        }
+    });
+}
+
 export function closeFullscreen() {
     if (!isFullscreen()) return;
     if (document.exitFullscreen) {

@@ -1,10 +1,4 @@
-// The "before you render" dialog: pick a signal format, tune the analog and
-// off-a-screen simulations, set the compression, and see all of it running on a real
-// frame before committing to an export that may take minutes.
-//
-// Lazily imported by VideoExporter, so none of this - nor the filter chain it pulls in
-// with it - is in the main bundle.
-
+// Live export preview. Keep expensive signal processing out of the main bundle.
 import {blockViewEvents} from "../DragResizeUtils";
 import {Globals} from "../Globals";
 import {captureModalKeyboard} from "../ModalKeyboard";
@@ -12,56 +6,22 @@ import {DEFAULT_IMAGE_ENCODING, encodeRenderedImage} from "../ImageExporter";
 import {padVideoFrame} from "../VideoFrameCanvas";
 import {AnalogVideoFilter} from "./AnalogVideoFilter";
 import {
-    applyScreenPreset,
-    applySignalPreset,
-    DEFAULT_ENCODING,
-    defaultVideoFilterSettings,
-    filterOutputSize,
-    isVideoFilterActive,
-    SCREEN_PRESETS,
-    SIGNAL_FORMATS,
+    applyScreenPreset, applySignalPreset, BARREL_DISTORTION, DEFAULT_ENCODING,
+    filterOutputSize, isVideoFilterActive, loadVideoFilterPreferences, SCREEN_PRESETS, SIGNAL_FORMATS,
 } from "./VideoFilterSettings";
+import {checkbox, dropdown, element, part, previewTransport, renderControls, section, slider, smallButton} from "./RenderControls";
+import {renderPreviewStyle} from "./RenderPreviewStyle";
 
 const STORAGE_KEY = "sitrec-video-filter-settings";
-const PREVIEW_FPS = 30;
-// Below this the two columns would each be too narrow to use, so they stack instead.
-const TWO_COLUMN_MIN_WIDTH = 800;
 
 // Settings survive across exports and across sessions: nobody wants to dial in a
 // third-generation tape look twice.
 function loadSavedSettings() {
-    const settings = defaultVideoFilterSettings();
-    settings.image = {...DEFAULT_IMAGE_ENCODING};
-    try {
-        const raw = window.localStorage?.getItem(STORAGE_KEY);
-        if (!raw) return settings;
-        const saved = JSON.parse(raw);
-
-        // Lay the SAVED format's preset down before merging, so a parameter added since
-        // the settings were written falls back to that format's value and not to the
-        // inert digital one. Getting this wrong is quiet rather than loud: a stored VHS
-        // setup that predates the tape-noise level would have come back with no noise at
-        // all, and nothing on screen would say why.
-        if (SIGNAL_FORMATS[saved.signal?.format]) applySignalPreset(settings, saved.signal.format);
-        if (SCREEN_PRESETS[saved.screen?.preset]?.values) applyScreenPreset(settings, saved.screen.preset);
-
-        for (const section of ["signal", "screen", "encoding", "image"]) {
-            if (saved[section]) Object.assign(settings[section], saved[section]);
-        }
-        if (!SCREEN_PRESETS[settings.screen.preset]) settings.screen.preset = "handheld";
-
-        // An export starts UNFILTERED however the last one was set up. Restoring the
-        // format would mean a tape look, tried once weeks ago, silently applied to
-        // someone's next export - a filter is destructive and easy not to notice until
-        // the file is already published. What each stage was tuned TO is still restored,
-        // so re-selecting a format or re-ticking the camera brings the settings back;
-        // only the choice to apply them has to be made again, deliberately, each time.
-        settings.image.format = "png";
-        settings.signal.format = "digital";
-        settings.screen.enabled = false;
-    } catch (e) {
-        // Corrupt or unavailable storage: fall back to defaults rather than fail to open.
-    }
+    const settings = loadVideoFilterPreferences(STORAGE_KEY);
+    settings.image = {...DEFAULT_IMAGE_ENCODING, ...settings.image, format: "png"};
+    // Keep the tuning, but require an explicit choice to apply effects on each export.
+    settings.signal.format = "digital";
+    settings.screen.enabled = false;
     return settings;
 }
 
@@ -71,112 +31,6 @@ function saveSettings(settings) {
     } catch (e) {
         // Private browsing, quota, or storage disabled - not worth interrupting an export for.
     }
-}
-
-// ─── Small DOM builders, matching the other Sitrec dialogs ───────────────────
-
-const LABEL_STYLE = "font-size: 13px; color: #ddd; flex: 1; min-width: 0;";
-
-function element(tag, style, parent) {
-    const el = document.createElement(tag);
-    if (style) el.style.cssText = style;
-    if (parent) parent.appendChild(el);
-    return el;
-}
-
-function section(parent, title, open = false) {
-    const details = element("details", `
-        margin-bottom: 8px; background: #333; border-radius: 5px; padding: 8px 10px;
-    `, parent);
-    details.open = open;
-    const summary = element("summary", `
-        cursor: pointer; font-size: 14px; font-weight: bold; color: #fff;
-        user-select: none; outline: none;
-    `, details);
-    summary.textContent = title;
-    return element("div", "padding-top: 8px;", details);
-}
-
-function row(parent) {
-    return element("div", "display: flex; align-items: center; gap: 8px; margin: 5px 0;", parent);
-}
-
-function slider(parent, label, object, key, min, max, step, onChange, digits = 2) {
-    const container = row(parent);
-    const name = element("label", LABEL_STYLE, container);
-    name.textContent = label;
-
-    const input = element("input", "width: 130px; flex-shrink: 0;", container);
-    input.type = "range";
-    input.setAttribute("aria-label", label);
-    input.min = min;
-    input.max = max;
-    input.step = step;
-    input.value = object[key];
-
-    const readout = element("span", "font-size: 12px; color: #9c9; width: 46px; text-align: right; flex-shrink: 0;", container);
-    readout.textContent = Number(object[key]).toFixed(digits);
-
-    input.oninput = () => {
-        object[key] = parseFloat(input.value);
-        readout.textContent = object[key].toFixed(digits);
-        onChange();
-    };
-    return {input, readout, refresh: () => {
-        input.value = object[key];
-        readout.textContent = Number(object[key]).toFixed(digits);
-    }};
-}
-
-function checkbox(parent, label, object, key, onChange) {
-    const container = row(parent);
-    const input = element("input", "width: 16px; height: 16px; flex-shrink: 0;", container);
-    input.type = "checkbox";
-    input.checked = !!object[key];
-    const name = element("label", LABEL_STYLE + " cursor: pointer;", container);
-    name.textContent = label;
-    name.onclick = () => { input.checked = !input.checked; input.onchange(); };
-    input.onchange = () => { object[key] = input.checked; onChange(); };
-    return {input, refresh: () => { input.checked = !!object[key]; }};
-}
-
-function dropdown(parent, label, options, value, onChange) {
-    const container = row(parent);
-    const name = element("label", LABEL_STYLE, container);
-    name.textContent = label;
-    const select = element("select", `
-        flex: 1.4; min-width: 0; padding: 4px; background: #222; color: #eee;
-        border: 1px solid #555; border-radius: 3px; font-size: 13px;
-    `, container);
-    for (const [key, text] of Object.entries(options)) {
-        const option = element("option", null, select);
-        option.value = key;
-        option.textContent = text;
-    }
-    select.value = value;
-    select.setAttribute("aria-label", label);
-    select.onchange = () => onChange(select.value);
-    return select;
-}
-
-// A quiet button that sits inside a settings section, rather than one of the big
-// commit buttons along the bottom of the dialog.
-function smallButton(parent, text) {
-    const btn = element("button", `
-        padding: 5px 12px; border: none; border-radius: 4px; cursor: pointer;
-        font-size: 12px; color: #ddd; background: #4a4a4a;
-    `, parent);
-    btn.textContent = text;
-    return btn;
-}
-
-function button(parent, text, background) {
-    const btn = element("button", `
-        flex: 1; padding: 10px 16px; border: none; border-radius: 4px; cursor: pointer;
-        font-size: 14px; color: white; background: ${background};
-    `, parent);
-    btn.textContent = text;
-    return btn;
 }
 
 // ─── Preview source ──────────────────────────────────────────────────────────
@@ -212,121 +66,65 @@ function drawColourBars(ctx, width, height) {
     }
 }
 
-// Snapshot whatever the caller offers as a preview source, once, into our own canvas.
-function buildSourceCanvas(getPreviewCanvas, useBars) {
-    const canvas = document.createElement("canvas");
-    const source = useBars ? null : (getPreviewCanvas ? getPreviewCanvas() : null);
-    if (source && source.width > 0 && source.height > 0) {
-        canvas.width = source.width;
-        canvas.height = source.height;
-        canvas.getContext("2d").drawImage(source, 0, 0);
-    } else {
-        canvas.width = 640;
-        canvas.height = 480;
-        drawColourBars(canvas.getContext("2d"), canvas.width, canvas.height);
-    }
-    return canvas;
-}
-
-// ─── The dialog ──────────────────────────────────────────────────────────────
-
-/**
- * Show the export settings dialog.
- *
- * @param {object} options
- * @param {string} [options.title]              heading, naming the export about to run
- * @param {function} [options.getPreviewCanvas] returns a canvas holding a representative
- *                                              frame, for the live preview
- * @param {function} [options.refreshPreview]   refreshes that canvas and returns its
- *                                              frame number, or undefined if unchanged
- * @param {object} [options.formatOptions]      {displayName: formatId} of usable containers
- * @returns {Promise<object|null>} the settings, or null if the export was cancelled
- */
-export function showVideoFilterDialog({title = "Render Video", getPreviewCanvas = null, refreshPreview = null, formatOptions = null, formatId = null,
-    sceneEffectsIncluded = false, allowImage = false, frame = 0, fps = PREVIEW_FPS} = {}) {
+export function showVideoFilterDialog({title, preview, formatOptions, formatId}) {
     const settings = loadSavedSettings();
-    if (formatId && (!formatOptions || Object.values(formatOptions).includes(formatId))) {
-        settings.encoding.formatId = formatId;
-    }
+    if (formatId && Object.values(formatOptions).includes(formatId)) settings.encoding.formatId = formatId;
+    if (Globals.validationMode) return Promise.resolve(settings);
 
-    // No user to answer in a validation or regression run: take the saved settings and
-    // let the export proceed unattended, the way the other Sitrec dialogs do.
-    if (Globals.validationMode) {
-        console.log("showVideoFilterDialog (suppressed dialog): using saved settings");
-        return Promise.resolve(settings);
-    }
-
-    return new Promise((resolve) => {
-        const overlay = element("div", `
-            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(0,0,0,0.7); z-index: 10000;
-            display: flex; align-items: center; justify-content: center;
-        `);
-        blockViewEvents(overlay);
-
-        // Side by side, and as tall as the window allows: the settings list is long, and
-        // reading it through a short scrolling window means never seeing the section you
-        // are not currently in. The preview sits beside it rather than above it so it
-        // stays visible while you work down the parameters.
-        const twoColumn = window.innerWidth >= TWO_COLUMN_MIN_WIDTH;
-        const dialog = element("div", `
-            background: #2a2a2a; padding: 12px; box-sizing: border-box;
-            width: 100vw; height: 100dvh;
-            display: flex; flex-direction: column;
-            box-shadow: 0 4px 20px rgba(0,0,0,0.5);
-            font-family: Arial, sans-serif; color: white;
-        `, overlay);
-
+    return new Promise(resolve => {
+        const overlay = element("div");
         overlay.dataset.renderDialog = "true";
-        dialog.setAttribute("role", "dialog");
-        dialog.setAttribute("aria-modal", "true");
+        blockViewEvents(overlay);
+        element("style", null, overlay).textContent = renderPreviewStyle;
+        const dialog = part(overlay, "dialog");
         dialog.setAttribute("aria-label", title);
-        const heading = element("h3", "margin: 0 0 10px 0; font-size: 18px; flex-shrink: 0;", dialog);
-        heading.textContent = title;
-        if (sceneEffectsIncluded) {
-            const note = element("div", "margin-bottom: 10px; font-size: 12px; color: #bbb;", dialog);
-            note.textContent = "The scene's Video Format Effects are included. Settings below add further effects.";
-        }
-
-        const body = element("div", `
-            display: grid; grid-template-columns: ${twoColumn ? "380px minmax(0, 1fr)" : "minmax(0, 1fr)"};
-            grid-template-rows: ${twoColumn ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)"};
-            gap: 14px; flex: 1; min-height: 0;
-        `, dialog);
-
-        // ── Settings, filling the full height of the dialog ──
-        const scroll = element("div", `
-            overflow-y: auto; flex: 1 1 auto; min-height: 0; min-width: 0; padding-right: 6px;
-        `, body);
-
-        // The preview gets every pixel left after the settings column and footer.
-        const previewWrap = element("div", "display: flex; flex-direction: column; min-width: 0; min-height: 0;", body);
-        const previewStage = element("div", "flex: 1; min-height: 0; background: #000;", previewWrap);
-        const previewCanvas = element("canvas", "width: 100%; height: 100%; object-fit: contain; display: block;", previewStage);
+        const sidebar = part(dialog, "sidebar");
+        const header = part(sidebar, "header");
+        part(header, "heading", title, "h2");
+        const scroll = part(sidebar, "scroll");
+        const actions = part(sidebar, "actions");
+        const cancelButton = part(actions, "cancel", "Cancel", "button");
+        cancelButton.title = "Cancel (Esc)";
+        const renderButton = part(actions, "render", "Render Video", "button");
+        const viewer = part(dialog, "viewer");
+        const info = part(viewer, "info");
+        const previewNote = part(info, "note");
+        const barsInput = checkbox(info, "Test pattern", {bars: false}, "bars", () => changed()).input;
+        barsInput.parentElement.title = "Preview only. The test pattern is never exported.";
+        const stage = part(viewer, "stage");
+        const previewCanvas = element("canvas", null, stage);
         previewCanvas.dataset.renderPreview = "true";
-        const resize = () => {
-            const wide = window.innerWidth >= TWO_COLUMN_MIN_WIDTH;
-            body.style.gridTemplateColumns = wide ? "380px minmax(0, 1fr)" : "minmax(0, 1fr)";
-            body.style.gridTemplateRows = wide ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)";
-            previewWrap.style.order = wide ? "0" : "-1";
-        };
-        window.addEventListener("resize", resize);
-        resize();
-        const previewBar = element("div", "display: flex; align-items: center; gap: 10px; margin-top: 5px;", previewWrap);
-        const previewNote = element("span", "font-size: 11px; color: #999; flex: 1;", previewBar);
-        const barsToggle = element("label", "font-size: 11px; color: #bbb; cursor: pointer; user-select: none; white-space: nowrap;", previewBar);
-        const barsInput = element("input", "vertical-align: middle; margin-right: 4px;", barsToggle);
-        barsInput.type = "checkbox";
-        barsToggle.appendChild(document.createTextNode("Test pattern (preview only)"));
+        const status = part(stage, "status", "Preparing preview…");
+        status.setAttribute("role", "status");
+        const transport = previewTransport(viewer, preview, () => requestDraw());
+        // After a pointer selection, Space should play the new preview. Keep
+        // keyboard focus on the choice for users navigating with Tab and Space.
+        sidebar.addEventListener("click", event => {
+            if (event.detail && event.target.closest(".rp-choice")) transport.scrub.focus({preventScroll: true});
+        });
+        const canEncode = Object.keys(formatOptions).length > 0;
+        const sync = renderControls({header, scroll, preview, canEncode, update: () => updateTarget()});
+        const effectNote = part(scroll, "hint");
+        effectNote.textContent = "Scene Video Format Effects are included. Signal settings add further effects.";
+        effectNote.hidden = true;
 
         const controls = [];
-        const refreshAll = () => controls.forEach(c => c.refresh && c.refresh());
-
-        let previewDirty = true;
-        const changed = () => { previewDirty = true; };
+        const refreshAll = () => controls.forEach(c => c.refresh());
+        // Setting changes reset the filter. Continuous playback keeps its
+        // exposure, noise sequence and previous-field history between samples.
+        let revision = 0, dirty = true, resetFilter = true, timer = null;
+        function requestDraw() {
+            revision++;
+            dirty = true;
+            schedule();
+        }
+        function changed() {
+            resetFilter = true;
+            requestDraw();
+        }
 
         // ── Signal format ──
-        const signalBody = section(scroll, "Signal Format", true);
+        const signalBody = section(scroll, "Signal Format");
         const formatNames = Object.fromEntries(
             Object.entries(SIGNAL_FORMATS).map(([key, format]) => [key, format.name])
         );
@@ -337,12 +135,12 @@ export function showVideoFilterDialog({title = "Render Video", getPreviewCanvas 
         const updateFormatDescription = () => {
             formatDescription.textContent = SIGNAL_FORMATS[settings.signal.format]?.description ?? "";
             const native = SIGNAL_FORMATS[settings.signal.format]?.native;
-            resolutionSelect.parentElement.style.display = native ? "" : "none";
+            resolutionSelect.parentElement.hidden = !native;
             if (native) {
                 resolutionSelect.options[1].textContent =
                     `Format native (${native.width}x${native.height})`;
             }
-            signalParams.style.display = settings.signal.format === "digital" ? "none" : "";
+            signalParams.hidden = settings.signal.format === "digital";
         };
 
         dropdown(signalBody, "Format", formatNames, settings.signal.format, (value) => {
@@ -391,7 +189,7 @@ export function showVideoFilterDialog({title = "Render Video", getPreviewCanvas 
         let screenControls;
         const updateScreenEnabled = () => {
             screenControls.style.opacity = settings.screen.enabled ? "1" : "0.4";
-            screenControls.style.pointerEvents = settings.screen.enabled ? "" : "none";
+            screenControls.inert = !settings.screen.enabled;
         };
         controls.push(checkbox(screenBody, "Recorded off a screen", settings.screen, "enabled", () => {
             updateScreenEnabled();
@@ -438,7 +236,10 @@ export function showVideoFilterDialog({title = "Render Video", getPreviewCanvas 
 
         const lensBody = section(screenControls, "Lens and screen", false);
         controls.push(slider(lensBody, "Keystone", scr, "keystone", -0.4, 0.4, 0.005, changed, 3));
-        controls.push(slider(lensBody, "Barrel distortion", scr, "barrel", 0, 0.3, 0.005, changed, 3));
+        const {label, min, max, step, tooltip} = BARREL_DISTORTION;
+        const distortion = slider(lensBody, label, scr, "barrel", min, max, step, changed, 3);
+        distortion.input.parentElement.title = tooltip;
+        controls.push(distortion);
         controls.push(slider(lensBody, "Chromatic aberration", scr, "aberration", 0, 0.01, 0.0002, changed, 4));
         controls.push(slider(lensBody, "Edge softness", scr, "edgeSoftness", 0, 4, 0.05, changed));
         controls.push(slider(lensBody, "Screen grid / moire", scr, "gridDepth", 0, 0.6, 0.005, changed, 3));
@@ -488,159 +289,205 @@ export function showVideoFilterDialog({title = "Render Video", getPreviewCanvas 
             keyframeControl.refresh();
         };
 
-        let previewOutput = "video";
-        let outputSelect;
-        if (allowImage) {
-            const imageBody = section(scroll, "Image Compression", true);
-            const imageFormat = dropdown(imageBody, "Format", {png: "None (PNG)", jpeg: "JPEG (.jpg)"}, settings.image.format, value => {
-                settings.image.format = value;
-                quality.input.parentElement.style.display = value === "jpeg" ? "" : "none";
-                previewOutput = "image";
-                outputSelect.value = "image";
-                changed();
-            });
-            imageFormat.dataset.imageFormat = "true";
-            const quality = slider(imageBody, "JPEG quality", settings.image, "quality", 0.1, 1, 0.01, changed, 2);
-            quality.input.parentElement.style.display = settings.image.format === "jpeg" ? "" : "none";
-            controls.push(quality);
-            outputSelect = dropdown(previewBar, "Preview", {video: "Video frame", image: "Single image"}, previewOutput, value => {
-                previewOutput = value;
-                changed();
-            });
-        }
-
-        const buttonRow = element("div", "display: flex; gap: 8px; margin-top: 12px; flex-shrink: 0;", dialog);
-        const renderButton = button(buttonRow, "Render Video", "#1976d2");
-        const imageButton = allowImage ? button(buttonRow, "Render Single Image", "#1976d2") : null;
-        const cancelButton = button(buttonRow, "Cancel", "#757575");
-        if (formatOptions && !Object.keys(formatOptions).length) {
-            renderButton.disabled = true;
-            renderButton.title = "This browser cannot encode video. You can still render an image.";
-        }
-
-        // Render at the export raster. CSS alone scales it to the available space.
-        // A fixed frame needs a redraw only for a setting change or new scenery.
-        let filter = null;
-        let sourceCanvas = buildSourceCanvas(getPreviewCanvas, false);
-        let renderedCanvas = null;
-        let imageBlob = null;
-        let timer = null;
-        let pending = null;
-        let closed = false;
-        const previewCtx = previewCanvas.getContext("2d");
-        const redraw = async () => {
-            if (filter) { filter.dispose(); filter = null; }
-            const active = isVideoFilterActive(settings);
-            const out = active ? filterOutputSize(settings, sourceCanvas.width, sourceCanvas.height) : sourceCanvas;
-            const width = active ? Math.ceil(out.width / 2) * 2 : out.width;
-            const height = active ? Math.ceil(out.height / 2) * 2 : out.height;
-            const rendered = document.createElement("canvas");
-            rendered.width = width;
-            rendered.height = height;
-            if (active) filter = new AnalogVideoFilter({width, height, settings, fps});
-            rendered.getContext("2d").drawImage(filter ? filter.filterFrame(sourceCanvas) : sourceCanvas, 0, 0);
-            renderedCanvas = rendered;
-            imageBlob = null;
-            let bitmap = null;
-            if (previewOutput === "image") {
-                imageBlob = await encodeRenderedImage(rendered, settings.image);
-                bitmap = await createImageBitmap(imageBlob);
-            }
-            if (!closed) {
-                const display = bitmap ?? padVideoFrame(rendered);
-                previewCanvas.width = display.width;
-                previewCanvas.height = display.height;
-                previewCtx.drawImage(display, 0, 0);
-                previewNote.textContent = `${barsInput.checked ? "Test pattern" : "Frame " + frame} · ${display.width} × ${display.height} · scaled to fit`
-                    + (previewOutput === "video" ? " · before video compression" : "");
-            }
-            bitmap?.close();
-        };
-        let nextRefresh = performance.now() + 750;
-        const tick = () => {
-            if (closed || pending) return pending;
-            if (refreshPreview && !barsInput.checked && performance.now() >= nextRefresh) {
-                nextRefresh = performance.now() + 750;
-                try {
-                    const current = refreshPreview();
-                    if (current !== undefined) {
-                        frame = current;
-                        sourceCanvas = buildSourceCanvas(getPreviewCanvas, false);
-                        changed();
-                    }
-                } catch (error) {
-                    // Keep the last valid sample and the dialog controls.
-                    refreshPreview = null;
-                    console.warn("Could not update video preview", error);
-                }
-            }
-            if (!previewDirty) return;
-            previewDirty = false;
-            pending = redraw().catch(error => {
-                renderedCanvas = null;
-                previewNote.textContent = `Preview failed: ${error.message}`;
-                console.error("Render preview failed:", error);
-            }).finally(() => { pending = null; });
-            return pending;
-        };
-        barsInput.onchange = () => {
-            sourceCanvas = buildSourceCanvas(getPreviewCanvas, barsInput.checked);
+        const imageBody = section(scroll, "Image Compression", true);
+        const imageFormat = dropdown(imageBody, "Format", {png: "None (PNG)", jpeg: "JPEG (.jpg)"}, settings.image.format, value => {
+            settings.image.format = value;
+            quality.input.parentElement.hidden = value !== "jpeg";
             changed();
-        };
+        });
+        imageFormat.dataset.imageFormat = "true";
+        const quality = slider(imageBody, "JPEG quality", settings.image, "quality", 0.1, 1, 0.01, changed, 2);
+        quality.input.parentElement.hidden = settings.image.format !== "jpeg";
+        controls.push(quality);
+        scroll.insertBefore(encodingBody.parentElement, signalBody.parentElement);
+        scroll.insertBefore(imageBody.parentElement, signalBody.parentElement);
 
-        const cleanup = (result) => {
+        let filter = null, filterKey, pattern, imageBlob;
+        let pending = null, closed = false, accepting = false;
+        const ctx = previewCanvas.getContext("2d");
+        function updateTarget() {
+            transport.pause();
+            transport.refresh();
+            sync();
+            const still = preview.output === "image";
+            const panorama = preview.target === "panorama";
+            renderButton.textContent = panorama ? "Export Look Panorama" : still ? "Render Single Image" : "Render Video";
+            renderButton.disabled = true;
+            imageBody.parentElement.hidden = !still || panorama;
+            encodingBody.parentElement.hidden = still;
+            signalBody.parentElement.hidden = screenBody.parentElement.hidden = barsInput.parentElement.hidden = panorama;
+            if (panorama) barsInput.checked = false;
+            changed();
+        }
+
+        function filteredCanvas(source) {
+            const active = preview.target !== "panorama" && isVideoFilterActive(settings);
+            const {fps} = preview.plan;
+            if (!active) {
+                filter?.dispose();
+                filter = null;
+                return source;
+            }
+            const out = filterOutputSize(settings, source.width, source.height);
+            const width = Math.ceil(out.width / 2) * 2;
+            const height = Math.ceil(out.height / 2) * 2;
+            const key = [width, height, fps].join("/");
+            if (resetFilter || filterKey !== key) {
+                filter?.dispose();
+                filter = null;
+                resetFilter = false;
+            }
+            if (!filter) {
+                filter = new AnalogVideoFilter({width, height, settings, fps});
+                filterKey = key;
+            }
+            // A held-frame fade advances on the output timeline, whereas a
+            // tile refresh or saving a paused still keeps the same index.
+            return filter.filterFrame(source, preview.index);
+        }
+
+        async function redraw(settle = false) {
+            const current = revision;
+            const test = barsInput.checked;
+            if (test && !pattern) {
+                pattern = document.createElement("canvas");
+                pattern.width = 640;
+                pattern.height = 480;
+                drawColourBars(pattern.getContext("2d"), pattern.width, pattern.height);
+            }
+            const source = test ? pattern : await preview.render({settle});
+            if (closed || current !== revision) return;
+            const rendered = filteredCanvas(source);
+            const image = preview.output === "image" && preview.target !== "panorama";
+            // A PNG round trip would encode and decode every playback frame
+            // without changing a pixel. Only a lossy still needs that preview.
+            const encode = image && (settle || (!transport.playing && settings.image.format === "jpeg"));
+            const blob = encode ? await encodeRenderedImage(rendered, settings.image) : null;
+            if (closed || current !== revision) return;
+            const bitmap = blob?.type === "image/jpeg" ? await createImageBitmap(blob) : null;
+            try {
+                if (closed || current !== revision) return;
+                const display = bitmap ?? (image ? rendered : padVideoFrame(rendered));
+                const {width, height} = display;
+                if (previewCanvas.width !== width) previewCanvas.width = width;
+                if (previewCanvas.height !== height) previewCanvas.height = height;
+                ctx.drawImage(display, 0, 0);
+                imageBlob = blob;
+                const fps = Number(preview.plan.fps.toFixed(2));
+                const details = preview.output === "video" ? " · " + fps + " fps · before compression" : "";
+                previewNote.textContent = (test ? "Test pattern · " : "") + width + " × " + height + details;
+                effectNote.hidden = !preview.sceneEffectsIncluded || test || preview.target === "panorama";
+                status.hidden = true;
+                if (!accepting) renderButton.disabled = !!preview.unavailable(preview.target)
+                    || (preview.output === "video" && !canEncode);
+            } finally {
+                bitmap?.close();
+            }
+        }
+
+        function failed(error) {
+            if (closed) return;
+            transport.pause();
+            status.hidden = false;
+            status.textContent = error.message;
+            renderButton.disabled = true;
+            console.warn("Render preview failed", error);
+        }
+
+        function schedule(delay = 0) {
+            if (timer === null && !closed && !accepting && !pending && (dirty || transport.playing)) {
+                timer = setTimeout(tick, delay);
+            }
+        }
+        function tick() {
+            clearTimeout(timer);
+            timer = null;
+            if (closed || accepting || pending) return;
+            if (transport.advance()) dirty = true;
+            if (!dirty) return schedule(8);
+            dirty = false;
+            const start = performance.now();
+            pending = redraw().catch(failed).finally(() => {
+                pending = null;
+                schedule(Math.max(0, 16 - (performance.now() - start)));
+            });
+        }
+
+        function cleanup(result) {
             if (closed) return;
             closed = true;
-            if (timer) clearInterval(timer);
-            window.removeEventListener("resize", resize);
+            preview.closed = true;
+            clearTimeout(timer);
+            clearInterval(refresh);
+            window.removeEventListener("resize", changed);
             releaseKeyboard();
-            if (filter) filter.dispose();
-            if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
-            resolve(result);
-        };
+            overlay.remove();
+            // Wait for any decoder or image work to release its capture before
+            // restoring the project playhead. The dialog closes immediately.
+            const finish = () => {
+                filter?.dispose();
+                resolve(result);
+            };
+            Promise.resolve(pending).then(finish, finish);
+        }
 
-        const accept = async (outputKind = "video") => {
-            if (outputKind === "video" && renderButton.disabled) return;
+        async function accept() {
+            if (closed || accepting || renderButton.disabled) return;
+            accepting = true;
+            transport.pause();
             renderButton.disabled = true;
-            if (imageButton) imageButton.disabled = true;
+            header.inert = scroll.inert = viewer.inert = true;
             try {
-                if (previewOutput !== outputKind) {
-                    previewOutput = outputKind;
-                    if (outputSelect) outputSelect.value = outputKind;
-                    changed();
-                }
-                // The optional test pattern is never exported in place of the view.
-                if (barsInput.checked) {
-                    barsInput.checked = false;
-                    sourceCanvas = buildSourceCanvas(getPreviewCanvas, false);
-                    changed();
-                }
                 if (pending) await pending;
-                if (previewDirty) await tick();
-                if (!renderedCanvas) throw new Error("The preview must render before export.");
-                const blob = outputKind === "image" ? imageBlob ?? await encodeRenderedImage(renderedCanvas, settings.image) : null;
                 if (closed) return;
+                const outputKind = preview.output;
+                if (outputKind === "image" && preview.target !== "panorama") {
+                    barsInput.checked = false;
+                    status.textContent = "Preparing image…";
+                    status.hidden = false;
+                    imageBlob = null;
+                    pending = redraw(true).finally(() => { pending = null; });
+                    await pending;
+                    if (closed) return;
+                    if (!imageBlob) throw new Error("The image could not be rendered.");
+                }
                 saveSettings(settings);
-                cleanup({...settings, outputKind, frame, ...(blob ? {imageBlob: blob} : {})});
+                cleanup({...settings, outputKind, frame: preview.frame, ...(imageBlob ? {imageBlob} : {})});
             } catch (error) {
-                previewNote.textContent = `Render failed: ${error.message}`;
-                renderButton.disabled = !!formatOptions && !Object.keys(formatOptions).length;
-                if (imageButton) imageButton.disabled = false;
+                if (closed) return;
+                accepting = false;
+                header.inert = scroll.inert = viewer.inert = false;
+                status.hidden = false;
+                status.textContent = "Render failed. " + error.message;
+                renderButton.disabled = false;
             }
-        };
+        }
 
-        renderButton.onclick = () => accept("video");
-        if (imageButton) imageButton.onclick = () => accept("image");
+        renderButton.onclick = accept;
         cancelButton.onclick = () => cleanup(null);
-        overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) cleanup(null); });
-
+        previewCanvas.onclick = () => {
+            transport.toggle();
+            transport.scrub.focus({preventScroll: true});
+        };
+        previewCanvas.title = "Click to play or pause";
         updateFormatDescription();
         updateScreenEnabled();
+        updateTarget();
         document.body.appendChild(overlay);
         const releaseKeyboard = captureModalKeyboard(dialog, {
-            initialFocus: renderButton, onCancel: () => cleanup(null),
+            initialFocus: transport.scrub, onCancel: () => cleanup(null),
+            onKeyDown: (event, focused) => !accepting && transport.onKeyDown(event, focused),
         });
+        window.addEventListener("resize", changed);
+        const refresh = setInterval(() => {
+            if (!overlay.isConnected) return cleanup(null);
+            if (accepting || pending || dirty || transport.playing || barsInput.checked) return;
+            if (preview.poll()) {
+                transport.refresh();
+                dirty = true;
+                tick();
+            }
+        }, 750);
         tick();
-        timer = setInterval(tick, 50);
     });
 }

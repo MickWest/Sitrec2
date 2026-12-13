@@ -412,7 +412,7 @@ The timeline under the editor (and the strip that replaces the playback bar duri
 
 **Render Video (1080P60)** renders to MP4 (H.264, 16 Mbit/s, via the Mediabunny encoder). If
 the browser cannot encode H.264 at 1920×1080 it writes WebM (VP8) instead. It does not open
-the Video Render & Export dialog, so no signal-format filter is applied. A progress box counts
+the Render Preview dialog, so no signal-format filter is applied. A progress box counts
 the frames: **Enough** stops early and keeps what is done, and **Abort** gives no file. When the
 render ends, the browser downloads the file, named `Sitrec-<sitch>_scripted_<date and time>.mp4`.
 Quality knobs live under **Render Quality**:

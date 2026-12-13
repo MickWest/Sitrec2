@@ -50,7 +50,7 @@ beforeEach(() => {
     Globals.lastNodeUpdateFrame = par.frame;
     global.VideoEncoder = {isConfigSupported: async () => ({supported: true})};
     global.requestAnimationFrame = fn => fn(performance.now());
-    jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({fillRect() {}, drawImage() {}});
+    jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({fillRect() {}, drawImage() {}, clearRect() {}});
     const utils = require("../src/utils");
     jest.spyOn(utils, "drawVideoWatermark").mockImplementation(() => {});
     jest.spyOn(utils, "getExportPrefix").mockReturnValue("test");
@@ -186,9 +186,12 @@ test("the viewport preview composites the same panes, letterboxing and overlays 
     const pending = jest.fn(() => ({hasPending: false}));
     NodeMan.add("buildings3DTiles", {getPendingLoadState: pending});
     const menu = new GUI({autoPlace: false});
-    const folder = await manager.setupMenu(menu, {skipPanorama: true});
+    const entry = await manager.setupMenu(menu);
+    expect(menu.folders).toHaveLength(0);
+    expect(menu.controllers).toHaveLength(1);
+    expect(entry._name).toBe("Render Video");
     manager.videoExportView = "missing";
-    const request = folder.controllers.find(c => c.property === "exportViewport").object.exportViewport();
+    const request = entry.object.renderVideo();
     await new Promise(resolve => setTimeout(resolve, 0));
     const preview = document.querySelector("canvas[data-render-preview]");
     const sample = draws.splice(0);
@@ -218,8 +221,8 @@ test.each(["Cancel", "Escape"])("%s closes a repeated viewport request without w
     manager.waitForBackgroundLoading = true;
     const pending = jest.fn(() => ({hasPending: false}));
     NodeMan.add("tiles", {getPendingLoadState: pending});
-    const request = manager.promptExportSettings("Render Viewport Video", {viewport: true});
-    await expect(manager.promptExportSettings("Render Viewport Video", {viewport: true})).resolves.toBeNull();
+    const request = manager.promptExportSettings("Render Preview", {target: "viewport"});
+    await expect(manager.promptExportSettings("Render Preview", {target: "viewport"})).resolves.toBeNull();
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(document.querySelectorAll("[data-render-dialog]")).toHaveLength(1);
     expect(pending).not.toHaveBeenCalled();
@@ -241,7 +244,7 @@ test("the preview refreshes through the last tile and preserves a newly restored
         manager.backgroundLoadingMode = "full";
         let loading = true;
         NodeMan.add("buildings3DTiles", {getPendingLoadState: () => ({hasPending: loading})});
-        const request = manager.promptExportSettings("Render Viewport Video", {viewport: true});
+        const request = manager.promptExportSettings("Render Preview", {target: "viewport"});
         await jest.advanceTimersByTimeAsync(0);
         expect(view.renderCanvas).toHaveBeenCalledTimes(1);
         par.frame = 4;
@@ -258,6 +261,307 @@ test("the preview refreshes through the last tile and preserves a newly restored
     } finally {
         jest.useRealTimers();
     }
+});
+
+describe("interactive render preview", () => {
+    const field = label => document.querySelector(`[data-render-dialog] [aria-label="${label}"]`);
+    const click = name => [...document.querySelectorAll("[data-render-dialog] button")]
+        .find(el => el.textContent === name && !el.closest("[hidden]")).click();
+    const key = (key, shiftKey = false) => window.dispatchEvent(new KeyboardEvent("keydown", {key, shiftKey}));
+    const scrub = value => {
+        const range = field("Preview timeline");
+        range.value = value;
+        range.dispatchEvent(new Event("input"));
+    };
+    const advance = (ms = 1) => jest.advanceTimersByTimeAsync(ms);
+    function addVideo() {
+        const video = {
+            id: "video", canvas: document.createElement("canvas"),
+            widthPx: 320, heightPx: 180, renderCanvas: jest.fn(),
+            startOffsetSeconds: 2 / 30,
+            videoData: {frames: 3, originalFps: 30},
+            streamFrame: frame => Math.max(0, frame - 2),
+            drawAdjustedSourceFrame: jest.fn((frame, canvas) => {
+                canvas.width = 960;
+                canvas.height = 492;
+                return true;
+            }),
+        };
+        NodeMan.add(video.id, video);
+        mockViews.push(video);
+        return video;
+    }
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+        window.localStorage.clear();
+    });
+
+    afterEach(async () => {
+        if (document.querySelector("[data-render-dialog]")) key("Escape");
+        await advance();
+        jest.useRealTimers();
+    });
+
+    test("seeking and playback stay in the dialog and Cancel restores the project and settings", async () => {
+        const request = manager.openRenderPreview();
+        await advance();
+        expect(field("Preview timeline").max).toBe("4");
+        expect(field("Background loading").value).toBe("balanced");
+        scrub(3);
+        await advance();
+        expect(par.frame).toBe(4);
+        key("Home");
+        await advance();
+        expect(par.frame).toBe(1);
+        key("ArrowRight");
+        await advance();
+        expect(par.frame).toBe(2);
+        key(" ");
+        await advance(80);
+        key(" ");
+        expect(par.frame).toBeGreaterThan(2);
+        key("End");
+        await advance(17);
+        expect(par.frame).toBe(5);
+        field("Loops").focus();
+        key("ArrowLeft");
+        await advance();
+        expect(par.frame).toBe(5);
+        field("Use HD/Retina Export").click();
+        click("Cancel");
+        await request;
+        expect(par).toMatchObject({frame: 2.5, time: 2.5 / 30, paused: false});
+        expect(manager.retinaExport).toBe(false);
+        expect(mockAddFrame).not.toHaveBeenCalled();
+    });
+
+    test("new tiles redraw a paused handheld shot without moving the camera", async () => {
+        // Exercise the real filter and inspect the uniforms sent to the GPU.
+        const shots = [];
+        jest.spyOn(require("../src/videoFilters/GLFilterContext"), "GLFilterContext")
+            .mockImplementation((width, height) => ({
+                canvas: {width, height}, gl: {flush() {}}, uploadSource() {}, dispose() {},
+                program: name => name, createTarget: (width, height) => ({width, height}),
+                run(program, uniforms) {
+                    if (program !== "screen") return;
+                    const {uFrame, uHandheld, uBeatPos, uExposure} = uniforms;
+                    shots.push({uFrame, uHandheld, uBeatPos, uExposure});
+                },
+            }));
+        NodeMan.add("buildings3DTiles", {getPendingLoadState: () => ({hasPending: true})});
+        localStorage.setItem("sitrec-video-filter-settings", JSON.stringify({
+            screen: {preset: "handheldRough", barrel: 0.09},
+        }));
+        const request = manager.openRenderPreview();
+        await advance();
+        field("Recorded off a screen").click();
+        const barrel = field("Barrel distortion");
+        expect(barrel).toMatchObject({min: "-0.3", max: "0.3", step: "0.005", value: "0.015"});
+        barrel.value = "-0.05";
+        barrel.dispatchEvent(new Event("input"));
+        expect(barrel.parentElement.querySelector("input[type=number]").valueAsNumber).toBe(-0.05);
+        field("Camera").value = "handheldRough";
+        field("Camera").dispatchEvent(new Event("change"));
+        expect(barrel.valueAsNumber).toBe(0.015);
+        scrub(0);
+        await advance();
+        key(" ");
+        await advance(80);
+        key(" ");
+        const playing = shots.at(-1);
+        expect(playing.uFrame).toBeGreaterThan(0);
+        expect(playing.uHandheld).not.toEqual(shots[0].uHandheld);
+        const count = shots.length;
+        await advance(2300);
+        expect(shots.length).toBeGreaterThanOrEqual(count + 3);
+        for (const repaint of shots.slice(count)) expect(repaint).toEqual(playing);
+        key("ArrowRight");
+        await advance();
+        expect(shots.at(-1).uHandheld).not.toEqual(playing.uHandheld);
+        key("ArrowLeft");
+        await advance();
+        expect(shots.at(-1).uHandheld).toEqual(playing.uHandheld);
+        click("Cancel");
+        await request;
+    });
+
+    test("an icon selects its own view and switching back to viewport exports the final choice", async () => {
+        const other = Object.assign(Object.create(Object.getPrototypeOf(view)), {
+            ...view, id: "lookView3", canvas: document.createElement("canvas"), exportVideo: jest.fn(),
+        });
+        mockViews.push(other);
+        const exportViewport = jest.spyOn(manager, "exportViewportVideo").mockResolvedValue({});
+        const request = manager.renderSingleViewVideo(other.id);
+        await advance();
+        expect(field("View to Render").value).toBe(other.id);
+        expect(document.querySelector('[data-render-target="single"]').getAttribute("aria-pressed")).toBe("true");
+        click("Viewport");
+        field("Use HD/Retina Export").click();
+        field("Background loading").value = "off";
+        field("Background loading").dispatchEvent(new Event("change"));
+        await advance();
+        click("Render Video");
+        await request;
+        expect(exportViewport).toHaveBeenCalledTimes(1);
+        expect(other.exportVideo).not.toHaveBeenCalled();
+        expect(manager.retinaExport).toBe(true);
+        expect(manager.backgroundLoadingMode).toBe("off");
+        expect(manager.videoExportView).toBe("lookView");
+    });
+
+    test("a still uses the scrubbed frame without requiring a video encoder", async () => {
+        delete global.VideoEncoder;
+        const blob = new Blob(["image"], {type: "image/png"});
+        const encode = jest.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function (cb) {
+            expect(par.frame).toBe(7);
+            cb(blob);
+        });
+        manager.backgroundLoadingMode = "off";
+        const request = manager.promptExportSettings("Render Preview", {target: "viewport"});
+        await advance();
+        expect(document.querySelector(".rp-render").textContent).toBe("Render Single Image");
+        scrub(7);
+        await advance();
+        click("Render Single Image");
+        await expect(request).resolves.toMatchObject({target: "viewport", imageBlob: blob, frame: 7, outputKind: "image"});
+        expect(encode).toHaveBeenCalledTimes(1);
+        expect(par.frame).toBe(2.5);
+    });
+
+    test("the source preview uses clip frames and draws annotations in project time", async () => {
+        const video = addVideo();
+        const annotation = {
+            show: true, strokes: [{}], canvas: document.createElement("canvas"),
+            renderToVideoCanvas: jest.fn(), renderCanvas: jest.fn(),
+        };
+        NodeMan.add("annotateOverlay", annotation);
+        const exportSource = jest.spyOn(manager, "exportSourceVideo").mockResolvedValue();
+        const request = manager.openRenderPreview("source");
+        await advance();
+        expect(field("Preview timeline").max).toBe("2");
+        expect(document.querySelector("[data-render-preview]").width).toBe(960);
+        key("End");
+        await advance();
+        expect(video.drawAdjustedSourceFrame).toHaveBeenLastCalledWith(2, expect.any(HTMLCanvasElement));
+        expect(annotation.renderToVideoCanvas).toHaveBeenLastCalledWith(expect.any(HTMLCanvasElement), 4);
+        click("Single Image");
+        await advance();
+        expect(document.querySelector('[data-render-target="frame"]').getAttribute("aria-pressed")).toBe("true");
+        expect(video.renderCanvas).toHaveBeenLastCalledWith(4);
+        scrub(3);
+        await advance();
+        expect(annotation.renderCanvas).toHaveBeenLastCalledWith(3);
+        click("Video");
+        await advance();
+        click("Render Video");
+        await request;
+        expect(exportSource).toHaveBeenCalledWith(expect.objectContaining({target: "source"}));
+        expect(par.frame).toBe(2.5);
+    });
+
+    test("scrubbing a fade holds the chosen frame and restores the hidden overlay", async () => {
+        addVideo();
+        const opacity = [];
+        const overlay = {
+            id: "mirrorVideo", overlayView: view, visible: false, transparency: 0.25,
+            canvas: document.createElement("canvas"), leftPx: 0, topPx: 0, widthPx: 640, heightPx: 360,
+            setVisibleRaw(value) { this._effectivelyVisible = this.visible = value; },
+            renderCanvas() { opacity.push(this.transparency); },
+        };
+        overlay.canvas.style.opacity = "0.25";
+        mockViews.push(overlay);
+        const exportFade = jest.spyOn(manager, "exportFadeVideo").mockResolvedValue();
+        const request = manager.openRenderPreview();
+        await advance();
+        scrub(3);
+        await advance();
+        click("Render Fade");
+        await advance();
+        expect(field("Preview timeline").max).toBe("209");
+        scrub(45);
+        await advance();
+        expect(par.frame).toBe(4);
+        expect(opacity.at(-1)).toBeCloseTo(0.5);
+        expect(overlay.visible).toBe(false);
+        expect(overlay.canvas.style.opacity).toBe("0.25");
+        expect(overlay.transparency).toBe(0.25);
+        field("Render Whole Viewport").click();
+        await advance();
+        expect(document.querySelector(".rp-render").disabled).toBe(false);
+        expect(opacity.at(-1)).toBeCloseTo(0.5);
+        click("Render Video");
+        await request;
+        expect(exportFade).toHaveBeenCalledWith(expect.objectContaining({target: "fade"}), view.id, 4);
+        expect(manager.fadeViewport).toBe(true);
+        expect(par.frame).toBe(2.5);
+    });
+
+    test("Cancel interrupts the wait for a still and allows the next preview to open", async () => {
+        NodeMan.add("buildings3DTiles", {getPendingLoadState: () => ({hasPending: true})});
+        const encode = jest.spyOn(HTMLCanvasElement.prototype, "toBlob");
+        const request = manager.promptExportSettings("Render Preview");
+        await advance();
+        click("Single Image");
+        await advance();
+        scrub(7);
+        await advance();
+        click("Render Single Image");
+        await advance();
+        expect(document.querySelector(".rp-render").disabled).toBe(true);
+        click("Cancel");
+        await advance(60);
+        await expect(request).resolves.toBeNull();
+        expect(encode).not.toHaveBeenCalled();
+        expect(par.frame).toBe(2.5);
+        const again = manager.openRenderPreview();
+        await advance();
+        expect(field("Preview timeline")).toBeTruthy();
+        key("Escape");
+        await again;
+    });
+});
+
+describe("fullscreen render", () => {
+    const savedMenu = Globals.menuBar;
+    let exportViewport;
+    beforeEach(() => {
+        Globals.menuBar = {_hidden: false, toggleVisiblity() { this._hidden = !this._hidden; }};
+        exportViewport = jest.spyOn(manager, "exportViewportVideo").mockImplementation(async () => {
+            expect(Globals.menuBar._hidden).toBe(true);
+        });
+        document.exitFullscreen = jest.fn();
+        document.documentElement.requestFullscreen = jest.fn(async () => {
+            document.fullscreenElement = document.documentElement;
+            document.dispatchEvent(new Event("fullscreenchange"));
+        });
+    });
+
+    afterEach(() => {
+        Globals.menuBar = savedMenu;
+        delete document.fullscreenElement;
+        delete document.exitFullscreen;
+        delete document.documentElement.requestFullscreen;
+    });
+
+    test.each([false, true])("restores the original fullscreen state (already fullscreen %s)", async already => {
+        if (already) document.fullscreenElement = document.documentElement;
+        await manager.exportFullscreenViewportVideo();
+        expect(exportViewport).toHaveBeenCalledTimes(1);
+        expect(document.documentElement.requestFullscreen).toHaveBeenCalledTimes(already ? 0 : 1);
+        expect(document.exitFullscreen).toHaveBeenCalledTimes(already ? 0 : 1);
+        expect(Globals.menuBar._hidden).toBe(false);
+    });
+
+    test("a rejected request leaves the menus usable without waiting for a change event", async () => {
+        const error = jest.spyOn(require("../src/showError"), "showError").mockImplementation(() => {});
+        document.documentElement.requestFullscreen.mockRejectedValue(new Error("denied"));
+        await manager.exportFullscreenViewportVideo();
+        expect(error).toHaveBeenCalledWith(expect.stringContaining("fullscreen"));
+        expect(exportViewport).not.toHaveBeenCalled();
+        expect(document.exitFullscreen).not.toHaveBeenCalled();
+        expect(Globals.menuBar._hidden).toBe(false);
+    });
 });
 
 test.each([0, 2])("Enough during default loading keeps only the %i completed frames", async completed => {

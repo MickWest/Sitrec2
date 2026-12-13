@@ -34,7 +34,7 @@ export async function renderWideningVideo({in1, in2, out1, out2, pingPong = fals
 
     const manager = CustomManager?.videoExportManager ?? new VideoExportManager();
     if (videoFilter === undefined) {
-        videoFilter = await manager.promptExportSettings(t('pointFrequency.widening.render'), {viewId: 'video'});
+        videoFilter = await manager.promptExportSettings(t('pointFrequency.widening.render'), {target: "viewport", fixed: true});
         if (!videoFilter) return null;
     }
 

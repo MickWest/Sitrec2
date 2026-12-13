@@ -229,8 +229,12 @@ field, the shortcut edits the text. Leave the field to use scene history.
 | `Enter` | Expand the selected result's graph; again to return to the list | Traverse analysis results |
 | `Esc` | Close the expanded graph, or else the results | Traverse analysis results |
 | `Space` | Play / pause the results timeline | Traverse analysis results |
-| `Esc` | Abort the recording | *Record Browser Window* only — the other renders use the **Abort** button on the progress panel |
-| `Enter` | Stop early and keep what has recorded | *Record Browser Window* only — the other renders use the **Enough** button |
+| `Space` | Play or pause | [Render Preview](Video.md#the-render-dialog) timebar |
+| `←` / `→` or `,` / `.` | Step one frame backward or forward. Hold `Shift` with the arrows to step ten frames | Render Preview timebar |
+| `Home` / `End` | Jump to the first or last frame | Render Preview timebar |
+| `Esc` | Cancel and restore the main playhead | Render Preview |
+| `Esc` | Abort the recording | During a **Browser** recording. Other renders use **Abort** on the progress panel |
+| `Enter` | Stop early and keep the recording | During a **Browser** recording. Other renders use **Enough** |
 
 ---
 

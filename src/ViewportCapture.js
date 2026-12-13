@@ -148,11 +148,11 @@ export async function createViewportCapture(layout, {fps, viewportVideo = true})
             [view, ...overlays.filter(overlay => overlay.overlayView === view)]));
     }
 
-    function finish() {
+    function finish(outputFrame) {
         if (formatLayer) {
             const host = formatLayer.host;
             formatLayer.draw(compositeCtx, host.leftPx * scale, (host.topPx - originY) * scale,
-                host.widthPx * scale, host.heightPx * scale);
+                host.widthPx * scale, host.heightPx * scale, outputFrame);
         }
         const motionOverlays = getMotionAnalysisOverlays();
         if (motionOverlays?.videoView) {

@@ -19,9 +19,10 @@ import {showErrorOnce} from "../showError";
 import {
     applyScreenPreset,
     applySignalPreset,
-    defaultVideoFilterSettings,
+    BARREL_DISTORTION,
     isVideoFilterActive,
-    resolveVideoFilterSettings,
+    loadVideoFilterPreferences,
+    restoreVideoFilterSettings,
     SCREEN_PRESETS,
     SIGNAL_FORMATS,
 } from "./VideoFilterSettings";
@@ -55,26 +56,9 @@ let loadingModule = false;
 let controllers = [];
 
 function loadSettings() {
-    const loaded = defaultVideoFilterSettings();
+    const loaded = loadVideoFilterPreferences(STORAGE_KEY);
+    // Only an explicit per-sitch save enables the effect automatically.
     loaded.enabled = false;
-    try {
-        const raw = window.localStorage?.getItem(STORAGE_KEY);
-        if (raw) {
-            const saved = JSON.parse(raw);
-            // Lay the saved format's preset down before merging, so a parameter added
-            // after these settings were written falls back to that format's value rather
-            // than to the inert digital one.
-            if (SIGNAL_FORMATS[saved.signal?.format]) applySignalPreset(loaded, saved.signal.format);
-            if (SCREEN_PRESETS[saved.screen?.preset]?.values) applyScreenPreset(loaded, saved.screen.preset);
-            for (const section of ["signal", "screen"]) {
-                if (saved[section]) Object.assign(loaded[section], saved[section]);
-            }
-            // Browser preferences supply tuning for new/older sitches. Only an explicit
-            // per-sitch save enables the effect automatically.
-        }
-    } catch (e) {
-        // Unreadable storage is not worth failing the menu over.
-    }
     return loaded;
 }
 
@@ -115,7 +99,7 @@ export async function createVideoFormatExportLayer(host, {width, height, fps}) {
 }
 
 export function deserializeVideoFormatEffects(saved) {
-    const restored = saved ? resolveVideoFilterSettings(saved) : loadSettings();
+    const restored = saved ? restoreVideoFilterSettings(saved) : loadSettings();
     const current = getVideoFormatLayerSettings();
     // Permanent GUI controllers and the filter hold these objects by reference.
     for (const section of ["signal", "screen", "encoding"]) {
@@ -490,8 +474,9 @@ export function setupVideoFormatEffectsMenu() {
     tweak(scr, "keystone", -0.4, 0.4, 0.005).name("Keystone")
         .tooltip("Makes the screen a trapezoid, as when the camera is not square-on to it. 0 = square-on; negative values tilt the other way.")
         .onChange(() => changed());
-    tweak(scr, "barrel", 0, 0.3, 0.005).name("Barrel distortion")
-        .tooltip("Amount of radial lens distortion, which stretches the picture more toward the edges of the frame. 0 = none.")
+    const {label, min, max, step, tooltip} = BARREL_DISTORTION;
+    tweak(scr, "barrel", min, max, step).name(label)
+        .tooltip(tooltip)
         .onChange(() => changed());
     tweak(scr, "aberration", 0, 0.01, 0.0002).name("Chromatic aberration")
         .tooltip("Red and blue color fringes that grow toward the edges of the frame. The value is the scale difference between the color channels (0.01 = 1%). 0 = none.")

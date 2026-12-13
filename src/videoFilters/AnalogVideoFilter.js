@@ -2,9 +2,8 @@
 // canvas carrying the same frame after an analog signal round trip and, optionally,
 // a simulated pass through a phone camera pointed at a screen.
 //
-// Everything time-varying (tape wobble, auto-exposure, handheld sway) is driven by a
-// frame counter this class owns rather than by wall-clock time, so an export renders
-// identically however long the encoder takes per frame.
+// All motion follows output time. An encoder advances one frame per call.
+// A preview can seek, skip samples or redraw the same frame as tiles arrive.
 
 import {GLFilterContext} from "./GLFilterContext";
 import {
@@ -54,7 +53,7 @@ export class AnalogVideoFilter {
         this.height = height;
         this.settings = settings;
         this.fps = fps || 30;
-        this.frame = 0;
+        this.frame = -1;
 
         this.signal = settings.signal;
         this.screen = settings.screen;
@@ -188,7 +187,7 @@ export class AnalogVideoFilter {
     // real thing would open up a little further than this does. Reading the filtered
     // picture back would mean a GPU stall every frame, and downscaling the source canvas
     // costs nothing, so the approximation is worth its error.
-    updateExposure(sourceCanvas) {
+    updateExposure(sourceCanvas, elapsedFrames) {
         const s = this.screen;
         if (!s.autoExposure) {
             this.exposure = 1 + s.exposureBias;
@@ -216,8 +215,8 @@ export class AnalogVideoFilter {
         const target = Math.min(Math.max(aim / Math.max(meanLinear, 0.002), 0.4), 8);
 
         const rate = 0.02 + 0.28 * s.exposureSpeed;
-        if (this.frame === 0) this.exposure = target;
-        else this.exposure += (target - this.exposure) * rate;
+        if (!elapsedFrames) this.exposure = target;
+        else this.exposure += (target - this.exposure) * (1 - (1 - rate) ** elapsedFrames);
 
         // Auto-exposure never quite settles; it hunts around the target.
         const t = this.frame / this.fps;
@@ -308,9 +307,6 @@ export class AnalogVideoFilter {
             [this.sigA, this.sigB] = [this.sigB, this.sigA];
         }
 
-        this.ctx.run(this.programs.copy, {uSrc: this.sigA}, this.prev);
-        this.hasPrev = true;
-
         this.ctx.run(this.programs.downsample, {
             uSrc: this.sigA,
             uRatio: this.signalWidth / this.width,
@@ -318,11 +314,10 @@ export class AnalogVideoFilter {
         }, this.t0);
     }
 
-    runScreen(sourceCanvas) {
+    runScreen() {
         const s = this.screen;
         const t = this.frame / this.fps;
 
-        this.updateExposure(sourceCanvas);
         // Kept on the instance so mapSourceToOutput can invert this frame's geometry.
         this.lastHandheld = this.handheldTransform(t);
         // The picture being filtered is what the screen is showing, so it sets the
@@ -390,7 +385,19 @@ export class AnalogVideoFilter {
      * Filter one frame. Returns the canvas holding the result - reused every frame,
      * so copy it if you need to keep it past the next call.
      */
-    filterFrame(sourceCanvas) {
+    filterFrame(sourceCanvas, outputFrame = this.frame + 1) {
+        if (outputFrame !== this.frame) {
+            const elapsed = this.frame < 0 ? 0 : Math.max(0, outputFrame - this.frame);
+            // sigA still holds the last result. Keep it for interlacing only
+            // when moving to the next frame. Repainting must never feed a
+            // frame back into itself, or advance auto-exposure while paused.
+            if (this.analogEnabled) {
+                this.hasPrev = elapsed === 1;
+                if (this.hasPrev) this.ctx.run(this.programs.copy, {uSrc: this.sigA}, this.prev);
+            }
+            this.frame = outputFrame;
+            if (this.screenEnabled) this.updateExposure(sourceCanvas, elapsed);
+        }
         const fit = this.resampleTransform(sourceCanvas.width, sourceCanvas.height);
         this.ctx.uploadSource(sourceCanvas);
         // The analog chain owns its own wider raster, so the source lands there when it
@@ -405,13 +412,12 @@ export class AnalogVideoFilter {
         if (this.analogEnabled) this.runAnalog();
 
         if (this.screenEnabled) {
-            this.runScreen(sourceCanvas);
+            this.runScreen();
         } else {
             this.ctx.run(this.programs.copy, {uSrc: this.t0}, null);
         }
 
         this.ctx.gl.flush();
-        this.frame++;
         return this.ctx.canvas;
     }
 

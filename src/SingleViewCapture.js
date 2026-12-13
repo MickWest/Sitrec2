@@ -73,8 +73,8 @@ export async function createSingleViewCapture(view, {fps = Sit.fps, retina = fal
             }
             formatLayer?.capture([view, ...children]);
         },
-        finish() {
-            formatLayer?.draw(ctx, 0, 0, width, height);
+        finish(outputFrame) {
+            formatLayer?.draw(ctx, 0, 0, width, height, outputFrame);
             drawVideoWatermark(ctx, width);
             drawAttributionOnCanvas(ctx, width, height);
             return canvas;

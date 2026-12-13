@@ -74,10 +74,15 @@ export function forwardScreenUV(u, v, screen, handheld, outputAspect, screenAspe
     const cs = Math.cos(-handheld[2]);
     [px, py] = [px * cs - py * sn, px * sn + py * cs];
 
+    // Output -> source. Sampling farther out compresses the corners (barrel).
+    // Ease the strongest bends so a wide frame cannot fold back on itself.
     const r2 = px * px + py * py;
-    const barrel = 1 + screen.barrel * r2 + screen.barrel * 0.35 * r2 * r2;
-    px /= barrel;
-    py /= barrel;
+    const bend = Math.abs(screen.barrel) * r2 * (1 + 0.35 * r2);
+    const excess = Math.max(0, bend - 0.45);
+    const radial = 1 + Math.min(bend, 0.45) + excess / (1 + 4 * excess);
+    const scale = screen.barrel >= 0 ? radial : 1 / radial;
+    px *= scale;
+    py *= scale;
 
     px *= 1 + screen.keystone * py;
     py *= 1 + screen.keystone * 0.35 * px;
@@ -105,12 +110,17 @@ export function inverseScreenUV(targetU, targetV, screen, handheld, outputAspect
     const {cameraAspect, fillX, fillY} = screenFill(screen, screenAspect);
     const {fitX, fitY} = frameFit(cameraAspect, outputAspect);
     const zoom = Math.max(handheld[3], 0.01);
-    const gainU = fitX * Math.max(fillX * zoom, 0.001);
-    const gainV = fitY * Math.max(fillY * zoom, 0.001);
+    // A strong barrel lens increases the sampling slope near the corners.
+    // Dampen the inverse step there to avoid overshooting on each iteration.
+    const step = screen.barrel > 0 ? 0.5 : 1;
+    const gainU = step * fitX * Math.max(fillX * zoom, 0.001);
+    const gainV = step * fitY * Math.max(fillY * zoom, 0.001);
 
     let u = targetU;
     let v = targetV;
-    for (let i = 0; i < 40; i++) {
+    // At strong pincushion settings the shallow slope near a corner takes
+    // more iterations to reach subpixel accuracy. Most points return early.
+    for (let i = 0; i < 100; i++) {
         const [fu, fv] = forwardScreenUV(u, v, screen, handheld, outputAspect, screenAspect);
         const du = targetU - fu;
         const dv = targetV - fv;

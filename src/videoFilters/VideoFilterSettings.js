@@ -117,6 +117,11 @@ const SIGNAL_PRESETS = {
     },
 };
 
+export const BARREL_DISTORTION = {
+    label: "Barrel distortion", min: -0.3, max: 0.3, step: 0.005, defaultValue: 0.015,
+    tooltip: "Positive values bow straight edges outward (barrel). Negative values bow them inward (pincushion). Zero keeps them straight.",
+};
+
 export const SCREEN_PRESETS = {
     off: {name: "Off"},
     handheld: {
@@ -125,7 +130,7 @@ export const SCREEN_PRESETS = {
             hfov: 65, cameraAspect: 16 / 9, screenWidthM: 1.2, screenDistanceM: 0.9,
             bezelWidth: 0.025, bezelLevel: 0.1,
             handheld: 0.5, handheldSpeed: 1.0, handheldDrift: 0.5, handheldRotation: 0.5,
-            handheldVariation: 0.6, zoom: 1.06, keystone: 0.10, barrel: 0.06,
+            handheldVariation: 0.6, zoom: 1.06, keystone: 0.10, barrel: BARREL_DISTORTION.defaultValue,
             aberration: 0.0015, edgeSoftness: 0.7,
             autoExposure: true, exposureBias: 0.25, exposureSpeed: 0.35,
             knee: 0.55, clip: 0.45, blackCrush: 0.06, blackLift: 0.02,
@@ -140,7 +145,7 @@ export const SCREEN_PRESETS = {
             hfov: 65, cameraAspect: 16 / 9, screenWidthM: 1.2, screenDistanceM: 0.9,
             bezelWidth: 0.025, bezelLevel: 0.1,
             handheld: 1.0, handheldSpeed: 1.6, handheldDrift: 0.9, handheldRotation: 1.0,
-            handheldVariation: 1.0, zoom: 1.12, keystone: 0.18, barrel: 0.09,
+            handheldVariation: 1.0, zoom: 1.12, keystone: 0.18, barrel: BARREL_DISTORTION.defaultValue,
             aberration: 0.0025, edgeSoftness: 1.2,
             autoExposure: true, exposureBias: 0.45, exposureSpeed: 0.6,
             knee: 0.45, clip: 0.7, blackCrush: 0.10, blackLift: 0.03,
@@ -155,7 +160,7 @@ export const SCREEN_PRESETS = {
             hfov: 65, cameraAspect: 16 / 9, screenWidthM: 1.2, screenDistanceM: 0.9,
             bezelWidth: 0.025, bezelLevel: 0.1,
             handheld: 0.05, handheldSpeed: 0.4, handheldDrift: 0.2, handheldRotation: 0.1,
-            handheldVariation: 0.2, zoom: 1.02, keystone: 0.05, barrel: 0.04,
+            handheldVariation: 0.2, zoom: 1.02, keystone: 0.05, barrel: BARREL_DISTORTION.defaultValue,
             aberration: 0.001, edgeSoftness: 0.4,
             autoExposure: true, exposureBias: 0.15, exposureSpeed: 0.2,
             knee: 0.6, clip: 0.35, blackCrush: 0.04, blackLift: 0.015,
@@ -177,7 +182,7 @@ export function defaultSignalSettings(format = "digital") {
 }
 
 export function defaultScreenSettings() {
-    return {enabled: false, preset: "handheld", ...SCREEN_PRESETS.handheld.values};
+    return {enabled: false, preset: "handheld", signedDistortion: true, ...SCREEN_PRESETS.handheld.values};
 }
 
 export function defaultVideoFilterSettings() {
@@ -232,6 +237,30 @@ export function resolveVideoFilterSettings(spec) {
     };
 
     settings.encoding = {...DEFAULT_ENCODING, ...(spec.encoding ?? {})};
+    return settings;
+}
+
+// The old positive-only control produced pincushion. Keep that picture in
+// saved sitches. Start browser preferences at the new default on the switch
+// to signed values, retaining an explicit zero and all other camera tuning.
+export function restoreVideoFilterSettings(saved, {preferences = false} = {}) {
+    const settings = resolveVideoFilterSettings(saved);
+    const screen = saved?.screen;
+    if (screen?.barrel > 0 && !screen.signedDistortion) {
+        settings.screen.barrel = preferences ? BARREL_DISTORTION.defaultValue : -screen.barrel;
+    }
+    return settings;
+}
+
+export function loadVideoFilterPreferences(storageKey) {
+    let saved;
+    try {
+        saved = JSON.parse(window.localStorage?.getItem(storageKey) || "null");
+    } catch {
+        // Unavailable or unreadable preferences leave the defaults in place.
+    }
+    const settings = restoreVideoFilterSettings(saved, {preferences: true});
+    if (saved?.image) settings.image = saved.image;
     return settings;
 }
 

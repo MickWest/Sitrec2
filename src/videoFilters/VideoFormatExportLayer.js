@@ -50,9 +50,9 @@ export class VideoFormatExportLayer {
         ctx.globalAlpha = 1;
     }
 
-    draw(ctx, x, y, width, height) {
+    draw(ctx, x, y, width, height, outputFrame) {
         if (!this.captured) return;
-        ctx.drawImage(this.filter.filterFrame(this.source), x, y, width, height);
+        ctx.drawImage(this.filter.filterFrame(this.source, outputFrame), x, y, width, height);
         ctx.drawImage(this.foreground, x, y, width, height);
     }
 

@@ -82,16 +82,39 @@ describe("forward mapping", () => {
         expect(forwardScreenUV(0.999, 0.5, far, STILL, aspect, aspect)[0]).toBeGreaterThan(1);
     });
 
-    test("barrel distortion pulls the sampled radius in", () => {
-        const aspect = 16 / 9;
-        const screen = {...neutralScreen(aspect), keystone: 0, barrel: 0.09};
-        const withBarrel = forwardScreenUV(1, 1, screen, STILL, aspect, aspect);
-        const without = forwardScreenUV(1, 1, {...screen, barrel: 0}, STILL, aspect, aspect);
-        expect(Math.abs(withBarrel[0] - 0.5)).toBeLessThan(Math.abs(without[0] - 0.5));
+    test.each([-0.3, 0.3])("the widest camera stays monotonic out to the corner at %s", barrel => {
+        const screen = {...neutralScreen(3), barrel};
+        let last = 0.5;
+        for (let i = 1; i <= 100; i++) {
+            const uv = 0.5 + i / 200;
+            const [sample] = forwardScreenUV(uv, uv, screen, STILL, 3, 3);
+            expect(sample).toBeGreaterThan(last);
+            last = sample;
+        }
     });
 });
 
 describe("inverse mapping", () => {
+    // Inspect a straight line in the displayed image. The shader samples
+    // backwards, so judging curvature from its sampling radius reverses the sign.
+    test.each([0.015, -0.015, 0, 0.3, -0.3])("signed distortion bends the displayed edge at %s", barrel => {
+        const aspect = 16 / 9;
+        const screen = {...neutralScreen(aspect), barrel};
+        const x = v => inverseScreenUV(0.82, v, screen, STILL, aspect, aspect)[0];
+        const bow = x(0.5) - (x(0.2) + x(0.8)) / 2;
+        if (barrel === 0) expect(bow).toBeCloseTo(0, 6);
+        else expect(bow * Math.sign(barrel)).toBeGreaterThan(0.0001);
+    });
+
+    test.each([-0.3, -0.15, 0.3])("a wide shot at %s maps back to within a tenth of a 4K pixel", barrel => {
+        const screen = {...screenOf("handheldRough"), cameraAspect: 3, barrel};
+        for (const [u, v] of [[0.05, 0.1], [0.9, 0.9], [0.8, 0.65], [0.99, 0.5]]) {
+            const [x, y] = forwardScreenUV(u, v, screen, HANDHELD, 3, 3);
+            const back = inverseScreenUV(x, y, screen, HANDHELD, 3, 3);
+            expect(Math.hypot(back[0] - u, back[1] - v) * 4096).toBeLessThan(0.1);
+        }
+    });
+
     test("inverts the forward map to well under a pixel, across the frame", () => {
         const screen = screenOf("handheldRough");
         const aspect = 16 / 9;

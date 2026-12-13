@@ -4,7 +4,7 @@ import {GlobalDateTimeNode, Globals, NodeMan, setRenderOne, Sit} from "./Globals
 import {par} from "./par";
 import {ViewMan} from "./CViewManager";
 import {altitudeHAE, getLocalEastVector, getLocalNorthVector, getLocalUpVector} from "./SphericalMath";
-import {closeFullscreen, ExportProgressWidget, getExportPrefix, isFullscreen, openFullscreen} from "./utils";
+import {closeFullscreen, ExportProgressWidget, getExportPrefix, isFullscreen, requestExportFullscreen} from "./utils";
 import {radians} from "./mathUtils";
 import {targetSphere} from "./JetStuffVars";
 import {waitForExportFrameSettled} from "./ExportFrameSettler";
@@ -18,7 +18,7 @@ import {
     getDesktopFileSystemBridge,
     isDesktopFileSystemAvailable,
 } from "./DesktopFileSystem";
-import {yieldToBrowser} from "./YieldToBrowser";
+import {pauseFor, yieldToBrowser} from "./YieldToBrowser";
 
 // Max output width for the Fullscreen variant. Inputs wider than this are
 // downscaled (preserving aspect) before PNG encoding.
@@ -1385,44 +1385,16 @@ export class ImageSetExporter {
                 Globals.menuBar.toggleVisiblity();
             }
 
-            // Same fullscreen-enter dance as VideoExporter.exportFullscreenViewportVideo,
-            // hardened: requestFullscreen can be DENIED here, because transient
-            // user activation may not survive the folder picker above — notably
-            // in the desktop app, where the picker is an awaited Electron IPC
-            // call, not a Chromium picker confirmation (which re-grants
-            // activation). A denial fires no fullscreenchange event, only a
-            // promise rejection — so listen for the rejection and back it with
-            // a timeout, and carry on un-fullscreened at the current window
-            // size rather than waiting forever with the UI already hidden.
-            const fsRequest = openFullscreen();
-            enteredFullscreen = await new Promise((resolve) => {
-                let settled = false;
-                let timer = null;
-                const finish = (ok) => {
-                    if (settled) return;
-                    settled = true;
-                    if (timer) clearTimeout(timer);
-                    document.removeEventListener("fullscreenchange", handler);
-                    document.removeEventListener("webkitfullscreenchange", handler);
-                    if (ok) {
-                        updateSize(true);
-                        setTimeout(() => resolve(true), 100);
-                    } else {
-                        resolve(false);
-                    }
-                };
-                const handler = () => finish(true);
-                document.addEventListener("fullscreenchange", handler);
-                document.addEventListener("webkitfullscreenchange", handler);
-                if (fsRequest && typeof fsRequest.catch === "function") {
-                    fsRequest.catch(() => finish(false));
+            // The folder picker can consume the user gesture required by fullscreen.
+            // Keep the image set fallback and leave an existing fullscreen session alone.
+            if (!isFullscreen()) {
+                enteredFullscreen = await requestExportFullscreen();
+                if (enteredFullscreen) {
+                    updateSize(true);
+                    await pauseFor(100);
+                } else {
+                    console.warn("Image set export: fullscreen request was denied; exporting at the current window size instead.");
                 }
-                // Safety net for engines whose requestFullscreen returns no
-                // promise (older WebKit): settle from the actual state.
-                timer = setTimeout(() => finish(isFullscreen()), 3000);
-            });
-            if (!enteredFullscreen) {
-                console.warn("Image set export: fullscreen request was denied; exporting at the current window size instead.");
             }
 
             // Hide compass / clock overlays.

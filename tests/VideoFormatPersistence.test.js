@@ -44,11 +44,44 @@ test('new/old sitches do not inherit the previous enabled flag or its unsaved tu
     expect(getVideoFormatLayerSettings().signal.format).toBe('digital');
 });
 
+test('browser tuning switches to the gentler preset once and remembers signed edits', () => {
+    const screen = {preset: "tripod", barrel: 0.06, keystone: -0.12};
+    const load = () => {
+        localStorage.setItem("sitrec-video-format-layer", JSON.stringify({screen}));
+        deserializeVideoFormatEffects();
+        return getVideoFormatLayerSettings().screen;
+    };
+    expect(load()).toMatchObject({barrel: 0.015, keystone: -0.12, signedDistortion: true});
+    screen.barrel = 0;
+    expect(load().barrel).toBe(0);
+    screen.signedDistortion = true;
+    for (const value of [-0.08, 0.06]) {
+        screen.barrel = value;
+        expect(load().barrel).toBe(value);
+    }
+});
+
 test('partial saves fill format defaults and missing enabled remains off', () => {
     deserializeVideoFormatEffects({signal: {format: 'rs170'}});
     expect(getVideoFormatLayerSettings().signal.lumaMHz).toBe(4.5);
     expect(getVideoFormatLayerSettings().enabled).toBe(false);
 });
+
+test.each([["handheld", .06], ["handheldRough", .09], ["tripod", .04]])(
+    "the %s preset starts at 0.015 while old sitches keep their original curvature", (preset, barrel) => {
+        const old = {screen: {preset, barrel}};
+        localStorage.setItem("sitrec-video-format-layer", JSON.stringify(old));
+        deserializeVideoFormatEffects();
+        expect(getVideoFormatLayerSettings().screen.barrel).toBe(0.015);
+        deserializeVideoFormatEffects(old);
+        expect(getVideoFormatLayerSettings().screen.barrel).toBe(-barrel);
+        const saved = serializeVideoFormatEffects();
+        deserializeVideoFormatEffects(saved);
+        expect(getVideoFormatLayerSettings().screen.barrel).toBe(-barrel);
+        saved.screen.barrel = 0.08;
+        deserializeVideoFormatEffects(saved);
+        expect(getVideoFormatLayerSettings().screen.barrel).toBe(0.08);
+    });
 
 test('exports snapshot active Look view effects without inheriting disabled or other-view settings', () => {
     const look = {id: 'lookView'};

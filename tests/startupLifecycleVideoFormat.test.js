@@ -8,6 +8,7 @@
 import {setNodeMan} from "../src/Globals";
 import {GLFilterContext} from "../src/videoFilters/GLFilterContext";
 import {AnalogVideoFilter} from "../src/videoFilters/AnalogVideoFilter";
+import {applySignalPreset, defaultVideoFilterSettings} from "../src/videoFilters/VideoFilterSettings";
 import {showErrorOnce} from "../src/showError";
 import {
     deserializeVideoFormatEffects, getVideoFormatLayerSettings, updateVideoFormatLayer,
@@ -75,6 +76,36 @@ describe("AnalogVideoFilter construction", () => {
         filter.dispose();
         expect(mockContexts[0].dispose).toHaveBeenCalledTimes(1);
     });
+});
+
+test("the analog filter advances tape history once per output frame, including implicit encoder frames", () => {
+    const settings = defaultVideoFilterSettings();
+    applySignalPreset(settings, "vhs");
+    const source = {width: 320, height: 240};
+    const filter = new AnalogVideoFilter({...source, settings});
+    const frames = [];
+    const history = [];
+    Object.assign(filter.ctx, {
+        uploadSource() {}, gl: {flush() {}},
+        run(program, uniforms, target) {
+            if (program.name === "tape") frames.push(uniforms.uFrame);
+            if (target === filter.prev) history.push(uniforms.uSrc);
+        },
+    });
+    filter.filterFrame(source);
+    const first = filter.sigA;
+    filter.filterFrame(source);
+    filter.filterFrame(source, 1);
+    filter.filterFrame(source, 1);
+    expect(frames).toEqual([0, 1, 1, 1]);
+    expect(history).toHaveLength(1);
+    expect(history[0]).toBe(first);
+    filter.filterFrame(source, 12);
+    expect(filter.hasPrev).toBe(false);
+    filter.filterFrame(source);
+    expect(frames.slice(-2)).toEqual([12, 13]);
+    expect(history).toHaveLength(2);
+    filter.dispose();
 });
 
 describe("the live layer when the filter cannot be built", () => {

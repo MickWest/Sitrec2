@@ -7,7 +7,6 @@ import {Raycaster, Vector3} from "three";
 import {assert} from "./assert";
 import {intersectSurface} from "./threeExt";
 import * as LAYER from "./LayerMasks";
-import {t} from "./i18n";
 import {yieldToBrowser} from "./YieldToBrowser";
 
 // Browser 2D-canvas limits — see the matching note in CMotionAnalysisUI.js. An
@@ -273,9 +272,4 @@ export async function exportPanorama() {
         par.paused = savedPaused;
         setRenderOne(true);
     }
-}
-
-export function setupPanoramaExport(folder) {
-    folder.add({exportPanorama}, "exportPanorama").asAction("start").name(t("panoramaExport.exportLookPanorama.label"))
-        .tooltip(t("panoramaExport.exportLookPanorama.tooltip"));
 }

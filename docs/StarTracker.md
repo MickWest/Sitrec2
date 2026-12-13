@@ -188,7 +188,7 @@ What the fit assumes, and how to check it:
 
 1. Press **Find Candidate Stars** or **Star Tracker Analysis**.
 2. Tick **Stabilize on Stars** in the Star Tracker folder. The **Status** line reads, for example, `stabilized on the stars, frames 42-238: the stars stay where they are on frame 42`.
-3. To save the stabilized video, leave the box ticked and press **Render Source Video** in **Video → Video Render & Export**.
+3. To save the stabilized video, leave the box ticked, open **Video → Render Video**, choose **Source Video** and press **Render Video**.
 
 **Stabilize Video** in [Motion Analysis](MotionAnalysis.md#stabilize-video) and **Stabilize** in [Point Track](PointTrack.md#c-stabilization-and-stabilized-rendering) move the frame only. Stabilize on Stars also removes the camera's roll. On the dawn clip of Regulus, Jupiter and Mars, the camera turned 1.1° between the In and Out frames. Measured on the 1280-pixel-wide picture at the Out frame:
 

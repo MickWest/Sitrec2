@@ -276,7 +276,7 @@ export const helpDocs = [
     {
         file: "docs/Video", labelKey: "menus.help.documentation.video",
         section: "video", role: "reference",
-        chatDesc: "Rendering and exporting video and still frames (Video → Video Render & Export): which view gets rendered, MP4/H.264 vs WebM/VP8, resolution and bitrate, HD/retina export, including audio, looping, 'unique frames only', waiting for background loading, recording the browser window, and exporting a single frame as JPG or PNG. Read for 'how do I export/save/render a video', 'how do I make a movie', or 'how do I save a screenshot'.",
+        chatDesc: "Rendering video and still frames with Video → Render Video. Covers the live preview, scrubbing, keyboard controls, camera icons, single view, viewport, fullscreen, browser, source video, Render Fade, MP4/H.264 and WebM/VP8, resolution and bitrate, HD/retina export, audio, loops, unique frames, background loading and exporting a single image as JPG or PNG. Read for 'how do I export/save/render a video', 'how do I make a movie', or 'how do I save a screenshot'.",
     },
     {
         file: "docs/Masking", labelKey: "menus.help.documentation.masking",

@@ -8,6 +8,7 @@ import {t} from "./i18n";
 import {isVideoFilterActive, videoFilterFilenameSuffix} from "./videoFilters/VideoFilterSettings";
 import {appendAll} from "./SafeArrays";
 import {yieldToBrowser, pauseFor} from "./YieldToBrowser";
+import {browserVideoSize, drawBrowserVideoFrame} from "./BrowserVideoCapture";
 
 const isFirefox = typeof navigator !== 'undefined' && navigator.userAgent.includes('Firefox');
 const defaultAccelerationOrder = isFirefox 
@@ -620,32 +621,80 @@ async function waitForStableViewportLayout(ViewMan, updateSize, {stableTicks = 5
     return false;
 }
 
+const renderDefaults = {
+    retinaExport: false,
+    exportAudio: true,
+    uniqueFramesOnly: false,
+    uniqueFrameMeanAbsDiffThreshold: DEFAULT_UNIQUE_FRAME_MEAN_ABS_DIFF_THRESHOLD,
+    videoExportLoops: 1,
+    backgroundLoadingMode: "balanced",
+    fadeStartView: "look",
+    fadeInitialDelay: 1,
+    fadeTime: 1,
+    fadeHoldTime: 2,
+    fadeCount: 2,
+    fadeHoldFrame: true,
+    fadeViewport: false,
+};
+
+export function fadePlanForSettings(options, sit, frame) {
+    return createFadeExportPlan({
+        fps: sit.fps, startWithVideo: options.fadeStartView === "video",
+        initialDelay: options.fadeInitialDelay, fadeTime: options.fadeTime,
+        holdTime: options.fadeHoldTime, fades: options.fadeCount, holdFrame: options.fadeHoldFrame,
+        startFrame: sit.aFrame, endFrame: sit.bFrame, frame,
+    });
+}
+
+// Video 1 plays at the project rate. In and Out are project frames, while
+// the source encoder and the adjusted source canvas use clip frames.
+export function sourceExportRange(view, sit) {
+    const range = clipRange(view, sit) ?? {start: 0, end: Infinity};
+    const firstShown = Math.max(0, sit.aFrame ?? 0, range.start);
+    const lastShown = Math.min(sit.bFrame ?? Infinity, range.end - 1);
+    const startFrame = view.streamFrame(firstShown);
+    const lastVideoFrame = Math.max(0, (view.videoData.frames ?? sit.frames ?? 1) - 1);
+    const endFrame = Math.min(view.streamFrame(lastShown), lastVideoFrame);
+    if (lastShown < firstShown || endFrame < startFrame) return null;
+    return {firstShown, startFrame, endFrame, projectOffset: firstShown - startFrame};
+}
+
+export function drawSourceVideoFrame(view, canvas, projectFrame, annotateOverlay) {
+    if (!view.drawAdjustedSourceFrame(view.streamFrame(projectFrame), canvas)) return false;
+    annotateOverlay?.renderToVideoCanvas?.(canvas, projectFrame);
+    return true;
+}
+
+// The displayed video frame includes adjustments and annotations, without
+// other view overlays. Never draw on the player's own canvas.
+export function videoFrameCanvas(view, annotation) {
+    const {canvas} = view;
+    if (!annotation?.show || !annotation.strokes?.length || !annotation.canvas?.width || !annotation.canvas.height) {
+        return canvas;
+    }
+    const composite = document.createElement("canvas");
+    composite.width = canvas.width;
+    composite.height = canvas.height;
+    const ctx = composite.getContext("2d");
+    ctx.drawImage(canvas, 0, 0);
+    ctx.drawImage(annotation.canvas, 0, 0, canvas.width, canvas.height);
+    return composite;
+}
+
 export class VideoExportManager {
     constructor() {
+        Object.assign(this, renderDefaults);
         this.videoExportView = "lookView";
-        this.retinaExport = false;
-        this.exportAudio = true;
-        this.uniqueFramesOnly = false;
-        this.uniqueFrameMeanAbsDiffThreshold = DEFAULT_UNIQUE_FRAME_MEAN_ABS_DIFF_THRESHOLD;
-        this.videoExportLoops = 1;
-        this.backgroundLoadingMode = "balanced";
         this.videoFormat = null;
-        this.renderVideoFolder = null;
-
-        // Render Fade: hold a second on the start view, one second per crossfade, two seconds
-        // on each view after it arrives, two fades = out to the other view and back again.
-        this.fadeStartView = "look";
-        this.fadeInitialDelay = 1;
-        this.fadeTime = 1;
-        this.fadeHoldTime = 2;
-        this.fadeCount = 2;
-        this.fadeHoldFrame = true;
-        this.fadeViewport = false;
     }
 
     // Scripts that set the original switch still get the full wait.
     get waitForBackgroundLoading() { return this.backgroundLoadingMode !== "off"; }
     set waitForBackgroundLoading(wait) { this.backgroundLoadingMode = wait ? "full" : "off"; }
+
+    encodingSupport() {
+        return this._encodingSupport ??= checkVideoEncodingSupport();
+    }
 
     // A second click while the first preview is being prepared used to stack
     // identical dialogs. Closing the top one made Cancel appear to do nothing.
@@ -659,325 +708,105 @@ export class VideoExportManager {
         }
     }
 
-    // Every user-facing render opens this first: signal format, the recorded-off-a-screen
-    // simulation and the compression settings, over a live preview of a real frame.
-    // Returns null when the user cancels, in which case the export must not start.
-    async showExportSettings(title, {viewId = this.videoExportView, viewport = false, allowImage = false} = {}) {
-        const {ViewMan} = await import("./CViewManager");
-        const {par} = await import("./par");
-        const {NodeMan, Sit, setRenderOne} = await import("./Globals");
-        const {showVideoFilterDialog} = await import("./videoFilters/VideoFilterDialog");
-        const view = viewport ? null : ViewMan.get(viewId, false) ?? ViewMan.get("lookView", false);
-        if (!viewport && !view?.canvas?.width) return null;
-        const saved = {frame: par.frame, time: par.time, paused: par.paused};
-        const frame = Math.floor(saved.frame);
-        par.paused = true;
-        let capture;
+    async showExportSettings(title, options = {}) {
+        const [{RenderPreview}, {showVideoFilterDialog}, support] = await Promise.all([
+            import("./RenderPreview"), import("./videoFilters/VideoFilterDialog"), this.encodingSupport(),
+        ]);
+        // Edit a draft. Cancelling must not change the settings for later renders.
+        const draft = Object.fromEntries(Object.keys(renderDefaults).map(key => [key, this[key]]));
+        let preview;
         try {
-            const plan = createVideoExportFramePlan({startFrame: Sit.aFrame, endFrame: Sit.bFrame,
-                gaps: viewport ? playbackVideoGaps(NodeMan, Sit, par) : [],
-                sourceFps: Sit.fps, playbackSpeed: par.playbackSpeed ?? 1, pingPong: par.pingPong, loops: this.videoExportLoops});
-            if (viewport) {
-                const {createViewportCapture, viewportCaptureLayout} = await import("./ViewportCapture");
-                capture = await createViewportCapture(viewportCaptureLayout({retina: this.retinaExport}), {fps: plan.fps});
-            } else {
-                const {createSingleViewCapture} = await import("./SingleViewCapture");
-                capture = await createSingleViewCapture(view, {retina: this.retinaExport, fps: plan.fps});
-            }
-            await capture.render(frame);
-            const viewIds = viewport ? capture.visible3DViewIds : view.camera ? [view.id] : [];
-            // Movie settings use a sample of the playhead. The first encoded
-            // frame can be somewhere else entirely. A still uses this exact
-            // preview as its output, so keep its requested quality.
-            if (allowImage && this.waitForBackgroundLoading) {
-                await waitForExportFrameSettled({frame, viewIds,
-                    renderFrame: () => capture.render(frame), logPrefix: "Render preview"});
-            }
-            const finishPreview = current => {
-                const canvas = capture.finish();
-                if (viewport) drawVideoGapNotice(canvas, plan, current, Sit.fps);
-                return canvas;
-            };
-            const previewCanvas = finishPreview(frame);
-            // A newly opened scene may still show sky where the runway
-            // will be. Let the user edit settings while the tiles arrive.
-            const tiles = !allowImage && viewIds.length > 0 && NodeMan.get("buildings3DTiles", false);
-            const isLoading = () => tiles?.getPendingLoadState?.(viewIds)?.hasPending;
-            let loading = isLoading();
-            let previewFrame = frame;
-            const refreshPreview = tiles ? () => {
-                const wasLoading = loading;
-                loading = isLoading();
-                const current = Math.floor(par.frame);
-                if (!wasLoading && !loading && current === previewFrame) return;
-                capture.draw(current);
-                finishPreview(current);
-                previewFrame = current;
-                return current;
-            } : null;
-            const encodingSupport = await checkVideoEncodingSupport();
+            preview = new RenderPreview(draft, {viewId: this.videoExportView, ...options});
             const settings = await showVideoFilterDialog({
-                title, formatOptions: getFilteredVideoFormatOptions(encodingSupport), formatId: this.videoFormat,
-                getPreviewCanvas: () => previewCanvas, refreshPreview, sceneEffectsIncluded: capture.sceneEffectsIncluded,
-                allowImage, frame, fps: plan.fps,
+                title, preview, formatOptions: getFilteredVideoFormatOptions(support),
+                formatId: this.videoFormat ?? getDefaultVideoFormat(support),
             });
-            if (settings?.encoding?.formatId) this.videoFormat = settings.encoding.formatId;
-            return settings;
+            if (!settings) return null;
+            Object.assign(this, draft);
+            if (settings.encoding?.formatId) this.videoFormat = settings.encoding.formatId;
+            if (preview.viewChanged) this.videoExportView = preview.viewId;
+            return {...settings, target: preview.target, viewId: preview.viewId, fadeFrame: preview.fadeFrame};
         } catch (error) {
             showError(`Render preview failed: ${error.message}`);
             return null;
         } finally {
-            capture?.dispose();
-            // Opening during scene load can overlap restoration of its
-            // saved playhead. Keep that position if it has since changed.
-            if (par.frame === frame) {
-                par.frame = saved.frame;
-                par.time = saved.time;
-            }
-            par.paused = saved.paused;
-            setRenderOne(true);
+            preview?.dispose();
         }
     }
 
-    // Used by the Video menu and each view's camera icon. Keep the target local
-    // so opening or cancelling a toolbar render cannot change the menu selection.
-    async renderSingleViewVideo(viewId = this.videoExportView) {
+    // All entry points seed the same preview. Dispatch from the final choice,
+    // since a user can change the target after clicking a camera icon.
+    async openRenderPreview(target = "viewport", viewId = this.videoExportView) {
         const {ViewMan} = await import("./CViewManager");
-        const view = ViewMan.get(viewId, false);
-        if (!view?.canvas) return;
-        const title = `${t("videoExport.renderSingleVideo.label")} — ${view.uiBar?.titleMenu?._title ?? viewId}`;
-        const videoFilter = await this.promptExportSettings(title, {viewId, allowImage: true});
+        if (target === "single" && !ViewMan.get(viewId, false)?.canvas) return;
+        const videoFilter = await this.promptExportSettings(t("videoExport.preview"), {target, viewId});
         if (!videoFilter) return;
+        target = videoFilter.target ?? target;
+        viewId = videoFilter.viewId ?? viewId;
+        if (target === "panorama") {
+            const {exportPanorama} = await import("./PanoramaExporter");
+            return exportPanorama();
+        }
         if (videoFilter.outputKind === "image") {
             const {downloadRenderedImage} = await import("./ImageExporter");
             const {getExportPrefix} = await import("./utils");
-            return downloadRenderedImage(videoFilter.imageBlob, {viewId, frame: videoFilter.frame, prefix: getExportPrefix()});
-        }
-        if (view.exportVideo) {
-            return view.exportVideo(this.videoFormat, this.exportAudio, this.waitForBackgroundLoading, {
-                backgroundLoadingMode: this.backgroundLoadingMode,
-                loops: this.videoExportLoops,
-                uniqueFramesOnly: this.uniqueFramesOnly,
-                uniqueFrameMeanAbsDiffThreshold: this.uniqueFrameMeanAbsDiffThreshold,
-                videoFilter,
+            return downloadRenderedImage(videoFilter.imageBlob, {
+                viewId: target === "single" ? viewId : target, frame: videoFilter.frame, prefix: getExportPrefix(),
             });
         }
-        // Video panes use the canvas compositor, preserving the displayed crop,
-        // adjustments and overlays rather than exporting the original source.
-        return this.exportViewportVideo({viewId, videoFilter});
+        switch (target) {
+            case "viewport": return this.exportViewportVideo({videoFilter});
+            case "fullscreen": return this.exportFullscreenViewportVideo(videoFilter);
+            case "browser": return this.exportWindowVideo(videoFilter);
+            case "source": return this.exportSourceVideo(videoFilter);
+            case "fade": return this.exportFadeVideo(videoFilter, viewId, videoFilter.fadeFrame);
+            case "single": {
+                const view = ViewMan.get(viewId, false);
+                if (!view?.canvas) return;
+                if (!view.exportVideo) return this.exportViewportVideo({viewId, videoFilter});
+                return view.exportVideo(this.videoFormat, this.exportAudio, this.waitForBackgroundLoading, {
+                    backgroundLoadingMode: this.backgroundLoadingMode,
+                    loops: this.videoExportLoops,
+                    uniqueFramesOnly: this.uniqueFramesOnly,
+                    uniqueFrameMeanAbsDiffThreshold: this.uniqueFrameMeanAbsDiffThreshold,
+                    videoFilter,
+                });
+            }
+        }
     }
 
-    async setupMenu(parentFolder, options = {}) {
-        const { ViewMan } = await import("./CViewManager");
-        const { setupPanoramaExport } = await import("./PanoramaExporter");
-
-        const getExportableViews = () => {
-            const views = [];
-            ViewMan.iterate((id, view) => {
-                if (!view.overlayView && (view.exportVideo || view.drawAdjustedSourceFrame)) {
-                    views.push(id);
-                }
-            });
-            return views;
-        };
-
-        const exportableViews = getExportableViews();
-
-        if (exportableViews.length > 0 && !exportableViews.includes(this.videoExportView)) {
-            this.videoExportView = exportableViews[0];
-        }
-
-        const encodingSupport = await checkVideoEncodingSupport();
-        if (!encodingSupport.supported) {
-            parentFolder.add({ label: t("videoExport.notAvailable") }, "label")
-                .name(t("videoExport.notAvailable"))
-                .disable()
-                .tooltip(encodingSupport.reason || t("videoExport.notAvailable"));
-            return;
-        }
-
-        this.videoFormat = getDefaultVideoFormat(encodingSupport);
-        const formatOptions = getFilteredVideoFormatOptions(encodingSupport);
-
-        this.renderVideoFolder = parentFolder.addFolder(t("videoExport.folder.title")).close()
-            .tooltip(t("videoExport.folder.tooltip"));
-
-        if (exportableViews.length > 0) {
-            this.renderVideoFolder.add(this, "videoExportView", exportableViews)
-                .name(t("videoExport.renderView.label"))
-                .tooltip(t("videoExport.renderView.tooltip"));
-
-            this.renderVideoFolder.add({
-                exportVideo: () => this.renderSingleViewVideo(),
-            }, "exportVideo").asAction("start").name(t("videoExport.renderSingleVideo.label"))
-                .tooltip(t("videoExport.renderSingleVideo.tooltip"));
-        }
-
-        if (Object.keys(formatOptions).length > 1) {
-            this.renderVideoFolder.add(this, "videoFormat", formatOptions).listen()
-                .name(t("videoExport.videoFormat.label"))
-                .tooltip(t("videoExport.videoFormat.tooltip"));
-        }
-
-        this.renderVideoFolder.add(this, "videoExportLoops", 1, 20, 1)
-            .name(t("videoExport.loops.label"))
-            .tooltip(t("videoExport.loops.tooltip"));
-
-        this.renderVideoFolder.add({
-            exportSourceVideo: async () => {
-                const videoFilter = await this.promptExportSettings(t("videoExport.renderSource.label"), {viewId: "video"});
-                if (videoFilter) this.exportSourceVideo(videoFilter);
-            }
-        }, "exportSourceVideo").asAction("start").name(t("videoExport.renderSource.label"))
-            .tooltip(t("videoExport.renderSource.tooltip"));
-
-        this.renderVideoFolder.add({
-            exportViewport: async () => {
-                const videoFilter = await this.promptExportSettings(t("videoExport.renderViewport.label"), {viewport: true});
-                if (videoFilter) this.exportViewportVideo({videoFilter});
-            }
-        }, "exportViewport").asAction("start").name(t("videoExport.renderViewport.label"))
-            .tooltip(t("videoExport.renderViewport.tooltip"));
-
-        this.renderVideoFolder.add({
-            exportFullscreenViewport: async () => {
-                const videoFilter = await this.promptExportSettings(t("videoExport.renderFullscreen.label"));
-                if (videoFilter) this.exportFullscreenViewportVideo(videoFilter);
-            }
-        }, "exportFullscreenViewport").asAction("start").name(t("videoExport.renderFullscreen.label"))
-            .tooltip(t("videoExport.renderFullscreen.tooltip"));
-
-        this.renderVideoFolder.add({
-            exportWindow: async () => {
-                const videoFilter = await this.promptExportSettings(t("videoExport.recordWindow.label"));
-                if (videoFilter) this.exportWindowVideo(videoFilter);
-            }
-        }, "exportWindow").asAction("start").name(t("videoExport.recordWindow.label"))
-            .tooltip(t("videoExport.recordWindow.tooltip"));
-
-        this.renderVideoFolder.add(this, "retinaExport")
-            .name(t("videoExport.retinaExport.label"))
-            .tooltip(t("videoExport.retinaExport.tooltip"));
-
-        this.renderVideoFolder.add(this, "exportAudio")
-            .name(t("videoExport.includeAudio.label"))
-            .tooltip(t("videoExport.includeAudio.tooltip"));
-
-        this.renderVideoFolder.add(this, "uniqueFramesOnly")
-            .name(t("videoExport.uniqueFramesOnly.label"))
-            .tooltip(t("videoExport.uniqueFramesOnly.tooltip"));
-
-        this.renderVideoFolder.add(this, "uniqueFrameMeanAbsDiffThreshold", 0, 5, 0.05)
-            .name(t("videoExport.uniqueFrameThreshold.label"))
-            .tooltip(t("videoExport.uniqueFrameThreshold.tooltip"));
-
-        this.renderVideoFolder.add(this, "backgroundLoadingMode", {
-            [t("videoExport.waitForLoading.off")]: "off",
-            [t("videoExport.waitForLoading.balanced")]: "balanced",
-            [t("videoExport.waitForLoading.full")]: "full",
-        }).listen()
-            .name(t("videoExport.waitForLoading.label"))
-            .tooltip(t("videoExport.waitForLoading.tooltip"));
-
-        this.renderVideoFolder.add({
-            exportFrameJpg: () => this.exportVideoFrame("jpg")
-        }, "exportFrameJpg").name(t("videoExport.exportFrameJpg.label"))
-            .tooltip(t("videoExport.exportFrameJpg.tooltip"));
-
-        this.renderVideoFolder.add({
-            exportFramePng: () => this.exportVideoFrame("png")
-        }, "exportFramePng").name(t("videoExport.exportFramePng.label"))
-            .tooltip(t("videoExport.exportFramePng.tooltip"));
-
-        this.setupFadeMenu(this.renderVideoFolder);
-
-        if (!options.skipPanorama) {
-            setupPanoramaExport(this.renderVideoFolder);
-        }
-
-        return this.renderVideoFolder;
+    renderSingleViewVideo(viewId = this.videoExportView) {
+        return this.openRenderPreview("single", viewId);
     }
 
-    setupFadeMenu(parentFolder) {
-        const fadeFolder = parentFolder.addFolder(t("videoExport.fade.folder.title")).close()
-            .tooltip(t("videoExport.fade.folder.tooltip"));
-
-        const startOptions = {};
-        startOptions[t("videoExport.fade.startOptions.look")] = "look";
-        startOptions[t("videoExport.fade.startOptions.video")] = "video";
-
-        fadeFolder.add(this, "fadeStartView", startOptions)
-            .name(t("videoExport.fade.startView.label"))
-            .tooltip(t("videoExport.fade.startView.tooltip"));
-
-        fadeFolder.add(this, "fadeInitialDelay", 0, 30, 0.1)
-            .name(t("videoExport.fade.initialDelay.label"))
-            .tooltip(t("videoExport.fade.initialDelay.tooltip"));
-
-        fadeFolder.add(this, "fadeTime", 0, 30, 0.1)
-            .name(t("videoExport.fade.fadeTime.label"))
-            .tooltip(t("videoExport.fade.fadeTime.tooltip"));
-
-        fadeFolder.add(this, "fadeHoldTime", 0, 30, 0.1)
-            .name(t("videoExport.fade.holdTime.label"))
-            .tooltip(t("videoExport.fade.holdTime.tooltip"));
-
-        fadeFolder.add(this, "fadeCount", 1, 20, 1)
-            .name(t("videoExport.fade.fades.label"))
-            .tooltip(t("videoExport.fade.fades.tooltip"));
-
-        fadeFolder.add(this, "fadeHoldFrame")
-            .name(t("videoExport.fade.holdFrame.label"))
-            .tooltip(t("videoExport.fade.holdFrame.tooltip"));
-
-        fadeFolder.add(this, "fadeViewport")
-            .name(t("videoExport.fade.viewport.label"))
-            .tooltip(t("videoExport.fade.viewport.tooltip"));
-
-        fadeFolder.add({
-            renderFade: async () => {
-                const videoFilter = await this.promptExportSettings(t("videoExport.fade.render.label"));
-                if (videoFilter) this.exportFadeVideo(videoFilter);
-            }
-        }, "renderFade").asAction("start").name(t("videoExport.fade.render.label"))
-            .tooltip(t("videoExport.fade.render.tooltip"));
-
-        return fadeFolder;
+    async setupMenu(parentFolder) {
+        // Browsers without a video encoder can still export images.
+        this.videoFormat = getDefaultVideoFormat(await this.encodingSupport());
+        return parentFolder.add({renderVideo: () => this.openRenderPreview()}, "renderVideo")
+            .asAction("start").name(t("videoExport.open.label")).tooltip(t("videoExport.open.tooltip"));
     }
 
-    // Render the selected view (the "Render Video View" pick, normally the look view) while
-    // crossfading the video overlay in and out on a seconds-based schedule.
-    async exportFadeVideo(videoFilter = null) {
+    async exportFadeVideo(videoFilter = null, viewId = this.videoExportView, heldFrame) {
         const { ViewMan } = await import("./CViewManager");
         const { Sit } = await import("./Globals");
         const { par } = await import("./par");
 
-        const view = ViewMan.get(this.videoExportView, false);
+        const view = ViewMan.get(viewId, false);
         if (!view || !view.exportVideo) {
-            showError(`Render Fade: no exportable view named "${this.videoExportView}".`);
+            showError(`Render Fade: no exportable view named "${viewId}".`);
             return;
         }
 
         const fadeOverlay = findFadeOverlayView(ViewMan, view);
         if (!fadeOverlay) {
-            showError(`Render Fade needs the video overlay that the "Vid Overlay Trans %" slider controls, and "${this.videoExportView}" does not have one. Load a video, and export a view the video is mirrored onto (normally the look view).`);
+            showError(`Render Fade needs the video overlay that the "Vid Overlay Trans %" slider controls, and "${viewId}" does not have one. Load a video, and export a view the video is mirrored onto (normally the look view).`);
             return;
         }
 
-        const plan = createFadeExportPlan({
-            fps: Sit.fps,
-            startWithVideo: this.fadeStartView === "video",
-            initialDelay: this.fadeInitialDelay,
-            fadeTime: this.fadeTime,
-            holdTime: this.fadeHoldTime,
-            fades: this.fadeCount,
-            holdFrame: this.fadeHoldFrame,
-            startFrame: Sit.aFrame,
-            endFrame: Sit.bFrame,
-            frame: par.frame,
-        });
+        const frame = heldFrame ?? par.frame;
+        const plan = fadePlanForSettings(this, Sit, frame);
 
-        console.log(`Starting fade export: ${plan.totalFrames} frames, ${plan.totalSeconds.toFixed(2)}s at ${plan.fps} fps, ${this.fadeCount} fade(s) starting on ${this.fadeStartView}, ${plan.holdFrame ? `holding frame ${par.frame}` : `playing ${Sit.aFrame}-${Sit.bFrame}`}, ${this.fadeViewport ? "whole viewport" : this.videoExportView}`);
+        console.log(`Starting fade export: ${plan.totalFrames} frames, ${plan.totalSeconds.toFixed(2)}s at ${plan.fps} fps, ${this.fadeCount} fade(s) starting on ${this.fadeStartView}, ${plan.holdFrame ? `holding frame ${frame}` : `playing ${Sit.aFrame}-${Sit.bFrame}`}, ${this.fadeViewport ? "whole viewport" : viewId}`);
 
         // Both compositing passes skip overlays that are not effectively visible, so a fade asked
         // for with the overlay hidden would silently render no fade. Force it visible here - the
@@ -1035,20 +864,12 @@ export class VideoExportManager {
         }
 
         const videoData = videoView.videoData;
-        // In and Out are project frames. Export the part of the clip that plays between them.
-        const range = clipRange(videoView, Sit) ?? {start: 0, end: Infinity};
-        const firstShown = Math.max(0, Sit.aFrame ?? 0, range.start);
-        const lastShown = Math.min(Sit.bFrame ?? Infinity, range.end - 1);
-        const startFrame = videoView.streamFrame(firstShown);
-        // Video 1 plays at the project rate, so a source frame and the project frame
-        // that shows it differ by this fixed number of frames.
-        const projectOffset = firstShown - startFrame;
-        const lastVideoFrame = Math.max(0, (videoData.frames ?? Sit.frames ?? 1) - 1);
-        const endFrame = Math.min(videoView.streamFrame(lastShown), lastVideoFrame);
-        if (lastShown < firstShown || endFrame < startFrame) {
+        const range = sourceExportRange(videoView, Sit);
+        if (!range) {
             alert("Invalid A-B range for source video render.");
             return;
         }
+        const {startFrame, endFrame, firstShown, projectOffset} = range;
 
         const sourceCanvas = document.createElement("canvas");
         await requestSourceFrameForExport(videoData, startFrame, 3000);
@@ -1103,15 +924,13 @@ export class VideoExportManager {
         const speedInfo = getVideoExportSpeedInfo(plan);
         console.log(`Starting source video render (${formatId}): ${plan.totalFrames} output frames from ${plan.totalSourceFrames} source (${startFrame}-${endFrame}) at ${plan.fps} fps${speedInfo}, ${width}x${height}`);
 
-        const savedFrame = par.frame;
-        const savedPaused = par.paused;
-        par.paused = true;
-
         const progress = new ExportProgressWidget("Rendering source video...", plan.totalFrames);
         const videoStartDate = GlobalDateTimeNode ? GlobalDateTimeNode.frameToDate(firstShown) : null;
-
+        const saved = {frame: par.frame, time: par.time, paused: par.paused};
+        par.paused = true;
+        let exporter;
         try {
-            const exporter = await createVideoExporter(formatId, {
+            exporter = await createVideoExporter(formatId, {
                 width,
                 height,
                 fps: plan.fps,
@@ -1135,15 +954,11 @@ export class VideoExportManager {
                 const frame = plan.frameAt(i);
                 const projectFrame = frame + projectOffset;
                 par.frame = projectFrame;
+                par.time = projectFrame / Sit.fps;
                 if (GlobalDateTimeNode) GlobalDateTimeNode.update(projectFrame);
                 await requestSourceFrameForExport(videoData, frame);
 
-                if (videoView.drawAdjustedSourceFrame(frame, sourceCanvas)) {
-                    // Composite annotations on top, at original-video resolution.
-                    const annotateOverlay = NodeMan.get("annotateOverlay", false);
-                    if (annotateOverlay?.renderToVideoCanvas) {
-                        annotateOverlay.renderToVideoCanvas(sourceCanvas, projectFrame);
-                    }
+                if (drawSourceVideoFrame(videoView, sourceCanvas, projectFrame, NodeMan.get("annotateOverlay", false))) {
                     await exporter.addFrame(sourceCanvas, i);
                 }
 
@@ -1176,9 +991,9 @@ export class VideoExportManager {
             alert("Source video render failed: " + e.message);
         } finally {
             progress.remove();
-            par.frame = savedFrame;
-            par.paused = savedPaused;
+            Object.assign(par, saved);
             setRenderOne(true);
+            await exporter?.dispose();
         }
     }
 
@@ -1201,29 +1016,9 @@ export class VideoExportManager {
         const quality = isJpg ? 0.92 : undefined;
         const fileName = `${getExportPrefix()}_frame_${String(frame).padStart(5, "0")}.${extension}`;
 
-        // Composite the video canvas with the annotation overlay (if any) so
-        // exported frames match what the user sees on screen.
-        const annotateOverlay = NodeMan.get("annotateOverlay", false);
-        // The size check guards against a 0-sized overlay canvas (parent video view
-        // hidden / never laid out) — drawImage throws InvalidStateError on those.
-        if (annotateOverlay?.show && annotateOverlay?.canvas && annotateOverlay?.strokes?.length
-            && annotateOverlay.canvas.width > 0 && annotateOverlay.canvas.height > 0) {
-            const composite = document.createElement("canvas");
-            composite.width = videoView.canvas.width;
-            composite.height = videoView.canvas.height;
-            const cctx = composite.getContext("2d");
-            cctx.drawImage(videoView.canvas, 0, 0);
-            cctx.drawImage(annotateOverlay.canvas, 0, 0,
-                composite.width, composite.height);
-            composite.toBlob((blob) => {
-                if (blob) saveAs(blob, fileName);
-            }, mimeType, quality);
-            return;
-        }
-        videoView.canvas.toBlob((blob) => {
-            if (blob) {
-                saveAs(blob, fileName);
-            }
+        const source = videoFrameCanvas(videoView, NodeMan.get("annotateOverlay", false));
+        source.toBlob(blob => {
+            if (blob) saveAs(blob, fileName);
         }, mimeType, quality);
     }
 
@@ -1456,43 +1251,37 @@ export class VideoExportManager {
 
     async exportFullscreenViewportVideo(videoFilter = null) {
         const { Globals } = await import("./Globals");
-        const { openFullscreen, closeFullscreen } = await import("./utils");
+        const { isFullscreen, requestExportFullscreen, closeFullscreen } = await import("./utils");
         const { updateSize } = await import("./JetStuff");
 
         const uiWasVisible = !Globals.menuBar._hidden;
+        const wasFullscreen = isFullscreen();
+        let enteredFullscreen = false;
         try {
+            if (!wasFullscreen) {
+                enteredFullscreen = await requestExportFullscreen();
+                if (!enteredFullscreen) {
+                    showError("The browser did not enter fullscreen. Allow fullscreen or choose Viewport.");
+                    return;
+                }
+            }
             if (uiWasVisible) {
                 Globals.menuBar.toggleVisiblity();
             }
-            openFullscreen();
-            await new Promise(resolve => {
-                const handler = () => {
-                    document.removeEventListener('fullscreenchange', handler);
-                    document.removeEventListener('webkitfullscreenchange', handler);
-                    updateSize(true);
-                    setTimeout(resolve, 100);
-                };
-                document.addEventListener('fullscreenchange', handler);
-                document.addEventListener('webkitfullscreenchange', handler);
-            });
+            updateSize(true);
+            // exportViewportVideo waits for the fullscreen layout to settle.
             await this.exportViewportVideo({videoFilter});
         } finally {
-            closeFullscreen();
-            if (uiWasVisible) {
+            if (enteredFullscreen) closeFullscreen();
+            if (uiWasVisible && Globals.menuBar._hidden) {
                 Globals.menuBar.toggleVisiblity();
             }
         }
     }
 
     async exportWindowVideo(videoFilter = null) {
-        const { GlobalDateTimeNode, NodeMan, Sit, setRenderOne, guiMenus } = await import("./Globals");
-        const { par } = await import("./par");
-        const { drawVideoWatermark, getDocumentTitle } = await import("./utils");
-        const { drawAttributionOnCanvas } = await import("./AttributionOverlay");
-
-        if (this.renderVideoFolder) {
-            this.renderVideoFolder.close();
-        }
+        const {guiMenus} = await import("./Globals");
+        if (guiMenus.video?.mode === "DOCKED") guiMenus.video.close();
 
         const viewMenu = guiMenus.view;
         const viewMenuWasOpen = viewMenu && !viewMenu._closed;
@@ -1507,24 +1296,33 @@ export class VideoExportManager {
                 preferCurrentTab: true,
             });
         } catch (e) {
-            console.error('getDisplayMedia failed:', e);
-            alert('Window recording cancelled or not supported: ' + e.message);
+            if (e.name !== "NotAllowedError" && e.name !== "AbortError") {
+                showError("Could not start browser recording: " + e.message);
+            }
             return;
         }
 
-        const videoTrack = displayStream.getVideoTracks()[0];
-        const trackSettings = videoTrack.getSettings();
-        const captureWidth = trackSettings.width;
-        const captureHeight = trackSettings.height;
-
         const videoEl = document.createElement('video');
-        videoEl.srcObject = displayStream;
-        videoEl.muted = true;
-        videoEl.playsInline = true;
-        await videoEl.play();
+        try {
+            videoEl.srcObject = displayStream;
+            videoEl.muted = true;
+            videoEl.playsInline = true;
+            await videoEl.play();
+            await this.recordBrowserVideo(videoEl, displayStream.getVideoTracks()[0], videoFilter);
+        } catch (error) {
+            console.error("Window video export failed", error);
+            showError("Window video export failed: " + error.message);
+        } finally {
+            displayStream.getTracks().forEach(track => track.stop());
+            videoEl.srcObject = null;
+        }
+    }
 
-        await new Promise(r => setTimeout(r, 200));
-
+    async recordBrowserVideo(videoEl, videoTrack, videoFilter) {
+        const {GlobalDateTimeNode, NodeMan, Sit, setRenderOne} = await import("./Globals");
+        const {par} = await import("./par");
+        const {drawVideoWatermark, getDocumentTitle} = await import("./utils");
+        const {drawAttributionOnCanvas} = await import("./AttributionOverlay");
         const startFrame = Sit.aFrame;
         const endFrame = Sit.bFrame;
         const duplicateFrameSet = await this.buildDuplicateFrameSetForExport(findFirstVideoData(NodeMan), startFrame, endFrame);
@@ -1539,17 +1337,14 @@ export class VideoExportManager {
             duplicateFrameSet,
         });
 
-        const width = Math.ceil(captureWidth / 2) * 2;
-        const height = Math.ceil(captureHeight / 2) * 2;
+        const {width, height} = await browserVideoSize(videoEl, videoTrack);
 
         const bestFormat = await getBestFormatForResolution(this.videoFormat, width, height);
         if (!bestFormat.formatId) {
-            displayStream.getTracks().forEach(t => t.stop());
             alert(`Video export failed: ${bestFormat.reason}`);
             return;
         }
         if (plan.totalFrames === 0) {
-            displayStream.getTracks().forEach(t => t.stop());
             alert("Video export failed: no unique frames found in the A-B range.");
             return;
         }
@@ -1563,19 +1358,12 @@ export class VideoExportManager {
         const winSpeedInfo = getVideoExportSpeedInfo(plan);
         console.log(`Starting window video export (${formatId}): ${plan.totalFrames} output frames from ${plan.totalSourceFrames} source (${startFrame}-${endFrame}) at ${plan.fps} fps${winSpeedInfo}, ${width}x${height}`);
 
-        const savedFrame = par.frame;
-        const savedPaused = par.paused;
-        const savedTitle = document.title;
-        par.paused = true;
-
         let stopEarly = false;
         let abortExport = false;
         const onKeyDown = (e) => {
             if (e.key === 'Escape') { abortExport = true; }
             if (e.key === 'Enter') { stopEarly = true; }
         };
-        document.addEventListener('keydown', onKeyDown);
-
         const captureCanvas = document.createElement('canvas');
         captureCanvas.width = width;
         captureCanvas.height = height;
@@ -1617,8 +1405,13 @@ export class VideoExportManager {
             });
         });
 
+        const saved = {frame: par.frame, time: par.time, paused: par.paused};
+        const savedTitle = document.title;
+        par.paused = true;
+        document.addEventListener('keydown', onKeyDown);
+        let exporter;
         try {
-            const exporter = await createVideoExporter(formatId, {
+            exporter = await createVideoExporter(formatId, {
                 width,
                 height,
                 fps: plan.fps,
@@ -1645,6 +1438,7 @@ export class VideoExportManager {
 
                 const frame = plan.frameAt(i);
                 par.frame = frame;
+                par.time = frame / Sit.fps;
                 if (GlobalDateTimeNode) GlobalDateTimeNode.update(frame);
 
                 for (const entry of Object.values(NodeMan.list)) {
@@ -1664,14 +1458,12 @@ export class VideoExportManager {
                         frame,
                         renderFrame: renderWindowFrame,
                         logPrefix: "Window video export",
-                        video: {progress: {shouldStop: () => stopEarly || abortExport}},
+                        shouldStop: () => stopEarly || abortExport || videoTrack.readyState !== "live",
                     });
-                    if (stopEarly || abortExport) break;
+                    if (stopEarly || abortExport || videoTrack.readyState !== "live") break;
                 }
 
-                captureCtx.fillStyle = '#000000';
-                captureCtx.fillRect(0, 0, width, height);
-                captureCtx.drawImage(videoEl, 0, 0, width, height);
+                drawBrowserVideoFrame(captureCtx, videoEl);
 
                 drawVideoWatermark(captureCtx, width);
                 drawAttributionOnCanvas(captureCtx, width, height);
@@ -1706,17 +1498,12 @@ export class VideoExportManager {
                 console.log('Window video export aborted by user');
             }
 
-        } catch (e) {
-            console.error('Export failed:', e);
-            alert('Window video export failed: ' + e.message);
         } finally {
             document.removeEventListener('keydown', onKeyDown);
             document.title = savedTitle;
-            displayStream.getTracks().forEach(t => t.stop());
-            videoEl.srcObject = null;
-            par.frame = savedFrame;
-            par.paused = savedPaused;
+            Object.assign(par, saved);
             setRenderOne(true);
+            await exporter?.dispose();
         }
     }
 }

@@ -19,7 +19,7 @@ jest.mock("../src/Globals", () => {
             },
         },
         FileManager: {removeExportButton: jest.fn()},
-        CustomManager: {videoExportManager: {exportSourceVideo: jest.fn()}},
+        CustomManager: {videoExportManager: {openRenderPreview: jest.fn()}},
         setRenderOne: jest.fn(), markSitchDirty: jest.fn(), setMouseOverGUI: jest.fn(),
     };
 });
@@ -131,7 +131,7 @@ test("a second view reuses values and menus while processing actions stay with t
     expect(first.makeProcessedVideo).toHaveBeenCalledTimes(1);
     expect(second.makeProcessedVideo).not.toHaveBeenCalled();
     action(setup.guiVideoEffectsFolder, "exportSourceVideo");
-    expect(CustomManager.videoExportManager.exportSourceVideo).toHaveBeenCalledTimes(1);
+    expect(CustomManager.videoExportManager.openRenderPreview).toHaveBeenCalledWith("source");
     EventManager.dispatchEvent("abFrameChanged");
     expect(first.restartFullABEchoIfActive).toHaveBeenCalledTimes(1);
     expect(second.restartFullABEchoIfActive).toHaveBeenCalledTimes(1);

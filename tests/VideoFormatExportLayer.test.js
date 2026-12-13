@@ -52,6 +52,9 @@ test('captures the letterboxed host and visible HUD before filtering, once per e
     expect(layer.filter.filterFrame).toHaveBeenCalledTimes(1);
     expect(layer.filter.options).toMatchObject({fps: 24, settings});
     expect(destination.drawImage.mock.calls[0]).toEqual([layer.source, 10, 20, 100, 50]);
+    // A preview may finish the same output frame repeatedly while tiles load.
+    layer.draw(destination, 10, 20, 100, 50, 17);
+    expect(layer.filter.filterFrame).toHaveBeenLastCalledWith(layer.source, 17);
     layer.dispose();
     expect(layer.filter.dispose).toHaveBeenCalledTimes(1);
 });

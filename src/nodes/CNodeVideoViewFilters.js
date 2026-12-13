@@ -214,7 +214,7 @@ export function addFiltersToVideoNode(videoNode) {
             .name(t("videoView.resetVideoAdjustments.label")).tooltip(t("videoView.resetVideoAdjustments.tooltip"))
             .keepLiveWhenFolderOff();
         guiVideoEffectsFolder.add({
-            exportSourceVideo: () => CustomManager?.videoExportManager?.exportSourceVideo(),
+            exportSourceVideo: () => CustomManager?.videoExportManager?.openRenderPreview("source"),
         }, "exportSourceVideo").asAction("start")
             .name(t("videoExport.renderSource.label")).tooltip(t("videoExport.renderSource.tooltip"))
             .setLabelColor("#90EE90").keepLiveWhenFolderOff();

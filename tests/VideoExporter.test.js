@@ -41,7 +41,7 @@ describe('per-view render dialog', () => {
         jest.spyOn(manager, 'promptExportSettings').mockResolvedValue(videoFilter);
         await manager.renderSingleViewVideo('mainView');
         expect(ViewMan.get).toHaveBeenCalledWith('mainView', false);
-        expect(manager.promptExportSettings).toHaveBeenCalledWith(expect.stringContaining('mainView'), {viewId: 'mainView', allowImage: true});
+        expect(manager.promptExportSettings).toHaveBeenCalledWith('Render Preview', {viewId: 'mainView', target: 'single'});
         expect(view.exportVideo).toHaveBeenCalledWith('mp4-h264', true, true, {
             backgroundLoadingMode: 'full',
             loops: 3, uniqueFramesOnly: true, uniqueFrameMeanAbsDiffThreshold: 1, videoFilter,
