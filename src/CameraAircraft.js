@@ -98,16 +98,11 @@ export class CameraAircraft {
         this.modeControl=folder.add(this.state,"mode",modes).name("Aircraft view")
             .tooltip("Choose a seat on the aircraft at the camera's Position. Manual offset restores the previous camera settings.")
             .onChange(mode=>this.change({mode}));
-        if (folder.$children) {
-            this.controlGroup=folder.$children.ownerDocument.createElement("div");
-            folder.$children.append(this.controlGroup);
-            this.controlGroup.append(this.modeControl.domElement);
-        }
         this.buildDetails();
     }
 
     // Details can finish loading after the user has switched cameras. Keep
-    // them beside their own selector, even when its group is hidden.
+    // them beside their own selector, even when its folder is hidden.
     placeDetails() {
         this.modeControl.domElement?.after(...this.details.map(control=>control.domElement));
     }

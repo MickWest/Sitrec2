@@ -436,6 +436,15 @@ export function isInRightSidebar(menuGui) {
     return rightSidebarMenus.includes(menuGui);
 }
 
+// A detached panel can change its controls without changing its slot.
+// Removing and adding the menu would reorder the rail and resize the views.
+export function replaceSidebarMenu(previous, next) {
+    for (const menus of [leftSidebarMenus, rightSidebarMenus, centerSidebarMenus]) {
+        const index = menus.indexOf(previous);
+        if (index !== -1) menus[index] = next;
+    }
+}
+
 export function getLeftSidebar() {
     ensureSidebarsCreated();
     return leftSidebar;

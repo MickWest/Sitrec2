@@ -32,9 +32,10 @@ This page has five parts:
    to the recording you want to match.
 2. Choose **View → Look Views → Add Look View** to open another pane. Choose the camera
    in the pane's header menu or in **View → Look Views**. Two panes can share a camera.
-3. Choose the camera to edit at the top of **Camera**. Each one has its own location,
-   heading, lens, editors and fit settings. The camera number stays with the camera if
-   you swap panes. Dragging or zooming inside a Look pane always acts on the camera
+3. Choose the camera to edit at the top of **Camera**. Each has its own location,
+   heading, lens, editors and fit settings. Drag a folder by its title to float or
+   dock it. Its controls and camera number follow your selection. Swapping panes
+   preserves camera numbers. Dragging or zooming in a Look pane controls the camera
    shown there.
 4. For clips recorded at different times, set the [video starts](TimeAndSync.md#how-the-video-lines-up)
    before adding keys. All editors use sitch frame numbers. **Fit Video Range** on an

@@ -231,9 +231,16 @@ export class CNodeCameraState extends CNode {
         });
         this.menuText.modes = cameraStateModes(this.table)
             .map(({mode, band}) => `${mode} (${band})`).join(", ");
-        if (this.guiFolder) {
-            if (this.hasData()) this.guiFolder.show();
-            else this.guiFolder.hide();
+        const folder = this.guiFolder;
+        if (!folder) return;
+        // Keep an empty floating panel accessible when changing cameras or
+        // removing data. The entry in the Camera menu still hides as usual.
+        if (this.hasData()) {
+            folder.domElement?.removeAttribute("data-empty-message");
+            folder.show();
+        } else {
+            folder.domElement?.setAttribute("data-empty-message", t("cameraState.empty"));
+            folder.hide();
         }
     }
 

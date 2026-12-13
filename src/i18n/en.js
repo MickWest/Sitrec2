@@ -5261,6 +5261,7 @@ const en = {
 
     cameraState: {
         folder: "Camera Data",
+        empty: "No data loaded for this camera.",
         folderTooltip: "Per-frame camera state from a dropped camera data file (CSV): sensor mode, focal length, digital zoom and polarity.\nShown only when such a file is loaded.",
         source: {
             label: "Source",

@@ -24,6 +24,7 @@ import {
     removeMenuFromCenterSidebar,
     removeMenuFromLeftSidebar,
     removeMenuFromRightSidebar,
+    replaceSidebarMenu,
     toggleControlsVisibility,
     MENU_BAR_BORDER,
     MENU_BAR_BOTTOM,
@@ -2141,6 +2142,22 @@ export class CGuiMenuBar {
     // Returns the container div. pos = {x, y} is the desired top-left in
     // menuBar-relative coordinates.
     _detachFolder(folder, pos) {
+        const container = document.createElement("div");
+        container.style.position = "absolute";
+        container.style.left = (pos?.x ?? 100) + "px";
+        container.style.top = (pos?.y ?? 100) + "px";
+        container.style.width = "240px";
+        container.style.height = "auto";
+        container.style.zIndex = this.baseZIndex + 1000;
+        this._markMenuSurface(container);
+        this.menuBar.appendChild(container);
+        this._mountDetachedFolder(folder, container, "DETACHED");
+        folder._bringToFront();
+        this.hideEmpty();
+        return container;
+    }
+
+    _mountDetachedFolder(folder, container, mode) {
         const parent = folder.parent;
 
         // Comment-node placeholder marks the exact DOM slot to restore into. A
@@ -2155,17 +2172,6 @@ export class CGuiMenuBar {
         folder._detachPlaceholder = placeholder;
         folder._detachParentGUI = parent;
 
-        // Floating positioning container (analogous to a menu-bar slot div or a
-        // standalone menu's containerDiv).
-        const container = document.createElement("div");
-        container.style.position = "absolute";
-        container.style.left = ((pos && pos.x != null) ? pos.x : 100) + "px";
-        container.style.top = ((pos && pos.y != null) ? pos.y : 100) + "px";
-        container.style.width = "240px";
-        container.style.height = "auto";
-        container.style.zIndex = (this.baseZIndex + 1000);
-        this._markMenuSurface(container);
-        this.menuBar.appendChild(container);
         container._gui = folder;
         folder._detachedContainer = container;
 
@@ -2181,7 +2187,7 @@ export class CGuiMenuBar {
         folder.open();
         folder.lockOpenClose = true;
 
-        folder.mode = "DETACHED";
+        folder.mode = mode;
         this.applyModeStyles(folder);
 
         folder._bringToFront = () => {
@@ -2196,23 +2202,52 @@ export class CGuiMenuBar {
         };
 
         this.detachedFolders.add(folder);
-        folder._bringToFront();
-        this.hideEmpty();
-        return container;
+    }
+
+    // Mutually exclusive rows occupy the same position in the parent menu,
+    // even when the original folder is already floating.
+    shareRowPosition(original, row) {
+        (original._detachPlaceholder ?? original.domElement).after(row.domElement);
+        if (original.$title) {
+            original._layoutSlot ??= {current: original};
+            row._layoutSlot = original._layoutSlot;
+        }
+    }
+
+    activateFolder(next) {
+        const slot = next._layoutSlot;
+        if (!slot || slot.current === next) return;
+        const previous = slot.current;
+        slot.current = next;
+        const container = previous._detachedContainer;
+        if (!container) {
+            next.open(!previous._closed);
+            return;
+        }
+        // Keep the window, stacking order and sidebar slot. Swap the actual
+        // folders so their title checkboxes and event handlers follow too.
+        const mode = previous.mode;
+        replaceSidebarMenu(previous, next);
+        this._unmountDetachedFolder(previous);
+        this._mountDetachedFolder(next, container, mode);
     }
 
     // Restore a torn-out folder back into the menu it came from.
     restoreFolderToParent(folder) {
         if (!folder || !folder._detachedContainer) return;
         const container = folder._detachedContainer;
-        const parent = folder._detachParentGUI;
-        const placeholder = folder._detachPlaceholder;
 
-        // Sidebar bookkeeping (array only; DOM is handled below).
         if (isInLeftSidebar(folder)) removeMenuFromLeftSidebar(folder);
         if (isInRightSidebar(folder)) removeMenuFromRightSidebar(folder);
         if (isInCenterSidebar(folder)) removeMenuFromCenterSidebar(folder);
+        this._unmountDetachedFolder(folder);
+        container.remove();
+        this.hideEmpty();
+    }
 
+    _unmountDetachedFolder(folder) {
+        const parent = folder._detachParentGUI;
+        const placeholder = folder._detachPlaceholder;
         // Undo the floating styling.
         folder.domElement.classList.remove("root");
         folder.domElement.classList.remove("allow-touch-styles");
@@ -2231,9 +2266,6 @@ export class CGuiMenuBar {
             placeholder.parentNode.removeChild(placeholder);
         }
 
-        // Remove the now-empty floating container.
-        if (container.parentNode) container.parentNode.removeChild(container);
-
         folder.mode = "DOCKED";
         this.applyModeStyles(folder);
 
@@ -2246,8 +2278,6 @@ export class CGuiMenuBar {
         delete folder._detachPlaceholder;
         delete folder._bringToFront;
         this.detachedFolders.delete(folder);
-
-        this.hideEmpty();
     }
 
     // Restore every torn-out folder (used before destroy/reset/deserialize so
@@ -2828,14 +2858,16 @@ export class CGuiMenuBar {
         return undefined;
     }
 
-    // Walk a folder's subfolders and capture each one's open/closed state,
-    // keyed by title. Used by modSerialize so a saved sitch remembers which
-    // submenus the user had expanded. Sibling folders with duplicate titles
-    // are not distinguished — the last one wins (rare in practice).
+    // Folders that share one position also share one saved layout. Only
+    // the current folder writes or restores the entry under its title.
+    _layoutFolders(gui) {
+        return gui.folders.filter(folder => !folder._layoutSlot || folder._layoutSlot.current === folder);
+    }
+
     _serializeFolderStates(gui) {
         const out = {};
         if (!gui || !gui.folders) return out;
-        for (const f of gui.folders) {
+        for (const f of this._layoutFolders(gui)) {
             const key = f.$title?.innerHTML;
             if (!key) continue;
             const entry = {
@@ -2871,7 +2903,7 @@ export class CGuiMenuBar {
     // folders without a matching entry keep their current default state.
     _applyFolderStates(gui, data, collections) {
         if (!gui || !gui.folders || !data) return;
-        for (const f of gui.folders) {
+        for (const f of this._layoutFolders(gui)) {
             const key = f.$title?.innerHTML;
             if (!key) continue;
             // By title, as it was saved. Else by the folder's id: a folder that was titled

@@ -178,6 +178,7 @@ export class CNodeCameraMenu extends CNode {
         this.host.remove();
         // Camera folder shells are permanent. Put them back before removing this
         // presentation, so the next scene can reuse them normally.
+        for (const folder of this.menu.folders) delete folder.$title.dataset.cameraLabel;
         for (const child of [...this.advanced.children].slice(1)) this.menu.$children.append(child);
         this.advanced.remove();
         this.style.remove();

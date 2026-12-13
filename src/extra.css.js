@@ -7,6 +7,12 @@ export const extraCSS = `
     content: " · " attr(data-camera-label);
     font-weight: 400;
 }
+.lil-gui.root[data-empty-message] { display: flex !important; }
+.lil-gui.root[data-empty-message] > .children { display: none; }
+.lil-gui.root[data-empty-message]::after {
+    content: attr(data-empty-message);
+    padding: 6px;
+}
 /* ============================================================================
    SITREC DESIGN TOKENS  (single source of truth — see private/notes/ui-redesign/DESIGN-LANGUAGE.md,
    a local-only working document; git history has it under docs/ui-redesign/ before 2026-08-17)

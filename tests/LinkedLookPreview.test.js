@@ -1,19 +1,22 @@
 /** @jest-environment jsdom */
 import {installLookViews} from "../src/LookViews";
 import {createLookCamera} from "../src/LookCamera";
-import {NodeMan, guiMenus} from "../src/Globals";
-import GUI from "../src/js/lil-gui.esm";
-import "../src/lil-gui-extras";
+import {Globals, NodeMan, guiMenus} from "../src/Globals";
+import {CGuiMenuBar} from "../src/lil-gui-extras";
+import {getRightSidebarMenuIndex, hideRightSidebar} from "../src/PageStructure";
 import {CameraAircraft} from "../src/CameraAircraft";
 import {CNodeCamera} from "../src/nodes/CNodeCamera";
+import {CNodeCameraState} from "../src/nodes/CNodeCameraState";
 import {extraCSS} from "../src/extra.css";
 import {stripComments} from "../src/utils";
 
 window.matchMedia ??= () => ({matches: false});
+global.ResizeObserver ??= class { observe() {} disconnect() {} };
 
+jest.mock("stats.js", () => jest.fn());
 jest.mock("../src/Globals", () => ({
     ...jest.requireActual("../src/Globals"),
-    NodeMan: {get: jest.fn()}, guiMenus: {}, markSitchDirty: jest.fn(), setRenderOne: jest.fn(),
+    NodeMan: {get: jest.fn(), add: jest.fn()}, guiMenus: {}, markSitchDirty: jest.fn(), setRenderOne: jest.fn(),
 }));
 jest.mock("../src/ViewUIBarMenus", () => ({}));
 jest.mock("../src/CameraFOVControls", () => ({updateCameraFOVControls: jest.fn()}));
@@ -59,16 +62,17 @@ test("linked Look panes copy the fast IR preview setting at creation and on each
     expect(second.drawnFast).toBe(false);
 });
 
-test("a detached offset folder stays in place and edits only the selected camera", () => {
-    const style = document.createElement("style");
-    style.textContent = stripComments(extraCSS);
-    const container = document.createElement("div");
-    document.body.append(container);
-    try {
-        const menu = guiMenus.camera = new GUI({container});
+describe("Camera submenus", () => {
+    let bar, style, system, primary;
+
+    beforeEach(() => {
+        bar = Globals.menuBar = new CGuiMenuBar();
+        const menu = guiMenus.camera = bar.addFolder("Camera");
         // Sitrec installs its overrides after lil-gui injects its stylesheet.
+        style = document.createElement("style");
+        style.textContent = stripComments(extraCSS);
         document.head.append(style);
-        guiMenus.view = new GUI({container});
+        guiMenus.view = bar.addFolder("View");
         for (const key of ["cameraLocation", "cameraHeading", "cameraFOV", "cameraTweaks"]) {
             guiMenus[key] = menu.addFolder(key);
         }
@@ -79,6 +83,10 @@ test("a detached offset folder stays in place and edits only the selected camera
             camera.aircraft = new CameraAircraft(camera);
             camera.aircraft.change = jest.fn();
             CNodeCamera.prototype.addPositionOffsetGUI.call(camera);
+            camera.editor = guiMenus.cameraHeading.addFolder("Heading Editor").close();
+            camera.enabled = false;
+            camera.editor.add(camera, "enabled").asFolderToggle();
+            camera.data = new CNodeCameraState({id: "cameraState" + index});
             return camera;
         };
         const lookView = {id: "lookView", controls: {}};
@@ -86,24 +94,30 @@ test("a detached offset folder stays in place and edits only the selected camera
         NodeMan.get.mockImplementation(id => nodes[id]);
         createLookCamera.mockImplementation(makeCamera);
         installLookViews({});
-        const system = lookView.lookSystem;
-        const first = nodes.lookCamera.aircraft;
+        system = lookView.lookSystem;
+        primary = nodes.lookCamera;
+    });
+
+    afterEach(() => {
+        bar.destroy();
+        hideRightSidebar();
+        style.remove();
+    });
+
+    test("a floating offset panel stays in place and edits only the selected camera", () => {
+        const first = primary.aircraft;
+        const panel = bar._detachFolder(first.folder, {x: 75, y: 100});
         const second = system.addCamera().aircraft;
-        expect(first.folder).toBe(second.folder);
-        const floating = first.folder.open();
-        // Tearing out a folder moves it outside the original lil-gui root.
-        container.append(floating.domElement);
-        floating.domElement.classList.add("root");
-        const visible = () => [first, second].filter(a => getComputedStyle(a.controlGroup).display !== "none");
-        expect(visible()).toEqual([second]);
-        expect(floating.$title.dataset.cameraLabel).toBe("Camera 2");
+        expect(panel.childElementCount).toBe(1);
+        expect(panel.firstElementChild).toBe(second.folder.domElement);
+        expect(second.folder.$title.dataset.cameraLabel).toBe("Camera 2");
         system.selector.setValue("lookCamera");
-        expect(visible()).toEqual([first]);
-        expect(floating.domElement.parentElement).toBe(container);
-        expect(getComputedStyle(floating.domElement).display).not.toBe("none");
-        expect(floating.$title.dataset.cameraLabel).toBe("Camera 1");
-        expect(floating.$title.innerHTML).toBe("Camera Position Offset");
-        const select = visible()[0].controlGroup.querySelector("select");
+        expect(panel.firstElementChild).toBe(first.folder.domElement);
+        expect(getComputedStyle(first.folder.domElement).display).not.toBe("none");
+        expect(getComputedStyle(second.folder.domElement).display).toBe("none");
+        expect(first.folder.$title.dataset.cameraLabel).toBe("Camera 1");
+        expect(first.folder.$title.innerHTML).toBe("Camera Position Offset");
+        const select = panel.querySelector("select");
         select.value = "Cockpit view";
         select.dispatchEvent(new Event("change", {bubbles: true}));
         expect(first.change).toHaveBeenCalledWith({mode: "cockpit"});
@@ -112,11 +126,75 @@ test("a detached offset folder stays in place and edits only the selected camera
         // A late update to the first aircraft must stay with its own controls.
         first.object = {modelOrGeometry: "model", currentModel: {file: "unknown.glb"}};
         first.buildDetails();
-        expect(first.details[0].domElement.parentElement).toBe(first.controlGroup);
-        expect(visible()).toEqual([second]);
-        expect(second.controlGroup.contains(second.camera.positionOffsetControllers[0].domElement)).toBe(true);
-    } finally {
-        container.remove();
-        style.remove();
-    }
+        expect(first.details[0].domElement.parentElement).toBe(first.folder.$children);
+        expect(panel.contains(first.details[0].domElement)).toBe(false);
+        expect(panel.contains(second.camera.positionOffsetControllers[0].domElement)).toBe(true);
+        bar.restoreFolderToParent(second.folder);
+        expect(second.folder.domElement.parentElement).toBe(guiMenus.cameraTweaks.$children);
+    });
+
+    test("a docked editor keeps its place and its title checkbox follows the selected camera", () => {
+        const second = system.addCamera();
+        const panel = bar._detachFolder(second.editor);
+        // Docking fires a resize. jsdom's zero-sized title reads as off screen.
+        second.editor.$title.getBoundingClientRect = () => new DOMRect(100, 100, 200, 24);
+        bar.dockToSidebar(second.editor, "right");
+        const slot = getRightSidebarMenuIndex(second.editor);
+        expect(slot).toBeGreaterThanOrEqual(0);
+        const third = system.addCamera();
+        system.selector.setValue(primary.id);
+        expect(getRightSidebarMenuIndex(primary.editor)).toBe(slot);
+        expect(getRightSidebarMenuIndex(second.editor)).toBe(-1);
+        panel.querySelector(".lil-folder-toggle").click();
+        expect([primary.enabled, second.enabled, third.enabled]).toEqual([true, false, false]);
+        system.selector.setValue(third.id);
+        expect(panel.querySelector(".lil-folder-toggle").checked).toBe(false);
+        expect(getRightSidebarMenuIndex(third.editor)).toBe(slot);
+        bar.restoreFolderToParent(third.editor);
+        expect(getRightSidebarMenuIndex(third.editor)).toBe(-1);
+        expect(third.editor.domElement.parentElement).toBe(guiMenus.cameraHeading.$children);
+    });
+
+    test("one layout per title is saved and restored, including nested detached folders", () => {
+        const second = system.addCamera();
+        second.editor.open();
+        system.selector.setValue(primary.id);
+        expect(primary.editor._closed).toBe(false);
+        const heading = guiMenus.cameraHeading;
+        bar._detachFolder(heading, {x: 50, y: 80});
+        bar._detachFolder(primary.editor, {x: 300, y: 120});
+        const saved = bar.modSerialize();
+        system.selector.setValue(second.id);
+        bar.modDeserialize(saved);
+        expect(bar.detachedFolders.size).toBe(2);
+        expect(heading.$title.dataset.cameraLabel).toBe("Camera 2");
+        expect(heading._detachedContainer.style.left).toBe("50px");
+        expect(second.editor._detachedContainer.style.left).toBe("300px");
+        expect(primary.editor._detachedContainer).toBeUndefined();
+        system.selector.setValue(primary.id);
+        expect(heading.$title.dataset.cameraLabel).toBe("Camera 1");
+        expect(primary.editor._detachedContainer.style.top).toBe("120px");
+        bar.restoreFolderToParent(primary.editor);
+        expect(heading.domElement.contains(primary.editor.domElement)).toBe(true);
+    });
+
+    test("a camera without data keeps the floating panel but exposes no stale controls", () => {
+        const second = system.addCamera();
+        const data = second.data.guiFolder;
+        const empty = primary.data.guiFolder;
+        second.data.setTable({rows: [{frame: 0, mode: "IR", band: "IR"}]});
+        const panel = bar._detachFolder(data);
+        system.selector.setValue(primary.id);
+        expect(panel.contains(empty.$title)).toBe(true);
+        expect(empty.domElement.classList.contains("root")).toBe(true);
+        expect(empty.domElement.dataset.emptyMessage).toBe("No data loaded for this camera.");
+        expect(getComputedStyle(empty.$children).display).toBe("none");
+        system.selector.setValue(second.id);
+        expect(panel.contains(data.$children)).toBe(true);
+        expect(getComputedStyle(data.$children).display).not.toBe("none");
+        second.data.clear();
+        expect(getComputedStyle(data.$children).display).toBe("none");
+        bar.restoreFolderToParent(data);
+        expect(getComputedStyle(data.domElement).display).toBe("none");
+    });
 });

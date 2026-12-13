@@ -1,6 +1,6 @@
 import {viewMenuKey} from "./ViewUIBarMenus";
 import {updateCameraFOVControls} from "./CameraFOVControls";
-import {GlobalURLParams, guiMenus, markSitchDirty, NodeMan, setRenderOne} from "./Globals";
+import {Globals, GlobalURLParams, guiMenus, markSitchDirty, NodeMan, setRenderOne} from "./Globals";
 import {cameraNode, videoForCamera} from "./CameraContext";
 import {createLookCamera, watchCameraSources} from "./LookCamera";
 import {CNodeView3D} from "./nodes/CNodeView3D";
@@ -16,9 +16,12 @@ const cameraLabel = camera => "Camera " + camera.cameraIndex;
 // Scope only rows created for the camera. Shared commands and the permanent
 // Location, Heading, FOV and Tweaks folders stay mounted, keeping their open
 // state and all the original lil-gui listeners when switching cameras.
+function cameraSections() {
+    return [guiMenus.cameraLocation, guiMenus.cameraHeading, guiMenus.cameraFOV, guiMenus.cameraTweaks];
+}
+
 function menuRows() {
-    return [guiMenus.camera, guiMenus.cameraLocation, guiMenus.cameraHeading,
-        guiMenus.cameraFOV, guiMenus.cameraTweaks].flatMap(folder => folder.children);
+    return [guiMenus.camera, ...cameraSections()].flatMap(folder => folder.children);
 }
 
 class LookPane extends CNodeView3D {
@@ -109,16 +112,21 @@ class LookSystem {
     }
 
     showCamera() {
-        for (const [id, rows] of this.controls) {
-            for (const row of rows) row.domElement.classList.toggle("other-camera-control", id !== this.selected);
-        }
         const active = this.activeCamera;
-        for (const camera of this.cameras) {
-            camera.aircraft?.controlGroup?.classList.toggle("other-camera-control", camera !== active);
+        if (this.cameras.length > 1) {
+            const folders = cameraSections();
+            for (const [id, rows] of this.controls) {
+                for (const row of rows) {
+                    row.domElement.classList.toggle("other-camera-control", id !== active.id);
+                    if (id === active.id && row.$title) folders.push(row);
+                }
+            }
+            for (const folder of folders) {
+                // Keep the title text intact as the key in saved menu layouts.
+                folder.$title.dataset.cameraLabel = cameraLabel(active);
+                Globals.menuBar.activateFolder(folder);
+            }
         }
-        // The folder title itself is a key in saved menu layouts.
-        const title = active.aircraft?.folder?.$title;
-        if (title && this.cameras.length > 1) title.dataset.cameraLabel = cameraLabel(active);
         NodeMan.get("cameraMenu", false)?.setCamera(active.cameraIndex);
         updateCameraFOVControls();
         setRenderOne(true);
@@ -141,7 +149,7 @@ class LookSystem {
             const original = matches.find(c => c._name === row._name)
                 ?? (matches.length === 1 && row.property ? matches[0] : undefined);
             if (original) {
-                original.domElement.after(row.domElement);
+                Globals.menuBar.shareRowPosition(original, row);
                 paired.push(original);
             }
         }
