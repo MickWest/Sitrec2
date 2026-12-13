@@ -73,6 +73,7 @@ You can select and copy this text.
 | **Add → Kite** | Adds a kite on a line that is held at the clicked point. The kite flies downwind of that point, where the wind puts it. See [Kites](#kites) | **Contents**, as *Kite*, *Kite_1*, ...; the kite in **Objects**, with the same name |
 | **Add → Spotlight** | Places a projector on the ground. Its beams light up clouds overhead as the timeline plays. See [Spotlights](#spotlights) | **Objects**, as *Spotlight 1*, *Spotlight 2*, … |
 | **Add → Building** | Opens the editor for a 15 × 15 m building, 4 m high, centered on the clicked point. [Buildings](#buildings) | **Objects**, as *Building: Building 1* |
+| **Add → Building Type → *type*** | Opens the editor for a building of that type, at the size of its preset, centered on the clicked point. The handles then set its footprint and heights. [Building types](#building-types) | **Objects**, as *Building:* plus the first words of the type and a number, for example *Building: Gabled warehouse 1* |
 | **Add (Legacy) → Clouds** | Opens the editor for a round patch of clouds at 10,000 ft, 500 m in radius, centered above the clicked point. [Clouds](#clouds) | **Objects**, as *Clouds: Clouds 1* |
 | **Add → Ground Overlay** | Opens the editor for a ground overlay 0.02° square, centered on the clicked point. Supply the image in the editor. [Ground overlays](#ground-overlays) | **Objects**, as *Overlay: Overlay 1* |
 | **Add → Ground Grid** | Opens the editor for a square measurement grid, 1000 m or ft on each side in your current units, with major lines every 100 and minor lines every 10. [Ground grids](#ground-grids) | **Objects**, as *Grid: Grid 1* |
@@ -249,11 +250,13 @@ control has a fixed unit, its row gives that unit.
 
 ### Buildings
 
-Right-click the ground and choose **Add → Building**, or right-click an existing building. You can
-also turn on **Edit Mode** in **Objects → Building: *name***.
+Right-click the ground and choose **Add → Building** or **Add → Building Type → *type***, or
+right-click an existing building. You can also turn on **Edit Mode** in **Objects → Building: *name***.
 
-A new building is a 15 × 15 m box, 4 m high, with a flat roof. It sits on the ground: if the
-terrain or 3D tiles under it change, the building moves back onto the ground.
+**Add → Building** makes a 15 × 15 m box, 4 m high, with a flat roof. **Add → Building Type** has
+seven choices, each a detailed building at the size of its preset: see
+[Building types](#building-types). A building sits on the ground: if the terrain or 3D tiles under
+it change, the building moves back onto the ground.
 
 #### Handles
 
@@ -280,16 +283,18 @@ These are in **Objects → Building: *name*** and in the editor.
 
 | Control | Default | What it does |
 |---|---|---|
-| **Name** | *Building 1*, *Building 2*, ... | The name in the menus and the editor title |
+| **Name** | *Building 1*, *Building 2*, ...; for a building from **Add → Building Type**, the first words of the type and a number, for example *Gabled warehouse 1* | The name in the menus and the editor title |
 | **Visible** (title checkbox) | on | Show or hide the building |
 | **Edit Mode** | on when created | Show the handles and the editor |
+| **Building Type** | Box with roof | The model drawn in the building's volume. *Box with roof* is the plain box that the handles show. The other choices are the seven [building types](#building-types). A change of type puts the **Design** folder back to the preset |
+| **Design** | | Shown for a building type other than *Box with roof*. The details of the type: bays, floors, windows, doors and colors. See [Building types](#building-types) |
 | **Height → Roof Edge Height** | 4 m | Height of the top of the walls, above the highest ground point under the building. The slider goes up to 1000 m. The grey roof handle has no upper limit |
 | **Height → Ridgeline Height** | same as Roof Edge Height | Height of the roof ridge, up to 1000 m. When it equals Roof Edge Height, the roof is flat. It cannot be lower than the roof edge |
-| **Height → Ridgeline Inset** | 0 | Moves both ends of the ridge inward, which slopes the end faces of the roof |
-| **Height → Roof Eaves** | 0 | Extends the roof beyond the walls |
+| **Height → Ridgeline Inset** | 0 | Moves both ends of the ridge inward, which slopes the end faces of the roof. *Box with roof* only: hidden for a building type |
+| **Height → Roof Eaves** | 0 | Extends the roof beyond the walls. *Box with roof* only: hidden for a building type |
 | **Material → Type** | lambert | Lighting model: basic, lambert, phong or physical |
-| **Material → Wall Color** | light grey | Color of the walls |
-| **Material → Roof Color** | dark grey | Color of the roof |
+| **Material → Wall Color** | light grey | Color of the walls. *Box with roof* only: hidden for a building type |
+| **Material → Roof Color** | dark grey | Color of the roof. *Box with roof* only: hidden for a building type |
 | **Material → Opacity** | 1 | 0 is invisible, 1 is solid |
 | **Material → Transparent** | on | Lets Opacity below 1 take effect |
 | **Material → Wireframe** | off | Draws the building as edges only |
@@ -297,6 +302,33 @@ These are in **Objects → Building: *name*** and in the editor.
 | **Delete Building** | | Deletes the building, after asking you |
 
 **Objects → Remove all Buildings** deletes every synthetic building at once. Undo restores all the buildings in one step.
+
+#### Building types
+
+**Add → Building Type** holds the seven building presets of the Custom Object Designer: two arched
+hangars, an office block, a banded office building, an apartment block, a gabled warehouse and an
+aircraft hangar. Each entry adds a building of that type at the size of its preset, in edit mode.
+**Building Type** in the menu of a building changes the type of that building, and *Box with roof*
+returns it to the plain box. [Buildings](CustomModels.md#buildings) lists the presets, their sizes
+and their Design settings.
+
+The handles keep their meaning. The four corners give the footprint, **Roof Edge Height** gives the
+height of the walls (the eaves) and **Ridgeline Height** gives the top of the roof. The design is
+drawn at the size of the footprint, so a change to a handle redraws the building. The roof edge is
+level, at Roof Edge Height above the highest ground corner, and the walls reach down to the ground
+under them. The black outline of the box shows only in **Edit Mode**.
+
+The **Design** folder holds the other settings of the type: bays, stories, windows, doors and
+colors. Its lengths are in meters, and each label says so. A change of **Building Type** puts the
+folder back to the preset.
+
+**Material → Type**, **Opacity**, **Transparent**, **Wireframe** and **Depth Test** apply to a
+building type. Its colors come from the **Design** folder, so **Wall Color** and **Roof Color** are
+hidden, and so are **Ridgeline Inset** and **Roof Eaves**, which shape the plain box only. Lit windows
+glow with the lambert, phong and physical types. With basic, they show their lit color, unshaded.
+
+The type and the Design settings are saved with the sitch, and an **Option** / **Alt** drag copy
+keeps them. **Undo** after a change of **Building Type** restores the type and the Design settings.
 
 ### Clouds
 

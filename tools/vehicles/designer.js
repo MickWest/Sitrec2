@@ -314,12 +314,15 @@ function rebuild() {
     $("animateProps").parentElement.hidden = ground;
     $("animateLights").parentElement.hidden = ground && !model.lamps.length;
     if (ground) {
+        // A wall or fence runs along its length and is thin across it. A building has a length
+        // and a width.
+        const thin = params.length !== undefined && params.width === undefined;
         for (const [metric, label, value] of [["length", params.length ? "LENGTH" : "DEPTH", model.stats.size.z],
-            ["span", params.length ? "THICKNESS" : "WIDTH", model.stats.size.x], ["area", "HEIGHT", model.stats.size.y]]) {
+            ["span", thin ? "THICKNESS" : "WIDTH", model.stats.size.x], ["area", "HEIGHT", model.stats.size.y]]) {
             $(metric + "Label").textContent = label;
             $(metric + "Metric").textContent = metres(value);
         }
-        $("spanMetric").title = params.length ? "Overall thickness" : "Overall width";
+        $("spanMetric").title = thin ? "Overall thickness" : "Overall width";
     } else {
         $("lengthMetric").textContent = metres(drone||kite?model.stats.size.z:params.length*scale);
         $("lengthLabel").textContent = bird?"LENGTH":drone||kite?"OVERALL LENGTH":balloon?"ENVELOPE LENGTH":road ? "BODY LENGTH" : "FUSELAGE";

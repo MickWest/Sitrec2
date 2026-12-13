@@ -12,7 +12,7 @@
 import {Vector3} from "three";
 import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
 import {GROUND_PRESETS, groundShapeGroup} from "../../tools/vehicles/groundParameters";
-import {CustomManager, Globals, NodeMan, setRenderOne} from "../Globals";
+import {CustomManager, Globals, NodeMan, setRenderOne, Synth3DManager} from "../Globals";
 import {getLocalUpVector} from "../SphericalMath";
 import {t} from "../i18n";
 
@@ -37,6 +37,13 @@ export function readBuildingParameters(value) {
         (typeof v !== "number" || Number.isFinite(v))));
 }
 
+// A preset's whole design: the defaults of its kind, then the preset's own values. A preset
+// holds only its changes from those defaults, so its size is not in preset.parameters alone.
+export function presetDesign(preset) {
+    const defaults = Object.fromEntries(groundShapeGroup(preset.parameters).fields.map(f => [f.key, f.value]));
+    return {...defaults, ...preset.parameters};
+}
+
 export const proceduralBuildingMethods = {
     isProceduralBuilding() {
         return !!this.buildingPreset();
@@ -50,7 +57,7 @@ export const proceduralBuildingMethods = {
     // The preset's parameters, then the changes made in the Design folder.
     buildingDesign() {
         const preset = this.buildingPreset();
-        return preset ? {...preset.parameters, ...this.buildingParameters} : null;
+        return preset ? {...presetDesign(preset), ...this.buildingParameters} : null;
     },
 
     // Called at the end of buildMesh. The box mesh stays until the generator has loaded.
@@ -81,7 +88,10 @@ export const proceduralBuildingMethods = {
     buildProceduralGeometry() {
         const corners = [0, 1, 2, 3].map(i => this.vertices[i].position);
         const origin = this.meshLocalOrigin, up = getLocalUpVector(origin);
-        const high = this.highPoint ?? corners[0];
+        // The highest ground corner, chosen as recalculateVerticesFromTerrain chooses it. Not
+        // this.highPoint: a drag sets that only after buildMesh, so it lags one step behind.
+        const refUp = getLocalUpVector(corners[0]), rise = c => c.clone().sub(corners[0]).dot(refUp);
+        const high = corners.reduce((a, b) => rise(b) > rise(a) ? b : a);
         const level = v => v.clone().sub(up.clone().multiplyScalar(v.dot(up)));
         const mid01 = corners[0].clone().add(corners[1]).multiplyScalar(.5);
         const mid23 = corners[2].clone().add(corners[3]).multiplyScalar(.5);
@@ -115,10 +125,13 @@ export const proceduralBuildingMethods = {
             pieces.push(piece);
             // The building's Material Type, opacity and flags, in the design's color. Lit windows
             // keep their glow (a basic material has none: it shows the lit color unshaded).
-            const source = object.material, material = this.createMaterial(source.color);
+            // The generator decodes its sRGB colors to linear (withSRGBInputs). createMaterial
+            // takes sRGB values, as the box's hex colors are while color management is off, and
+            // its output patch decodes them once. So encode them back, or they decode twice.
+            const source = object.material, material = this.createMaterial(source.color.clone().convertLinearToSRGB());
             material.side = source.side;
             if (source.emissive && material.emissive) {
-                material.emissive.copy(source.emissive);
+                material.emissive.copy(source.emissive).convertLinearToSRGB();
                 material.emissiveIntensity = source.emissiveIntensity;
             }
             materials.push(material);
@@ -138,15 +151,30 @@ export const proceduralBuildingMethods = {
         for (const preset of BUILDING_PRESETS) options[preset.name] = preset.id;
         this.buildingTypeController = this.guiFolder.add(this, "buildingType", options)
             .name(t("synthBuilding.buildingType.label")).tooltip(t("synthBuilding.buildingType.tooltip"))
-            .onChange(() => {
-                this.buildingParameters = {};
-                this.rebuildDesignFolder();
-                this.updateBoxOnlyControls();
-                this.buildMesh();
-                setRenderOne(true);
-            })
+            // A new type starts from its preset. Undo puts back the old type with its changes.
+            .onChange(() => this.applyBuildingDesign({}))
             .onFinishChange(() => CustomManager.saveGlobalSettings(true));
         this.rebuildDesignFolder();
+    },
+
+    // Set the type and its changes from the preset (the Design folder values), for undo and the
+    // API. Does nothing when both are as they are.
+    setBuildingType(type, parameters = {}) {
+        const next = typeof type === "string" ? type : BOX_BUILDING, changes = readBuildingParameters(parameters);
+        const same = Object.keys(changes).length === Object.keys(this.buildingParameters).length &&
+            Object.entries(changes).every(([key, value]) => this.buildingParameters[key] === value);
+        if (next === this.buildingType && same) return;
+        this.buildingType = next;
+        this.buildingTypeController?.updateDisplay();
+        this.applyBuildingDesign(changes);
+    },
+
+    applyBuildingDesign(changes) {
+        this.buildingParameters = changes;
+        this.rebuildDesignFolder();
+        this.updateBoxOnlyControls();
+        this.buildMesh();
+        setRenderOne(true);
     },
 
     // Wall Color, Roof Color, Ridgeline Inset and Roof Eaves shape the plain box only. A design
@@ -163,6 +191,8 @@ export const proceduralBuildingMethods = {
         if (!design || !this.guiFolder) return;
         this.designFolder = this.guiFolder.addFolder(t("synthBuilding.designFolder.label")).close()
             .tooltip(t("synthBuilding.designFolder.tooltip"));
+        // Under Building Type, also when a later change of type makes the folder anew.
+        this.buildingTypeController?.domElement.after(this.designFolder.domElement);
         this.designValues = {};
         for (const field of groundShapeGroup(design).fields) {
             if (SHAPE_KEYS.has(field.key)) continue;
@@ -179,6 +209,10 @@ export const proceduralBuildingMethods = {
                 this.buildMesh();
                 setRenderOne(true);
             }).onFinishChange(() => CustomManager.saveGlobalSettings(true));
+            // Undo looks a control up by its key: keep a design's Wall Color apart from the box's.
+            control._undoKey = "design." + field.key;
         }
+        // A folder made after the building was added needs its undo bindings as well.
+        Synth3DManager?.bindElementControls(this);
     },
 };

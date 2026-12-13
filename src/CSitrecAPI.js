@@ -27,6 +27,7 @@ import {showChoice, showError} from "./showError";
 import GUI from "./js/lil-gui.esm";
 import {Vector3} from "three";
 import {ModelFiles, CNode3DObject} from "./nodes/CNode3DObject";
+import {BOX_BUILDING, BUILDING_PRESETS} from "./nodes/CNodeSynthBuildingProcedural";
 import {
     CHAT_FENCED_RESULT_FIELDS, fenceUntrustedText, refuseExternalURLParams, sanitizeLabelForPrompt,
 } from "./PromptSafety";
@@ -1832,7 +1833,7 @@ class CSitrecAPI {
                     opacity: "Material opacity 0..1 (float, optional)",
                     transparent: "Material transparency flag (bool, optional)",
                     visible: "Visibility flag (bool, optional)",
-                    buildingType: "Procedural design drawn in the building's volume: a Custom Object Designer building preset ID such as 'ground-arched-hangar', 'ground-office-block', 'ground-banded-office', 'ground-warehouse', or 'box' for the plain box (string, optional, defaults to 'box')",
+                    buildingType: "Procedural design drawn in the building's volume: a Custom Object Designer building preset ID such as 'ground-arched-hangar', 'ground-office-block', 'ground-banded-office', 'ground-warehouse', or 'box' for the plain box (string, optional, defaults to 'box'). With lat/lon, the gable ends are the depth sides and the ridge runs along width, so the design's width is depth here and its length is width. The front end, with the doors, faces east before the heading rotation",
                     buildingParameters: "Changes to the design's parameters, for example {bays: 4, plinthHeight: 2.6, wallColor: '#d3d1c4'}. Width, length, height and roofRise come from the footprint, roofAGL and rooflineHeightAGL (object, optional)",
                     editMode: "Leave building in edit mode after creation (bool, optional, defaults to false)"
                 },
@@ -1907,7 +1908,7 @@ class CSitrecAPI {
                 params: {
                     type: "Element type: building, clouds, or overlay (string)",
                     id: "Element ID (string)",
-                    patch: "Properties to update (object). Buildings accept cornerLatLons, roofAGL/height, rooflineHeightAGL, ridgelineInset, roofEaves, material/color/visibility. Clouds and overlays accept their serialized fields."
+                    patch: "Properties to update (object). Buildings accept cornerLatLons, roofAGL/height, rooflineHeightAGL, ridgelineInset, roofEaves, material/color/visibility, buildingType, and buildingParameters (the whole set of changes from the preset: it replaces the old set; a new buildingType without it starts from the preset). Clouds and overlays accept their serialized fields."
                 },
                 fn: (v) => this._updateSynthElement(v.type, v.id, v.patch || {})
             },
@@ -4344,6 +4345,7 @@ class CSitrecAPI {
         try {
             this._requireSynthManager();
             this._closeSynthEditMenus();
+            if (v.buildingType !== undefined) this._checkBuildingType(v.buildingType);
             const cornerLatLons = Array.isArray(v.cornerLatLons)
                 ? v.cornerLatLons.map(c => ({lat: Number(c.lat), lon: Number(c.lon)}))
                 : this._buildingCornersFromCenter(v);
@@ -4431,6 +4433,13 @@ class CSitrecAPI {
         }
     }
 
+    // A building type is 'box' or the ID of a building preset. An unknown one would draw a box
+    // with no error, so refuse it.
+    _checkBuildingType(type) {
+        if (type === BOX_BUILDING || BUILDING_PRESETS.some(p => p.id === type)) return;
+        throw new Error(`Unknown buildingType '${type}'. Use '${BOX_BUILDING}' or one of: ${BUILDING_PRESETS.map(p => p.id).join(", ")}`);
+    }
+
     _updateSynthElement(type, id, patch = {}, record = true) {
         try {
             this._requireSynthManager();
@@ -4438,8 +4447,15 @@ class CSitrecAPI {
             const element = this._getSynthElement(normalized, id);
             if (!element) return { success: false, error: `Synth ${type} '${id}' not found` };
 
-            const before = record ? structuredClone(element.serialize()) : null;
+            // A plain box saves no buildingType, so the undo state names it: undo can then go
+            // back from a design to the box.
+            const snapshot = () => structuredClone(normalized === "building"
+                ? {...element.serialize(), buildingType: element.buildingType, buildingParameters: {...element.buildingParameters}}
+                : element.serialize());
+            const before = record ? snapshot() : null;
             if (normalized === "building") {
+                // Check the type before any change, so a refused patch changes nothing.
+                if (patch.buildingType !== undefined) this._checkBuildingType(patch.buildingType);
                 if (Array.isArray(patch.cornerLatLons)) {
                     element.cornerLatLons = patch.cornerLatLons.map(c => ({lat: Number(c.lat), lon: Number(c.lon)}));
                 } else if (patch.lat !== undefined || patch.lon !== undefined || patch.width !== undefined || patch.depth !== undefined || patch.headingDeg !== undefined) {
@@ -4477,6 +4493,11 @@ class CSitrecAPI {
                 if (patch.transparent !== undefined) element.materialTransparent = patch.transparent;
                 if (patch.depthTest !== undefined) element.materialDepthTest = patch.depthTest;
                 if (patch.wireframe !== undefined) element.materialWireframe = patch.wireframe;
+                if (patch.buildingType !== undefined || patch.buildingParameters !== undefined) {
+                    const buildingType = patch.buildingType ?? element.buildingType;
+                    element.setBuildingType(buildingType, patch.buildingParameters
+                        ?? (buildingType === element.buildingType ? element.buildingParameters : {}));
+                }
                 this._setVisibilityIfProvided(element, patch.visible);
                 element.recalculateVerticesFromTerrain();
                 element.buildMesh();
@@ -4512,7 +4533,7 @@ class CSitrecAPI {
             if (patch.editMode === true && element.setEditMode) element.setEditMode(true);
             if (patch.editMode === false && element.setEditMode) element.setEditMode(false);
             if (record) {
-                undoManager.recordState("Edit " + element.name, before, structuredClone(element.serialize()), state => {
+                undoManager.recordState("Edit " + element.name, before, snapshot(), state => {
                     const result = this._updateSynthElement(normalized, id, structuredClone(state), false);
                     if (!result.success) throw new Error(result.error);
                 });

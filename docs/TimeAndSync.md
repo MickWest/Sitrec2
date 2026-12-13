@@ -45,7 +45,7 @@ stays the same and the duration changes.
 
 At frame 0 the two are the same. Both are stored in UTC.
 
-The Time menu's editor opens in **Edit Playhead** mode, showing **Now Time**. The
+The Time menu's editor opens with its **Playhead** / **Start** dropdown set to **Playhead**, showing **Now Time**. The
 Year, Month, Day, Hour, Minute, Second and ms sliders also show Now Time.
 When you change it, Sitrec keeps the current frame where it is and moves
 the Start Time by the same amount. This is the easy way to sync: go to a frame where
@@ -289,11 +289,11 @@ opens this menu alongside **Satellites** and **Camera**.
 ### Scrubbing and setting the clock
 
 From the top, the editor shows the date, the time, a row with the milliseconds, the frame
-number and the playback state, the time zone, the **Edit Playhead** and **Edit Start**
-buttons, the playback buttons, and a field to paste a date and time.
+number and the playback state, the time zone, the **Playhead** / **Start** dropdown, the playback
+buttons, and a field to paste a date and time.
 
-Choose **Edit Playhead** to date the video frame you are looking at, or **Edit Start**
-to date frame 0, the beginning of the recording. Each button's tooltip shows its exact timestamp.
+Set the dropdown to **Playhead** to date the video frame you are looking at, or to **Start**
+to date frame 0, the beginning of the recording. The tooltip of the dropdown shows the exact timestamp of the chosen time.
 Editing pauses playback and leaves the current frame fixed; the scene's Start Time and
 Now Time move together. Use the playback bar to scrub through video frames instead.
 
@@ -321,7 +321,7 @@ Now Time move together. Use the playback bar to scrub through video frames inste
 - The **Paste a date & time** field accepts an ISO timestamp such as
   `2026-11-08 21:30:00.125Z` or `2026-11-08T13:30:00.125-08:00`, and the other forms in
   [Date and time formats](#date-and-time-formats). Press **Enter** to set the time. Without a
-  zone, it uses the selected time zone. **Now once**, beside the field,
+  zone, it uses the selected time zone. **Now**, beside the field,
   dates the current frame with the real clock once, then stays paused.
 
 **Date & time sliders** retains the original sliders and UTC reference strings.

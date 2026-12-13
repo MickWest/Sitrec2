@@ -3,7 +3,7 @@
 An object in Sitrec can be a simple geometric shape such as a sphere or a box, a built-in model such as an aircraft, a drone or a ship, a preset vehicle such as a balloon or a tethered aerostat, a 3D model that you import, or a flock of birds. This page explains each one, the model file formats that Sitrec accepts, and how to prepare a model in Blender. To add an object to a sitch, see [Adding Objects and Tracks](SceneObjects.md).
 
 - [Built-in Models](#built-in-models) and [Procedural Custom Objects](#procedural-custom-objects)
-- [Ground objects](#ground-objects), including transmission towers, utility poles, trees and boulders
+- [Ground objects](#ground-objects), including transmission towers, utility poles, trees and boulders, and [Buildings](#buildings)
 - [Dimensions](#dimensions)
 - [Supported Model Formats](#supported-model-formats), including [PLY Files](#ply-files)
 - [Custom Models using Blender](#custom-models-using-blender), including [Aircraft navigation lights](#aircraft-navigation-lights)
@@ -71,6 +71,28 @@ Search for **UK suspension** or a series designation such as **L4**. Each UK pre
 Open **Edit design…** to adjust **Height** and **Crossarm span**. On a lattice tower you can change the braced sections. On a monopole you can change the pole base diameter. **Regional design** changes the arrangement of the poles, crossarms and insulators. Click **Apply to object** to see the result in the sitch. To run a wire between this support and another one, open **Wire connections → Add To**. [Change wire connections](SceneObjects.md#change-wire-connections)
 
 The ground presets also include North American and British timber utility poles, a French concrete pole, an industrial chimney and a cooling tower. For vegetation, choose a spreading oak, conifer or palm. **Crown width** changes the spread, and **Shape seed** gives a different tree of the same type. Boulders also have a shape seed, along with **Width**, **Depth** and **Irregularity**.
+
+#### Buildings
+
+Search for **Buildings** to find seven buildings: an arched hangar with four barrel-vault bays and one with a single bay, a flat-roof office block, a banded office building with a low hip roof, an apartment block, a gabled warehouse and an aircraft hangar with one wide door. **Edit design…** has the **Width (gable end) · m**, **Length (along the ridge) · m**, **Wall height (to the eaves) · m** and **Roof rise above the eaves · m** of the building, and the bays, floors, windows, doors and colors of its kind. To shape a building with handles on the terrain instead, right-click the ground and choose **Add → Building Type**: see [Building types](SceneObjects.md#building-types).
+
+| Entry | Kind | Preset size: width × length, wall height, roof rise |
+|---|---|---|
+| **Arched hangar · four barrel-vault bays** | Arched hangar | 120 × 60 m, 7 m, 9 m. Four barrel vaults of circular section, side by side across the width, over a 2.6 m brick plinth |
+| **Arched hangar · one bay** | Arched hangar | 40 × 50 m, 4 m, 12 m. One half-ellipse vault, a 1.2 m plinth and 9 m doors on the front end |
+| **Flat-roof office block** | Office block | 30 × 12 m, 10.5 m, flat. Three floors of windows, and a 0.6 m parapet |
+| **Banded office building · low hip roof** | Office block | 36 × 13 m, 7 m, 1.6 m. Two floors, bands of a second color between the rows of windows, and a hip roof |
+| **Apartment block** | Office block | 40 × 14 m, 24 m, flat. Eight floors, with 35% of the windows lit |
+| **Gabled warehouse** | Warehouse | 30 × 50 m, 7 m, 3 m. A gable roof, a 1 m plinth and two doors, 5 × 5 m, on the front end |
+| **Aircraft hangar · gabled, one wide door** | Warehouse | 70 × 60 m, 16 m, 4 m. A gable roof, a 1.5 m plinth and one door, 62 m wide and 15 m high |
+
+The width is across the gable ends. The length runs along the ridge or the vaults.
+
+Each kind has these settings, in **Edit design…** here and in the **Design** folder of a building in Sitrec:
+
+- **Arched hangar**: **Arched bays** (1 to 16), **Arch profile** (*Circular segment* or *Half ellipse*), **End-wall eave · m** (0 keeps the end walls at the wall height; a lower value makes the vaults meet in valleys at the wall height, and the outer vaults carry on down to the end walls), **Brick plinth · m** and **Doors on the front end · m** (the height of the sliding doors, one per bay; 0 for none). The colors are **Wall cladding**, **Plinth**, **Roof** and **Doors**.
+- **Office block**: **Stories**, **Parapet (flat roof) · m**, **Window spacing · m**, **Window width · fraction of spacing**, **Window height · fraction of story**, **Lit windows · fraction** and **Shape seed**, which chooses the lit windows. **Pitched roof** (*Gable · ridge along the length* or *Hip · sloped ends*) applies when the roof rise is more than 5 cm: in Sitrec, when Ridgeline Height is more than 5 cm above Roof Edge Height. With no rise, the roof is flat, behind the parapet. The colors are **Walls**, **Bands between window rows**, **Glass**, **Lit glass** and **Roof**. The bands are drawn only when their color differs from the wall color.
+- **Warehouse**: **Pitched roof**, **Plinth · m**, **Doors on the front end** (the count), **Door width · m** and **Door height · m**. The colors are **Wall cladding**, **Plinth**, **Roof** and **Doors**.
 
 #### Birds
 

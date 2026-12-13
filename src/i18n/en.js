@@ -3024,7 +3024,7 @@ const en = {
         ridgelineInset: { label: "Ridgeline Inset", tooltip: "Distance that each end of the ridge moves in from the roof edge, in the current units. 0 gives a gable roof; a larger value gives a hipped roof." },
         roofEaves: { label: "Roof Eaves", tooltip: "Distance that the roof extends out past the walls, in the current units." },
         buildingType: { label: "Building Type", box: "Box with roof", tooltip: "The model drawn in the building's volume. Box with roof uses the walls and roof shown by the handles. Another type draws a detailed building from the Custom Object Designer in the same volume: the corners give its footprint, Roof Edge Height its wall height and Ridgeline Height the top of its roof." },
-        designFolder: { label: "Design", tooltip: "The details of the building type: bays, storeys, windows, doors and colors. The handles set its size." },
+        designFolder: { label: "Design", tooltip: "The details of the building type: bays, stories, windows, doors and colors. The handles set its size." },
         type: { label: "Type", tooltip: "Material type for the walls and roof.\nbasic: flat color, not lit.\nlambert: lit, matte.\nphong: lit, with shiny highlights.\nphysical: physically based lighting." },
         wallColor: { label: "Wall Color", tooltip: "Color of the walls." },
         roofColor: { label: "Roof Color", tooltip: "Color of the roof." },

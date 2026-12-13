@@ -4,6 +4,7 @@ import {bindControllerUndo} from "./ControllerUndo";
 
 import {CManager} from "./CManager";
 import {CNodeSynthBuilding} from "./nodes/CNodeSynthBuilding";
+import {presetDesign} from "./nodes/CNodeSynthBuildingProcedural";
 import {CNodeSynthClouds} from "./nodes/CNodeSynthClouds";
 import {CNodeGroundOverlay} from "./nodes/CNodeGroundOverlay";
 import {CNodeGroundRegion} from "./nodes/CNodeGroundRegion";
@@ -61,8 +62,16 @@ export class C3DSynthManager extends CManager {
     bindElementControls(element) {
         const {id} = element;
         for (const control of element.guiFolder?.controllersRecursive() ?? []) {
-            const key = control.property;
+            // A control may carry its own key (a building's Design controls), so that two controls
+            // on one element with the same property name stay apart.
+            const key = control._undoKey ?? control.property;
             if (typeof control.getValue() === "function" || key === "editMode") continue;
+            // Building Type resets the Design changes, so its undo must put them back too.
+            if (key === "buildingType" && element.setBuildingType) {
+                bindControllerUndo(control, () => ({type: element.buildingType, parameters: {...element.buildingParameters}}),
+                    state => NodeMan.get(id).setBuildingType(state.type, state.parameters));
+                continue;
+            }
             // Height controls can change both roof heights. Free transform can
             // discard all four corners. Replay their geometry as one edit.
             if ((element.buildingID && control._unitType) || key === "freeTransform") {
@@ -80,7 +89,7 @@ export class C3DSynthManager extends CManager {
                 });
             } else {
                 bindControllerUndo(control, () => control._unitType ? control.getSIValue() : control.save(), value => {
-                    const live = NodeMan.get(id).guiFolder.controllersRecursive().find(c => c.property === key);
+                    const live = NodeMan.get(id).guiFolder.controllersRecursive().find(c => (c._undoKey ?? c.property) === key);
                     if (live._unitType) {
                         live.setSIValue(value);
                         live._callOnChange();
@@ -161,15 +170,13 @@ export class C3DSynthManager extends CManager {
     }
     
     /**
-     * Create a 15x15x4 meter building centered at the given point
-     * @param {Vector3} centerPoint - The center point on the ground (in ECEF coordinates)
-     * @returns {CNodeSynthBuilding} The created building
-     */
-    /**
+     * Create a building centered at the given point: a 15 x 15 x 4 m box, or a preset's design.
      * @param {Vector3} centerPoint - Ground point (ECEF) for the middle of the footprint
      * @param {object|null} preset - A building preset (BUILDING_PRESETS): the footprint, the
-     *   wall height and the roof rise come from its parameters, and the building uses it.
+     *   wall height and the roof rise come from its design (the defaults of its kind, then its
+     *   own values), and the building draws that design.
      *   Without one, a 15 x 15 m box with a 4 m roof edge.
+     * @returns {CNodeSynthBuilding} The created building
      */
     createBuildingAtPoint(centerPoint, preset = null) {
         // Get local coordinate system at the center point
@@ -199,7 +206,7 @@ export class C3DSynthManager extends CManager {
         
         // A 15 x 15 m footprint centered at the point, or the preset's. Corner 0 to 1 is the
         // model's width (across the gable ends), corner 0 to 3 its length (along the ridge).
-        const p = preset?.parameters;
+        const p = preset ? presetDesign(preset) : null;
         const halfWidth = (p?.width ?? 15) / 2, halfLength = (p?.length ?? 15) / 2;
         const corners = [
             centerPoint.clone().add(north.clone().multiplyScalar(-halfWidth))
@@ -572,6 +579,7 @@ export class C3DSynthManager extends CManager {
             data.buildings.forEach(buildingData => {
                 const building = CNodeSynthBuilding.deserialize(buildingData);
                 this.add(building.buildingID || building.id, building);
+                this.bindElementControls(building);
             });
             this.nextBuildingID = data.nextBuildingID || this.size() + 1;
             console.log(`Loaded ${this.size()} buildings`);
@@ -583,6 +591,7 @@ export class C3DSynthManager extends CManager {
             data.clouds.forEach(cloudsData => {
                 const clouds = CNodeSynthClouds.deserialize(cloudsData);
                 this.cloudsList[clouds.cloudsID] = clouds;
+                this.bindElementControls(clouds);
             });
             this.nextCloudsID = data.nextCloudsID || Object.keys(this.cloudsList).length + 1;
             console.log(`Loaded ${Object.keys(this.cloudsList).length} cloud layers`);

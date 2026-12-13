@@ -145,6 +145,13 @@ and galvanized horizontal pipe railings. Each run has an editable length, height
 posts divide the length into equal bays within the selected maximum spacing. The good-neighbor fence alternates
 overlapping boards on opposite sides of the rails.
 
+Search for **Buildings** to find an arched hangar with four barrel-vault bays and one with a single bay,
+a flat-roof office block, a banded office building with a low hip roof, an apartment block, a gabled
+warehouse and an aircraft hangar with one wide door. Each building has a **Width (gable end) · m**, a
+**Length (along the ridge) · m**, a **Wall height (to the eaves) · m** and a **Roof rise above the eaves · m**,
+with the bays, floors, windows, doors and colors of its kind. In Sitrec, **Add → Building Type** in the
+right-click ground menu adds one of these buildings with handles that set its footprint and heights.
+
 **Customize…** opens the full live designer. **Apply to object** accepts the
 draft, **Back** returns to the picker and keeps the draft, and **Cancel** leaves
 the scene unchanged. **Edit design…** reopens the current object's parameters and

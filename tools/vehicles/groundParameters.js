@@ -121,11 +121,11 @@ const forms = {
     ]},
     officeBlock: {name: "Office block", fields: [
         ...buildingBox(30, 12, 10.5, 0),
-        roofStyle, number("storeys", "Storeys", 1, 60, 1, 3),
+        roofStyle, number("storeys", "Stories", 1, 60, 1, 3),
         number("parapet", "Parapet (flat roof) · m", 0, 3, .05, .6),
         number("windowSpacing", "Window spacing · m", .8, 12, .05, 2.7),
         number("windowWidth", "Window width · fraction of spacing", .1, 1, .01, .6),
-        number("windowHeight", "Window height · fraction of storey", .1, .95, .01, .5),
+        number("windowHeight", "Window height · fraction of story", .1, .95, .01, .5),
         number("litFraction", "Lit windows · fraction", 0, 1, .01, .15), seed,
         color("wallColor", "Walls", "#e4e0d6"), color("bandColor", "Bands between window rows", "#e4e0d6"),
         color("windowColor", "Glass", "#262c31"), color("litColor", "Lit glass", "#ffd8a0"),
