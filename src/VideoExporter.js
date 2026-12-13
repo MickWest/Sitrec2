@@ -662,35 +662,47 @@ export class VideoExportManager {
     // Every user-facing render opens this first: signal format, the recorded-off-a-screen
     // simulation and the compression settings, over a live preview of a real frame.
     // Returns null when the user cancels, in which case the export must not start.
-    async showExportSettings(title, {viewId = this.videoExportView, allowImage = false} = {}) {
+    async showExportSettings(title, {viewId = this.videoExportView, viewport = false, allowImage = false} = {}) {
         const {ViewMan} = await import("./CViewManager");
         const {par} = await import("./par");
         const {NodeMan, Sit, setRenderOne} = await import("./Globals");
         const {showVideoFilterDialog} = await import("./videoFilters/VideoFilterDialog");
-        const {createSingleViewCapture} = await import("./SingleViewCapture");
-        const view = ViewMan.get(viewId, false) ?? ViewMan.get("lookView", false);
-        if (!view?.canvas?.width) return null;
+        const view = viewport ? null : ViewMan.get(viewId, false) ?? ViewMan.get("lookView", false);
+        if (!viewport && !view?.canvas?.width) return null;
         const saved = {frame: par.frame, time: par.time, paused: par.paused};
         const frame = Math.floor(saved.frame);
         par.paused = true;
         let capture;
         try {
             const plan = createVideoExportFramePlan({startFrame: Sit.aFrame, endFrame: Sit.bFrame,
+                gaps: viewport ? playbackVideoGaps(NodeMan, Sit, par) : [],
                 sourceFps: Sit.fps, playbackSpeed: par.playbackSpeed ?? 1, pingPong: par.pingPong, loops: this.videoExportLoops});
-            capture = await createSingleViewCapture(view, {retina: this.retinaExport, fps: plan.fps});
+            if (viewport) {
+                const {createViewportCapture, viewportCaptureLayout} = await import("./ViewportCapture");
+                capture = await createViewportCapture(viewportCaptureLayout({retina: this.retinaExport}), {fps: plan.fps});
+            } else {
+                const {createSingleViewCapture} = await import("./SingleViewCapture");
+                capture = await createSingleViewCapture(view, {retina: this.retinaExport, fps: plan.fps});
+            }
             await capture.render(frame);
+            const viewIds = viewport ? capture.visible3DViewIds : view.camera ? [view.id] : [];
             // Movie settings use a sample of the playhead. The first encoded
             // frame can be somewhere else entirely. A still uses this exact
             // preview as its output, so keep its requested quality.
             if (allowImage && this.waitForBackgroundLoading) {
-                await waitForExportFrameSettled({frame, viewIds: view.camera ? [view.id] : [],
+                await waitForExportFrameSettled({frame, viewIds,
                     renderFrame: () => capture.render(frame), logPrefix: "Render preview"});
             }
-            const previewCanvas = capture.finish();
+            const finishPreview = current => {
+                const canvas = capture.finish();
+                if (viewport) drawVideoGapNotice(canvas, plan, current, Sit.fps);
+                return canvas;
+            };
+            const previewCanvas = finishPreview(frame);
             // A newly opened scene may still show sky where the runway
             // will be. Let the user edit settings while the tiles arrive.
-            const tiles = !allowImage && view.camera && NodeMan.get("buildings3DTiles", false);
-            const isLoading = () => tiles?.getPendingLoadState?.([view.id])?.hasPending;
+            const tiles = !allowImage && viewIds.length > 0 && NodeMan.get("buildings3DTiles", false);
+            const isLoading = () => tiles?.getPendingLoadState?.(viewIds)?.hasPending;
             let loading = isLoading();
             let previewFrame = frame;
             const refreshPreview = tiles ? () => {
@@ -699,7 +711,7 @@ export class VideoExportManager {
                 const current = Math.floor(par.frame);
                 if (!wasLoading && !loading && current === previewFrame) return;
                 capture.draw(current);
-                capture.finish();
+                finishPreview(current);
                 previewFrame = current;
                 return current;
             } : null;
@@ -821,7 +833,7 @@ export class VideoExportManager {
 
         this.renderVideoFolder.add({
             exportViewport: async () => {
-                const videoFilter = await this.promptExportSettings(t("videoExport.renderViewport.label"));
+                const videoFilter = await this.promptExportSettings(t("videoExport.renderViewport.label"), {viewport: true});
                 if (videoFilter) this.exportViewportVideo({videoFilter});
             }
         }, "exportViewport").asAction("start").name(t("videoExport.renderViewport.label"))
@@ -1230,14 +1242,10 @@ export class VideoExportManager {
         const { ViewMan } = await import("./CViewManager");
         const { GlobalDateTimeNode, NodeMan, Sit } = await import("./Globals");
         const { par } = await import("./par");
-        const { beginVideoCapture, drawCaptureView, prepareCaptureFrame } = await import("./VideoCaptureFrame");
-        const { updateSize } = await import("./JetStuff");
-        const { ExportProgressWidget, drawVideoWatermark } = await import("./utils");
-        const { drawAttributionOnCanvas } = await import("./AttributionOverlay");
-        const { getMotionAnalysisOverlays } = await import("./CMotionAnalysisUI");
-        const { getPointTrackOverlays } = await import("./CObjectTracking");
-        const { CNodeView3D } = await import("./nodes/CNodeView3D");
-        const {createVideoFormatExportLayer} = await import("./videoFilters/VideoFormatLayer");
+        const {beginVideoCapture} = await import("./VideoCaptureFrame");
+        const {createViewportCapture, viewportCaptureLayout} = await import("./ViewportCapture");
+        const {updateSize} = await import("./JetStuff");
+        const {ExportProgressWidget} = await import("./utils");
 
         const startFrame = Sit.aFrame;
         const endFrame = Sit.bFrame;
@@ -1247,15 +1255,8 @@ export class VideoExportManager {
         await waitForStableViewportLayout(ViewMan, updateSize);
 
         const exportView = viewId === null ? null : ViewMan.get(viewId);
-        const originX = exportView?.leftPx ?? 0;
-        const originY = exportView?.topPx ?? ViewMan.topPx;
-        const scale = this.retinaExport ? (window.devicePixelRatio || 1) : 1;
-        const footer = injectedPlan?.footer ?? null;
-        const viewsHeight = exportView?.heightPx ?? ViewMan.heightPx;
-        const width = Math.round((exportView?.widthPx ?? ViewMan.widthPx) * scale);
-        const height = Math.round((viewsHeight + (footer?.height ?? 0)) * scale);
-        const includesView = view => !exportView || view === exportView || view.overlayView === exportView
-            || view.in?.relativeTo === exportView;
+        const layout = viewportCaptureLayout({retina: this.retinaExport, view: exportView, footer: injectedPlan?.footer});
+        const {width, height, scale} = layout;
         let plan = injectedPlan;
         if (!plan) {
             const duplicateFrameSet = await this.buildDuplicateFrameSetForExport(findFirstVideoData(NodeMan), startFrame, endFrame);
@@ -1270,9 +1271,8 @@ export class VideoExportManager {
                 duplicateFrameSet,
             });
         }
-        // Drives the fade overlay's opacity - the same 0-1 the Vid Overlay Trans slider writes,
-        // which drawOverlay() below reads back when compositing. canvas.style.opacity is kept in
-        // step only so the on-screen viewport fades along with the render.
+        // Both compositors use the same 0-1 opacity as the Vid Overlay Trans
+        // slider. Keep the on-screen viewport in step with the render.
         const setOverlayAlpha = (alpha) => {
             if (!fadeOverlay) return;
             fadeOverlay.transparency = alpha;
@@ -1309,11 +1309,6 @@ export class VideoExportManager {
             ? createVideoFrameSettler(this.backgroundLoadingMode, progress) : null;
         let exportResult = null;
 
-        const compositeCanvas = document.createElement('canvas');
-        compositeCanvas.width = width;
-        compositeCanvas.height = height;
-        const compositeCtx = compositeCanvas.getContext('2d');
-
         const videoStartDate = GlobalDateTimeNode ? GlobalDateTimeNode.frameToDate(startFrame) : null;
 
         let audioBuffer = null;
@@ -1347,22 +1342,14 @@ export class VideoExportManager {
             console.log("Audio export skipped: playback speed, A-B pingpong, loops, or unique-frame export would desync from video");
         }
 
-        let formatLayer = null;
-        let singleCapture = null;
-        let endCapture, exporter;
+        let capture, endCapture, exporter;
         try {
             endCapture = beginVideoCapture();
             if (exportView) {
                 const {createSingleViewCapture} = await import("./SingleViewCapture");
-                singleCapture = await createSingleViewCapture(exportView, {width, height, fps: plan.fps});
-            }
-            const host = ViewMan.get("lookView", false);
-            if (!singleCapture && host?.widthPx > 0 && host?.heightPx > 0 && includesView(host)) {
-                formatLayer = await createVideoFormatExportLayer(host, {
-                    width: Math.max(2, Math.round(host.widthPx * scale / 2) * 2),
-                    height: Math.max(2, Math.round(host.heightPx * scale / 2) * 2),
-                    fps: plan.fps,
-                });
+                capture = await createSingleViewCapture(exportView, {width, height, fps: plan.fps});
+            } else {
+                capture = await createViewportCapture(layout, {fps: plan.fps, viewportVideo: !fading && !plan.prepareFrame});
             }
             exporter = await createVideoExporter(formatId, {
                 width,
@@ -1384,156 +1371,7 @@ export class VideoExportManager {
 
             await exporter.initialize();
 
-            const visible3DViewIds = [];
-            const renderCompositeFrame = async (frame, mayRepeat = true, settler = null) => {
-                if (singleCapture) {
-                    await singleCapture.render(frame, settler);
-                    return;
-                }
-                // The warm-up established which cameras contribute to this layout.
-                await prepareCaptureFrame(frame, settler, visible3DViewIds);
-
-                compositeCtx.fillStyle = '#000000';
-                compositeCtx.fillRect(0, 0, width, height);
-
-                const nonOverlays = [];
-                const overlays = [];
-
-                visible3DViewIds.length = 0;
-                ViewMan.updateZOrder();
-                ViewMan.computeEffectiveVisibility();
-
-                ViewMan.iterate((id, view) => {
-                    if (view._effectivelyVisible && includesView(view)) {
-                        if (view.overlayView) {
-                            // An overlay composites onto its parent's rectangle. A
-                            // separateVisibility overlay (e.g. annotateOverlay) can be
-                            // "visible" while its parent view is hidden — its canvas sits
-                            // inside the parent's display:none div, laid out at 0x0 — so
-                            // it is not on screen and must not be drawn.
-                            if (view.overlayView._effectivelyVisible) {
-                                overlays.push(view);
-                            }
-                        } else {
-                            nonOverlays.push(view);
-                            if (view instanceof CNodeView3D) {
-                                visible3DViewIds.push(id);
-                            }
-                        }
-                    }
-                });
-
-                // Composite in the on-screen stacking order: updateZOrder assigns
-                // zIndex per view (alwaysOnTop / scriptZ / larger-area-lower), so
-                // draw bottom-up by zIndex rather than ViewMan insertion order —
-                // otherwise a fullscreen view registered after its insets paints
-                // over them in the export while sitting below them on screen.
-                nonOverlays.sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
-
-                const drawOverlay = (view) => {
-                    const alpha = view.transparency !== undefined ? view.transparency : 1;
-                    if (alpha <= 0) return;
-                    if (view.canvas && (view.canvas.style.display === "none" || view.canvas.style.visibility === "hidden")) {
-                        // Hidden overlay canvases can retain stale pixels if they were previously shown.
-                        // Skip drawing them to match on-screen presentation.
-                        return;
-                    }
-
-                    if (view.canvas) {
-                        const ctx = view.canvas.getContext('2d');
-                        ctx.clearRect(0, 0, view.canvas.width, view.canvas.height);
-                    }
-                    drawCaptureView(view, frame);
-                    // Skip 0-sized canvases (drawImage throws InvalidStateError on them).
-                    if (view.canvas && view.canvas.width > 0 && view.canvas.height > 0) {
-                        const parentView = view.overlayView;
-                        const x = (parentView.leftPx - originX) * scale;
-                        const y = (parentView.topPx - originY) * scale;
-                        compositeCtx.globalAlpha = alpha;
-                        compositeCtx.drawImage(view.canvas, x, y, parentView.widthPx * scale, parentView.heightPx * scale);
-                        compositeCtx.globalAlpha = 1;
-                    }
-                };
-
-                for (const view of nonOverlays) {
-                    // Fades and widening can animate the overlays on a still scene.
-                    drawCaptureView(view, frame, {viewportVideo: !fading && !plan.prepareFrame, mayRepeat});
-                    if (view.renderer) {
-                        view.renderer.getContext().finish();
-                    }
-                    // drawImage throws InvalidStateError on a 0-sized source canvas,
-                    // which can happen for a view that has not been laid out yet.
-                    if (view.canvas && view.canvas.width > 0 && view.canvas.height > 0) {
-                        // Here the composite is in div space, so it is the 3D canvas that has to
-                        // go into its letterboxed sub-rect - the mirror image of the single-view
-                        // export, where the composite is the canvas and the overlays move. Either
-                        // way the sim and the video overlay must land in the same rectangle.
-                        const rect = getCanvasDisplayRect(view);
-                        const x = (view.leftPx + rect.x - originX) * scale;
-                        const y = (view.topPx + rect.y - originY) * scale;
-                        compositeCtx.drawImage(view.canvas, x, y, rect.width * scale, rect.height * scale);
-                    }
-                    // An overlay canvas lives inside its parent's div, so on screen it
-                    // stacks with the parent — draw each parent's overlays before the
-                    // next (higher) view, not after all views.
-                    for (const overlay of overlays) {
-                        if (overlay.overlayView === view) {
-                            drawOverlay(overlay);
-                        }
-                    }
-                    // The Point Track overlay is a canvas in this view's div, above the
-                    // view's overlays. view.renderCanvas() above has just redrawn it.
-                    for (const pointTrack of getPointTrackOverlays()) {
-                        if (pointTrack.view === view && pointTrack.canvas.width > 0 && pointTrack.canvas.height > 0) {
-                            compositeCtx.drawImage(pointTrack.canvas, (view.leftPx - originX) * scale, (view.topPx - originY) * scale,
-                                view.widthPx * scale, view.heightPx * scale);
-                        }
-                    }
-                }
-
-                formatLayer?.capture(nonOverlays.flatMap(view =>
-                    [view, ...overlays.filter(overlay => overlay.overlayView === view)]));
-            };
-
-            const finishCompositeFrame = () => {
-                if (singleCapture) {
-                    compositeCtx.drawImage(singleCapture.finish(), 0, 0);
-                    return;
-                }
-                if (formatLayer) {
-                    const host = formatLayer.host;
-                    formatLayer.draw(compositeCtx, (host.leftPx - originX) * scale, (host.topPx - originY) * scale,
-                        host.widthPx * scale, host.heightPx * scale);
-                }
-                const motionOverlays = getMotionAnalysisOverlays();
-                if (motionOverlays?.videoView && includesView(motionOverlays.videoView)) {
-                    const vv = motionOverlays.videoView;
-                    const x = (vv.leftPx - originX) * scale;
-                    const y = (vv.topPx - originY) * scale;
-                    if (motionOverlays.overlay) {
-                        compositeCtx.drawImage(motionOverlays.overlay, x, y, vv.widthPx * scale, vv.heightPx * scale);
-                    }
-                    if (motionOverlays.graphCanvas) {
-                        const gw = 200 * scale;
-                        const gh = 80 * scale;
-                        const gx = x + vv.widthPx * scale - gw - 10 * scale;
-                        const gy = y + vv.heightPx * scale - gh - 10 * scale;
-                        compositeCtx.drawImage(motionOverlays.graphCanvas, gx, gy, gw, gh);
-                    }
-                }
-
-                drawVideoWatermark(compositeCtx, width);
-                // The attribution goes at the bottom of the views, above a footer.
-                drawAttributionOnCanvas(compositeCtx, width, Math.round(viewsHeight * scale));
-                if (footer) {
-                    compositeCtx.save();
-                    compositeCtx.translate(0, viewsHeight * scale);
-                    compositeCtx.scale(scale, scale);
-                    footer.draw(compositeCtx, width / scale, footer.height);
-                    compositeCtx.restore();
-                }
-            };
-
+            const viewIds = exportView ? [exportView.id] : capture.visible3DViewIds;
             // Defensive warm-up: render the first output frame a few times before
             // encoding anything. Per-view state that only settles during a render
             // (camera aspect from a fresh layout, matchVideoAspect FOV adjustments,
@@ -1542,7 +1380,7 @@ export class VideoExportManager {
             if (fading) setOverlayAlpha(plan.alphaAt(0));
             await plan.prepareFrame?.(0);
             for (let w = 0; w < 3 && !progress.shouldStop(); w++) {
-                await renderCompositeFrame(plan.frameAt(0));
+                await capture.render(plan.frameAt(0));
             }
 
             for (let i = 0; i < plan.totalFrames; i++) {
@@ -1557,18 +1395,18 @@ export class VideoExportManager {
                 // it for warm-up, settling and plans that repeat a source frame.
                 const mayRepeat = i === 0 || !!settleFrame || plan.gaps?.length > 0 ||
                     plan.totalSourceFrames === 1;
-                await renderCompositeFrame(frame, mayRepeat, settleFrame);
+                await capture.render(frame, settleFrame, mayRepeat);
                 if (settleFrame) {
                     await settleFrame.wait({
                         frame,
-                        viewIds: exportView ? [exportView.id] : visible3DViewIds,
-                        renderFrame: () => renderCompositeFrame(frame),
+                        viewIds,
+                        renderFrame: () => capture.render(frame),
                         logPrefix: "Viewport video export",
                     });
                     if (progress.shouldStop()) break;
                 }
 
-                finishCompositeFrame();
+                const compositeCanvas = capture.finish();
                 drawVideoGapNotice(compositeCanvas, plan, frame, Sit.fps);
                 await exporter.addFrame(compositeCanvas, frame);
 
@@ -1609,8 +1447,7 @@ export class VideoExportManager {
             alert('Viewport video export failed: ' + e.message);
         } finally {
             endCapture?.();
-            formatLayer?.dispose();
-            singleCapture?.dispose();
+            capture?.dispose();
             progress.remove();
             await exporter?.dispose();
         }

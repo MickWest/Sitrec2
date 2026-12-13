@@ -14,7 +14,7 @@ Standards Board) metadata, and the optional simulations of analog video and of f
 2. In **Video → Video Render & Export**, press **Render Viewport Video**.
 3. The render dialog opens. Leave it as it is and press **Render Video**.
 
-The viewport settings preview shows a sample from the current frame and updates
+The viewport preview shows all visible views at the current frame and updates
 as 3D tiles arrive. The loading option takes effect when you press **Render Video**,
 starting at the In frame. **Cancel** or **Escape** returns to the same playhead position.
 
@@ -104,14 +104,18 @@ dialog as it opens: [Signal format](#signal-format) and
 
 The dialog fills the window, with a scrollable settings column and the largest preview that fits beside it. **Render Video** exports the In/Out range. In **Render Single View**, **Render Single Image** saves the current frame. Image compression starts at **None (PNG)**; choose **JPEG (.jpg)** and a quality level for a smaller, lossy image.
 
-Single-view previews use the same compositor as the export, including visible labels, overlays, scene effects, watermark and attribution. Effects run at export resolution; only the display is scaled to fit the dialog. **Preview → Single image** shows the decoded PNG or JPEG that will be saved. **Preview → Video frame** shows the frame sent to the video encoder, before lossy video compression.
+**Render Viewport Video** previews the whole layout, including insets and overlays.
+**Render Single View** previews the view selected in *View to Render*.
+A view's header icon previews that view directly. **Render Source Video** previews the video view.
 
-The dialog previews a real frame with your settings applied, updating as you change them,
-so you can judge a look in a second rather than after a five-minute export. The preview shows one
-view, even for a render of the whole viewport: the view in *View to Render*, the video view for
-*Render Source Video*, or the view whose header icon you pressed. Tick
-**Test pattern (preview only)** to preview against a test pattern instead — saturated vertical edges and a
-fine grating show the analog artifacts below far better than a photograph does.
+Viewport and single-view previews use the same compositor as their exports. They show
+the visible labels, scene effects, watermark and attribution. The dialog applies your
+settings at export resolution and scales the result to fit. **Preview → Single image**
+shows the decoded PNG or JPEG that will be saved. **Preview → Video frame** shows the
+frame before video compression.
+
+Tick **Test pattern (preview only)** to inspect analog artifacts on saturated vertical
+edges and a fine grating. The export still uses the scene.
 
 **An export always starts unfiltered**: *Pure digital (no filter)*, with *Recorded off a screen* off,
 however the last one was set up. The filter setting is not remembered between exports. Pressing

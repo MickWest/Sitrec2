@@ -11,6 +11,7 @@ const displayFields = ["effectsEnabled", "atmosphereEnabled", "atmosphereHaze", 
     "toneMappingEnabled", "skyGradient", "viewExposure", "opticsBeforeSensor", "shadowsEnabled", "renderMode", "fastPhysicalPreview"];
 const copyFields = (obj, keys) => Object.fromEntries(keys.map(k => [k, obj[k]]));
 const changed = () => { markSitchDirty(); setRenderOne(true); };
+const cameraLabel = camera => "Camera " + camera.cameraIndex;
 
 // Scope only rows created for the camera. Shared commands and the permanent
 // Location, Heading, FOV and Tweaks folders stay mounted, keeping their open
@@ -54,6 +55,7 @@ class LookSystem {
         const menu = guiMenus.camera;
         NodeMan.get("fixedCameraPosition").cameraIndex = 1;
         this.selector = menu.add(this, "selected", this.choices()).name("Camera").listen()
+            .tooltip("Choose the camera to edit. Each Look pane selects the camera it shows in its header menu.")
             .onChange(() => this.showCamera());
         const add = menu.add(this, "addCamera").name("Add Camera");
         const reference = menu.add(this, "referenceVideo", {"Video 1": 1, "Video 2": 2})
@@ -83,7 +85,7 @@ class LookSystem {
     }
 
     choices() {
-        return Object.fromEntries(this.cameras.map((node, i) => ["Camera " + (i + 1), node.id]));
+        return Object.fromEntries(this.cameras.map(node => [cameraLabel(node), node.id]));
     }
 
     get activeCamera() {
@@ -110,7 +112,14 @@ class LookSystem {
         for (const [id, rows] of this.controls) {
             for (const row of rows) row.domElement.classList.toggle("other-camera-control", id !== this.selected);
         }
-        NodeMan.get("cameraMenu", false)?.setCamera(this.activeCamera.cameraIndex);
+        const active = this.activeCamera;
+        for (const camera of this.cameras) {
+            camera.aircraft?.controlGroup?.classList.toggle("other-camera-control", camera !== active);
+        }
+        // The folder title itself is a key in saved menu layouts.
+        const title = active.aircraft?.folder?.$title;
+        if (title && this.cameras.length > 1) title.dataset.cameraLabel = cameraLabel(active);
+        NodeMan.get("cameraMenu", false)?.setCamera(active.cameraIndex);
         updateCameraFOVControls();
         setRenderOne(true);
     }
@@ -139,7 +148,8 @@ class LookSystem {
         if (index === 2) this.controls.set("lookCamera", paired);
         this.cameras.push(node);
         this.selected = node.id;
-        for (const control of [this.selector, ...this.selectors]) control.options(this.choices());
+        const choices = this.choices();
+        for (const control of [this.selector, ...this.selectors]) control.options(choices);
         this.showCamera();
         if (!saved) changed();
         return node;
@@ -180,6 +190,7 @@ class LookSystem {
         const title = "Look " + this.views.length;
         const addSelector = (menu, label) => {
             const row = menu.add(view, "cameraID", this.choices()).name(label).listen()
+                .tooltip("Choose the camera this pane shows. Select the camera to edit at the top of the Camera menu.")
                 .onChange(value => { this.bind(view, value); changed(); });
             this.selectors.push(row);
             return row;

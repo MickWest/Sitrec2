@@ -4,8 +4,11 @@ import {GlobalDateTimeNode, Globals, NodeMan, setGlobalDateTimeNode, setNodeMan,
 import {par, resetPar} from "../src/par";
 import {CNodeManager} from "../src/nodes/CNodeManager";
 import {VideoExportManager} from "../src/VideoExporter";
+import {ViewMan} from "../src/CViewManager";
 import {beginVideoCapture, drawCaptureView} from "../src/VideoCaptureFrame";
 import {updateLockTrack} from "../src/updateLockTrack";
+import GUI from "../src/js/lil-gui.esm";
+import "../src/lil-gui-extras";
 
 // Exercise the real frame plan and both compositors without a GPU or codecs.
 const mockViews = [];
@@ -19,6 +22,7 @@ jest.mock("../src/CViewManager", () => ({ViewMan: {
 }}));
 jest.mock("../src/LocalFrame", () => ({GlobalScene: {updateMatrixWorld() {}}, LocalFrame: null}));
 jest.mock("../src/JetStuff", () => ({updateSize() {}}));
+jest.mock("../src/PanoramaExporter", () => ({}));
 jest.mock("../src/AttributionOverlay", () => ({drawAttributionOnCanvas() {}}));
 jest.mock("../src/CMotionAnalysisUI", () => ({getMotionAnalysisOverlays: () => null}));
 jest.mock("../src/CObjectTracking", () => ({getPointTrackOverlays: () => []}));
@@ -150,13 +154,72 @@ test("a competing capture cannot take the playhead from the first", () => {
     expect(par.paused).toBe(false);
 });
 
+test("the viewport preview composites the same panes, letterboxing and overlays as the encoder", async () => {
+    window.matchMedia ??= () => ({matches: false});
+    jest.replaceProperty(ViewMan, "topPx", 26);
+    jest.replaceProperty(window, "devicePixelRatio", 2);
+    manager.retinaExport = true;
+    manager.backgroundLoadingMode = "off";
+    Object.assign(view, {topPx: 26, widthPx: 320, zIndex: 1});
+    const look = Object.assign(Object.create(Object.getPrototypeOf(view)), {
+        id: "lookView2", cameraNode: {camera: new PerspectiveCamera()}, _effectivelyVisible: true,
+        leftPx: 320, topPx: 26, widthPx: 320, heightPx: 360, zIndex: 2,
+        canvas: document.createElement("canvas"), renderCanvas: jest.fn(),
+    });
+    Object.assign(look.canvas.style, {width: "320px", height: "180px", top: "90px"});
+    const overlay = {
+        id: "labels", overlayView: view, _effectivelyVisible: true, transparency: 0.5,
+        canvas: document.createElement("canvas"), renderCanvas: jest.fn(),
+    };
+    const hidden = {id: "hidden", _effectivelyVisible: false, renderCanvas: jest.fn()};
+    const orphan = {...overlay, id: "hiddenLabels", overlayView: hidden, renderCanvas: jest.fn()};
+    // Deliberately register out of draw order.
+    mockViews.unshift(look, overlay, hidden, orphan);
+    const draws = [];
+    const sources = new Map([view, look, overlay].map(v => [v.canvas, v.id]));
+    HTMLCanvasElement.prototype.getContext.mockReturnValue({
+        globalAlpha: 1, fillRect() {}, clearRect() {},
+        drawImage(source, ...rect) {
+            if (sources.has(source)) draws.push([sources.get(source), this.globalAlpha, ...rect]);
+        },
+    });
+    const pending = jest.fn(() => ({hasPending: false}));
+    NodeMan.add("buildings3DTiles", {getPendingLoadState: pending});
+    const menu = new GUI({autoPlace: false});
+    const folder = await manager.setupMenu(menu, {skipPanorama: true});
+    manager.videoExportView = "missing";
+    const request = folder.controllers.find(c => c.property === "exportViewport").object.exportViewport();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const preview = document.querySelector("canvas[data-render-preview]");
+    const sample = draws.splice(0);
+    window.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape"}));
+    await request;
+    menu.destroy();
+    expect(preview).toMatchObject({width: 1280, height: 720});
+    expect(sample).toEqual([
+        ["mainView", 1, 0, 0, 640, 720],
+        ["labels", 0.5, 0, 0, 640, 720],
+        ["lookView2", 1, 640, 180, 640, 360],
+    ]);
+    expect(pending).toHaveBeenCalledWith(["lookView2", "mainView"]);
+    expect(mockAddFrame).not.toHaveBeenCalled();
+    mockAddFrame.mockImplementation(canvas => {
+        expect(canvas).toMatchObject({width: preview.width, height: preview.height});
+        expect(draws.splice(0).slice(-sample.length)).toEqual(sample);
+    });
+    await manager.exportViewportVideo({download: false});
+    expect(mockAddFrame).toHaveBeenCalledTimes(5);
+    expect(hidden.renderCanvas).not.toHaveBeenCalled();
+    expect(orphan.renderCanvas).not.toHaveBeenCalled();
+});
+
 test.each(["Cancel", "Escape"])("%s closes a repeated viewport request without waiting for tiles", async action => {
     manager.videoExportView = view.id;
     manager.waitForBackgroundLoading = true;
     const pending = jest.fn(() => ({hasPending: false}));
     NodeMan.add("tiles", {getPendingLoadState: pending});
-    const request = manager.promptExportSettings("Render Viewport Video");
-    await expect(manager.promptExportSettings("Render Viewport Video")).resolves.toBeNull();
+    const request = manager.promptExportSettings("Render Viewport Video", {viewport: true});
+    await expect(manager.promptExportSettings("Render Viewport Video", {viewport: true})).resolves.toBeNull();
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(document.querySelectorAll("[data-render-dialog]")).toHaveLength(1);
     expect(pending).not.toHaveBeenCalled();
@@ -178,7 +241,7 @@ test("the preview refreshes through the last tile and preserves a newly restored
         manager.backgroundLoadingMode = "full";
         let loading = true;
         NodeMan.add("buildings3DTiles", {getPendingLoadState: () => ({hasPending: loading})});
-        const request = manager.promptExportSettings("Render Viewport Video");
+        const request = manager.promptExportSettings("Render Viewport Video", {viewport: true});
         await jest.advanceTimersByTimeAsync(0);
         expect(view.renderCanvas).toHaveBeenCalledTimes(1);
         par.frame = 4;

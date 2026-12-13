@@ -18,6 +18,9 @@ Camera 1 looks over the wing from 19A. [Set up both views](#two-cameras-on-one-f
 2. Choose the camera at the top of **Camera**. Under **Location → Position**,
    select the aircraft's track or **Flight Sim**. **Manual** keeps the camera
    in one place so you can inspect the interior.
+   If you have several cameras, check the number beside **Camera Position Offset**.
+   A Look pane's header selects which camera the pane shows. It leaves the
+   camera selected for editing unchanged.
 3. Expand **Advanced** near the bottom of **Camera**, then **Camera Tweaks →
    Camera Position Offset**. If the flight has a model, **Track aircraft**
    shows its name. All cameras on the flight use that model. To change it,

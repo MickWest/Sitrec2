@@ -1,6 +1,12 @@
 
 export const extraCSS = `
-.lil-gui .other-camera-control { display: none !important; }
+/* A folder dragged out of Camera becomes its own lil-gui root. */
+.lil-gui .other-camera-control,
+.lil-gui.other-camera-control { display: none !important; }
+.lil-gui .title[data-camera-label]::after {
+    content: " · " attr(data-camera-label);
+    font-weight: 400;
+}
 /* ============================================================================
    SITREC DESIGN TOKENS  (single source of truth — see private/notes/ui-redesign/DESIGN-LANGUAGE.md,
    a local-only working document; git history has it under docs/ui-redesign/ before 2026-08-17)

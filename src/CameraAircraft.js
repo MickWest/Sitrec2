@@ -98,7 +98,18 @@ export class CameraAircraft {
         this.modeControl=folder.add(this.state,"mode",modes).name("Aircraft view")
             .tooltip("Choose a seat on the aircraft at the camera's Position. Manual offset restores the previous camera settings.")
             .onChange(mode=>this.change({mode}));
+        if (folder.$children) {
+            this.controlGroup=folder.$children.ownerDocument.createElement("div");
+            folder.$children.append(this.controlGroup);
+            this.controlGroup.append(this.modeControl.domElement);
+        }
         this.buildDetails();
+    }
+
+    // Details can finish loading after the user has switched cameras. Keep
+    // them beside their own selector, even when its group is hidden.
+    placeDetails() {
+        this.modeControl.domElement?.after(...this.details.map(control=>control.domElement));
     }
 
     buildDetails() {
@@ -118,7 +129,7 @@ export class CameraAircraft {
                 .tooltip(text+". Change the model on the track object in Objects. All cameras on this track use that model."));
         }
         if (!seatView) {
-            this.details[0]?.moveAfter("Aircraft view");
+            this.placeDetails();
             return;
         }
         if (!object) {
@@ -144,9 +155,7 @@ export class CameraAircraft {
                     seatView.setCleanliness(clean(value)); markSitchDirty(); setRenderOne(true);
                 }),
         );
-        // Keep the model and seat beside the mode when the controls are
-        // rebuilt after the three persistent offset sliders.
-        for (const detail of this.details.slice().reverse()) detail.moveAfter("Aircraft view");
+        this.placeDetails();
     }
 
     change(options) {

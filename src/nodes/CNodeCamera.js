@@ -695,7 +695,10 @@ export class CNodeCamera extends CNode3D {
     addPositionOffsetGUI() {
         const menu = guiMenus.cameraTweaks ?? guiMenus.camera;
         if (!menu) return;
-        const folder = menu.addFolder("Camera Position Offset").close();
+        // One draggable folder keeps its position and saved layout when the
+        // user switches cameras. Each camera still owns its controls.
+        const primary = this.cameraIndex > 1 ? NodeMan.get("lookCamera", false) : null;
+        const folder = primary?.aircraft?.folder ?? menu.addFolder("Camera Position Offset").close();
         this.aircraft?.addControls(folder);
         const display = {};
         this.positionOffsetControllers = ["X", "Y", "Z"].map(axis => {
@@ -715,6 +718,7 @@ export class CNodeCamera extends CNode3D {
                     setRenderOne(true);
                 });
         });
+        this.aircraft?.controlGroup?.append(...this.positionOffsetControllers.map(c => c.domElement));
         this.changeUnits();
     }
 

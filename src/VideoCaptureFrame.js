@@ -61,8 +61,8 @@ export function drawCaptureView(view, frame, {viewportVideo = false, mayRepeat =
         view.prepareCameraForFrame(frame);
         NodeMan.preRenderAll(view);
     }
-    // Only a composite movie follows each pane's playback quality. Scope it
-    // to this draw so nested captures, previews and other views stay separate.
+    // The viewport movie and its preview follow each pane's playback quality.
+    // Scope it to this draw so nested captures and other views stay separate.
     const previous = Globals.viewportVideoDraw;
     Globals.viewportVideoDraw = viewportVideo ? {view, mayRepeat} : null;
     try {
