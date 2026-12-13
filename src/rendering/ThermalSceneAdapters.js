@@ -10,6 +10,7 @@ import {ECEFToLLAVD_radii} from "../LLA-ECEF-ENU";
 import {meanSeaLevelOffset} from "../EGM96Geoid";
 import {altitudeHAE, getLocalEastVector, getLocalNorthVector} from "../SphericalMath";
 import {ellipsoidAltitude, terrestrialLiftContext, liftCameraRelative, installTerrestrialRefractionOnMaterial} from "../atmosphere/terrestrialRefraction";
+import {rayGeometryUniforms} from "../refraction/RayGeometryProjection";
 import {terrestrialRefractionUniforms, updateTerrestrialRefractionUniforms} from "../atmosphere/terrestrialRefraction";
 
 // Explicit registration grants participation to physical roots. Scene decoration,
@@ -195,6 +196,15 @@ export function createThermalSceneAdapter(objects, groundRoots, camera, refracti
                 domainKey: geometryDomainKey}});
     };
     return {
+        // Read the uniforms selected for this draw inside withThermalRefraction.
+        // A ray-table shader uses a different projection and retains the reference path.
+        terrainProjection() {
+            if (rayGeometryUniforms.uRayGeometry.value > .5) return null;
+            const u = terrestrialRefractionUniforms;
+            return {k:u.uTerrK.value, up:u.uTerrZenithView.value, obsAlt:u.uTerrObsAlt.value,
+                invR:u.uTerrInvR.value, invH:u.uTerrInvH.value, maxBendRad:u.uTerrMaxBend.value,
+                maxLiftM:u.uTerrMaxLift.value};
+        },
         materialKey: "terrestrialProjection",
         geometryMode: "terrestrialProjection",
         geometryKey,

@@ -1,7 +1,8 @@
 // Small, dependency-free envelope shared by Sitrec and the standalone designer.
 // Increment the generator revision when a geometry change alters saved designs.
 export const VEHICLE_GENERATOR = "sitrec-vehicle";
-export const VEHICLE_GENERATOR_REVISION = 10;
+export const SHIP_GENERATOR_REVISION = 11;
+export const VEHICLE_GENERATOR_REVISION = SHIP_GENERATOR_REVISION;
 export function vehicleFileStem(name, maxLength = 80) {
     return String(name || "vehicle").replace(/[^a-z0-9_-]+/gi,"-").replace(/^-|-$/g,"").slice(0,maxLength) || "vehicle";
 }
@@ -10,9 +11,12 @@ export function copyVehicleRecipe(value, {allowFuture = false} = {}) {
         (value.generator && value.generator !== VEHICLE_GENERATOR) || !value.parameters ||
         typeof value.parameters !== "object" || Array.isArray(value.parameters))
         throw new Error("Choose a Custom Object Designer recipe (version 1).");
-    const revision = value.generatorRevision ?? 1;
+    let revision = value.generatorRevision ?? 1;
     if (!Number.isInteger(revision) || revision < 1 || (!allowFuture && revision > VEHICLE_GENERATOR_REVISION))
         throw new Error(`Vehicle generator revision ${revision} is not supported. Use its frozen GLB or a compatible Sitrec version.`);
+    // Early ship designs used revision 8. Older generators read those ships as aircraft.
+    // Update the minimum revision when copying a saved design, including a frozen model's recipe.
+    if (value.parameters.vehicleType === "ship") revision = Math.max(revision, SHIP_GENERATOR_REVISION);
     const entries = Object.entries(value.parameters);
     if (entries.length > 400 || entries.some(([key, v]) => key.length > 80 ||
         !["number", "string", "boolean"].includes(typeof v) ||

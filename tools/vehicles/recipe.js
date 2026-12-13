@@ -1,6 +1,6 @@
 import {isAirline} from "./airlineLiveries.js";
 import {normalizeParameters, readParameterFile} from "./vehicleSchema.js";
-import {copyVehicleRecipe, VEHICLE_GENERATOR} from "./recipeFormat.js";
+import {copyVehicleRecipe, SHIP_GENERATOR_REVISION, VEHICLE_GENERATOR} from "./recipeFormat.js";
 
 export function createVehicleRecipe(parameters, name = "My vehicle", presetId = null) {
     const normalized = normalizeParameters(parameters);
@@ -18,8 +18,10 @@ export function createVehicleRecipe(parameters, name = "My vehicle", presetId = 
         normalized.engineMount === "inline" || normalized.wheelFairings || normalized.gearTrack > 0 ||
         normalized.wingPlanform === "semi" || (normalized.tailTaper ?? .4) !== .4 || normalized.roadShape === "sculpted" || normalized.storeyHeight !== undefined;
     const revision = normalized.vehicleType === "bird" ? birdRevision : revisions[normalized.groundKind] ?? 1;
+    const generatorRevision = normalized.vehicleType === "ship" ? SHIP_GENERATOR_REVISION :
+        ["house","garage"].includes(normalized.groundKind) ? 10 : needsDetail ? 9 : revision;
     return {format: "sitrec-procedural-vehicle", version: 1, generator: VEHICLE_GENERATOR,
-        generatorRevision: ["house","garage"].includes(normalized.groundKind) ? 10 : needsDetail ? 9 : revision, name: String(name).slice(0, 100),
+        generatorRevision, name: String(name).slice(0, 100),
         presetId, parameters: normalized};
 }
 export function readVehicleRecipe(value) {

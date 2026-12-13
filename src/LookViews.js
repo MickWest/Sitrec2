@@ -8,7 +8,7 @@ import {CNodeDisplaySkyOverlay} from "./nodes/CNodeDisplaySkyOverlay";
 import {beginViewTerrain, selectPanoramaTerrain} from "./ViewTerrain";
 
 const displayFields = ["effectsEnabled", "atmosphereEnabled", "atmosphereHaze", "atmosphereVisibilityKm",
-    "toneMappingEnabled", "skyGradient", "viewExposure", "opticsBeforeSensor", "shadowsEnabled", "renderMode"];
+    "toneMappingEnabled", "skyGradient", "viewExposure", "opticsBeforeSensor", "shadowsEnabled", "renderMode", "fastPhysicalPreview"];
 const copyFields = (obj, keys) => Object.fromEntries(keys.map(k => [k, obj[k]]));
 const changed = () => { markSitchDirty(); setRenderOne(true); };
 

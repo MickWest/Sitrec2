@@ -7,6 +7,8 @@ import {KITE_GROUPS, isKite} from "./kiteParameters.js";
 import {BIRD_GROUPS, isBird} from "./birdParameters.js";
 import {groundKind, groundShapeGroup, isGroundObject} from "./groundParameters.js";
 import {hasMeshQuality} from "./detail.js";
+import {isShip, SHIP_GROUP} from "./shipParameters.js";
+export {isShip} from "./shipParameters.js";
 export {isGroundObject} from "./groundParameters.js";
 export {isMultirotor, isBalloon} from "./aerialParameters.js";
 export {isKite} from "./kiteParameters.js";
@@ -24,6 +26,7 @@ const scale = {...number("overallScale", "Overall scale · ×", 0.01, 100, 0.01,
 export const SCALE_GROUP = {name: "Scale", open: true,
     note: "0.1 makes a 1:10 model. Mesh quality sets polygon density for the preview, scene and GLB.",
     fields: [scale, number("meshQuality", "Mesh quality · 1–5", 1, 5, 1, 3)]};
+const scaleOnly = {...SCALE_GROUP, fields: [scale], note: "0.1 makes a 1:10 model."};
 export const ROAD_GROUPS = [
     {name: "Body & cabin", open: true, fields: [
         choice("roadShape", "Body style", {angular:"Straight-sided",sculpted:"Rounded panels"}, "angular"),
@@ -55,7 +58,7 @@ export const ROAD_GROUPS = [
         number("roughness", "Paint roughness", 0.15, 1, 0.01, 0.38)]},
 ];
 export const isRoad = p => p.vehicleType === "car" || p.vehicleType === "truck";
-export const vehicleKind = p => isGroundObject(p) || isRoad(p) || p.vehicleType === "drone" || isBalloon(p) || isKite(p) || isBird(p) ? p.vehicleType : p.rotorLayout !== "none" && p.rotorLayout ? "helicopter" : "aircraft";
+export const vehicleKind = p => isShip(p) || isGroundObject(p) || isRoad(p) || p.vehicleType === "drone" || isBalloon(p) || isKite(p) || isBird(p) ? p.vehicleType : p.rotorLayout !== "none" && p.rotorLayout ? "helicopter" : "aircraft";
 const groundThermal = {name: "Thermal", note: "Estimated surface properties. Solar warming is the rise on a sunlit roof. Other materials warm by a fraction of this amount.", fields: [
     ...VEHICLE_THERMAL_GROUP.fields
         .filter(field => ["thermalAmbientK", "thermalEmissivity"].includes(field.key))
@@ -63,8 +66,12 @@ const groundThermal = {name: "Thermal", note: "Estimated surface properties. Sol
     number("thermalSolarK","Solar warming · K",0,40,.5,3),
 ]};
 const heatedGround = {...groundThermal,fields:[...groundThermal.fields,number("thermalPower","Interior / flue heating",0,1,.01,.3)]};
+const shipThermal = {name: "Thermal", fields: VEHICLE_THERMAL_GROUP.fields
+    .filter(field => ["thermalAmbientK", "thermalEmissivity"].includes(field.key))
+    .map(field => field.key === "thermalAmbientK" ? {...field, value: 293} : field)};
 export function parameterGroups(p) {
-    if (isGroundObject(p)) return [hasMeshQuality(p) ? SCALE_GROUP : {...SCALE_GROUP, fields:[scale], note:"0.1 makes a 1:10 model."}, groundShapeGroup(p),
+    if (isShip(p)) return [scaleOnly, SHIP_GROUP, shipThermal];
+    if (isGroundObject(p)) return [hasMeshQuality(p) ? SCALE_GROUP : scaleOnly, groundShapeGroup(p),
         ["officeBlock","house","garage","chimney"].includes(p.groundKind) ? heatedGround : groundThermal];
     // Kites have their own LED controls; neither kites nor birds carry lettering.
     if(isKite(p))return [SCALE_GROUP,...KITE_GROUPS,VEHICLE_THERMAL_GROUP];
@@ -98,6 +105,9 @@ function normalizeFields(input, groups, p) {
 }
 export function normalizeParameters(input = {}) {
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Vehicle parameters must be an object.");
+    if (isShip(input)) return normalizeFields(input, parameterGroups(input), {
+        vehicleType: "ship", thermalProfile: "unpowered", thermalPower: 0, thermalMach: 0,
+    });
     if (isGroundObject(input)) {
         const p = normalizeFields(input,parameterGroups(input),{
             vehicleType:"ground",groundKind:groundKind(input),thermalProfile:"unpowered",thermalPower:0,thermalMach:0,
@@ -155,7 +165,7 @@ export function readParameterFile(data) {
         const legacy = readAircraftFile(data); return parameterFile(legacy.parameters, legacy.name);
     }
     if (!data || data.format !== "sitrec-procedural-vehicle" || data.version !== 1 || !data.parameters ||
-        typeof data.parameters !== "object" || Array.isArray(data.parameters) || !["car", "truck", "aircraft","drone","balloon","kite","bird","ground"].includes(data.parameters.vehicleType))
+        typeof data.parameters !== "object" || Array.isArray(data.parameters) || !["car", "truck", "aircraft","drone","balloon","kite","bird","ground","ship"].includes(data.parameters.vehicleType))
         throw new Error("Choose a Custom Object Designer or legacy Aircraft Designer parameter file (version 1).");
     return parameterFile(data.parameters, typeof data.name === "string" ? data.name : "Imported vehicle");
 }

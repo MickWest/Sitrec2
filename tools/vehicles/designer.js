@@ -152,6 +152,7 @@ function updateBirdControls() {
 }
 
 function updateCockpitControls() {
+    if (params.vehicleType === "ship") return;
     if(isBird(params))return updateBirdControls();
     if (isGroundObject(params)) {
         const fixedHead = params.poleStyle === "british" || params.poleStyle === "vaulted";
@@ -382,13 +383,13 @@ function rebuild() {
     animateVehicleLights(model,0,false,$("nightPreview").checked);
     setWireframe(model.root, $("wireframe").checked);
     const road = isRoad(params), drone=isMultirotor(params),balloon=isBalloon(params),kite=isKite(params),bird=isBird(params), aerial=drone||balloon||kite;
-    const ground = isGroundObject(params);
+    const ground = isGroundObject(params), ship = params.vehicleType === "ship";
     const size = model.stats.size;
     const previewSize = Math.max(size.x, size.z, size.y * .6) * 2.5;
     const scale = params.overallScale;
     // The grid uses the design's full-size dimensions as its reference. Only the preview model moves onto the floor.
     grid.scale.setScalar(previewSize / scale);
-    const clearance = ground ? .002 : bird ? params.length * .1 : road ? .025 :
+    const clearance = ground || ship ? .002 : bird ? params.length * .1 : road ? .025 :
         aerial ? Math.min(params.width, params.height) * .1 : Math.max(params.diameter * .15, .15);
     const lowest = (model.sweepBounds ?? model.bounds).min.y;
     const lift = new THREE.Vector3(0, clearance * scale - lowest, 0);
@@ -400,19 +401,17 @@ function rebuild() {
     // Three significant digits for a size below 1 m (or 10 m²), so a small model does not show as 0.00.
     const metres = value => `${value >= 1 ? value.toFixed(2) : Number(value.toPrecision(3))} m`;
     const squareMetres = value => `${value >= 10 ? value.toFixed(1) : Number(value.toPrecision(3))} m²`;
-    $("aspectLabel").parentElement.hidden = ground;
-    $("animateProps").parentElement.hidden = ground;
-    $("animateLights").parentElement.hidden = ground && !model.lamps.length;
-    if (ground) {
-        // A wall or fence runs along its length and is thin across it. A building has a length
-        // and a width.
+    $("aspectLabel").parentElement.hidden = ground || ship;
+    $("animateProps").parentElement.hidden = ground || ship;
+    $("animateLights").parentElement.hidden = (ground || ship) && !model.lamps.length;
+    if (ground || ship) {
         const thin = params.length !== undefined && params.width === undefined;
         for (const [metric, label, value] of [["length", params.length ? "LENGTH" : "DEPTH", model.stats.size.z],
-            ["span", thin ? "THICKNESS" : "WIDTH", model.stats.size.x], ["area", "HEIGHT", model.stats.size.y]]) {
+            ["span", ship ? "BEAM" : thin ? "THICKNESS" : "WIDTH", model.stats.size.x], ["area", "HEIGHT", model.stats.size.y]]) {
             $(metric + "Label").textContent = label;
             $(metric + "Metric").textContent = metres(value);
         }
-        $("spanMetric").title = thin ? "Overall thickness" : "Overall width";
+        $("spanMetric").title = ship ? "Overall beam" : thin ? "Overall thickness" : "Overall width";
     } else {
         $("lengthMetric").textContent = metres(drone||kite?model.stats.size.z:params.length*scale);
         $("lengthLabel").textContent = bird?"LENGTH":drone||kite?"OVERALL LENGTH":balloon?"ENVELOPE LENGTH":road ? "BODY LENGTH" : "FUSELAGE";

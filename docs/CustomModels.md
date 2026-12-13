@@ -44,7 +44,7 @@ To replace a model's own materials with the settings in the Material folder, che
 
 ### Procedural Custom Objects
 
-**Browse custom objects…** in an object's folder opens the Custom Object Designer. Its presets include aircraft, helicopters, road vehicles, drones, balloons, sky lanterns, kites, birds and ground objects. Choose one to put it on the object. **Edit design…** changes its dimensions and appearance, and **Freeze as GLB** stores it as a fixed model. **Sitrec → Extra Tools → Custom Object Designer** opens the standalone designer, where you can export a GLB file. [Custom Object Designer guide](https://github.com/MickWest/Sitrec2/blob/main/tools/vehicles/README.md)
+**Browse custom objects…** in an object's folder opens the Custom Object Designer. Its presets include aircraft, helicopters, road vehicles, drones, balloons, sky lanterns, kites, birds, ships and ground objects. Choose one to put it on the object. **Edit design…** changes its dimensions and appearance, and **Freeze as GLB** stores it as a fixed model. **Sitrec → Extra Tools → Custom Object Designer** opens the standalone designer, where you can export a GLB file. [Custom Object Designer guide](https://github.com/MickWest/Sitrec2/blob/main/tools/vehicles/README.md)
 
 Select a family tile such as **Boeing 737**, **DJI drones** or **Pylons** to expand its variants. A search for `B737 300` goes directly to the Classic. Favorites, recent designs and personal copies remain individually selectable. For passenger aircraft you can try airline paint in the picker and edit the upper and lower wing colors separately under **Livery & details**.
 
@@ -55,6 +55,10 @@ To see the flight from inside, select the Look camera and set **Camera → Locat
 In the designer, **Scale → Overall scale** multiplies every dimension of the object, from 0.01 to 100. A value of 0.1 makes a 1:10 scale model of the object. The **Model Length** of the Sitrec object still sets its length in the scene when it is not zero.
 
 With **Animate moving parts** on, propellers, rotors and wheels turn as the sitch time runs, and the tails and tentacles of a kite move in the wind. A kite design also has the mass, lifting area, lift and drag that **Add → Kite** uses: see [Kites](SceneObjects.md#kites).
+
+#### Ships
+
+Choose **Ships** under **Object type**. The catalog includes a Flight IIA Arleigh Burke-class destroyer, an Independence-class littoral combat ship, a Nimitz-class carrier, a container ship, a ferry and a harbor tug. Set a ship track to mean sea level to place the waterline at the track altitude. The bow points along local +Z. **Customize…** lets you edit length, beam, hull draft, deck height and paint.
 
 #### Ground objects
 

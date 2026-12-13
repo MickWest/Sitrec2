@@ -35,7 +35,10 @@ export function createVehiclePreview(mount) {
             const parameters = model.recipe.parameters;
             const led = parameters.ledEnabled || parameters.ledTailEnabled;
             direction = ["pylon", "radioTower"].includes(parameters.groundKind) ? transmissionViewDirection :
-                ["house","garage"].includes(parameters.groundKind) ? residentialViewDirection : led ? [0,-1,0.4] : parameters.wingTip === "membrane" ? [-.8,.7,-.65] : [-1.6,.75,1];
+                ["house","garage"].includes(parameters.groundKind) ? residentialViewDirection :
+                parameters.shipStyle === "independence" ? [-1.30,.55,-1.15] :
+                parameters.shipStyle === "nimitz" ? [-1.25,1.50,-.55] :
+                led ? [0,-1,0.4] : parameters.wingTip === "membrane" ? [-.8,.7,-.65] : [-1.6,.75,1];
             studio.setNight(!!led || !!(model.obstructionLamps && model.lamps.length));
             studio.setModel(model); animateVehicleLights(model,0,false,false); scene.add(model.root);
             if (keepView) render(); else resize();

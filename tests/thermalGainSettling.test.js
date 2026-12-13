@@ -234,3 +234,54 @@ test("live GPU gain uses each frame's own statistics: no readback, settled at on
         expect(pipeline.gainReadback.enqueue).not.toHaveBeenCalled();
     } finally {pipeline.dispose();}
 });
+
+test.each(["automatic","plateau"])("unfiltered preview %s gain uses the full zoomed detector's exact ADC histogram",gainMode=>{
+    const {pipeline,renderer,settings}=hostFixture();
+    pipeline.analysis=false;pipeline.synchronous=false;pipeline.fastPhysicalPreview=true;
+    renderer.capabilities.maxTextureSize=16384;
+    pipeline._scatter=jest.fn();pipeline._pass=jest.fn();
+    const opts={reset:true,deltaTimeS:0,width:640,height:480,presentation:null,frame:70};
+    const gain={...settings,temporalFilterAlpha:0,gainRegion:"detector",digitalZoom:2,gainMode,lowPercentile:.01,highPercentile:.99};
+    try {
+        const out=pipeline._gpuGain({texture:{}},gain,opts);
+        expect(pipeline._scatter).toHaveBeenCalledTimes(1);
+        const [u,t,count]=pipeline._scatter.mock.calls[0];
+        expect(u.region).toEqual([0,0,640,480]);
+        expect(u.histogramSize).toEqual([256,64]);
+        expect(u.mode).toBe(2);expect(t.height).toBe(64*32);expect(count).toBe(640*480);
+        const window=pipeline._pass.mock.calls.find(([name])=>name==="gainWindow")[2];
+        expect(window.integerCounts).toBe(true);
+        expect(window.ranks).toEqual([3071,304127]);
+        expect(!!out.gpu.table).toBe(gainMode==="plateau");
+        expect(pipeline.gainReport.histogram).toBe("14-bit ADC");
+        pipeline._scatter.mockClear();
+        pipeline._gpuGain({texture:{}},{...gain,temporalFilterAlpha:.1},opts);
+        expect(pipeline._scatter.mock.calls.map(([uniforms])=>uniforms.mode).sort()).toEqual(gainMode==="plateau"?[0,1,2]:[0,1]);
+        expect(pipeline.gainReport.histogram).toBe("float radix");
+    } finally {pipeline.dispose();}
+});
+
+test("fused preview keeps the original full-detector gain source and restores separate display when local contrast is active",()=>{
+    const {pipeline,inputs}=coordinatorFixture({automatic:true});
+    pipeline.gpuGain=true;pipeline._scatter=jest.fn();
+    pipeline.fastPhysicalPreview=true;pipeline.synchronous=false;
+    const settings=normalizeSettings({...inputs.settings,temporalFilterAlpha:0,localAmount:0});
+    const passNames=()=>pipeline._pass.mock.calls.map(call=>call[0]);
+    try {
+        pipeline.render({...inputs,settings});
+        expect(passNames()).toContain("processAndDisplay");
+        expect(passNames()).not.toContain("temporal");
+        expect(passNames()).not.toContain("processingGainState");
+        expect(pipeline.temporalState.target).toBe(pipeline.resources.targets.get("counts"));
+        expect(pipeline.deferredDisplayDrive.tInput).toBe(pipeline.temporalState.target.texture);
+        pipeline._pass.mockClear();
+        pipeline.render({...inputs,frame:12,settings:normalizeSettings({...settings,localAmount:.2,localRadiusPx:2})});
+        expect(passNames()).toContain("localMean");expect(passNames()).toContain("processingGainState");
+        expect(pipeline.deferredDisplayDrive).toBeNull();
+        pipeline._pass.mockClear();
+        pipeline.compactDetectorDisplay=false;
+        pipeline.render({...inputs,frame:12,reuseKey:"updated",settings});
+        const copy=pipeline._pass.mock.calls.find(call=>call[0]==="temporal");
+        expect(copy).toBeDefined();expect(copy[2].tInput).not.toBe(copy[3].texture);
+    } finally {pipeline.dispose();}
+});

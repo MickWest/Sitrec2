@@ -27,7 +27,7 @@ export const proceduralObjectMethods = {
         };
         this.vehicleControls = {};
         const tips = {
-            browse: "Open the Custom Object Designer to choose a vehicle, balloon, kite, bird or ground object such as a transmission tower, tree or boulder.\n"
+            browse: "Open the Custom Object Designer to choose a vehicle, ship, balloon, kite, bird or ground object such as a transmission tower, tree or boulder.\n"
                 + "The design you apply becomes this object's model.",
             edit: "Open the Custom Object Designer on this object's current design, to change it.",
             freeze: "Make a GLB model file from this design, and use it in place of the design.\n"
@@ -75,7 +75,8 @@ export const proceduralObjectMethods = {
         this.vehicleControls.browse.show();
         if (source) this.modelMenu?.hide();
         for (const key of ["edit", "status"]) this.vehicleControls[key][source ? "show" : "hide"]();
-        this.vehicleControls.animation[source && source.recipe.parameters.vehicleType !== "ground" ? "show" : "hide"]();
+        const animated = source && !["ground", "ship"].includes(source.recipe.parameters.vehicleType);
+        this.vehicleControls.animation[animated ? "show" : "hide"]();
         this.vehicleControls.file[source ? "show" : "hide"]();
         this.vehicleControls.freeze[source?.mode === "procedural" ? "show" : "hide"]();
         // A frozen bird has its wing motion in its GLB file, so these two controls are for a procedural bird only.

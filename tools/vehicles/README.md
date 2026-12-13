@@ -1,7 +1,7 @@
 # Custom Object Designer
 
 The Custom Object Designer builds 3D models of aircraft, helicopters, drones,
-cars, trucks, balloons, sky lanterns, kites, birds and ground objects from presets and sliders.
+cars, trucks, balloons, sky lanterns, kites, birds, ships and ground objects from presets and sliders.
 Put a model on a Sitrec object, or export it as a GLB (binary glTF) 3D model
 file. The models are procedural: code generates them from a set of parameters.
 They are visual models, and they do not simulate flight or lift. The one

@@ -6,11 +6,13 @@ import {normalizeSettings, settingsForPreset, THERMAL_PARAMETERS} from "../../to
 import {SENSOR_PRESETS} from "../../tools/thermal/sensorPresets.js";
 import {integrateTurbulence} from "../../tools/thermal/turbulence.js";
 import {GROUND_SUN_LAG_H, resolveGroundClasses} from "../../tools/thermal/groundMaterials.js";
+import {ThermalCameraInteraction} from "./ThermalCameraInteraction";
+import {ThermalScrubRenderer} from "./ThermalScrubRenderer";
 import {ThermalGroundMask} from "./ThermalGroundMask";
 import {integrationTime} from "../../tools/thermal/sensorMath.js";
 import {attachThermalDebug, configureSensorCamera, createThermalControls, resolveVehicleThermal} from "../../tools/vehicles/thermalPreview.js";
 import {VEHICLE_THERMAL_GROUP} from "../../tools/vehicles/thermalTags.js";
-import {FileManager, GlobalDateTimeNode, Globals, markSitchDirty, NodeMan, setRenderOne, Sit} from "../Globals";
+import {FileManager, GlobalDateTimeNode, Globals, guiMenus, markSitchDirty, NodeMan, setRenderOne, Sit} from "../Globals";
 import {getCelestialDirection} from "../CelestialMath";
 import {getLocalEastVector, getLocalNorthVector, getLocalUpVector} from "../SphericalMath";
 import {par} from "../par";
@@ -241,6 +243,8 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
     // response longer avoids frequent spectrum rebuilds; synchronous captures still use the exact current kernel.
     const pipeline = new ThermalPipeline(view.renderer, {analysis: false, opticsToleranceL1: .001, onReady: () => setRenderOne(true),
         createAtmosphereWorker: () => import("./ThermalWorkerFactory.js").then(module => module.createAtmosphereWorker())});
+    let scrubRenderer;
+    const cameraInteraction = new ThermalCameraInteraction(view, () => guiMenus.camera?.domElement, () => setRenderOne(true));
     let controls, lastSettings, mapping, geometry, turbulence, turbulenceKey, comparisonPipeline, comparison;
     let atmosphere, atmosphereKey, vehicles = [], solar, groundClasses = null, groundMask = null, groundMaskState = null;
     const soundingIds = new WeakMap();
@@ -332,12 +336,41 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
         // Why the last paused frame could not be reused (null when a key was built).
         get reuseKeyNullReason() {return reuseKey.lastNullReason;}};
     const detachDebug = typeof window === "undefined" ? () => {} : attachThermalDebug(window, debug, "lookThermal");
-    return {pipeline, set, refreshSettings() { lastSettings = null; controls?.refresh(); },
+    const interactive = () => Globals.inMainViewRender && !pipeline.synchronous && !comparisonPipeline;
+    const timelineDrag = () => NodeMan.get("FrameSlider", false)?.scrubbing === true;
+    const wantsScrub = () => interactive() && timelineDrag();
+    const wantsPreview = () => interactive() && (cameraInteraction.active || timelineDrag());
+    return {pipeline, set, wantsScrub,
+        prepareCameraPreview() {
+            if (interactive()) cameraInteraction.observe(par.frame, par.paused, timelineDrag());
+            return wantsPreview();
+        },
+        get scrubCanvas() { return scrubRenderer?.canvas; },
+        hideScrub() { scrubRenderer?.hide(); this.scrubFrame = null; },
+        refreshSettings() { lastSettings = null; controls?.refresh(); },
         render(scene, frame, baseVerticalFovDeg = view.camera.fov) {
-        // Per-frame camera data sets this frame's lens step and polarity; the saved settings stay unchanged.
+        // A Look pane can switch cameras between draws. Both routes need the current
+        // camera's settings and frame data, even before its first physical render.
         const cameraState = cameraNode("cameraState", view.cameraNode?.cameraIndex);
-        cameraData = thermalSettingsForCameraState(thermalSettings(view.cameraNode, Sit),
+        const current = thermalSettingsForCameraState(thermalSettings(view.cameraNode, Sit),
             cameraState?.stateAt(frame) ?? null, {useFreeFocal: cameraState?.useFreeFocal === true});
+        // The physical pipeline owns calibrated frames, readbacks and exports. A drag only
+        // changes what is drawn to the canvas, never its gain history, caches or lastFrame.
+        if (wantsPreview()) {
+            scrubRenderer ??= new ThermalScrubRenderer();
+            const objects = [];
+            NodeMan.iterate((id, node) => {if (node.isThermalObject) objects.push(node);});
+            const terrain = NodeMan.get("TerrainModel", false);
+            const options = terrestrialOptsFrom(Sit, Globals);
+            const geom = thermalGeometry(view.camera, null);
+            scrubRenderer.render(view.canvas, view.camera, geom, current.settings,
+                options, objects, [terrain?.getGroup(), terrain?.UI?.buildingsNode?.group]);
+            if (this.scrubFrame == null) thermalStatus(view, "scrubPreview");
+            this.scrubFrame = frame;
+            return;
+        }
+        this.hideScrub();
+        cameraData = current;
         let configured = cameraData.settings;
         fieldLens = !cameraData.report && lensSource() === "view" ? thermalSettingsForViewField(configured, baseVerticalFovDeg) : null;
         if (fieldLens) configured = fieldLens.settings;
@@ -437,6 +470,10 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
             // frame (during playback the frame changes, and draws inside one frame are held), so only then is a key built.
             inputs.reuseKey = par.paused ? reuseKey({...inputs, ...groundInputs, viewCamera: view.camera, objects, groundRoots, clouds,
                 atmosphereKey, refractionOptions: options}) : null;
+            const fast = view.fastPhysicalPreview === true && inputs.pace && !pipeline.synchronous;
+            if (fast !== pipeline.fastPhysicalPreview) inputs.holdFrame = false;
+            pipeline.fastPhysicalPreview = fast;
+            if (inputs.reuseKey != null) inputs.reuseKey += fast ? "|preview" : "|reference";
             pipeline.render(inputs);
             if (comparisonPipeline) {
                 const other = comparisonPipeline; comparisonPipeline = null;
@@ -504,7 +541,7 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
             (warning ? ` ${warning}` : "");
         })]);
     }, dispose() {
-        controls?.dispose(); pipeline.dispose(); groundMask?.dispose();
+        cameraInteraction.dispose(); scrubRenderer?.dispose(); controls?.dispose(); pipeline.dispose(); groundMask?.dispose();
         detachDebug();
     }};
 }

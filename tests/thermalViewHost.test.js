@@ -1,7 +1,8 @@
 /** @jest-environment jsdom */
-// The Sitrec look-view host: the Mach plausibility warning and the per-frame target range.
+// The Sitrec look-view host, including transitions between preview and physical rendering.
 import {PerspectiveCamera, Scene, Vector3} from "three";
 import {createThermalViewAdapter, thermalMachWarning} from "../src/rendering/ThermalViewAdapter";
+import {ThermalScrubRenderer} from "../src/rendering/ThermalScrubRenderer";
 import {Globals, NodeMan, Sit} from "../src/Globals";
 
 jest.mock("../src/Globals", () => ({Globals: {equatorRadius: 6371000, polarRadius: 6371000},
@@ -41,4 +42,53 @@ test("look host passes physical target range each frame without saving it into s
         expect(render.mock.calls[1][0].psfRangeM).toBe(130000);
         expect(view.cameraNode.thermalSensor.psfRangeM).toBeUndefined();
     } finally {adapter.dispose();}
+});
+
+test("a timeline drag follows the bound camera and cannot replace a captured frame", () => {
+    const camera = new PerspectiveCamera(1, 1, 1, 500000);
+    camera.position.set(Globals.equatorRadius + 1000, 0, 0);
+    camera.lookAt(Globals.equatorRadius + 1000, 125000, 0);
+    camera.updateMatrixWorld(true);
+    const nodes = {
+        FrameSlider: {scrubbing: false},
+        cameraState: {stateAt: () => ({band: "IR", polarity: "blackHot"})},
+        cameraState2: {stateAt: frame => frame === 1 ? {band: "IR", polarity: "whiteHot"} : null},
+    };
+    NodeMan.get.mockImplementation(id => nodes[id]);
+    const sensor = digitalZoom => ({turbulenceMode: "manual", polarity: "blackHot", digitalZoom});
+    const view = {camera, cameraNode: {cameraIndex: 1, thermalSensor: sensor(1)}, renderer: {},
+        fastPhysicalPreview: true, renderMode: "physicalThermal"};
+    const adapter = createThermalViewAdapter(view);
+    const physical = jest.spyOn(adapter.pipeline, "render").mockImplementation(() => {});
+    const context = jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({});
+    const draw = jest.spyOn(ThermalScrubRenderer.prototype, "render").mockImplementation(() => {});
+    const scene = new Scene(), previous = Globals.inMainViewRender;
+    try {
+        Globals.inMainViewRender = true;
+        adapter.render(scene, 0);
+        expect(adapter.pipeline.fastPhysicalPreview).toBe(true);
+        nodes.FrameSlider.scrubbing = true;
+        view.cameraNode = {cameraIndex: 2, thermalSensor: sensor(3)};
+        expect(adapter.prepareCameraPreview()).toBe(true);
+        adapter.render(scene, 1);
+        expect(draw.mock.calls[0][3]).toMatchObject({polarity: "whiteHot", digitalZoom: 3});
+        adapter.render(scene, 2);
+        expect(draw.mock.calls[1][3].polarity).toBe("blackHot");
+        expect(physical).toHaveBeenCalledTimes(1);
+
+        // A capture renders outside the main loop even if a pointer is still down.
+        Globals.inMainViewRender = false;
+        expect(adapter.prepareCameraPreview()).toBe(false);
+        expect(adapter.wantsScrub()).toBe(false);
+        adapter.render(scene, 2);
+        expect(adapter.scrubFrame).toBeNull();
+        expect(adapter.scrubCanvas.hidden).toBe(true);
+        expect(adapter.pipeline.fastPhysicalPreview).toBe(false);
+        expect(physical).toHaveBeenCalledTimes(2);
+    } finally {
+        Globals.inMainViewRender = previous;
+        draw.mockRestore();
+        context.mockRestore();
+        adapter.dispose();
+    }
 });
