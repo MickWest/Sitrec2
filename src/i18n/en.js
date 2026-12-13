@@ -195,7 +195,7 @@ const en = {
         },
         "object": {
             "title": "Thermal surface",
-            "titleTooltip": "The temperature and emissivity of this object's surfaces in the physical thermal image (Effects > Physical thermal > Render mode = Physical MWIR thermal).\nFor a vehicle model (Browse custom objects…), opening this folder adds Vehicle thermal state and Zone overrides.",
+            "titleTooltip": "The temperature and emissivity of this object's surfaces in the physical thermal image (Effects > Physical thermal > Render mode = Physical MWIR thermal).\nFor a vehicle model (Object Designer…), opening this folder adds Vehicle thermal state and Zone overrides.",
             "modeTooltip": "Inherit vehicle zones / ambient: each surface keeps the thermal data of the model, such as the heat zones of a vehicle model with any Zone overrides. Surfaces without thermal data use Ambient fallback temperature (Effects > Physical thermal > Environment).\nUniform surface: every surface of this object uses Temperature and Emissivity below.",
             "uniformTemperatureKTooltip": "Temperature of every surface of this object, in K (kelvin; °C + 273.15). Used only with Render mode = Uniform surface.",
             "uniformEmissivityTooltip": "MWIR emissivity of every surface of this object, 0 to 1. 1 is a perfect emitter; a surface below 1 also reflects its surroundings, by the fraction 1 − emissivity. Used only with Render mode = Uniform surface.",
@@ -792,7 +792,7 @@ const en = {
                         tooltip: "Make the diffraction point spread function (PSF) of a camera aperture, and export it for Camera > Camera Tweaks > Diffraction Glare",
                     },
                     aircraftDesigner: {
-                        label: "Custom Object Designer",
+                        label: "Object Designer",
                         tooltip: "Build cars, trucks, aircraft, drones, balloons, sky lanterns, kites and birds with live sliders, searchable presets, and GLB model export",
                     },
                     xmlWindAnalyzer: {
@@ -2656,7 +2656,7 @@ const en = {
                 createTrackNoObject: "Add a new track with no object, which starts at this point on the current frame.\nThe track opens in edit mode, so you can add more points.",
                 addBalloon: "Add a simulated balloon launched from the ground at this point. It rises and drifts with the wind.\nYou can then choose it as the camera or target track.",
                 addSpotlight: "Place a ground projector here. Edit its beams in Objects. They light clouds above the projector as the timeline plays.",
-                addKite: "Add a simulated kite. Its line is held at this point, and the kite flies downwind where the wind puts it.\nSet the line length in its track menu, and choose the type of kite with Browse custom objects… in its object menu.",
+                addKite: "Add a simulated kite. Its line is held at this point, and the kite flies downwind where the wind puts it.\nSet the line length in its track menu, and choose the type of kite with Object Designer… → Designs in its object menu.",
                 addBuilding: "Add a simple 3D building at this point, in edit mode so you can shape it.",
                 addProceduralBuilding: "Add a building of this type at this point, at the size of its preset, in edit mode. Drag the handles to fit the footprint and the heights.",
                 addClouds: "Add a cloud layer at this point, in edit mode so you can shape it.",
@@ -4173,10 +4173,10 @@ const en = {
 
     nodes3dObject: {
         folder: {
-            tooltip: "Settings for this 3D object: its model or geometry, size, material and visibility.\nThe check box in the title shows or hides the object",
+            tooltip: "Open Object Designer to choose the object and edit its size, material and thermal settings.\nThe check box in the title shows or hides the object",
         },
         material: {
-            tooltip: "Surface settings of this object: shading type, color, opacity and more.\nFor a 3D model, this folder shows only when Apply Material is on",
+            tooltip: "Choose the surface shading, color and opacity. Enable Apply Material to replace a model's own materials.",
         },
         lights: {
             tooltip: "The lights that come with this 3D model. Each folder holds the settings of one light",
@@ -4214,14 +4214,6 @@ const en = {
         meshDetail: {
             label: "Mesh Detail",
             tooltip: "How many segments the shape is made of. More segments look smoother and draw more slowly",
-        },
-        modelOrGeometry: {
-            label: "Model or Geometry",
-            tooltip: "Select whether to use a 3D Model or a generated geometry for this object",
-        },
-        model: {
-            label: "Model",
-            tooltip: "Select a 3D Model to use for this object",
         },
         displayBoundingBox: {
             label: "Display Bounding Box",
@@ -4478,7 +4470,7 @@ const en = {
         },
         flightAngleMin: {
             label: "Flight Angle Min (°)",
-            tooltip: "The lowest angle above the horizontal of a straight line from the anchor to the kite. A lower angle puts the anchor farther upwind.\nIn a strong wind, the preset kites of the Custom Object Designer fly at about 40° (octopus kite) to about 60° (delta kite). A kite flies lower in a light wind, and on a heavy line. The Kite Position of a kite from Add Kite shows this angle.",
+            tooltip: "The lowest angle above the horizontal of a straight line from the anchor to the kite. A lower angle puts the anchor farther upwind.\nIn a strong wind, the preset kites of the Object Designer fly at about 40° (octopus kite) to about 60° (delta kite). A kite flies lower in a light wind, and on a heavy line. The Kite Position of a kite from Add Kite shows this angle.",
         },
         flightAngleMax: {
             label: "Flight Angle Max (°)",

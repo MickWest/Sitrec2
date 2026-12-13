@@ -12,15 +12,16 @@ export function showPerformance(mount, spec) {
     }
     const {basis,minSpeedMps,maxSpeedMps,cruiseSpeedMps,altitudeM,altitudeKind,source,note} = spec;
     const flying = basis === "airspeed" && altitudeM !== null;
-    const unit = flying ? "kt" : basis === "road" ? "km/h" : "m/s";
-    const speed = v => Math.round(v * (flying ? 3600/1852 : basis === "road" ? 3.6 : 1));
-    const label = {airspeed:"Airspeed",road:"Road speed",horizontal:"Horizontal speed"};
     if (maxSpeedMps === null) {
         line("Motion",basis === "tethered" ? "Tethered · wind driven" : "Drifts with the wind");
         return;
     }
-    line(label[basis] + (spec.estimate ? " (est.)" : ""),`${speed(minSpeedMps)}–${speed(maxSpeedMps)} ${unit}`,
-        "Preset reference for simulation. Wind affects ground speed. Edits to the design do not recalculate these values.");
+    const unit = flying || basis === "water" ? "kt" : basis === "road" ? "km/h" : "m/s";
+    const speed = v => Math.round(v * (unit === "kt" ? 3600/1852 : unit === "km/h" ? 3.6 : 1));
+    const description = {airspeed:"Speed through the air", water:"Speed through the water",
+        road:"Road speed", horizontal:"Horizontal speed"};
+    line("Speed (est.)",`${speed(minSpeedMps)}–${speed(maxSpeedMps)} ${unit}`,
+        `${description[basis]}. Preset reference for simulation. Resizing the model does not change these values.`);
     if (cruiseSpeedMps !== null) line("Typical cruise",`${speed(cruiseSpeedMps)} ${unit}`);
     if (altitudeM !== null) {
         const height = flying ? Math.round(altitudeM/.3048) : Math.round(altitudeM);

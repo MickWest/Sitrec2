@@ -70,7 +70,7 @@ export class CNodeSynthBuilding extends CNode3DGroup {
         this.name = v.name || v.id;
         
         // Procedural design drawn in the handle volume (CNodeSynthBuildingProcedural.js):
-        // a Custom Object Designer building preset ID, or "box" for the plain box and roof.
+        // an Object Designer building preset ID, or "box" for the plain box and roof.
         this.buildingType = typeof v.buildingType === "string" ? v.buildingType : BOX_BUILDING;
         this.buildingParameters = readBuildingParameters(v.buildingParameters);
 

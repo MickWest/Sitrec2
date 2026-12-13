@@ -160,8 +160,8 @@ In addition, there is the Traverse Object, which defaults to a cube. You can cha
 - Set **Pan (Az)** to -90° (i.e. 90° left of the plane)
 - In the Traverse menu, set **LOS Traverse Method** to **Constant Distance**
 - Set **Tgt Start Dist (NM)** to 1
-- In the **Traverse Object** folder, set **Model or Geometry** to "model"
-- Set **Model** to "737 MAX 8 BA"
+- In the **Traverse Object** folder, open **Object Designer… → Model**
+- Select **737 MAX 8 BA** and click **Use this object**
 
 ![A 737 model set up as the traverse object, to the left of the camera plane, with the Heading folder of the Camera menu open](docimages/simple-plane-on-the-left.jpg)
 

@@ -67,7 +67,7 @@ const FADE_MS = 150;
 const WIDGET_OPACITY = 0.6;
 
 function setObjectRotationY(node, angle) {
-    node.common.rotateY = angle; // The menu listens to this value; preRender applies it in each view.
+    node.common.rotateY = angle; // Object Designer reads this value and preRender applies it in each view.
     if (node.hasVisibleShadowCaster?.()) markShadowCastersDirty("object rotation");
     setRenderOne(true);
 }

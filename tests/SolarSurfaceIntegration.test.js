@@ -6,7 +6,7 @@ import {Group, Mesh, BoxGeometry, MeshBasicMaterial, PerspectiveCamera, Scene, V
 import {SolarSurfacePatches} from "../src/rendering/SolarSurfacePatches";
 import {solarSurfaceState} from "../tools/thermal/solarSurface.js";
 import {createThermalSceneAdapter, createThermalReuseKey} from "../src/rendering/ThermalSceneAdapters";
-import {objectThermalState} from "../src/rendering/ThermalLoader";
+import {captureObjectDesign, installObjectDesign, readObjectDesign} from "../src/ObjectDesign";
 
 jest.mock("../src/Globals", () => ({Globals: {equatorRadius: 6371000, polarRadius: 6371000}, Sit: {}}));
 jest.mock("../src/EGM96Geoid", () => ({meanSeaLevelOffset: () => 0}));
@@ -14,8 +14,8 @@ jest.mock("../src/EGM96Geoid", () => ({meanSeaLevelOffset: () => 0}));
 function nodeClass() {
     const source = fs.readFileSync(path.join(__dirname, "../src/nodes/CNode3DObject.js"), "utf8");
     const cls = parse(source, {sourceType: "module"}).program.body.find(n => n.declaration?.id?.name === "CNode3DObject").declaration;
-    const methods = cls.body.body.filter(n => ["updateSolarSurface", "postRender", "modSerialize", "serializeSolarSurface", "restoreSolarSurface"].includes(n.key?.name));
-    const scope = {Vector3, SolarSurfacePatches, solarSurfaceState, objectThermalState, effectiveRenderMode: v => v.renderMode,
+    const methods = cls.body.body.filter(n => ["updateSolarSurface", "postRender", "modSerialize", "getObjectDesign"].includes(n.key?.name));
+    const scope = {Vector3, SolarSurfacePatches, captureObjectDesign, effectiveRenderMode: v => v.renderMode,
         GlobalDateTimeNode: {dateNow: new Date("2004-11-14T20:30:00Z")}, Sit: {},
         Globals: {equatorRadius: 6371000, polarRadius: 6371000}, getCelestialDirection: () => new Vector3(1, 0, 0)};
     return new Function(...Object.keys(scope), "Base", `return class extends Base {${methods.map(n => source.slice(n.start,n.end)).join("\n")}}`)
@@ -33,10 +33,12 @@ test("node uses astronomical incidence only on thermal geometry and saves disabl
     expect(node._solarSurfacePatches.group.visible).toBe(true);
     node.postRender({}); expect(node.object.visible).toBe(true);
     node.solarSurface.enabled = false; node.solarSurface.convectionWm2K = 35;
-    expect(node.modSerialize().solarSurface).toMatchObject({enabled: false, convectionWm2K: 35});
-    node.restoreSolarSurface(JSON.parse(JSON.stringify(node.modSerialize().solarSurface)));
+    expect(node.modSerialize().objectDesign.solarSurface).toMatchObject({enabled: false, convectionWm2K: 35});
+    const saved = JSON.parse(JSON.stringify(node.modSerialize()));
+    node.solarSurface.convectionWm2K = 20;
+    installObjectDesign(node, readObjectDesign(saved));
     expect(node.solarSurface.convectionWm2K).toBe(35);
-    node.restoreSolarSurface(undefined); expect(node.solarSurface.enabled).toBe(false);
+    installObjectDesign(node, readObjectDesign({})); expect(node.solarSurface.enabled).toBe(false);
     node._solarSurfacePatches.dispose();
 });
 

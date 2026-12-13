@@ -181,7 +181,7 @@ export const helpDocs = [
     {
         file: "docs/CustomModels", labelKey: "menus.help.documentation.customModels",
         section: "data", role: "reference",
-        chatDesc: "Displaying and importing 3D models and the Model Inspector. Sitrec imports two model file formats: GLB (binary glTF) and PLY (mesh, Gaussian splat, or point cloud). Plain .gltf is NOT accepted — export as .glb. Also covers the built-in aircraft and other models, the Custom Object Designer presets for vehicles, kites, birds and ground objects (transmission towers, distribution poles, trees and boulders), flocks of birds, simple shapes, sizing, and preparing a model in Blender.",
+        chatDesc: "Displaying and importing 3D models and the Model Inspector. Sitrec imports two model file formats: GLB (binary glTF) and PLY (mesh, Gaussian splat, or point cloud). Plain .gltf is NOT accepted — export as .glb. Also covers the built-in aircraft and other models, Object Designer for shapes, materials, thermal settings and presets for vehicles, kites, birds and ground objects (transmission towers, distribution poles, trees and boulders), flocks of birds, simple shapes, sizing, and preparing a model in Blender.",
     },
     {
         file: "docs/MovingObjects", labelKey: "menus.help.documentation.movingObjects",
@@ -214,7 +214,7 @@ export const helpDocs = [
     {
         file: "docs/AircraftViews", labelKey: "menus.help.documentation.aircraftViews",
         section: "world", role: "tutorial",
-        chatDesc: "How do I put a camera in the cockpit or at a passenger seat such as 12A? Choose the aircraft track, use Aircraft view and Camera Position Offset, adjust the window, move the eye, or use a seat from the Custom Object Designer. Set up two Look views on the same flight and troubleshoot a stationary cockpit.",
+        chatDesc: "How do I put a camera in the cockpit or at a passenger seat such as 12A? Choose the aircraft track, use Aircraft view and Camera Position Offset, adjust the window, move the eye, or use a seat from the Object Designer. Set up two Look views on the same flight and troubleshoot a stationary cockpit.",
     },
     {
         file: "docs/GIS", labelKey: "menus.help.documentation.gis",

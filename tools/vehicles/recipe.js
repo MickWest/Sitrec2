@@ -25,6 +25,7 @@ export function createVehicleRecipe(parameters, name = "My vehicle", presetId = 
         presetId, parameters: normalized};
 }
 export function readVehicleRecipe(value) {
+    if (value?.format === "sitrec-object-design") value = value.objectDesign?.source?.recipe;
     if (value?.format === "sitrec-procedural-aircraft") {
         const legacy = readParameterFile(value);
         return createVehicleRecipe(legacy.parameters, legacy.name);

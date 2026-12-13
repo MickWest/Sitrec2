@@ -111,8 +111,21 @@ const roadKmh = {
     "tractor-us":120,"tractor-eu":100,"city-bus":90,coach:110,
 };
 
+// Rounded simulation guides in knots through the water, [upper speed, typical cruise].
+// The tug is running free. A tow, loading and sea conditions can change these speeds.
+const shipKnots = {
+    burke:[30,18], independence:[40,20], nimitz:[30,20],
+    container:[22,18], ferry:[16,14], tug:[13,9],
+};
+
 export function performanceForPreset({id,vehicleType,role,parameters:p,reference,category}) {
     if (vehicleType === "ground") return range("stationary",0,0,null,null,null,{estimate:false});
+    if (vehicleType === "ship") {
+        const speeds = shipKnots[p.shipStyle];
+        if (!speeds) return undefined;
+        const [limit,cruise] = speeds;
+        return range("water",0,limit*kt,cruise*kt);
+    }
     if (vehicleType === "car" || vehicleType === "truck") return range("road",0,(roadKmh[id.slice(5)] ?? 110)/3.6);
     if (vehicleType === "balloon" || vehicleType === "kite") {
         if (id === "balloon-blimp") return range("airspeed",0,35,15,3000,"altitude guide");
@@ -143,6 +156,7 @@ export function performanceForPreset({id,vehicleType,role,parameters:p,reference
             source:"https://airbornescience.nasa.gov/aircraft/Ikhana",note:"Ikhana reference airspeed and altitude. Range estimated."});
     }
     if (vehicleType === "drone") return flight(p.engineType === "jet" ? [90,360,280,50000] : [50,175,115,27000]);
+    if (vehicleType !== "aircraft") return undefined;
     const family = Object.keys(airliners).find(prefix => id.startsWith(prefix));
     if (fixedWing[id] || family) {
         const ref = references[id] ?? (/^a3(19|20|21)/.test(id) ? references.a320 :

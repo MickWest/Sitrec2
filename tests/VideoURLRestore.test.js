@@ -4,11 +4,15 @@ import {parse} from "@babel/parser";
 
 // Exercise the real restore methods without loading the video decoder's
 // import.meta worker graph into Jest's CommonJS runtime.
-const source = fs.readFileSync(path.join(__dirname, "../src/nodes/CNodeVideoView.js"), "utf8");
-const declaration = parse(source, {sourceType: "module"}).program.body
-    .map(node => node.declaration).find(node => node?.id?.name === "CNodeVideoView");
-const methods = declaration.body.body.filter(node => ["isValidVideoURL", "loadVideoFromEntry"].includes(node.key?.name))
-    .map(node => source.slice(node.start, node.end)).join("\n");
+function viewMethods(name, keys) {
+    const source = fs.readFileSync(path.join(__dirname, "../src/nodes/" + name + ".js"), "utf8");
+    const declaration = parse(source, {sourceType: "module"}).program.body
+        .map(node => node.declaration).find(node => node?.id?.name === name);
+    return declaration.body.body.filter(node => keys.includes(node.key?.name))
+        .map(node => source.slice(node.start, node.end)).join("\n");
+}
+
+const methods = viewMethods("CNodeVideoView", ["isValidVideoURL", "loadVideoFromEntry"]);
 
 function fixture() {
     const FileManager = {list: {}, directoryHandle: null, isLikelyImportedLocalAssetPath: () => false};
@@ -44,3 +48,51 @@ test("relative imported file paths still require the local working folder", () =
     FileManager.directoryHandle = {};
     expect(view.isValidVideoURL("local/media/clip.mp4")).toBe(true);
 });
+
+// Legacy transport streams can provide the video bytes later, after the
+// direct URL failed. Exercise the actual upload and restore handoff.
+function deferredClip() {
+    const codec = viewMethods("CNodeVideoWebCodecView", ["uploadFile", "_doUploadFile", "_finishUploadSetup"]);
+    const restore = viewMethods("CNodeVideoView", ["continueVideoRestore", "_finalizeVideoRestore"]);
+    const context = {
+        Globals: {deserializing:true, pendingActions:0}, Sit:{}, EventManager:{dispatchEvent:jest.fn()},
+        VideoLoadingManager:{registerLoading:jest.fn()}, shouldAnalyzeTemplateMedia:()=>false,
+        isAudioOnlyFormat:()=>false, detectVideoContainer:()=>({format:"Raw H.264 (Annex-B)"}),
+        CVideoAudioOnly:class {}, CVideoH264Data:class {constructor(options) {this.id = options.id;}},
+    };
+    const View = new Function(...Object.keys(context), `return class {${codec}\n${restore}}`)(...Object.values(context));
+    const slot = {fileName:"clip.h264",videoData:null};
+    const view = Object.assign(new View(), {
+        id:"video", videoData:{error:true,_restoreIndex:0}, videos:[slot],
+        pendingVideoRestore:{videos:[{fileName:slot.fileName}],loadingIndex:0,targetIndex:0},
+        addLoadingMessage:jest.fn(), updateCurrentVideoEntry:jest.fn(), addVideoEntry:jest.fn(),
+        loadedCallback:jest.fn(), errorCallback:jest.fn(), logVideoArrayState:jest.fn(),
+        selectVideo:jest.fn(), ensureVideoSelectorUpdated:jest.fn(),
+    });
+    const file = {name:slot.fileName,slice:()=>({arrayBuffer:async()=>new ArrayBuffer(16)})};
+    return {view,file};
+}
+
+test("the fallback clip completes the saved restore slot without adding the video twice", async () => {
+    const {view,file} = deferredClip();
+    await view.uploadFile(file, true);
+    expect(view.videoData._restoreIndex).toBe(0);
+    expect(view.addVideoEntry).not.toHaveBeenCalled();
+    view.continueVideoRestore(view.videoData);
+    expect(view.pendingVideoRestore).toBeUndefined();
+    expect(view.videos).toHaveLength(1);
+    expect(view.videos[0].videoData).toBe(view.videoData);
+    expect(view.selectVideo).toHaveBeenCalledWith(0);
+});
+
+test.each(["different file", "completed restore", "different slot", "ordinary import"])(
+    "%s does not reuse an old restore slot", async scenario => {
+        const {view,file} = deferredClip();
+        if (scenario === "different file") file.name = "another.h264";
+        if (scenario === "completed restore") delete view.pendingVideoRestore;
+        if (scenario === "different slot") view.pendingVideoRestore.loadingIndex = 1;
+        if (scenario === "ordinary import") view.videoData = null;
+        await view.uploadFile(file, scenario !== "ordinary import");
+        expect(view.videoData._restoreIndex).toBeUndefined();
+        expect(view.addVideoEntry).toHaveBeenCalledWith(file.name, undefined, false);
+    });

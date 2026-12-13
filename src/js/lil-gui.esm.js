@@ -3167,4 +3167,6 @@ class GUI {
 }
 
 export default GUI;
+// A GUI inside a shadow root cannot inherit the document stylesheet.
+export {stylesheet as guiStylesheet};
 export { BooleanController, ColorController, Controller, FunctionController, GUI, NumberController, OptionController, StringController };

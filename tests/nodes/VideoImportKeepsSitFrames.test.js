@@ -113,6 +113,26 @@ test("the loaded video's frame count still replaces the old one", () => {
     expect(NodeMan.get("totalTurn").value).toBeCloseTo(1.5, 10);
 });
 
+test.each([false, true])("a half-rate second clip keeps the primary timeline (missing frame: %s)", missing => {
+    Sit.videoFrames = Sit.frames;
+    const view = emptyVideoView();
+    const framePTSus = [0, 1, 2, 3, 4].filter(i => !missing || i !== 2).map(i => Math.round(i * 1e6 / 15));
+    const source = {id:"second", ownsTimeline:false, originalFps:15, frames:framePTSus.length,
+        framePTSus, hasRealFramePTS:() => true, videoWidth:128, videoHeight:72, videoSpeed:1};
+    Object.assign(view, {id:"video2", ownsTimeline:false, videoData:source, inputs:{zoom:{}}});
+    for (const method of ["removeText", "dispatchVideoAvailabilityChanged", "setupRotationDropdown",
+        "setupClipTimingControls", "refreshEXIFUI", "updateVFRFixControl", "settleVFR"]) view[method] = jest.fn();
+
+    view.loadedCallback(source);
+
+    expect(Sit).toMatchObject({fps:30, videoFrames:900, frames:900, bFrame:899});
+    if (missing) expect(view.videoData).toMatchObject({source, fps:15, frames:5});
+    else expect(view.videoData).toBe(source);
+    expect(view.streamFrame(8)).toBe(4);
+    expect(view.outsideClip(9)).toBe(false);
+    expect(view.outsideClip(10)).toBe(true);
+});
+
 test("restoring a chapter with a different video keeps the saved crop and pan", () => {
     jest.spyOn(CNodeView.prototype, "modDeserialize").mockImplementation(() => {});
     const view = emptyVideoView();

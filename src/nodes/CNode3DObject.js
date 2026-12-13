@@ -1,9 +1,12 @@
 import {scheduleTrackObjectLinksRefresh} from "../TrackObjectLinks";
 import {bindControllerUndo} from "../ControllerUndo";
-import {objectThermalState, setupObjectThermalMenu} from "../rendering/ThermalLoader";
+import {captureObjectDesign, changeDesignSource, createObjectGeometry, installObjectDesign, readObjectDesign} from "../ObjectDesign";
+import {createObjectMaterial, objectMaterialMethods} from "../ObjectMaterial";
+import {objectDesignControl} from "../ObjectDesignAPI";
+import {addField, addLengthControl, dimensionKeys} from "../ObjectDesignControls";
+import {undoManager} from "../UndoManager";
 import {effectiveRenderMode} from "../rendering/ViewRenderMode";
 import {SolarSurfacePatches} from "../rendering/SolarSurfacePatches";
-import {solarSurfaceState} from "../../tools/thermal/solarSurface.js";
 import {getCelestialDirection} from "../CelestialMath";
 import {SceneLineSegments} from "../SceneLines";
 // CNode3DObject.js - CNode3DObject
@@ -20,64 +23,14 @@ import {meanSeaLevelOffset} from "../EGM96Geoid";
 import * as LAYER from "../LayerMasks";
 import {fastComputeVertexNormals} from "../FastComputeVertexNormals";
 import {
-    Box3,
-    BoxGeometry,
-    CapsuleGeometry,
-    CircleGeometry,
-    Color,
-    ConeGeometry,
-    CubeCamera,
-    CurvePath,
-    CylinderGeometry,
-    DataTexture,
-    DodecahedronGeometry,
-    EdgesGeometry,
-    HalfFloatType,
-    IcosahedronGeometry,
-    LatheGeometry,
-    LinearFilter,
-    LineCurve3,
-    Matrix3,
-    Mesh,
-    MeshBasicMaterial,
-    MeshLambertMaterial,
-    MeshPhongMaterial,
-    MeshPhysicalMaterial,
-    NearestFilter,
-    OctahedronGeometry,
-    QuadraticBezierCurve3,
-    Raycaster,
-    RGBAFormat,
-    RingGeometry,
-    ShaderMaterial,
-    Sphere,
-    SphereGeometry,
-    TetrahedronGeometry,
-    TorusGeometry,
-    TorusKnotGeometry,
-    TubeGeometry,
-    UnsignedByteType,
-    Vector2,
-    Vector3,
-    WebGLCubeRenderTarget,
-    WireframeGeometry
+    Color, CubeCamera, EdgesGeometry, HalfFloatType, Matrix3, Mesh, Vector3, WebGLCubeRenderTarget, WireframeGeometry
 } from "three";
-import {CustomManager, FileManager, GlobalDateTimeNode, Globals, guiMenus, markShadowCastersDirty, markSitchDirty, NodeMan, setRenderOne, Sit, TrackManager} from "../Globals";
+import {CustomManager, GlobalDateTimeNode, Globals, guiMenus, markShadowCastersDirty, markSitchDirty, NodeMan, setRenderOne, Sit, TrackManager, Units} from "../Globals";
 import {isUserMadeObjectId, savedObjectName} from "../UserObjects";
 import {addNameControl, notifyDisplayNameChanged} from "../DisplayName";
 import {EventManager} from "../CEventManager";
-import {assert} from "../assert";
-import {
-    DebugArrowAB,
-    disposeScene,
-    patchMaterialForLinearOutput,
-    propagateLayerMaskObject,
-    removeDebugArrow
-} from "../threeExt";
-import {CNodeViewText} from "./CNodeViewText";
-import {loadModelAsset} from "../ModelLoader";
-import {V3} from "../threeUtils";
-import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
+import {disposeScene, patchMaterialForLinearOutput, propagateLayerMaskObject} from "../threeExt";
+import {modelFilenameLengthM} from "../ModelLoader";
 import {CNodeLabel3D, CNodeMeasureAB} from "./CNodeLabels3D";
 import {ECEFToLLAVD_radii} from "../LLA-ECEF-ENU";
 import {getLocalUpVector} from "../SphericalMath";
@@ -89,33 +42,12 @@ import {findRootTrack} from "../FindRootTrack";
 import {GlobalScene} from "../LocalFrame";
 import {sharedUniforms} from "../js/map33/material/SharedUniforms";
 import {par} from "../par";
-import {CNodeGUIValue} from "./CNodeGUIValue";
 import {t} from "../i18n";
 import {
-    CapsuleGeometryTL,
-    EllipsoidGeometry,
-    SuperEggGeometry,
-    TicTacGeometry,
-    commonMaterialParams,
-    commonParams,
-    computeCenterToLowestPoint,
-    computeGroupBoundingSphere,
-    computeLocalBoundingBox,
-    computePointAtDistance,
-    createCapGeometry,
-    createCheckerboardTexture,
-    createGradientTexture,
-    createTube,
-    gTypes,
-    getBoundingBoxCorners,
-    gradientFragmentShader,
-    gradientPalettes,
-    gradientVertexShader,
-    materialTypes,
+    computeCenterToLowestPoint, computeGroupBoundingSphere, computeLocalBoundingBox, getBoundingBoxCorners, gTypes,
 } from "./CNode3DObjectGeometry";
 import {reflectionMethods} from "./CNode3DObjectReflection";
 import {proceduralObjectMethods} from "./CNode3DObjectProcedural";
-import {copyProceduralModel} from "../../tools/vehicles/recipeFormat.js";
 import {ObjectFlock} from "../ObjectFlock";
 import {installTerrestrialRefractionOnShaderMaterial} from "../atmosphere/terrestrialRefraction";
 import {CNodeSwitch} from "./CNodeSwitch";
@@ -186,11 +118,6 @@ export const ModelFiles = {
 }
 
 
-// Custom geometries
-
-// SuperEggGeometry
-// https://en.wikipedia.org/wiki/Superellipsoid
-
 /**
  * An object's display name, shortened the one way.
  *
@@ -213,22 +140,6 @@ export function shortObjectName(fullName, max = 30) {
         + "..." + s.substring(s.length - Math.floor(keep / 2));
 }
 
-
-// Parameters that are sizes. A geometry's dimensions are meters in every sitch, whatever the
-// units setting, so their labels say so. (The same keys addParams makes elastic.)
-const SIZE_PARAMS = ["radius", "length", "height", "width", "depth", "tube", "innerRadius",
-    "outerRadius", "totalLength", "radiusTop", "radiusBottom"];
-
-// The label for a geometry or material parameter key: "widthSegments" → "Width Segments",
-// "radius" → "Radius (m)", and the keys under nodes3dObject.paramLabels in en.js as written
-// there. The key is still the control's property, which the Sitrec API also matches, so menu
-// paths that use the key keep working.
-function paramLabel(key) {
-    const words = key.replace(/([a-z])([A-Z])/g, "$1 $2");
-    const split = words.charAt(0).toUpperCase() + words.slice(1);
-    const label = SIZE_PARAMS.includes(key) ? t("nodes3dObject.sizeParamLabel", {label: split}) : split;
-    return t(`nodes3dObject.paramLabels.${key}`, {defaultValue: label});
-}
 
 // The object folder's tooltip: the full name (the title may be shortened), then what the
 // folder holds. One folder per object, all made here, so the second line stays generic.
@@ -275,60 +186,11 @@ export class CNode3DObject extends CNode3DGroup {
         this.gui.tooltip(objectFolderTooltip(this.displayName));
         // The Sitrec API and getFolder() can find the folder by id after a rename.
         this.gui._lookupId = this.id;
-        this.common = {}
-        this.geometryParams = {};
-        this.materialParams = {};
-        this.lights = []; // Initialize lights array
-
-        this.common.material = v.material ?? "lambert";
-        this.materialFolder = this.gui.addFolder("Material").close()
-            .tooltip(t("nodes3dObject.material.tooltip"));
-        this.materialFolder.isCommon = true; //temp patch - not needed?  not a controller???
-        // The geometry's segment counts (see arrangeGeometryControls). Empty and hidden until a
-        // geometry with segments is built.
-        this.meshDetailFolder = this.gui.addFolder(t("nodes3dObject.meshDetail.label")).close();
-        this.meshDetailFolder.tooltip(t("nodes3dObject.meshDetail.tooltip"));
-        this.meshDetailFolder.hide();
-        this.addParams(commonMaterialParams, this.common, this.materialFolder, true);
-        this.rebuildMaterial();
-
-        this.modelOrGeometry = v.modelOrGeometry;
-        // if we don't have one, infer it from the presence of either "model" or geometry" in the parameters
-        if (this.modelOrGeometry === undefined) {
-            if (v.model !== undefined || v.proceduralModel) {
-                this.modelOrGeometry = "model";
-            } else {
-                this.modelOrGeometry = "geometry";
-            }
-        }
-
-        this.modelOrGeometryMenu = this.gui.add(this, "modelOrGeometry", ["geometry", "model"]).listen().name(t("nodes3dObject.modelOrGeometry.label")).onChange((v) => {
-            this.rebuild();
-            setRenderOne(true)
-        }).tooltip(t("nodes3dObject.modelOrGeometry.tooltip"))
-            .listen();
-
-        this.modelOrGeometryMenu.isCommon = true;
-
-        this.selectModel = resolveModelAlias(v.model ?? "F/A-18F");
-        this.modelMenu = this.gui.add(this, "selectModel", Object.keys(ModelFiles)).name(t("nodes3dObject.model.label")).onChange((v) => {
-            this.modelOrGeometry = "model";
-            this.proceduralModel = null;
-            this.vehicleLightOverrides = {};
-            this._vehicleSpinParts = [];
-            this.rebuild();
-            setRenderOne(true)
-        })
-            .listen()
-            .tooltip(t("nodes3dObject.model.tooltip"));
-
-        this.modelMenu.isCommon = true;
+        this.gui.objectDesignControl = path => objectDesignControl(this, path, Units?.small2M);
+        this.lights = [];
         this.isThermalObject = true;
-        this.thermal = objectThermalState(v.thermal);
-        setupObjectThermalMenu(this);
-        this.solarSurface = solarSurfaceState(v.solarSurface);
-        this.setupSolarSurfaceMenu();
-        this.setupVehicleControls(v);
+        installObjectDesign(this, readObjectDesign(v, Units?.small2M, this.modelLengthHint), resolveModelAlias);
+        this.setupVehicleControls();
 
         // "Flock": draw this object as many birds, in formation about its track, in place
         // of the one. The birds are whatever the model or geometry is. See ObjectFlock.js.
@@ -339,33 +201,7 @@ export class CNode3DObject extends CNode3DGroup {
             setRenderOne(true)
         })
             .tooltip(t("nodes3dObject.flock.tooltip"));
-        this.flockController.isCommon = true;
         this.flock.buildGUI(this.gui, t("nodes3dObject.flock.label"));
-
-        // add the common parameters to the GUI
-        // note we set isCommon to true to flag them as common
-        // so they don't get deleted when we rebuild the GUI after object type change
-        this.addParams(commonParams, this.common, this.gui, true); // add the common parameters to the GUI
-
-        this.common.modelLength ??= v.modelLength ?? v.longestSide ?? v.targetLength ?? v.length ?? 0;
-        this.modelLengthNode = new CNodeGUIValue({
-            id: this.id + "_modelLength",
-            value: this.common.modelLength,
-            start: 0,
-            end: 500,
-            step: 0.1,
-            desc: "Model Length",
-            unitType: "small",
-            tooltip: "Length of the object along its local Z axis. The whole object is scaled evenly to this length.\n0 = no scaling: the model or geometry keeps its own size.",
-            onChange: () => {
-                this.common.modelLength = this.modelLengthNode.value;
-                this.recalculate();
-                this.rebuildBoundingBox();
-                setRenderOne(true);
-            }
-        }, this.gui);
-        this.modelLengthController = this.modelLengthNode.guiEntry;
-        this.modelLengthController.isCommon = true;
 
         this.displayBoundingBox = false;
 
@@ -373,8 +209,7 @@ export class CNode3DObject extends CNode3DGroup {
             this.rebuild();
             setRenderOne(true)
         })
-            .tooltip(t("nodes3dObject.displayBoundingBox.tooltip"))
-            .isCommon = true;
+            .tooltip(t("nodes3dObject.displayBoundingBox.tooltip"));
 
         this.forceAboveSurface = v.forceAboveSurface ?? true;
         this.addSimpleSerial("forceAboveSurface");
@@ -393,8 +228,7 @@ export class CNode3DObject extends CNode3DGroup {
             this.syncForceAboveSurfaceGUI();
             setRenderOne(true)
         })
-            .tooltip(t("nodes3dObject.forceAboveSurface.tooltip"))
-            .isCommon = true;
+            .tooltip(t("nodes3dObject.forceAboveSurface.tooltip"));
 
         this.forceAboveSurfaceAlongLOSController =
             this.gui.add(this, "forceAboveSurfaceAlongLOS")
@@ -402,15 +236,13 @@ export class CNode3DObject extends CNode3DGroup {
                     setRenderOne(true)
                 })
                 .tooltip(t("nodes3dObject.forceAboveSurfaceAlongLOS.tooltip"));
-        this.forceAboveSurfaceAlongLOSController.isCommon = true;
         this.syncForceAboveSurfaceGUI();
 
         this.hideOutsideTrackData = v.hideOutsideTrackData ?? false;
         this.addSimpleSerial("hideOutsideTrackData");
         this.gui.add(this, "hideOutsideTrackData").name(t("nodes3dObject.hideOutsideTrackData.label")).listen()
             .onChange(() => setRenderOne(true))
-            .tooltip(t("nodes3dObject.hideOutsideTrackData.tooltip"))
-            .isCommon = true;
+            .tooltip(t("nodes3dObject.hideOutsideTrackData.tooltip"));
 
         const visibleController = this.gui.add(this, "visible").name("Visible").listen().onChange((v) => {
             this.show(v);
@@ -419,9 +251,8 @@ export class CNode3DObject extends CNode3DGroup {
             .tooltip("Toggle visibility of this object in the 3D scene")
             .moveToFirst()
             .asFolderToggle();
-        visibleController.isCommon = true;
 
-        // Name, above Visible. Common, so a model/geometry rebuild of the folder keeps it.
+        // Name appears above Visible.
         this.nameController = addNameControl(this.gui, this, {
             property: "displayName",
             first: true,
@@ -439,36 +270,30 @@ export class CNode3DObject extends CNode3DGroup {
         });
         const objectID = this.id;
         bindControllerUndo(this.nameController, () => this.displayName, name => NodeMan.get(objectID).setDisplayName(name));
-        this.nameController.isCommon = true;
         // Renaming a hidden object is still useful, so Name is not greyed out with the rest.
         this.nameController.keepLiveWhenFolderOff();
 
         // The view owns and serializes focus/follow. These checkboxes reflect that
         // shared state even when another object or track menu changes it.
         addCameraFocusControl(this, this.gui, () => objectFocusTrack(this))
-            .moveAfter("Visible")
-            .isCommon = true;
+            .moveAfter("Visible");
         addCameraFollowControl(this, this.gui, () => objectFocusTrack(this))
-            .moveAfter("Focus Camera Here")
-            .isCommon = true;
+            .moveAfter("Focus Camera Here");
 
         addCustomGraphControl(this.gui, () => ({entityId: this.id, title: this.displayName ?? this.menuName}))
-            .moveAfter("Follow Camera Here")
-            .isCommon = true;
+            .moveAfter("Follow Camera Here");
 
         // Add export to KML button
-       this.gui.add(this, "exportToKML").name(t("nodes3dObject.exportToKML.label"))
-            .tooltip(t("nodes3dObject.exportToKML.tooltip"))
-            .isCommon = true;
+        this.exportController = this.gui.add(this, "exportToKML").name(t("nodes3dObject.exportToKML.label"))
+            .tooltip(t("nodes3dObject.exportToKML.tooltip"));
 
         // Delete Object, for an object the user made. An object a sitch defines (the traverse
         // object, a camera's model) has nodes that depend on it, so it gets none. Kept last:
-        // see addControllerNode and the geometry rebuild.
+        // see addControllerNode.
         if (isUserMadeObjectId(this.id)) {
             this.deleteController = this.gui.add({deleteObject: () => this.confirmDelete()}, "deleteObject")
                 .name(t("nodes3dObject.deleteObject.label"))
                 .tooltip(t("nodes3dObject.deleteObject.tooltip"));
-            this.deleteController.isCommon = true;
             // A hidden object can still be deleted.
             this.deleteController.keepLiveWhenFolderOff();
         }
@@ -481,13 +306,10 @@ export class CNode3DObject extends CNode3DGroup {
         this.reflectionArrowIds = [];
 
         this.rebuild();
-        for (const control of [this.modelOrGeometryMenu, this.modelMenu, this.flockController, visibleController]) {
+        for (const control of [this.flockController, visibleController]) {
             this.bindObjectParameter(control);
         }
         this.flock.setEnabled(this.flockEnabled);
-
-        // move the material folder to the end
-        this.materialFolder.moveToEnd();
 
         if (v.label !== undefined) {
             this.addLabel(v.label)
@@ -1191,26 +1013,50 @@ ${trackPlacemark}    </Document>
         }
     }
 
-    modSerialize() {
-        // Shallow-copy common so we can add modelLengthSI without polluting the live object
-        const commonCopy = {...this.common};
-        if (this.modelLengthNode) {
-            // Store model length in SI (meters) for unit-system-independent serialization
-            commonCopy.modelLengthSI = this.modelLengthNode.getValueFrame(0);
+    getObjectDesign() {
+        return captureObjectDesign(this);
+    }
+
+    get objectModels() {
+        return ModelFiles;
+    }
+
+    modelLengthHint(name) {
+        const key = resolveModelAlias(name);
+        return modelFilenameLengthM(ModelFiles[key]?.file ?? key);
+    }
+
+    useFileModel(name, {lengthM = this.modelLengthHint(name), record = true} = {}) {
+        const design = changeDesignSource(this.getObjectDesign(), {kind: "model", name}, lengthM);
+        this.applyObjectDesign(design, {record});
+    }
+
+    // A draft has no live scene references. Applying it, including a change of
+    // source, is one edit. Undo finds the current instance by its stable id.
+    applyObjectDesign(design, {record = true} = {}) {
+        if (this._vehicleDisposed) return;
+        const before = this.getObjectDesign();
+        const next = readObjectDesign({objectDesign: design});
+        if (JSON.stringify(before) === JSON.stringify(next)) return;
+        installObjectDesign(this, next, resolveModelAlias);
+        this.rebuild();
+        this.recalculate();
+        this.rebuildBoundingBox();
+        if (record) {
+            const id = this.id;
+            undoManager.recordState("Edit object", before, this.getObjectDesign(),
+                saved => NodeMan.get(id).applyObjectDesign(saved, {record: false}));
+            markSitchDirty();
         }
+        setRenderOne(true);
+    }
+
+    modSerialize() {
         return {
             ...super.modSerialize(),
             displayName: this.displayName,
             color: this.color,
-            modelOrGeometry: this.modelOrGeometry,
-            model: this.selectModel,
-            ...(this.proceduralModel ? {proceduralModel: copyProceduralModel(this.proceduralModel),
-                vehicleAnimation: this.vehicleAnimation, vehicleLightOverrides: this.captureVehicleOverrides()} : {}),
-            thermal: objectThermalState(this.thermal),
-            solarSurface: this.solarSurface ? {...this.solarSurface} : undefined,
-            common: commonCopy,
-            geometryParams: this.geometryParams,
-            materialParams: this.materialParams,
+            objectDesign: this.getObjectDesign(),
             // Only once a flock has been used, so an object that never was one saves
             // exactly as it did before.
             ...(this.flockEnabled || !this.flock.isDefault()
@@ -1220,8 +1066,7 @@ ${trackPlacemark}    </Document>
 
     modDeserialize(v) {
         super.modDeserialize(v)
-        Object.assign(this.thermal, objectThermalState(v.thermal));
-        if (this.solarSurface) this.restoreSolarSurface(v.solarSurface);
+        const design = readObjectDesign(v, Units?.small2M, this.modelLengthHint);
         // Not linked: the track restores its own saved name. A name that the user never
         // chose is not restored (savedObjectName).
         const savedName = savedObjectName(this.id, v.displayName);
@@ -1230,82 +1075,11 @@ ${trackPlacemark}    </Document>
         }
         // A balloon or a kite and its object have one name while the two are equal.
         TrackManager?.noteObjectNameRestored?.(this);
-        this.color = v.color;
-        this.modelOrGeometry = v.modelOrGeometry;
-        this.selectModel = resolveModelAlias(v.model);
-        this.proceduralModel = copyProceduralModel(v.proceduralModel);
-        this.vehicleAnimation = v.vehicleAnimation ?? true;
-        this.vehicleLightOverrides = v.vehicleLightOverrides ?? {};
-
-
-
-        // copy the values from v.common, v.geometryParams, v.materialParams
-        // to this.common, this.geometryParams, this.materialParams
-        // we need to copy the values, not just assign the object
-        // because the GUI is referencing the values in this.common, etc
-        // and so creating a new object would break the GUI
-        for (const key in v.common) {
-            this.common[key] = v.common[key];
-        }
-
-        this.common.modelLength ??= this.common.longestSide ?? this.common.targetLength ?? this.common.length;
-        delete this.common.longestSide;
-        delete this.common.targetLength;
-        delete this.common.length;
-        if (this.modelLengthNode) {
-            if (this.common.modelLengthSI !== undefined) {
-                // New format: stored in SI meters, convert to current display units
-                this.modelLengthNode.setValueWithUnits(this.common.modelLengthSI, "metric", "small");
-                delete this.common.modelLengthSI;
-            } else {
-                // Legacy format: stored in display units, use as-is
-                this.modelLengthNode.setValue(this.common.modelLength);
-            }
-            this.common.modelLength = this.modelLengthNode.value;
-        }
-
-        if (this.modelOrGeometry === "geometry") {
-            // we do an initial rebuild of geometry to set up the parameters
-            // with this.common.geometry
-            // otherwise parameters will get reset to defaults
-            this.rebuild();
-        }
-
-        for (const key in v.geometryParams) {
-            this.geometryParams[key] = v.geometryParams[key];
-        }
-
-        // First rebuildMaterial creates the correct param structure and UI
-        // for the (possibly new) material type. This resets this.materialParams
-        // with defaults and builds fresh GUI controllers.
-        this.rebuildMaterial();
-
-        // Now copy deserialized material params into the freshly created object.
-        // The GUI controllers are bound to this.materialParams with .listen(),
-        // so they'll reflect the restored values.
-        if (v.materialParams) {
-            for (const key in v.materialParams) {
-                if (key in this.materialParams) {
-                    this.materialParams[key] = v.materialParams[key];
-                }
-            }
-        }
-
-        // Migrate old 'specularcolor' to correct Three.js property names (Feb 2026)
-        if (this.materialParams.specularcolor !== undefined) {
-            const materialType = this.common.material;
-            if (materialType === 'phong') {
-                this.materialParams.specular = this.materialParams.specularcolor;
-            } else {
-                this.materialParams.specularColor = this.materialParams.specularcolor;
-            }
-            delete this.materialParams.specularcolor;
-        }
-
-        // Rebuild material again with the deserialized values.
-        // Since the type hasn't changed, params won't be reset.
-        this.rebuildMaterial();
+        this.color = v.color ?? this.color;
+        installObjectDesign(this, design, resolveModelAlias);
         this.rebuild();
+        this.recalculate();
+        this.rebuildBoundingBox();
 
         this.flockEnabled = v.flock ?? false;
         this.flock.deserialize(v.flockParams);
@@ -1330,200 +1104,55 @@ ${trackPlacemark}    </Document>
         if (this.forceAboveSurface !== false) controller.enable(); else controller.disable();
     }
 
-//   // this is the function that adds the parameters to the GUI
-    // it takes the geometryParams and materialParams objects
-    // and adds them to the GUI
-    // it also sets the default values for the parameters
-    // and sets the tooltip for the parameters
-    // the geometryParams and materialParams objects are passed in as arrays
-    // so they can be used as a template for the GUI
-    // the first element is the default value, the second element is the tooltip
-    // the third element is the min value, the fourth element is the max value
-    // the fifth element is the step value
-    // the sixth element is the type of parameter (string, number, boolean, array)
-    // the seventh element is the name of the parameter
-    addParams(geometryParams, toHere, gui, isCommon=false) {
-        const v = this.props;
-        for (const key in geometryParams) {
-            let params = geometryParams[key][0];
-            let tip = geometryParams[key][1];
-
-
-            // if the geometryParams[key] is an array of four numbers, then
-            // set paramps to that array, and set tip to the key
-            if (geometryParams[key].length === 4) {
-                params = geometryParams[key];
-                tip = key;
-            }
-
-            if (v[key] === undefined) {
-                // if no value is given, then use the first value in the array
-                // (the default value)
-                // or the value itself if it's not an array
-                if (Array.isArray(params) && key !== "color") {
-                    v[key] = params[0];
-                } else {
-                    v[key] = params;
-                }
-            }
-            toHere[key] = v[key];
-
-            let controller;
-
-            const colorNames = ["color", "emissive", "specularColor", "sheenColor", "baseColor"]
-            if (colorNames.includes(key)) {
-                // assume string values are colors
-                // (might need to have an array of names of color keys, like "emissive"
-              // add color picker
-                // its going to be to controlling toHere[key]
-                // which will be this.common.color
-                // first we need to ensure it's in the correct format for lil-gui
-                // which expect a hex string like "#RRGGBB"
-
-                let passedColor = toHere[key];
-                let color3;
-                if (Array.isArray(passedColor)) {
-                    // the only format three.js can't handle is an array
-                    color3 = new Color(passedColor[0], passedColor[1], passedColor[2]);
-                } else {
-                    // otherwise it's a hex string, or a three.js color
-                    color3 = new Color(passedColor);
-                }
-                toHere[key] = "#" + color3.getHexString();
-                controller = gui.addColor(toHere, key).name(paramLabel(key)).listen()
-                    .onChange((v) => {
-                        this.rebuild();
-                        setRenderOne(true)
-                    }).tooltip(tip);
-
-            } else if (Array.isArray(params)) {
-
-                const elastic = ["radius", "length", "height", "width", "depth", "tube", "innerRadius", "outerRadius", "height", "totalLength", "radiusTop", "radiusBottom",];
-                const isElastic = elastic.includes(key);
-
-
-                // is the firsts value in the array a number?
-                if (typeof params[0] === "number") {
-                    // and make a gui slider for the parameter
-                    controller = gui.add(toHere, key, params[1], params[2], params[3]).name(paramLabel(key)).listen()
-                        .onChange((v) => {
-                            this.rebuild();
-                            setRenderOne(true)
-                        }).tooltip(tip);
-                    if (isElastic) {
-                        // elastic means the range will expand 2x when you go of the right end
-                        // and reset to the minimum when you go off the left end
-                        // Upper limit not too important, so we just set it to 1000x the default
-                        controller.elastic(params[2]/100, params[2] * 1000)
-                    }
-
-                } else {
-                    // assume it's a string, so a drop-down
-                    // make a drop-down for the parameter
-                    controller = gui.add(toHere, key, params).name(paramLabel(key)).listen()
-                        .onChange((v) => {
-                            if (key === "geometry") {
-                                this.modelOrGeometry = "geometry"
-                            }
-                            this.rebuild();
-                            setRenderOne(true)
-                        }).tooltip(tip);
-                }
-
-            } else {
-                // if it's not an array, then it's a boolean
-                // so make a checkbox
-                controller = gui.add(toHere, key).name(paramLabel(key)).listen()
-                    .onChange((v) => {
-                        this.rebuild();
-                        setRenderOne(true);
-                        // Note: updateControlVisibility() is already called in rebuild(), so no need to call it again
-                    }).tooltip(tip);
-            }
-
-            this.bindObjectParameter(controller);
-            controller.isCommon = isCommon;
-
-        }
-    }
-
     bindObjectParameter(control) {
         const id = this.id;
-        // Changing a geometry or model can replace its parameter controls.
         // Restore the saved object description through its regular load path.
         bindControllerUndo(control, () => JSON.parse(JSON.stringify(this.modSerialize())),
             state => NodeMan.get(id).modDeserialize(structuredClone(state)));
     }
 
-    updateControlVisibility() {
-        // Define controller visibility rules
-        // Each entry: [controllerProperty, showInModelMode, customLogic]
-        const controllerVisibilityRules = [
-            ['applyMaterial', true, null], // Show in model mode, hide in geometry mode
-            ['modelDisplayMode', true, null], // Show in model mode, hide in geometry mode
-            ['selectModel', true, null], // Show in model mode, hide in geometry mode
-            ['geometry', false, null], // Hide in model mode, show in geometry mode
-            ['exportToKML', false, null], // Hide in model mode, show in geometry mode
-        ];
-
-        // Apply visibility rules for standard controllers
-        controllerVisibilityRules.forEach(([controllerProperty, showInModelMode]) => {
-
-            //  find the controller in this.gui.children
-            // then show/hide it depending on the rule
-            const controller = this.gui.children.find(c => c.property === controllerProperty);
-
-            const isModelMode = this.modelOrGeometry === "model";
-
-            if (controller) {
-                if ((isModelMode && showInModelMode) || (!isModelMode && !showInModelMode)) {
-                    controller.show();
-                } else {
-                    controller.hide();
-                }
-            } else {
-                console.error(`Controller property '${controllerProperty}' not found in this.gui in updateControlVisibility`)
-            }
-        });
-
-        this.updateVehicleControls();
-        if (this.proceduralModel && this.modelOrGeometry === "model") this.modelMenu.hide();
-
-        // Handle material folder with custom logic (depends on both mode and applyMaterial setting)
-        if (this.materialFolder) {
-            if (this.modelOrGeometry === "model" && !this.common.applyMaterial) {
-                this.materialFolder.hide();
-            } else {
-                this.materialFolder.show();
-            }
-
-            // Hide common material controls that don't apply to gradient ShaderMaterial
-            const isGradient = this.common.material?.toLowerCase() === "gradient";
-            const hideForGradient = ['wireframe', 'edges', 'depthTest', 'opacity', 'transparent'];
-            for (const c of this.materialFolder.controllers) {
-                if (hideForGradient.includes(c.property)) {
-                    if (isGradient) {
-                        c.hide();
-                    } else {
-                        c.show();
-                    }
-                }
-            }
+    syncDimensionControls() {
+        const shape = this.modelOrGeometry === "geometry" ? this.common.geometry : null;
+        if (this.dimensionControls && this.dimensionShape === shape) {
+            for (const control of this.dimensionControls) control.updateDisplay();
+            return;
         }
+        for (const control of this.dimensionControls ?? []) control.destroy();
+        this.dimensionShape = shape;
+        this.dimensionControls = shape
+            ? dimensionKeys(shape).map(key => addField(this.gui, this.geometryParams, key, gTypes[shape].params[key]))
+            : [addLengthControl(this.gui, this, "modelLengthM")];
+
+        const id = this.id;
+        for (const control of this.dimensionControls) {
+            // A sphere and a circle both say Radius, but use different bindings.
+            // An open object panel must rebuild its copy when the shape changes.
+            control._signatureName = `dimension:${shape}:${control.property}`;
+            control.onChange(() => {
+                if (shape) this.rebuild();
+                else {
+                    this.recalculate();
+                    this.rebuildBoundingBox();
+                }
+                markSitchDirty();
+                setRenderOne(true);
+            });
+            bindControllerUndo(control, () => this.getObjectDesign(),
+                saved => NodeMan.get(id).applyObjectDesign(saved, {record: false}));
+        }
+        this.vehicleControls.browse.domElement.after(...this.dimensionControls.map(c => c.domElement));
+        this.gui._triggerMirrorRefresh?.();
     }
 
-
-
-
     rebuild() {
-        let newType = false;
         if (this.modelOrGeometry !== this.lastModelOrGeometry) {
             this.lastModelOrGeometry = this.modelOrGeometry;
-            newType = true;
             scheduleTrackObjectLinksRefresh();
         }
 
-        this.updateControlVisibility();
+        this.exportController.show(this.modelOrGeometry === "geometry");
+        this.syncDimensionControls();
+        this.updateVehicleControls();
 
         // remove the BB measure, in case we don't rebuild them
         NodeMan.disposeRemove(this.measureX, true);
@@ -1534,163 +1163,22 @@ ${trackPlacemark}    </Document>
         this.measureZ  = undefined;
 
 
-        const v = this.props;
-
         const common = this.common;
-
         this.rebuildMaterial();
 
-
-        if (this.modelOrGeometry === "model" && this.proceduralModel) {
-            if (newType) this.destroyNonCommonUI(this.gui);
-            this.rebuildProceduralModel();
-            this.applyMaterialToModel();
-            this.rebuildBoundingBox();
-            return;
-        }
-
         if (this.modelOrGeometry === "model") {
-            // Remove geometry parameters from UI when switching to model mode
-            if (newType) {
-                this.destroyNonCommonUI(this.gui);
-            }
-
-            // load the model if differ  ent, this will be async
-            // here this.selectModel is the NAME of the model (id or drag and drop filename
-            // and this.currentModel points to a model def object (which currently just just a file)
-            // so this.currentModel.file is the filename of the last loaded file
-            // this.selectModel is a model NAME (a key in the static ModelFiles registry) OR a
-            // dynamic/drag-dropped model FILENAME that is not registered. For the latter the
-            // model def is simply {file: <filename>}; build that fallback rather than leaving
-            // `model` undefined (which made `model.file` below throw — aborting the whole sitch
-            // deserialize and wedging the app in "deserializing" state). A truly missing file
-            // then fails gracefully via loadModelAsset's error path instead of crashing.
-            const model = ModelFiles[this.selectModel] ?? {file: this.selectModel};
-
-            // Compare by file (not object identity): the fallback above is a fresh object each
-            // call, so an identity check would reload the dynamic model on every rebuild.
-            if (model.file !== this.currentModel?.file || newType) {
-
-                // if the new model and the old model are BOTH dynamic
-                // then we need to remove the old model from the file manager and the GUI
-                // Otherwise we'll accumulate models that will get loaded but are not used
-                // if the new model has not been loaded yet, then we also need to remove the old model
-                // we do that test first, as isUnhosted will assert if the file doesn't exist
-
-                if (this.currentModel
-                    && this.currentModel.file !== model.file
-                    && FileManager.exists(this.currentModel.file)
-                    && FileManager.isUnhosted(this.currentModel.file)
-                    && (!FileManager.exists(this.selectModel) || FileManager.isUnhosted(this.selectModel))
-                ) {
-                    console.log(`Removing unhosted file: ${this.currentModel.file}, replacing with ${model.file}`)
-                    FileManager.disposeRemove(this.currentModel.file);
-                    // will need to remove from GUI. after we implement adding it ...
-
-                }
-
-
-                this.currentModel = model;
-
-
-                //const loader = new GLTFLoader();
-                console.log("LOADING NEW model: ", model.file);
-
-                Globals.pendingActions++;
-                loadModelAsset(model.file, modelAsset => {
-                    // Stale-load guard (out-of-order async completion).
-                    // `this.currentModel` was set synchronously above to the LATEST
-                    // requested model; `model` is the one THIS load was started for.
-                    // Model loads can finish out of order (loadModelAsset re-parses every
-                    // time, so a more complex model can complete after a simpler one that
-                    // was requested later — e.g. the constructor's default-model load
-                    // completing after modDeserialize's saved-model load, or rapid menu
-                    // switches). Without this guard a stale earlier load would overwrite
-                    // this.model with the wrong model (last-writer-wins) and desync it from
-                    // this.currentModel — the same class of bug as the video selection race.
-                    // Discard the stale result, keeping Globals.pendingActions balanced.
-                    if (this._vehicleDisposed || model !== this.currentModel) {
-                        console.warn(`Discarding stale model load "${model.file}" (current model is now "${this.currentModel?.file}")`);
-                        disposeScene(modelAsset.scene);
-                        Globals.pendingActions--;
-                        return;
-                    }
-                    // since it's async, we might now be rendering a geometry
-                    // If so, then don't add the model to the group
-                    if (this.modelOrGeometry === "model") {
-
-                        // destroy the existing object AFTER the new one is loaded
-                        // otherwise we might start loading a new object before the last one had finished loading
-                        // so the first one will still get added
-                        this.installModelAsset(modelAsset, model.file);
-
-                    }
-                    Globals.pendingActions--;
-                }, (error) => {
-                    console.error("Failed to load model:", model.file, error);
-                    Globals.pendingActions--;
-                });
-            }
-
+            if (this.proceduralModel) this.rebuildProceduralModel();
+            else this.rebuildFileModel(ModelFiles[this.selectModel]?.file ?? this.selectModel);
             this.applyMaterialToModel();
             this.rebuildBoundingBox();
             this.flock?.rebuildMeshes();
             return;
         }
 
-
         this.currentModel = undefined;
-        this._vehicleSpinParts = [];
         this.destroyObject();
-        this.destroyLights();
 
-        // set up inputs based on the geometry type
-        // add the defaults if a parameter is missing
-        // and add UI controls for the parameters
-        const geometryType = common.geometry.toLowerCase();
-        const geometryDef = gTypes[geometryType];
-        assert(geometryDef !== undefined, "Unknown geometry type: " + geometryType)
-        const geometryParams = geometryDef.params;
-        // for all the parameters in the geometry type
-        // add them to the geometryParams object
-        // (either the passed value, or a default)
-
-
-
-        // if the geometry or material type has changed, or if we're switching from model to geometry mode
-        // then delete all the geometry-specific parameters and re-create them
-        if (this.lastGeometry !== common.geometry || newType) {
-            this.destroyNonCommonUI(this.gui);
-
-            // and re-create them
-            this.geometryParams = {}
-            const beforeParams = new Set(this.gui.controllers);
-            this.addParams(geometryParams, this.geometryParams, this.gui);
-            this.arrangeGeometryControls(this.gui.controllers.filter(c => !beforeParams.has(c)));
-
-            // move the material folder to the end after adding geometry parameters
-            this.materialFolder.moveToEnd();
-            this.deleteController?.moveToEnd();
-
-            this.lastGeometry = common.geometry;
-        }
-
-
-        // // map them to the variables in this.geometryParams
-        const params = Object.keys(this.geometryParams)
-            .map(key => this.geometryParams[key]);
-
-        this.geometry = new geometryDef.g(...params);
-
-        // Apply special geometry-specific rotation adjustments to the geometry itself
-        // These are baked-in rotations that are specific to certain geometry types
-        const geometryRotateX = ((common.geometry === "capsule" || common.geometry === "tictac") ? 90 : 0);
-        if (geometryRotateX) {
-            this.geometry.rotateX(geometryRotateX * Math.PI / 180);
-        }
-
-        // Note: User-defined rotations (rotateX, rotateY, rotateZ) are now applied 
-        // as transforms in preRender() instead of being baked into the geometry
+        this.geometry = createObjectGeometry({shape: common.geometry, parameters: this.geometryParams});
 
         if (common.wireframe) {
             this.wireframe = new WireframeGeometry(this.geometry);
@@ -1702,12 +1190,9 @@ ${trackPlacemark}    </Document>
             this.object = new Mesh(this.geometry, this.material);
         }
 
-        // const matColor = new Color(common.color)
-        // this.object.material.color = matColor;
-
         this.object.material.depthTest = common.depthTest ?? true;
         this.object.material.opacity = common.opacity ?? 1;
-        this.object.material.transparent = this.object.material.isSceneLineMaterial || (common.transparent ?? (v.opacity < 1.0));
+        this.object.material.transparent = !!this.object.material.isSceneLineMaterial || common.transparent;
 
         if (Globals.shadowsEnabled) {
             this.object.castShadow = true;
@@ -1938,87 +1423,14 @@ ${trackPlacemark}    </Document>
         }
     }
 
-    rebuildMaterial()
-    {
-        const materialType = this.common.material.toLowerCase();
-        const materialDef = materialTypes[materialType];
-        assert(materialDef !== undefined, "Unknown material type: " + materialType)
-
-        if (this.lastMaterial !== materialType) {
-
-            this.destroyNonCommonUI(this.materialFolder)
-
-            this.lastMaterial = materialType
-            const materialParams = materialDef.params;
-            this.materialParams = {}
-            this.addParams(materialParams, this.materialParams, this.materialFolder);
-        }
-
-        if (this.material)  {
-            this.material.dispose();
-        }
-
-        const params = {...this.materialParams};
-        const isEnvMap = materialType === "envmap";
-        const isGradient = materialType === "gradient";
-
-        if (isGradient) {
-            this.disposeCubeCamera();
-            const palette = this.materialParams.gradientPalette ?? "Ironbow";
-            const gradientTexture = createGradientTexture(palette);
-
-            this.material = new ShaderMaterial({
-                uniforms: {
-                    gradientMap: { value: gradientTexture },
-                    gradientCenter: { value: new Vector3() },
-                    gradientDir: { value: new Vector3(0, -1, 0) },
-                    gradientHalfHeight: { value: 1.0 },
-                    gradientScale: { value: this.materialParams.scale ?? 100 },
-                    gradientShift: { value: 0.0 },
-                    flockPartOrigin: { value: new Vector3() },  // set per part by ObjectFlock
-                    useLeadingEdge: { value: 0.0 },
-                    reverseGradient: { value: this.materialParams.reverse ? 1.0 : 0.0 },
-                    baseColor: { value: new Color(this.materialParams.baseColor ?? "black") },
-                    baseMix: { value: this.materialParams.baseMix ?? 0.0 },
-                    // Fully opaque unless something fades it (see the move widget).
-                    // A ShaderMaterial gets no built-in opacity uniform, so this is
-                    // what material.opacity has to be mirrored into.
-                    opacity: { value: 1.0 },
-                    ...sharedUniforms,
-                },
-                vertexShader: gradientVertexShader,
-                fragmentShader: gradientFragmentShader,
-                fog: false,
-            });
-            // gradientVertexShader calls applyTerrestrialRefraction_clip, so it
-            // needs the chunk and uniforms — the shader lives in
-            // CNode3DObjectGeometry but the material is built here.
-            installTerrestrialRefractionOnShaderMaterial(this.material);
-        } else if (materialType === "checkerboard") {
-            this.disposeCubeCamera();
-            const checkerTexture = createCheckerboardTexture(
-                this.materialParams.color1 ?? "white",
-                this.materialParams.color2 ?? "#808080",
-            );
-            delete params.color1;
-            delete params.color2;
-            params.map = checkerTexture;
-            this.material = new materialDef.m(params);
-        } else if (isEnvMap) {
-            delete params.envMapResolution;
-            this.setupCubeCamera();
-            this.material = new materialDef.m(params);
-        } else {
-            this.disposeCubeCamera();
-            this.material = new materialDef.m(params);
-        }
-
-        // Standard materials (basic, lambert, phong, physical, envMap, checkerboard)
-        // operate in sRGB space when ColorManagement is disabled.
-        // Patch them to linearize output for the linear render target.
-        if (!this.material.isShaderMaterial) {
-            patchMaterialForLinearOutput(this.material);
-        }
+    rebuildMaterial() {
+        const type = this.common.material.toLowerCase();
+        this.material?.dispose();
+        if (type === "envmap" && (this.modelOrGeometry === "geometry" || this.common.applyMaterial)) this.setupCubeCamera();
+        else this.disposeCubeCamera();
+        this.material = createObjectMaterial(type, this.materialParams, this.common, sharedUniforms);
+        if (this.material.isShaderMaterial) installTerrestrialRefractionOnShaderMaterial(this.material);
+        else patchMaterialForLinearOutput(this.material);
     }
 
     setupCubeCamera() {
@@ -2054,339 +1466,29 @@ ${trackPlacemark}    </Document>
         this._envMapResolution = null;
     }
 
-    applyMaterialToModel() {
-        if (this.model === undefined) {
-            return;
-        }
-
-        this.model.traverse((child) => {
-            if (child.isMesh && !child.userData?.sitrecGaussianSplat) {
-                const sourceMaterial = this.getModelSourceMaterial(child);
-                const overrideMaterial = this.buildModelOverrideMaterial(sourceMaterial);
-                this.setModelMeshMaterial(child, overrideMaterial);
-            }
-        });
-
-    }
-
-    captureModelSourceMaterials() {
-        if (!this.model) {
-            return;
-        }
-
-        this.model.traverse((child) => {
-            if (!child.isMesh || child.userData?.sitrecGaussianSplat) {
-                return;
-            }
-
-            child.userData ??= {};
-            if (child.userData.sitrecSourceMaterial === undefined) {
-                child.userData.sitrecSourceMaterial = child.originalMaterial ?? child.material;
-            }
-            child.originalMaterial = undefined;
-        });
-    }
-
-    getModelSourceMaterial(child) {
-        child.userData ??= {};
-        if (child.userData.sitrecSourceMaterial === undefined) {
-            child.userData.sitrecSourceMaterial = child.originalMaterial ?? child.material;
-            child.originalMaterial = undefined;
-        }
-        return child.userData.sitrecSourceMaterial;
-    }
-
-    buildModelOverrideMaterial(sourceMaterial) {
-        const sourceList = Array.isArray(sourceMaterial) ? sourceMaterial : [sourceMaterial];
-        const displayMode = this.getModelDisplayMode();
-
-        if (displayMode === "rawTexture") {
-            const debugMaterials = sourceList.map((material) => this.createDebugTextureMaterial(material, {
-                disableMipmaps: true,
-                nearestSampling: true,
-            }));
-            return Array.isArray(sourceMaterial) ? debugMaterials : debugMaterials[0];
-        }
-
-        if (displayMode === "rawTextureMipped") {
-            const debugMaterials = sourceList.map((material) => this.createDebugTextureMaterial(material, {
-                disableMipmaps: false,
-                nearestSampling: false,
-            }));
-            return Array.isArray(sourceMaterial) ? debugMaterials : debugMaterials[0];
-        }
-
-        if (displayMode === "lightingOnly") {
-            const lightingMaterials = sourceList.map((material) => this.createLightingOnlyMaterial(material));
-            return Array.isArray(sourceMaterial) ? lightingMaterials : lightingMaterials[0];
-        }
-
-        if (displayMode === "lambert") {
-            const lambertMaterials = sourceList.map((material) => this.createLambertMaterial(material));
-            return Array.isArray(sourceMaterial) ? lambertMaterials : lambertMaterials[0];
-        }
-
-        if (!this.common.applyMaterial) {
-            return sourceMaterial;
-        }
-
-        if (this.material?.isShaderMaterial) {
-            const sharedMaterials = sourceList.map(() => this.material);
-            return Array.isArray(sourceMaterial) ? sharedMaterials : this.material;
-        }
-
-        const overrideMaterials = sourceList.map(() => {
-            const clone = this.material.clone();
-            clone.userData ??= {};
-            clone.userData.sitrecOwnedModelOverride = true;
-            return clone;
-        });
-        return Array.isArray(sourceMaterial) ? overrideMaterials : overrideMaterials[0];
-    }
-
-    createDebugTextureMaterial(sourceMaterial, options = {}) {
-        const disableMipmaps = options.disableMipmaps ?? true;
-        const nearestSampling = options.nearestSampling ?? true;
-        const sourceDebugMap = sourceMaterial?.map ?? sourceMaterial?.emissiveMap ?? null;
-        let debugMap = null;
-
-        if (sourceDebugMap) {
-            debugMap = sourceDebugMap.clone();
-            debugMap.image = sourceDebugMap.image;
-            debugMap.source = sourceDebugMap.source;
-            debugMap.colorSpace = sourceDebugMap.colorSpace;
-            debugMap.flipY = sourceDebugMap.flipY;
-            debugMap.wrapS = sourceDebugMap.wrapS;
-            debugMap.wrapT = sourceDebugMap.wrapT;
-            debugMap.offset.copy(sourceDebugMap.offset);
-            debugMap.repeat.copy(sourceDebugMap.repeat);
-            debugMap.center.copy(sourceDebugMap.center);
-            debugMap.rotation = sourceDebugMap.rotation;
-            debugMap.matrixAutoUpdate = sourceDebugMap.matrixAutoUpdate;
-            debugMap.matrix.copy(sourceDebugMap.matrix);
-
-            if (nearestSampling) {
-                debugMap.minFilter = NearestFilter;
-                debugMap.magFilter = NearestFilter;
-            } else {
-                debugMap.minFilter = sourceDebugMap.minFilter;
-                debugMap.magFilter = sourceDebugMap.magFilter;
-            }
-
-            debugMap.generateMipmaps = disableMipmaps ? false : sourceDebugMap.generateMipmaps;
-            debugMap.anisotropy = disableMipmaps ? 1 : sourceDebugMap.anisotropy;
-            debugMap.needsUpdate = true;
-        }
-
-        const debugColor = debugMap
-            ? new Color(0xffffff)
-            : (sourceMaterial?.color?.clone?.() ?? new Color(0xffffff));
-
-        const material = new MeshBasicMaterial({
-            color: debugColor,
-            map: debugMap,
-            alphaMap: sourceMaterial?.alphaMap ?? null,
-            side: sourceMaterial?.side,
-            transparent: sourceMaterial?.transparent ?? false,
-            opacity: sourceMaterial?.opacity ?? 1,
-            alphaTest: sourceMaterial?.alphaTest ?? 0,
-            depthTest: sourceMaterial?.depthTest ?? true,
-            depthWrite: sourceMaterial?.depthWrite ?? true,
-            fog: false,
-        });
-
-        material.vertexColors = false;
-        material.toneMapped = false;
-        material.name = `${sourceMaterial?.name ?? "material"}_sitrecRawTexture`;
-        material.userData ??= {};
-        material.userData.sitrecOwnedModelOverride = true;
-        material.userData.sitrecDebugTextureOnly = true;
-        material.userData.sitrecDebugTextureMode = disableMipmaps ? "rawTexture" : "rawTextureMipped";
-        material.userData.sitrecOwnedTextures = debugMap ? [debugMap] : [];
-        return material;
-    }
-
-    createLightingOnlyMaterial(sourceMaterial) {
-        const material = new MeshLambertMaterial({
-            // Dark neutral albedo avoids clipping to white under high ambient light.
-            color: 0x101010,
-            side: sourceMaterial?.side,
-            transparent: sourceMaterial?.transparent ?? false,
-            opacity: sourceMaterial?.opacity ?? 1,
-            alphaMap: sourceMaterial?.alphaMap ?? null,
-            alphaTest: sourceMaterial?.alphaTest ?? 0,
-            depthTest: sourceMaterial?.depthTest ?? true,
-            depthWrite: sourceMaterial?.depthWrite ?? true,
-            fog: false,
-        });
-
-        material.vertexColors = false;
-        material.toneMapped = false;
-        material.name = `${sourceMaterial?.name ?? "material"}_sitrecLightingOnly`;
-        material.userData ??= {};
-        material.userData.sitrecOwnedModelOverride = true;
-        material.userData.sitrecLightingOnly = true;
-        return material;
-    }
-
-    createLambertMaterial(sourceMaterial) {
-        const material = new MeshLambertMaterial({
-            color: sourceMaterial?.color?.clone?.() ?? new Color(0xffffff),
-            map: sourceMaterial?.map ?? null,
-            emissive: sourceMaterial?.emissive?.clone?.() ?? new Color(0x000000),
-            emissiveMap: sourceMaterial?.emissiveMap ?? null,
-            emissiveIntensity: sourceMaterial?.emissiveIntensity ?? 1,
-            alphaMap: sourceMaterial?.alphaMap ?? null,
-            side: sourceMaterial?.side,
-            transparent: sourceMaterial?.transparent ?? false,
-            opacity: sourceMaterial?.opacity ?? 1,
-            alphaTest: sourceMaterial?.alphaTest ?? 0,
-            depthTest: sourceMaterial?.depthTest ?? true,
-            depthWrite: sourceMaterial?.depthWrite ?? true,
-            fog: sourceMaterial?.fog ?? true,
-        });
-
-        material.name = `${sourceMaterial?.name ?? "material"}_sitrecLambert`;
-        material.userData ??= {};
-        material.userData.sitrecOwnedModelOverride = true;
-        return material;
-    }
-
-    getModelDisplayMode() {
-        if (this.common.modelDisplayMode) {
-            return this.common.modelDisplayMode;
-        }
-
-        return this.common.debugTextureOnly ? "rawTexture" : "normal";
-    }
-
-    setModelMeshMaterial(child, nextMaterial) {
-        const currentMaterial = child.material;
-        if (this.materialsMatch(currentMaterial, nextMaterial)) {
-            return;
-        }
-
-        this.disposeOwnedOverrideMaterials(currentMaterial);
-        child.material = nextMaterial;
-
-        const materialList = Array.isArray(child.material) ? child.material : [child.material];
-        for (const material of materialList) {
-            if (material) {
-                material.needsUpdate = true;
-            }
-        }
-    }
-
-    materialsMatch(a, b) {
-        if (a === b) {
-            return true;
-        }
-
-        if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
-            return false;
-        }
-
-        return a.every((material, index) => material === b[index]);
-    }
-
-    disposeOwnedOverrideMaterials(materialOrList) {
-        const materialList = Array.isArray(materialOrList) ? materialOrList : [materialOrList];
-        const disposed = new Set();
-        const disposedTextures = new Set();
-
-        for (const material of materialList) {
-            if (!material || disposed.has(material) || material.userData?.sitrecOwnedModelOverride !== true) {
-                continue;
-            }
-            disposed.add(material);
-            const ownedTextures = Array.isArray(material.userData?.sitrecOwnedTextures)
-                ? material.userData.sitrecOwnedTextures
-                : [];
-            for (const texture of ownedTextures) {
-                if (!texture || disposedTextures.has(texture)) {
-                    continue;
-                }
-                disposedTextures.add(texture);
-                texture.dispose?.();
-            }
-            material.dispose?.();
-        }
-    }
-
-    restoreModelSourceMaterials() {
-        if (!this.model) {
-            return;
-        }
-
-        this.model.traverse((child) => {
-            if (!child.isMesh || child.userData?.sitrecGaussianSplat) {
-                return;
-            }
-
-            const sourceMaterial = child.userData?.sitrecSourceMaterial;
-            if (sourceMaterial !== undefined) {
-                this.setModelMeshMaterial(child, sourceMaterial);
-            }
-        });
-    }
-
-
-    destroyNonCommonUI(gui) {
-        // delete the non-common children of this.gui
-        // iterate backwards so we can delete as we go
-        for (let i = gui.controllers.length - 1; i >= 0; i--) {
-            let c = gui.controllers[i];
-            if (!c.isCommon) {
-                c.destroy();
-                // Explicitly remove the controller from the array if destroy() didn't do it
-                if (gui.controllers[i] === c) {
-                    gui.controllers.splice(i, 1);
-                }
-            }
-        }
-        // The geometry's segment counts are in Mesh Detail; they go with the rest.
-        if (gui === this.gui && this.meshDetailFolder) {
-            this.destroyNonCommonUI(this.meshDetailFolder);
-            this.meshDetailFolder.hide();
-        }
-    }
-
-    // Put a new geometry's controls in place: its size just below Geometry, so the shape and
-    // its size are together, and its segment counts in the closed Mesh Detail folder after them.
-    arrangeGeometryControls(controllers) {
-        let anchor = this.gui.controllers.find(c => c.property === "geometry")?.domElement;
-        if (!anchor) return;
-        for (const controller of controllers) {
-            if (/segments$|^detail$/i.test(controller.property)) {
-                controller.moveToFolder(this.meshDetailFolder);
-            } else {
-                anchor.after(controller.domElement);
-                anchor = controller.domElement;
-            }
-        }
-        anchor.after(this.meshDetailFolder.domElement);
-        this.meshDetailFolder.show(this.meshDetailFolder.controllers.length > 0);
-        this.gui._triggerMirrorRefresh();
-    }
-
     destroyObject() {
         this.updateModelSkinning = undefined;
+        this.installedModel = undefined;
+        this._vehicleSpinParts = [];
+        this._vehicleLightBaseline = undefined;
         this._solarSurfacePatches?.dispose();
         this._solarSurfacePatches = null;
         const hadCaster = this.hasVisibleShadowCaster?.() || this._lastShadowCasterActive;
         if (this.object) {
             this.object.geometry.dispose();
-            this.object.material.dispose();
+            // Line drawings own a second geometry and a line material.
+            if (this.geometry !== this.object.geometry) {
+                this.geometry.dispose();
+                this.object.material.dispose();
+            }
             this.group.remove(this.object);
             this.object = undefined;
+            this.geometry = undefined;
+            this.wireframe = undefined;
         }
 
         // remove any lights from the model
         this.destroyLights();
-
-        if (this.material) {
-            this.material.dispose();
-        }
 
         if (this.model) {
             this.group.remove(this.model);
@@ -2668,45 +1770,6 @@ ${trackPlacemark}    </Document>
         }
     }
 
-    setupSolarSurfaceMenu() {
-        const folder = this.gui.addFolder("Solar surface heating (estimated)").close()
-            .tooltip("Estimated surface temperatures of this object from direct sunlight, air flow and internal heat, for the physical MWIR (mid-wave infrared) thermal image.\n" +
-                "Used only for a Geometry object (not a model or a flock) with Enable for solid geometry on. While on, it replaces the Thermal surface temperature and emissivity.\n" +
-                "A local steady equilibrium, not identity evidence. Convex solid geometry only; no conduction, thermal inertia, diffuse sun or self-shadowing.");
-        const tips = {
-            enabled: "Turn on the estimated surface heating for this object. Each face then gets its own temperature from its angle to the sun and from the internal heat at its position.\nThe sun position comes from the scene date, time and location.",
-            airTemperatureK: "Air temperature for the surface heat balance, in K. It is separate from the scene atmosphere.",
-            mach: "Mach number of the air flow over the surface. With Recovery factor it raises the air temperature that convection drives the surface toward: air temperature × (1 + recovery factor × 0.2 × Mach²). It is not read from the track.",
-            recoveryFactor: "Fraction of the ram temperature rise that reaches the surface, 0 to 1 (see Object Mach).",
-            solarAbsorptivity: "Fraction of the direct sunlight that the surface absorbs, 0 to 1.",
-            solarIrradianceWm2: "Direct sunlight power on a surface that faces the sun, in W/m². A face at an angle gets less (cosine of the angle). A face turned away, or a sun below the horizon, gives none.",
-            convectionWm2K: "Convective heat-transfer coefficient, in W/m²/K. A larger value holds the surface closer to the air temperature, including its ram heating.",
-            radiationTemperatureK: "Temperature of the surroundings that the surface radiates to, in K.",
-            coolingEmissivity: "Emissivity for radiative cooling over all wavelengths, 0 to 1. It sets how much heat the surface loses by radiation. It is separate from MWIR emissivity.",
-            emissivityMWIR: "Emissivity of the surface in the MWIR band that the thermal sensor sees, 0 to 1.",
-            internalHeatFluxWm2: "Peak heat flux from inside the object that reaches the skin, in W/m². It is not engine power. It falls off as a Gaussian band along the object's local z axis. 0 = no internal heat.",
-            internalHeatCenterFraction: "Center of the internal heat band along the object's local z axis, in half lengths from the center: −1 and 1 are the two ends, 0 is the center.",
-            internalHeatSigmaFraction: "Width (Gaussian sigma) of the internal heat band, in half lengths of the object along its local z axis.",
-        };
-        const fields = {enabled: "Enable for solid geometry", airTemperatureK: "Air temperature K", mach: "Object Mach",
-            recoveryFactor: "Recovery factor", solarAbsorptivity: "Solar absorptivity", solarIrradianceWm2: "Direct sun W/m²",
-            convectionWm2K: "Convection W/m²/K", radiationTemperatureK: "Radiation environment K",
-            coolingEmissivity: "Cooling emissivity", emissivityMWIR: "MWIR emissivity",
-            internalHeatFluxWm2: "Estimated internal surface heat flux W/m²", internalHeatCenterFraction: "Internal heat center fraction (local z)",
-            internalHeatSigmaFraction: "Internal heat sigma / half length"};
-        const bounds = {airTemperatureK: [100, 1000, 1], mach: [0, 5, .01], recoveryFactor: [0, 1, .01],
-            solarAbsorptivity: [0, 1, .01], solarIrradianceWm2: [0, 1500, 10], convectionWm2K: [.1, 2000, .1],
-            radiationTemperatureK: [0, 1000, 1], coolingEmissivity: [0, 1, .01], emissivityMWIR: [0, 1, .01],
-            internalHeatFluxWm2: [0, 20000, 10], internalHeatCenterFraction: [-1, 1, .01], internalHeatSigmaFraction: [.01, 2, .01]};
-        for (const [key, label] of Object.entries(fields)) {
-            folder.add(this.solarSurface, key, ...(bounds[key] ?? [])).name(label).listen().onChange(() => {
-                markSitchDirty(); setRenderOne(true);
-            }).tooltip(tips[key]);
-        }
-    }
-
-    restoreSolarSurface(value) { Object.assign(this.solarSurface, solarSurfaceState(value)); }
-
     updateSolarSurface(view) {
         this._solarSurfacePatches?.hide();
         if (!this.solarSurface?.enabled || effectiveRenderMode(view) !== "physicalThermal" ||
@@ -2736,20 +1799,17 @@ ${trackPlacemark}    </Document>
         if (this.label) {
             NodeMan.disposeRemove(this.label, true);
         }
-        if (this.modelLengthNode) {
-            NodeMan.disposeRemove(this.modelLengthNode, true);
-        }
         this.disposeCubeCamera();
         this.flock.dispose();
         this.gui.destroy();
         this.destroyObject();
+        this.material?.dispose();
         super.dispose();
         EventManager.dispatchEvent("objectsChanged", {id: this.id});
     }
 
-    installModelAsset(modelAsset, label, applyFilename = true) {
+    installModelAsset(modelAsset, label) {
         this.destroyObject();
-        this.destroyLights();
 
         this.model = modelAsset.scene;
         this.installedModel = this.currentModel;
@@ -2758,7 +1818,6 @@ ${trackPlacemark}    </Document>
         this.model.traverse(child => {
             if (child.isLight && child.userData.vehicleLight && typeof child.userData.role === "string") child.name = child.userData.role;
         });
-        if (applyFilename) this.applyModelFilenameParameters(modelAsset);
         this.captureModelSourceMaterials();
 
         if (Globals.shadowsEnabled) {
@@ -2801,22 +1860,8 @@ ${trackPlacemark}    </Document>
         setRenderOne(true);
     }
 
-    applyModelFilenameParameters(modelAsset) {
-        const modelLengthFeet = Number(modelAsset?.filenameParameters?.modelLength
-            ?? modelAsset?.filenameParameters?.longestSide
-            ?? modelAsset?.filenameParameters?.length);
-        if (!(modelLengthFeet > 0)) {
-            return;
-        }
-
-        if (this.modelLengthNode) {
-            this.modelLengthNode.setValueWithUnits(modelLengthFeet, "imperial", "small");
-            this.common.modelLength = this.modelLengthNode.value;
-        }
-    }
-
     getModelLengthScale() {
-        const modelLengthMeters = this.modelLengthNode ? this.modelLengthNode.getValueFrame(0) : 0;
+        const modelLengthMeters = this.modelLengthM ?? 0;
         if (modelLengthMeters <= 0) {
             return 1;
         }
@@ -2927,4 +1972,4 @@ ${trackPlacemark}    </Document>
 // Install reflection-analysis prototype methods.
 Object.assign(CNode3DObject.prototype, reflectionMethods);
 
-Object.assign(CNode3DObject.prototype, proceduralObjectMethods);
+Object.assign(CNode3DObject.prototype, proceduralObjectMethods, objectMaterialMethods);

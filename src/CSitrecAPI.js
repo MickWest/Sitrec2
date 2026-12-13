@@ -19,7 +19,6 @@ import {
     Synth3DManager,
     TrackManager,
     UndoManager,
-    Units,
     withTestUser,
 } from "./Globals";
 import {isLocal, isServerless, SITREC_SERVER} from "./configUtils";
@@ -1479,7 +1478,7 @@ class CSitrecAPI {
                     fractions: "Per-waypoint time fractions 0..1 of [startFrame, endFrame], non-decreasing, starting at 0 and ending at 1, same length as waypoints — for uneven timing like hover-then-dash; hold early by duplicating a waypoint (array, optional, default = even spacing)",
                     geometry: "Geometry: cylinder, sphere, box, cone, capsule (string, optional, default 'cylinder')",
                     model: "Built-in 3D model name (e.g. 'TR-3B', 'Saucer' — see listModels) rendered instead of parametric geometry; overrides 'geometry' and the color/material/size params (string, optional)",
-                    modelLength: "Desired model length in meters — the model is scaled so its longest axis matches (float, optional, model only)",
+                    modelLength: "Desired model length in meters — the model is scaled along its local Z axis (float, optional, model only)",
                     color: "Color as a hex number or '#rrggbb' string (optional, default 0xffd24a)",
                     material: "Material type: basic, lambert, phong, physical, envmap (string, optional, default 'phong')",
                     emissive: "Self-illuminated color as '#rrggbb' (string, optional — for glowing objects; lambert/phong/physical only)",
@@ -1650,12 +1649,7 @@ class CSitrecAPI {
                         const objectNode = modelName
                             ? new CNode3DObject({
                                 id: name, model: modelName, position: start,
-                                // API contract is meters; the node's modelLength GUIValue
-                                // stores the current SMALL display unit (ft in imperial/
-                                // nautical), so convert at this boundary. The spec keeps
-                                // the meters value, so a reload under different units
-                                // re-converts correctly.
-                                ...(v.modelLength !== undefined ? { modelLength: num(v.modelLength) * (Units?.m2Small ?? 1) } : {}),
+                                ...(v.modelLength !== undefined ? {modelLengthSI: num(v.modelLength)} : {}),
                                 ...(v.rotateY !== undefined ? { rotateY: v.rotateY } : {}),
                             })
                             : new CNode3DObject({
@@ -1833,7 +1827,7 @@ class CSitrecAPI {
                     opacity: "Material opacity 0..1 (float, optional)",
                     transparent: "Material transparency flag (bool, optional)",
                     visible: "Visibility flag (bool, optional)",
-                    buildingType: "Procedural design drawn in the building's volume: a Custom Object Designer building preset ID such as 'ground-arched-hangar', 'ground-office-block', 'ground-banded-office', 'ground-warehouse', or 'box' for the plain box (string, optional, defaults to 'box'). With lat/lon, the gable ends are the depth sides and the ridge runs along width, so the design's width is depth here and its length is width. The front end, with the doors, faces east before the heading rotation",
+                    buildingType: "Procedural design drawn in the building's volume: an Object Designer building preset ID such as 'ground-arched-hangar', 'ground-office-block', 'ground-banded-office', 'ground-warehouse', or 'box' for the plain box (string, optional, defaults to 'box'). With lat/lon, the gable ends are the depth sides and the ridge runs along width, so the design's width is depth here and its length is width. The front end, with the doors, faces east before the heading rotation",
                     buildingParameters: "Changes to the design's parameters, for example {bays: 4, plinthHeight: 2.6, wallColor: '#d3d1c4'}. Width, length, height and roofRise come from the footprint, roofAGL and rooflineHeightAGL (object, optional)",
                     editMode: "Leave building in edit mode after creation (bool, optional, defaults to false)"
                 },
@@ -2125,10 +2119,10 @@ class CSitrecAPI {
                             cone: ["radius", "height"],
                             capsule: ["radius", "totalLength"],
                             sphere: ["radius"],
-                            ellipsoid: ["radiusX", "radiusY", "radiusZ"],
+                            ellipsoid: ["radius", "aspect"],
                             torus: ["radius", "tube"],
                             superegg: ["radius", "length", "sharpness"],
-                            tictac: ["radius", "length"],
+                            tictac: ["radius", "totalLength"],
                             circle: ["radius"],
                             ring: ["innerRadius", "outerRadius"],
                             icosahedron: ["radius"],
@@ -2177,11 +2171,6 @@ class CSitrecAPI {
                         return { success: false, error: `Geometry '${v.geometry}' not found. Available: ${geometryTypes.join(', ')}` };
                     }
                     
-                    // First switch to geometry mode
-                    const modeResult = this._setMenuValue('objects', folder._title + '/Model or Geometry', 'geometry');
-                    if (!modeResult.success) return modeResult;
-                    
-                    // Then set the geometry type
                     const geoResult = this._setMenuValue('objects', folder._title + '/geometry', geoName);
                     if (!geoResult.success) return geoResult;
                     
@@ -2216,16 +2205,13 @@ class CSitrecAPI {
                     const folders = gui.children.filter(c => c instanceof GUI);
                     const results = [];
                     
-                    for (const folder of folders) {
-                        // Switch to geometry mode
-                        const modeResult = this._setMenuValue('objects', folder._title + '/Model or Geometry', 'geometry');
-                        if (modeResult.success) {
-                            // Set the geometry type
-                            const geoResult = this._setMenuValue('objects', folder._title + '/geometry', geoName);
-                            results.push({ object: folder._title, success: geoResult.success, geometry: geoName });
+                    undoManager.group("Change object shapes", () => {
+                        for (const folder of folders) {
+                            if (!folder.objectDesignControl) continue;
+                            const result = this._setControllerValue(folder.objectDesignControl("geometry"), geoName, "Geometry");
+                            results.push({object: folder._title, success: result.success, geometry: geoName});
                         }
-                    }
-                    
+                    });
                     return { success: true, geometry: geoName, objects: results };
                 }
             },
@@ -2286,11 +2272,13 @@ class CSitrecAPI {
                             results.push(this._setMenuValue('objects', folder._title + '/radius', width / 2));
                             results.push(this._setMenuValue('objects', folder._title + '/height', height));
                             break;
+                        case 'tictac':
                         case 'capsule':
                             results.push(this._setMenuValue('objects', folder._title + '/radius', width / 2));
                             results.push(this._setMenuValue('objects', folder._title + '/totalLength', height));
                             break;
                         case 'sphere':
+                        case 'circle':
                         case 'icosahedron':
                         case 'dodecahedron':
                         case 'octahedron':
@@ -2298,16 +2286,19 @@ class CSitrecAPI {
                             results.push(this._setMenuValue('objects', folder._title + '/radius', width / 2));
                             break;
                         case 'ellipsoid':
-                            results.push(this._setMenuValue('objects', folder._title + '/radiusX', width / 2));
-                            results.push(this._setMenuValue('objects', folder._title + '/radiusY', height / 2));
-                            results.push(this._setMenuValue('objects', folder._title + '/radiusZ', depth / 2));
+                            results.push(this._setMenuValue('objects', folder._title + '/radius', width / 2));
+                            results.push(this._setMenuValue('objects', folder._title + '/aspect', height / width));
                             break;
+                        case 'ring':
+                            results.push(this._setMenuValue('objects', folder._title + '/outerRadius', width / 2));
+                            results.push(this._setMenuValue('objects', folder._title + '/innerRadius', height / 4));
+                            break;
+                        case 'torusknot':
                         case 'torus':
                             results.push(this._setMenuValue('objects', folder._title + '/radius', width / 2));
                             results.push(this._setMenuValue('objects', folder._title + '/tube', height / 4));
                             break;
                         case 'superegg':
-                        case 'tictac':
                             results.push(this._setMenuValue('objects', folder._title + '/radius', width / 2));
                             results.push(this._setMenuValue('objects', folder._title + '/length', height / 2));
                             break;
@@ -3238,6 +3229,10 @@ class CSitrecAPI {
             const isLast = i === parts.length - 1;
             const remainingPath = parts.slice(i).join('/');
 
+            // An object keeps its former script paths after the controls move into the designer.
+            const designControl = current.objectDesignControl?.(remainingPath);
+            if (designControl) return {success: true, controller: designControl};
+
             // Controller labels can themselves contain '/' (for example
             // "Features/Pins in Main"), so try the full remaining path before
             // interpreting the next '/' as a folder separator.
@@ -3517,7 +3512,7 @@ class CSitrecAPI {
         undoManager.group(undoLabel, () => {
             for (const folder of folders) {
                 // By property, not by label: the label is translated.
-                const controller = folder.controllers.find(c => c.property === "selectModel");
+                const controller = folder.objectDesignControl?.("Model") ?? folder.controllers.find(c => c.property === "selectModel");
                 if (!controller) continue;
                 // Setting Model switches the object to model mode and rebuilds it
                 const result = this._setControllerValue(controller, modelName, `${folder._title}/Model`);

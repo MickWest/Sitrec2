@@ -4314,7 +4314,7 @@ class CTrackManager extends CManager {
         });
     }
 
-    serialize(onlyID) {
+    serialize(onlyID, mods) {
         const syntheticTracks = [];
         
         this.iterate((key, trackOb) => {
@@ -4343,10 +4343,10 @@ class CTrackManager extends CManager {
                     if (objectNode) {
                         objectData = {
                             id: trackOb.objectID,
-                            geometry: objectNode.common.geometry, // Get the geometry type string from common
-                            radius: objectNode.geometryParams.radius, // Get radius from geometryParams
-                            color: objectNode.color, // Color is stored directly
-                            material: objectNode.common.material, // Get the material type string from common
+                            // A full sitch already saves the design with the object.
+                            // Independent track snapshots still need their own copy.
+                            ...(!mods?.[trackOb.objectID]?.objectDesign && {objectDesign: objectNode.getObjectDesign()}),
+                            color: objectNode.color,
                         };
                     }
                 }
@@ -4392,7 +4392,7 @@ class CTrackManager extends CManager {
      * BEFORE mods are applied to the nodes
      * @param {Array} syntheticTracksData - Array of synthetic track metadata objects
      */
-    deserialize(syntheticTracksData) {
+    deserialize(syntheticTracksData, mods) {
         if (!syntheticTracksData || syntheticTracksData.length === 0) {
             console.log("No synthetic tracks to deserialize");
             return;
@@ -4425,6 +4425,8 @@ class CTrackManager extends CManager {
                         // Its saved name comes back from its mod. A sitch saved before
                         // objects had names has none, so start it as "Object N", not its id.
                         displayName: CustomManager.getNextObjectName(),
+                        // Old tracks stored only a shape, radius and material here.
+                        objectDesign: mods?.[objData.id]?.objectDesign ?? objData.objectDesign,
                         geometry: objData.geometry,
                         radius: objData.radius,
                         color: objData.color,

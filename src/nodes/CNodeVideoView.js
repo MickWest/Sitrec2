@@ -864,9 +864,12 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         // Wrap dropped-frame video with a uniform-cadence virtual timeline so
         // KLV/RTC pairing stays drift-free without re-timing the unaltered
         // KLV stream. See docs/dev/misb-timing.md.
-        if (Globals.useVideoPatching && Sit.fps && CVideoPatchedData.shouldWrap(vd, Sit.fps)) {
+        // Check the rate of the clip that finished loading. Video 2 can have a
+        // slower cadence than the project, and restore slots finish out of order.
+        const patchFps = clipRate({ownsTimeline: this.ownsTimeline, videoData: vd}, Sit);
+        if (Globals.useVideoPatching && patchFps && CVideoPatchedData.shouldWrap(vd, patchFps)) {
             const sourceFrames = vd.frames;
-            const patched = new CVideoPatchedData(vd, {fps: Sit.fps, fillMode: "hold"});
+            const patched = new CVideoPatchedData(vd, {fps: patchFps, fillMode: "hold"});
             // Preserve the restore-slot tag so continueVideoRestore still routes this
             // (now-wrapped) completion to its own slot.
             if (vd._restoreIndex !== undefined) patched._restoreIndex = vd._restoreIndex;
@@ -874,12 +877,11 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
             console.log(`[VideoPatch] wrapping: source=${sourceFrames} virtual=${patched.frames} held=${stats.heldFrames} longestHold=${stats.longestHoldFrames}f (${Math.round(stats.longestHoldMs)}ms)`);
             this.replaceVideoData(vd, patched);
             vd = patched;
-            // The source video class already wrote Sit.videoFrames = sourceFrames.
-            // Overwrite with the virtual count and re-run updateSitFrames so
-            // Sit.frames is the virtual count BEFORE any recalc cascade runs
-            // (otherwise CNodeTrackFromMISB asserts on Sit.frames === undefined).
-            Sit.videoFrames = patched.frames;
-            updateSitFrames();
+            if (this.ownsTimeline) {
+                // Replace the primary clip's source count before the graph recalculates.
+                Sit.videoFrames = patched.frames;
+                updateSitFrames();
+            }
         } else if (this.ownsTimeline && vd.hasRealFramePTS?.()) {
             // VFR Fix (VFRTimeline.js): a video that the dropped-frame wrap leaves alone may
             // still have a variable frame rate. Wrap it now if the Fix is on; settleVFR

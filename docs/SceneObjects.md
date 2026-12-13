@@ -107,12 +107,13 @@ the main view. You can change this later with **Show in look view** in the track
 the move widget that appears when the pointer is near it. You can reopen the editor by
 right-clicking the object. [Moving Objects](MovingObjects.md)
 
-To change the sphere's shape, model, size or material, use the editor or the object's folder
-in **Objects**. For a generated shape, the size control (such as **Radius (m)**) is just below
-**Geometry**. Shape sizes are in meters. **Mesh Detail** controls the number of segments.
+For a quick size change, set **Radius (m)** directly in the object's editor or its folder in
+**Objects**. Choose **Object Designer…** to change the shape or model, edit its material
+or set thermal properties. **Geometry** shows the same dimensions as the object's folder
+and adds **Mesh Detail** for the segment counts. Click **Use this object** to apply the draft.
 [Objects and 3D Models](CustomModels.md)
 
-For a tower with a flashing beacon, choose **Browse custom objects… → Ground objects**, select
+For a tower with a flashing beacon, choose **Object Designer… → Designs → Ground objects**, select
 **Radio tower with lights**, and click **Use this object**. [Ground object presets](CustomModels.md#ground-objects)
 
 If the sphere is hard to see from a distance, temporarily increase **Objects → Global Scale**.
@@ -696,7 +697,7 @@ Speed** until the kite lifts. A wind from the west puts the kite east of its anc
 A kite in the main view. The white line is the flying line, from the anchor on the ground to the tow point of the kite. The thin lines above the tow point are the bridle of the kite. The blue line is the kite's track. This kite is the **Octopus kite · 14 m, black** design.
 
 A new kite is a small diamond kite. To change it, open the kite's folder in **Objects** and
-select **Browse custom objects…**, then the **Kites** type. See
+select **Object Designer… → Designs**, then the **Kites** type. See
 [Objects and 3D Models](CustomModels.md#procedural-custom-objects). The kite points its nose into the
 wind, and its tails or tentacles move with the wind at the kite: faster in a stronger wind, and
 slower for a larger kite.
@@ -724,15 +725,15 @@ camera and target track lists.
 #### Kite lights
 
 For a lit kite, choose one of the **LED delta kite · 6 m** designs, or use
-**Edit design… → LED lights** to add LEDs to another kite. Fixed radial strips
+**Object Designer… → Customize… → LED lights** to add LEDs to another kite. Fixed radial strips
 and center rings can show rotating spokes, a rotating bar, spirals, expanding
 bursts, chasing rings, rainbow colors, twinkle, pulses, or an automatic sequence.
 The object's **LED lights** folder adjusts the pattern, speed, phase, brightness
-and colors. **Edit design…** also changes the number and positions of the bulbs.
+and colors. **Object Designer… → Customize…** also changes the number and positions of the bulbs.
 Only their color and intensity animate; the bulbs remain fixed to the sail.
 Saved sitches and **Freeze as GLB** retain the pattern in Sitrec.
 
-**Edit design… → LED Tail** adds lights along each ribbon tail or tube tentacle,
+**Object Designer… → Customize… → LED Tail** adds lights along each ribbon tail or tube tentacle,
 independently of the sail LEDs. It starts with solid blue light; choose another color
 or a chase, comet, alternating colors, rainbow, pulse, or twinkle pattern. Set the
 number of bulbs per tail, brightness, speed, phase, and pattern spacing. **Phase
@@ -796,7 +797,7 @@ With the default of 10%, in a wind of 5 m/s, a new kite on a 100 m line is withi
 its mean position for most of the time, and it moves at about 0.2 m/s.
 
 The mass, the lifting area, the lift coefficient and the drag coefficient are part of the kite
-design: **Edit design…** in the kite's object folder, then the **Flight** folder. The values of
+design: **Object Designer… → Customize…** in the kite's object folder, then the **Flight** folder. The values of
 the preset kites are estimates for each type of kite. They are not measurements of a real kite.
 
 ---
@@ -1055,8 +1056,8 @@ only lines, run the query above to include the tagged points where OpenStreetMap
 ### Edit an imported pole or tower
 
 1. In **Main** or **Look** view, **right-click a leg, brace, crossarm or insulator** to open the tower editor. A narrow margin around thin members makes them easier to pick. Zoom in if the tower is small on screen. The rest of the network stays in the shared layer.
-2. To correct its **height or shape**, click **Edit design…**. Set **Height** in metres. For a tower, adjust **Crossarm span** or choose a different **Regional design**. Click **Apply to object**. To replace the whole design at its preset dimensions, use **Browse custom objects…**, select the preset, then **Use this object**. Search for `transmission` to compare tower silhouettes. [Ground object presets](CustomModels.md#ground-objects)
-3. To correct its **position**, use **Surface** move mode and drag the green disk. To turn the crossarms, **Control-click the widget** and drag the amber ring left or right. **Rotate Y°** in the object menu lets you enter an exact angle. Control-click the ring again to return to moving. [Move and rotate controls](MovingObjects.md#rotate-an-object)
+2. To correct its **height or shape**, click **Object Designer… → Customize…**. Set **Height** in metres. For a tower, adjust **Crossarm span** or choose a different **Regional design**. Click **Apply to object**. To replace the whole design at its preset dimensions, use **Object Designer… → Designs**, select the preset, then **Use this object**. Search for `transmission` to compare tower silhouettes. [Ground object presets](CustomModels.md#ground-objects)
+3. To correct its **position**, use **Surface** move mode and drag the green disk. To turn the crossarms, **Control-click the widget** and drag the amber ring left or right. For an exact angle, use **Object Designer… → Size & rotation → Rotate Y°**. Control-click the ring again to return to moving. [Move and rotate controls](MovingObjects.md#rotate-an-object)
 4. Check the spans on either side. Their ends follow the insulators as you move, rotate, resize or change the design. **Save the sitch** to keep the edits and the layer visibility. The original KML stays as exported.
 
 **Height** in the designer changes the structure from base to top. **Location → Alt** moves
@@ -1070,7 +1071,7 @@ An untagged tower on a North American 765 kV line with three cables defaults to 
 pylon. Towers on the same line can have different structures. If Street View shows a different
 shape, choose the matching preset for that support. Crossarm layout and wire sag are approximate.
 
-On a UK tower, a mapped `design:ref` such as `L2`, `L4(m)` or `L6 D` selects the corresponding suspension model. If you know the series from a photograph, right-click the imported tower and use **Browse custom objects…**. Search for the series to apply its standard dimensions, or change only **Regional design** under **Edit design…** to keep the dimensions you have. [Compare the UK tower silhouettes](CustomModels.md#ground-objects)
+On a UK tower, a mapped `design:ref` such as `L2`, `L4(m)` or `L6 D` selects the corresponding suspension model. If you know the series from a photograph, right-click the imported tower and use **Object Designer… → Designs**. Search for the series to apply its standard dimensions, or change only **Regional design** under **Object Designer… → Customize…** to keep the dimensions you have. [Compare the UK tower silhouettes](CustomModels.md#ground-objects)
 
 ### Change wire connections
 

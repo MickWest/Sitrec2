@@ -116,7 +116,8 @@ export class ThermalScrubRenderer {
         const dip=horizonDistance/(effectiveR+h);
         const level=hot=>gray(settings.polarity==="blackHot" ? 1-hot : hot);
         const relative=(v,t)=>v+.015*(t-settings.surfaceTemperatureK);
-        const sky=level(settings.skySource==="manual" ? relative(.38,settings.skyTemperatureK) : .71);
+        // Keep a cool sky lighter than the water in black-hot mode and darker in white-hot mode.
+        const sky=level(settings.skySource==="manual" ? relative(.38,settings.skyTemperatureK) : .18);
         const sea=level(.38), terrain=level(relative(.46,settings.groundTemperatureK));
         ctx.fillStyle=sky;
         ctx.fillRect(0,0,width,height);
@@ -193,5 +194,21 @@ export class ThermalScrubRenderer {
             } else this.polygon(shape.points,shape.color);
         }
         if(!waterDrawn && water.length) this.polygon(water,sea);
+
+        // Project the active detector window into the same panned and zoomed frame as
+        // the silhouettes. A wide Look pane can extend beyond the image on either axis.
+        const detector=settings.detectorWindow;
+        if (detector) {
+            const pitch=settings.pixelPitchM/(2*settings.focalLengthM);
+            const halfX=fx*detector.width*pitch, halfY=fy*detector.height*pitch;
+            if (halfX>=1+Math.abs(p[8]) && halfY>=1+Math.abs(p[9])) return;
+            const x=sign=>Math.round(width*.5*(1-p[8]+sign*halfX));
+            const y=sign=>Math.round(height*.5*(1+p[9]+sign*halfY));
+            ctx.fillStyle="black";
+            ctx.beginPath();
+            ctx.rect(0,0,width,height);
+            ctx.rect(x(-1),y(-1),x(1)-x(-1),y(1)-y(-1));
+            ctx.fill("evenodd");
+        }
     }
 }

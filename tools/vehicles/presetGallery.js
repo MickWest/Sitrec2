@@ -7,7 +7,7 @@ export function modelThumbnail(id, base) {
 
 // The standalone preset chooser and Sitrec's object browser share a single
 // expanded row. Its location follows the number of columns after resizing.
-export function createPresetGallery(tiles, {selection, onSelect, onApply}) {
+export function createPresetGallery(tiles, {selection, onSelect, onExpand = onSelect, onApply}) {
     tiles.classList.add("preset-grid");
     let openFamily;
     const families = new Map();
@@ -75,7 +75,12 @@ export function createPresetGallery(tiles, {selection, onSelect, onApply}) {
             tile.classList.add("family");
             tile.setAttribute("aria-expanded","false");
             category.textContent = `${members.length} models`;
-            tile.onclick = () => showFamily(openFamily === family ? undefined : family,true);
+            tile.onclick = () => {
+                const expanding = openFamily !== family;
+                showFamily(expanding ? family : undefined, true);
+                // Redrawing an open family or collapsing it must keep the user's selection.
+                if (expanding) onExpand(members[0]);
+            };
         } else {
             tile.dataset.key = item.key;
             tile.setAttribute("aria-pressed",String(selection() === item.key));

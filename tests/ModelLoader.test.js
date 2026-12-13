@@ -125,7 +125,7 @@ import {
     Texture,
     Vector3
 } from "three";
-import {extractModelFilenameParameters, isSupportedModelFile, parseModelData} from "../src/ModelLoader";
+import {extractModelFilenameParameters, isSupportedModelFile, modelFilenameLengthM, parseModelData} from "../src/ModelLoader";
 
 function toArrayBuffer(text) {
     return new TextEncoder().encode(text).buffer;
@@ -438,4 +438,11 @@ describe("ModelLoader", () => {
         expect(points.material.isShaderMaterial).toBe(true);
         expect(points.material.userData.sitrecPLYPointCloud).toBe(true);
     });
+});
+
+test("Object Designer uses a positive filename hint in metres when picking a new file", () => {
+    expect(modelFilenameLengthM("sample~L10ft~.glb")).toBeCloseTo(3.048);
+    expect(modelFilenameLengthM("sample~L4m~.glb")).toBeCloseTo(4);
+    expect(modelFilenameLengthM("sample~L-3m~.glb")).toBe(0);
+    expect(modelFilenameLengthM("plain.glb")).toBe(0);
 });

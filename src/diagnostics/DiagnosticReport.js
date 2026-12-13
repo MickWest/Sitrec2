@@ -24,8 +24,8 @@ export function passed(area, title) {
 // group names of each chunk into app-chunks.json (scripts/channelBuild.js, `groups`). A
 // group with no name here is shown by its own name, which is still useful to a developer.
 const FEATURES = {
-    "vehicle-browser": "Custom Object Designer (Browse custom objects…)",
-    "vehicle-editor": "Custom Object Designer (Edit design…)",
+    "vehicle-browser": "Object Designer (catalog)",
+    "vehicle-editor": "Object Designer (Customize…)",
     "vehicle-generator": "custom objects (vehicles, balloons, kites, birds, towers)",
     "vehicle-exporter": "Freeze as GLB",
     "vehicle-kite-default": "Add Kite",

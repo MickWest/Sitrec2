@@ -46,7 +46,10 @@ export function mountEmbeddedVehicleEditor(mount, {recipe,onApply,onBack,onSave,
         });
         root.querySelector("#cabinControls").append(use);
     }
-    try {editor = mountVehicleDesigner(root,{initialRecipe:recipe,persist:false,
+    const browse = root.querySelector("#browsePresets");
+    browse.textContent = "Browse objects…";
+    browse.removeAttribute("aria-haspopup");
+    try {editor = mountVehicleDesigner(root,{initialRecipe:recipe,persist:false,onBrowse:onBack,
         presetBase:new URL("tools/vehicles/",document.baseURI),onDesignChange:updateSeatButton});}
     catch (error) {host.remove(); throw error;}
     const actions = root.querySelector(".header-actions");

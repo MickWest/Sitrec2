@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {parse} from "@babel/parser";
 import {BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Vector2, Vector3} from "three";
+import {captureObjectDesign, installObjectDesign, readObjectDesign} from "../src/ObjectDesign";
 import {thermalRenderMode, thermalUnavailable, objectThermalState, setupObjectThermalMenu, setupThermalMenu} from "../src/rendering/ThermalLoader";
 import {savedObjectName} from "../src/UserObjects";
 import {effectiveRenderMode} from "../src/rendering/ViewRenderMode";
@@ -256,18 +257,18 @@ test("refraction leaves physical range in the shader and restores shared uniform
 });
 
 test("object mods retain thermal overrides through rebuild and old mods restore inheritance", () => {
-    const ObjectNode=methods("src/nodes/CNode3DObject.js","CNode3DObject",["modSerialize","modDeserialize"],
-        {objectThermalState,resolveModelAlias:x=>x,copyProceduralModel:x=>x,savedObjectName,TrackManager:null},class {modSerialize(){return {};}modDeserialize(){}});
+    const ObjectNode=methods("src/nodes/CNode3DObject.js","CNode3DObject",["modSerialize","modDeserialize","getObjectDesign"],
+        {captureObjectDesign,installObjectDesign,readObjectDesign,Units:null,resolveModelAlias:x=>x,savedObjectName,TrackManager:null},class {modSerialize(){return {};}modDeserialize(){}});
     const node=Object.assign(new ObjectNode(),{common:{},geometryParams:{},materialParams:{},thermal:objectThermalState(),
-        flock:{isDefault:()=>true,deserialize(){},setEnabled(){}},rebuild:jest.fn(),rebuildMaterial(){},show(){},syncForceAboveSurfaceGUI(){}});
+        flock:{isDefault:()=>true,deserialize(){},setEnabled(){}},rebuild:jest.fn(),rebuildBoundingBox(){},recalculate(){},show(){},syncForceAboveSurfaceGUI(){}});
     const binding=node.thermal;
     node.modDeserialize({thermal:{mode:"uniform",temperatureK:502,emissivity:.8,airTemperatureK:275,mach:.4,power:.8,canopyPower:.25,zones:{jet_cavity:{temperatureK:760}}}});
     expect(node.thermal).toBe(binding);expect(node.rebuild).toHaveBeenCalled();
-    const saved=node.modSerialize();expect(saved.thermal).toMatchObject({temperatureK:502,airTemperatureK:275,mach:.4,power:.8,canopyPower:.25,zones:{jet_cavity:{temperatureK:760}}});
-    saved.thermal.zones.jet_cavity.temperatureK=800;expect(node.thermal.zones.jet_cavity.temperatureK).toBe(760);
+    const saved=node.modSerialize();expect(saved.objectDesign.thermal).toMatchObject({temperatureK:502,airTemperatureK:275,mach:.4,power:.8,canopyPower:.25,zones:{jet_cavity:{temperatureK:760}}});
+    saved.objectDesign.thermal.zones.jet_cavity.temperatureK=800;expect(node.thermal.zones.jet_cavity.temperatureK).toBe(760);
     // Save and reload: the JSON round trip keeps every override, including the canopy heating.
     const reloaded=Object.assign(new ObjectNode(),{common:{},geometryParams:{},materialParams:{},thermal:objectThermalState(),
-        flock:{isDefault:()=>true,deserialize(){},setEnabled(){}},rebuild:jest.fn(),rebuildMaterial(){},show(){},syncForceAboveSurfaceGUI(){}});
+        flock:{isDefault:()=>true,deserialize(){},setEnabled(){}},rebuild:jest.fn(),rebuildBoundingBox(){},recalculate(){},show(){},syncForceAboveSurfaceGUI(){}});
     reloaded.modDeserialize(JSON.parse(JSON.stringify(node.modSerialize())));expect(reloaded.thermal).toEqual(node.thermal);
     expect(reloaded.thermal.canopyPower).toBe(.25);
     node.modDeserialize({});expect(node.thermal).toEqual(objectThermalState());

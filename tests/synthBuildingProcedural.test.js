@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-// A synthetic building that draws a Custom Object Designer building (CNodeSynthBuildingProcedural.js):
+// A synthetic building that draws an Object Designer building (CNodeSynthBuildingProcedural.js):
 // the building's Material Type and flags apply to the design's materials, and the controls that
 // shape only the plain box (Wall Color, Roof Color, Ridgeline Inset, Roof Eaves) hide while a
 // design is in use.

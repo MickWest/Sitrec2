@@ -1,4 +1,4 @@
-import {readVehicleRecipe} from "../../tools/vehicles/recipe.js";
+import {portableDesign} from "./ObjectCatalog";
 
 const DATABASE = "sitrec-vehicle-library", PREFERENCES = "sitrec-vehicle-picker-v1";
 let database;
@@ -8,7 +8,7 @@ function open() {
         request.onupgradeneeded = () => request.result.createObjectStore("models",{keyPath:"id"});
         request.onsuccess = () => {request.result.onversionchange = () => {request.result.close(); database = undefined;}; resolve(request.result);};
         request.onerror = () => {database = undefined; reject(request.error);};
-        request.onblocked = () => {database = undefined; reject(new Error("Close other Custom Object Designer windows to open My models."));};
+        request.onblocked = () => {database = undefined; reject(new Error("Close other Object Designer windows to open My models."));};
     });
     return database;
 }
@@ -23,8 +23,8 @@ async function transaction(mode, operation) {
 export async function listMyVehicles() {
     return (await transaction("readonly",store => store.getAll())).sort((a,b) => b.updatedAt - a.updatedAt);
 }
-export async function saveMyVehicle(recipe, thumbnail, id = crypto.randomUUID()) {
-    const record = {id,recipe:readVehicleRecipe(recipe),thumbnail,updatedAt:Date.now()};
+export async function saveMyVehicle(design, thumbnail, id = crypto.randomUUID()) {
+    const record = {id,objectDesign:portableDesign(design),thumbnail,updatedAt:Date.now()};
     await transaction("readwrite",store => store.put(record)); return record;
 }
 export function deleteMyVehicle(id) {return transaction("readwrite",store => store.delete(id));}

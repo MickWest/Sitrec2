@@ -86,9 +86,8 @@ export function setupThermalMenu(view, parent, readoutView) {
     });
 }
 
-export function setupObjectThermalMenu(node) {
+export function setupObjectThermalMenu(node, update = () => {markSitchDirty(); setRenderOne(true);}) {
     const folder = node.gui.addFolder(t("thermal.object.title")).close().tooltip(t("thermal.object.titleTooltip"));
-    const update = () => {markSitchDirty(); setRenderOne(true);};
     // listen(): a load, a chapter switch or an undo restores node.thermal in place (CNode3DObject.modDeserialize).
     folder.add(node.thermal, "mode", {[t("thermal.object.inherit")]: "inherit", [t("thermal.object.uniform")]: "uniform"})
         .name(t("thermal.mode")).tooltip(t("thermal.object.modeTooltip")).listen().onChange(update);
@@ -99,12 +98,13 @@ export function setupObjectThermalMenu(node) {
         .name(t("thermal.object.emissivity")).tooltip(t("thermal.object.uniformEmissivityTooltip")).listen().onChange(update);
     // Zone controls use the same resolved vehicle signature, loaded on demand.
     folder.onOpenClose(changed => {
-        if (changed !== folder || folder._closed || node._thermalZonesLoading) return;
+        if (changed !== folder || folder._closed || !node.proceduralModel || node._thermalZonesLoading) return;
         node._thermalZonesLoading = true;
         import(/* webpackChunkName: "physical-thermal" */ "./ThermalViewAdapter.js").then(module => {
-            if (!node._vehicleDisposed) module.setupThermalZoneControls(node, folder);
+            if (!node._vehicleDisposed) module.setupThermalZoneControls(node, folder, update);
         }).catch(error => console.error(error)).finally(() => {node._thermalZonesLoading = false;});
     });
+    return folder;
 }
 
 export function objectThermalState(value = {}) {

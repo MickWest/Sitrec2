@@ -177,10 +177,16 @@ export class CNodeVideoWebCodecView extends CNodeVideoView {
         // which also comes through here for files saved with the sitch.
         this._newImportClearsFpsOverride = this.ownsTimeline && !Globals.deserializing;
 
-        await this._doUploadFile(file);
+        // A legacy sitch can store the clip inside a transport stream. When
+        // the direct URL fails, the file loader supplies the same clip here.
+        // Keep its slot across the asynchronous read, including slot zero.
+        const index = autoAdd && this.videoData?.error ? this.videoData._restoreIndex : undefined;
+        const retry = index !== undefined && index === this.pendingVideoRestore?.loadingIndex
+            && this.videos[index]?.fileName === file.name && !this.videos[index].videoData;
+        await this._doUploadFile(file, retry ? index : undefined);
     }
 
-    async _doUploadFile(file) {
+    async _doUploadFile(file, restoreIndex) {
         this.fileName = file.name;
         this.staticURL = undefined;
         EventManager.dispatchEvent("videoImportStarted", {viewId: this.id, fileName: file.name});
@@ -200,7 +206,7 @@ export class CNodeVideoWebCodecView extends CNodeVideoView {
             // the matching site in CNodeVideoView.
             this.videoData = new CVideoAudioOnly({id: this.id + "_data_" + this.videos.length, dropFile: file, ownsTimeline: this.ownsTimeline},
                 this.loadedCallback.bind(this), this.errorCallback.bind(this));
-            this._finishUploadSetup(file);
+            this._finishUploadSetup(file, restoreIndex);
             return;
         }
 
@@ -220,7 +226,7 @@ export class CNodeVideoWebCodecView extends CNodeVideoView {
         // it to CVideoH264Data. Works regardless of file extension, so a .mpg
         // that is actually TS loads transparently.
         if (detection && detection.format === "MPEG-TS") {
-            await this._loadTsFileAsVideo(file);
+            await this._loadTsFileAsVideo(file, restoreIndex);
             return;
         }
 
@@ -248,7 +254,7 @@ export class CNodeVideoWebCodecView extends CNodeVideoView {
                 this.loadedCallback.bind(this), this.errorCallback.bind(this));
         }
 
-        this._finishUploadSetup(file);
+        this._finishUploadSetup(file, restoreIndex);
     }
 
     /**
@@ -256,7 +262,7 @@ export class CNodeVideoWebCodecView extends CNodeVideoView {
      * load with VideoLoadingManager, stamp _loadingId so the pending-actions
      * diagnostic can track it, and add the video entry to the menu.
      */
-    _finishUploadSetup(file) {
+    _finishUploadSetup(file, restoreIndex) {
         if (shouldAnalyzeTemplateMedia(Sit, {primary: this.id === "video", image: false,
             audio: this.videoData instanceof CVideoAudioOnly,
             restoring: Globals.deserializing || !!this.pendingVideoRestore})) {
@@ -276,7 +282,11 @@ export class CNodeVideoWebCodecView extends CNodeVideoView {
             VideoLoadingManager.setStatus(videoDataId, this.videoData._lastStatus);
         }
 
-        this.addVideoEntry(file.name, undefined, false);
+        if (restoreIndex !== undefined) {
+            this.videoData._restoreIndex = restoreIndex;
+        } else {
+            this.addVideoEntry(file.name, undefined, false);
+        }
 
         // Only the timeline-owning (primary) view resets the playhead on load.
         // A secondary "video2" view must not, or dropping a second clip yanks
@@ -319,7 +329,7 @@ export class CNodeVideoWebCodecView extends CNodeVideoView {
      * .ts files — we reuse it here so .mpg-with-TS-inside (common from some
      * cameras/recorders) loads transparently instead of hanging MP4Box.
      */
-    async _loadTsFileAsVideo(file) {
+    async _loadTsFileAsVideo(file, restoreIndex) {
         console.log(`[Upload] Auto-extracting H.264 from MPEG-TS container "${file.name}"`);
         try {
             const buffer = await file.arrayBuffer();
@@ -367,7 +377,7 @@ export class CNodeVideoWebCodecView extends CNodeVideoView {
                 ownsTimeline: this.ownsTimeline,
             }, this.loadedCallback.bind(this), this.errorCallback.bind(this));
 
-            this._finishUploadSetup(file);
+            this._finishUploadSetup(file, restoreIndex);
         } catch (err) {
             console.error(`[Upload] MPEG-TS extraction failed for "${file.name}":`, err);
             showError(

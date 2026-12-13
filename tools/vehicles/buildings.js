@@ -1,7 +1,7 @@
 import {segments} from "./detail.js";
 import {BufferGeometry, Float32BufferAttribute} from "three";
 
-// Buildings for the Custom Object Designer and for Sitrec's Add Building. A building stands on
+// Buildings for the Object Designer and for Sitrec's Add Building. A building stands on
 // y = 0. X runs across the gable ends (the width) and Z along the ridge or the vault axis (the
 // length). Add Building fits this box to its four corner handles: the width to the edge from
 // corner 0 to corner 1, the length from that edge to the opposite edge, `height` to the roof

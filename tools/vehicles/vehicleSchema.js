@@ -166,6 +166,6 @@ export function readParameterFile(data) {
     }
     if (!data || data.format !== "sitrec-procedural-vehicle" || data.version !== 1 || !data.parameters ||
         typeof data.parameters !== "object" || Array.isArray(data.parameters) || !["car", "truck", "aircraft","drone","balloon","kite","bird","ground","ship"].includes(data.parameters.vehicleType))
-        throw new Error("Choose a Custom Object Designer or legacy Aircraft Designer parameter file (version 1).");
+        throw new Error("Choose an Object Designer or legacy Aircraft Designer parameter file (version 1).");
     return parameterFile(data.parameters, typeof data.name === "string" ? data.name : "Imported vehicle");
 }

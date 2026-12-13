@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import {PRESETS, parameterGroups, isRoad, isMultirotor, isBalloon, isKite, isBird, isGroundObject, normalizeParameters} from "./vehicleParameters.js";
+import {PRESETS, parameterGroups, isRoad, isMultirotor, isBalloon, isKite, isBird, isGroundObject, normalizeParameters, vehiclePerformance} from "./vehicleParameters.js";
 import {kiteFlightProperties, kiteLiftingArea, kiteMinimumWind} from "./kiteFlight.js";
 import {setupCabinPreview,seatedView} from "./cabinPreview.js";
 import {showPerformance} from "./performanceDisplay.js";
@@ -119,13 +119,14 @@ function render({showCounts = true, interactive = false, exactRange = false} = {
     }
 }
 
-let displayedPreset;
+let displayedPerformance;
 function updateName() {
     $("aircraftName").textContent = designName + (modified ? " · edited" : "");
     const preset = PRESETS.find(p => p.id === activePreset), reference = preset?.reference;
-    if (preset !== displayedPreset) {
-        showPerformance($("presetSpecs"),preset?.performance);
-        displayedPreset = preset;
+    const spec = vehiclePerformance(activePreset, params);
+    if (spec !== displayedPerformance) {
+        showPerformance($("presetSpecs"),spec);
+        displayedPerformance = spec;
     }
     $("resetPreset").disabled = !activePreset;
     $("presetReference").hidden = !reference;
@@ -310,9 +311,10 @@ $("presetCount").textContent = String(PRESETS.length);
 // Build thumbnails only when the visual chooser is actually opened.
 // Copy filters back on selection so the previous/next controls stay in sync.
 const chooser=$("presetChooser");
-let gallery;
+let gallery, chooserSelection;
 const chooserFields=["Search","Kind","Region"];
 function refreshChooser() {
+    chooserSelection = activePreset;
     const filter=createVehicleFilter({query:$("chooserSearch").value,kind:$("chooserKind").value,region:$("chooserRegion").value});
     const matches=PRESETS.filter(filter).map(p=>({...p,key:p.id,thumbnail:modelThumbnail(p.id,options.presetBase ?? document.baseURI)}));
     $("chooserCount").textContent=gallery.render(matches,{reset:true});
@@ -323,9 +325,17 @@ function chooseModel(item) {
     applyPreset(item.id);
 }
 $("browsePresets").addEventListener("click",()=>{
+    if (options.onBrowse) {
+        options.onBrowse(createVehicleRecipe(params, designName, activePreset || null));
+        return;
+    }
     if (!gallery) {
         populateVehicleFilters($("chooserKind"),$("chooserRegion"));
-        gallery=createPresetGallery($("chooserTiles"), {selection:()=>activePreset,onSelect:chooseModel});
+        gallery=createPresetGallery($("chooserTiles"), {
+            selection:()=>chooserSelection, onSelect:chooseModel,
+            // Keep the chooser open and the current design intact until a variant is chosen.
+            onExpand:item=>{chooserSelection=item.key; gallery.markSelection();},
+        });
     }
     for (const key of chooserFields) $("chooser"+key).value=$("preset"+key).value;
     chooser.showModal();

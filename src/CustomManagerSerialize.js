@@ -25,6 +25,7 @@ import {
     Units,
     withTestUser
 } from "./Globals";
+import {migrateObjectLengths} from "./ObjectDesign";
 import {manualPowerLayerID} from "./PowerObjectLinks";
 import {applyViewingMenuLayout} from "./ViewingMenuLayout";
 import {checkAndOfferTLERefresh} from "./TLERefresh";
@@ -701,7 +702,7 @@ export const serializeMethods = {
         // Serialize synthetic tracks from TrackManager
         // This must be done before mods, as the tracks need to be recreated
         // before mods are applied to their nodes
-        out.syntheticTracks = TrackManager.serialize()
+        out.syntheticTracks = TrackManager.serialize(undefined, mods)
 
         // Fixed 3D objects ("Add 3D Object"): the object + headless position-node pair
         // built by createFixedObject.
@@ -1386,7 +1387,7 @@ export const serializeMethods = {
             // Deserialize synthetic tracks BEFORE applying mods
             // This recreates the track nodes so that mods can be applied to them
             if (sitchData.syntheticTracks) {
-                TrackManager.deserialize(sitchData.syntheticTracks)
+                TrackManager.deserialize(sitchData.syntheticTracks, sitchData.mods)
             }
 
             // Recreate balloon tracks BEFORE applying mods — same contract:
@@ -1781,6 +1782,8 @@ export const serializeMethods = {
         }
 
         this.remapLegacyTrackMods(mods);
+
+        migrateObjectLengths(mods, NodeMan, Units.small2M);
 
         // some things are required to be deserialized before others, so we force them to the top.
         // Here the osdDataSeriesController is used by tracks, and track selector swithches, which normally come early in the order,

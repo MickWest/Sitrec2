@@ -2,6 +2,7 @@
 
 An object in Sitrec can be a simple geometric shape such as a sphere or a box, a built-in model such as an aircraft, a drone or a ship, a preset vehicle such as a balloon or a tethered aerostat, a 3D model that you import, or a flock of birds. This page explains each one, the model file formats that Sitrec accepts, and how to prepare a model in Blender. To add an object to a sitch, see [Adding Objects and Tracks](SceneObjects.md).
 
+- [Object Designer](#object-designer), [Geometry](#geometry) and [Material and thermal settings](#material-and-thermal-settings)
 - [Built-in Models](#built-in-models) and [Procedural Custom Objects](#procedural-custom-objects)
 - [Ground objects](#ground-objects), including transmission towers, utility poles, trees and boulders, and [Buildings](#buildings)
 - [Dimensions](#dimensions)
@@ -9,50 +10,57 @@ An object in Sitrec can be a simple geometric shape such as a sphere or a box, a
 - [Custom Models using Blender](#custom-models-using-blender), including [Aircraft navigation lights](#aircraft-navigation-lights)
 - [Flocks](#flocks)
 
-To experiment with this functionality, start with the model inspector, found at **Sitrec → Model Inspector**.
+## Object Designer
 
-Once in the Model Inspector, you get one object, a 737 MAX 8 BA model, and two views of it. You can double-click on a view to make it full screen.
+In **Objects**, open the folder for the object you want to change and click **Object Designer…**. You can also right-click an object in the view and use **Object Designer…** in its editor. The name below the preview tells you which design you are editing. The object's name in the sitch stays the same when you change its design.
 
-Most of the object-specific adjustments are done with the "Objects" menu. Each object has its own folder there, in this sitch and in any other, starting with **Name**: the name shown for the object in menus, labels and lists. An object you make in Sitrec is named **Object 1**, **Object 2** and so on, and has its own name, separate from the name of the track it rides. The folder also has an **On Track** row when the object is on a track: its button has the name of the track and opens the menu of that track. An object you made has **Delete Object** at the end. An object that the sitch defines does not have it. You can drag the "Objects" menu off the menu bar to keep it open. The figure shows the main view at full screen. It also shows the "Time" menu, which is used for setting the sun direction. In the Model Inspector, the red, green and blue lines through the object are its axes, and the yellow arrow points toward the sun.
+1. Choose **Geometry** for a shape, **Model** for a built-in or imported 3D model, or **Designs** for an editable preset. **All** searches across the three sections.
+2. Select a tile and drag the preview to look around the object. Scroll to zoom. Use the tabs under the preview to edit the object.
+3. Click **Use this object** to apply all changes in one undo step. **Current object** restores the starting design in the preview. **Cancel** closes the designer and leaves the scene unchanged.
 
-![Time and Objects menus, dragged off the menu bar, beside the 737 MAX 8 BA in the Model Inspector](docimages/model-inspector-with-menus.jpg)
+Older sitches open with their geometry, models and custom designs converted automatically. The saved file changes only when you save the sitch again.
 
-Set "Model or Geometry" to "geometry" to experiment with a variety of different shapes.
+The object's folder also holds **Name** and the controls for positioning and showing the object. **On Track** opens the associated track. Objects you create have **Delete Object** at the end of the folder. To experiment with lighting and size, open **Sitrec → Model Inspector**. Its red, green and blue lines mark the axes and the yellow arrow points toward the sun.
 
-![Cylinder geometry and its settings in the Objects menu](docimages/model-viewer-cylinder-geometry.jpg)
+### Geometry
 
-You can also adjust the material (the surface appearance of the object). Set the type with **Material Type** in the Material folder.
-- basic: No lighting, the object will simply appear all the same color
-- lambert: Simple illumination where the object is affected by the sunlight. There's an additional **Emissive** color, which is how much light the object itself emits (i.e. if it's self-illuminating, like a lantern)
-- phong: Like lambert, with a specular highlight set by **Specular** and **Shininess**.
-- physical: A more physically realistic material, with more parameters.
-- envMap: A reflective, environment-mapped material - mirror-like at low roughness, controlled by roughness and metalness.
-- gradient: A custom shader that maps a color gradient across the object, with thermal-imaging palettes (Ironbow, Black Hot, White Hot, etc.). Useful for approximating an IR/thermal appearance.
-- checkerboard: A simple two-color checkerboard pattern.
+Choose **Sphere** and set **Radius (m)**, or choose **Box** and set **Width (m)**, **Height (m)** and **Depth (m)**. After you apply the shape, its main dimensions also appear directly in the object's folder. Changes there take effect immediately. Open the designer again to see the same values or adjust the segment counts under **Mesh Detail**.
 
-When experimenting with these settings, use the "Lighting" and "Time" menus to experiment with different lighting situations. For example, here's a very rough approximation of a lantern with an orange glow illuminated by low sun.
-![Superegg shape with an orange emissive color, lit by a low sun, beside the Material, Lighting and Time menus](docimages/SuperEgg%20with%20low%20lighting.jpg)
+**Size & rotation** sets the rotation about each local axis and an optional **Model length (m)**. A positive length scales the whole object proportionally to that length along its local Z axis. Set it to 0 to use the shape's dimensions or the original size of a model.
+
+### Material and thermal settings
+
+In **Material**, choose a surface with **Material Type**. To replace a model's own paint, choose **Normal** for **Model display** and turn on **Apply Material**. Leave it off to keep the original textures.
+
+| Material | Appearance |
+| --- | --- |
+| basic | Flat color independent of sunlight |
+| lambert | Matte surface with an optional **Emissive** color |
+| phong | Highlights controlled by **Specular** and **Shininess** |
+| physical | Surface properties including roughness, metalness and transmission |
+| envMap | Reflections of the scene in Sitrec, or the studio in the preview |
+| gradient | A color ramp across the shape, with palettes such as Ironbow and Black Hot |
+| checkerboard | A pattern of two colors |
+
+Use **Thermal** for the physical thermal image in Look View. You can keep the model's thermal properties or set one temperature and emissivity for the object. Some designs have separate controls for individual surfaces. For solid shapes, **Solar surface heating (estimated)** can calculate a temperature for each face from the sunlight, air flow and internal heat. This replaces the uniform settings. The preview in the picker shows visible light.
 
 ### Built-in Models
 
-There are also some built-in models. To use them, set "Model or Geometry" to "model" and select a model from the "Model" drop-down.
-
-![Objects menu with the Model drop-down set to F-15, and the F-15 in the view](docimages/model-drop-down-with-f-15.jpg)
-
-To replace a model's own materials with the settings in the Material folder, check **Apply Material**. In "model" mode the Material folder stays hidden until you do this. This is a good way of quickly getting a neutral color scheme. The figure shows the F-15 with a physical material.
-![F-15 with Apply Material checked and a physical material, with the Material folder open](docimages/apply-material-to-f-15.jpg)
+In **Model**, select a tile such as **737 MAX 8 BA** and click **Use this object**. The object's folder also gives you quick access to **Model length (m)**. A model with lights has a **Lights** folder for their settings.
 
 ### Procedural Custom Objects
 
-**Browse custom objects…** in an object's folder opens the Custom Object Designer. Its presets include aircraft, helicopters, road vehicles, drones, balloons, sky lanterns, kites, birds, ships and ground objects. Choose one to put it on the object. **Edit design…** changes its dimensions and appearance, and **Freeze as GLB** stores it as a fixed model. **Sitrec → Extra Tools → Custom Object Designer** opens the standalone designer, where you can export a GLB file. [Custom Object Designer guide](https://github.com/MickWest/Sitrec2/blob/main/tools/vehicles/README.md)
+**Designs** includes aircraft, helicopters, road vehicles, drones, balloons, sky lanterns, kites, birds, ships and ground objects. Select a preset and click **Customize…** to edit its parts. **Back** keeps the draft in the picker, where you can adjust its material and thermal settings. **Apply to object** applies the draft directly. **Freeze as GLB** in the object's folder stores the generated model with the sitch and retains the editable design.
 
-Select a family tile such as **Boeing 737**, **DJI drones** or **Pylons** to expand its variants. A search for `B737 300` goes directly to the Classic. Favorites, recent designs and personal copies remain individually selectable. For passenger aircraft you can try airline paint in the picker and edit the upper and lower wing colors separately under **Livery & details**.
+**Save to My models** keeps a personal copy in this browser. **Export design** creates a design file that you can bring back with **Import design…**. If your design uses an imported model, drop that model into the receiving sitch first. To build a preset and export a GLB outside a sitch, use **Sitrec → Extra Tools → Object Designer**. See the [Object Designer guide](https://github.com/MickWest/Sitrec2/blob/main/tools/vehicles/README.md).
+
+Open a family such as **Boeing 737**, **DJI drones** or **Pylons** to preview its first matching variant. Select another variant to preview it. Collapsing the family keeps your selection. A search for `B737 300` goes directly to the Classic. Favorites, recent designs and personal copies remain individually selectable. For passenger aircraft you can try airline paint in the picker and edit the upper and lower wing colors separately under **Livery & details**.
 
 To see the flight from inside, set **Camera → Location → Position** to the aircraft's track. Edit the track's aircraft, turn off **IR** and choose **Cockpit** or **Passenger**. Pick a **Seat**, drag to look around and scroll to zoom. **Use in Look View** copies the seat, aim, zoom and window cleanliness to that camera. Every camera on the flight uses the track model. If you change the design, use **Apply to object** on the track aircraft first. See [Cockpit and Passenger Views](AircraftViews.md#preview-a-seat-in-the-designer).
 
 **Mesh quality** adjusts the number of polygons used for curved and detailed parts. Use **IR** beside **Grid**, **Wireframe**, **Orbit** and **Night** for a thermal preview. The preview uses a faster pass while you drag, then redraws at full quality.
 
-In the designer, **Scale → Overall scale** multiplies every dimension of the object, from 0.01 to 100. A value of 0.1 makes a 1:10 scale model of the object. The **Model Length** of the Sitrec object still sets its length in the scene when it is not zero.
+In the designer, **Scale → Overall scale** multiplies every dimension of the object, from 0.01 to 100. A value of 0.1 makes a 1:10 scale model of the object. A positive **Model length (m)** overrides the length in the scene.
 
 With **Animate moving parts** on, propellers, rotors and wheels turn as the sitch time runs, and the tails and tentacles of a kite move in the wind. A kite design also has the mass, lifting area, lift and drag that **Add → Kite** uses: see [Kites](SceneObjects.md#kites).
 
@@ -68,11 +76,11 @@ Choose **Garages** for a separate building. Place and rotate it independently of
 
 For a whole line of mapped towers, import a power grid from a region or drop an Overpass Turbo KML. Right-click the support you want to change. [Import a power network and edit its poles](SceneObjects.md#importing-power-lines-and-supports)
 
-To place a single object by hand, right-click the ground in a custom sitch and choose **Add → Static 3D Object**. In its edit window, open **Browse custom objects…**, set **Object type** to **Ground objects**, select a preset and click **Use this object**. To put its base on the terrain, open **Location**, turn on **Above Ground Level** and set **Alt** to zero.
+To place a single object by hand, right-click the ground in a custom sitch and choose **Add → Static 3D Object**. In its edit window, open **Object Designer… → Designs**, set **Object type** to **Ground objects**, select a preset and click **Use this object**. To put its base on the terrain, open **Location**, turn on **Above Ground Level** and set **Alt** to zero.
 
 Search for **Walls and fences** to find a brick wall, a chain-link fence, white or brown picket fences, a good-neighbor fence with alternating boards, and two styles of metal railings. Use **Customize…** to set the length and height of a straight run. Its placement point is halfway between the ends at ground level.
 
-Choose **Radio tower with lights** for a 60 m red-and-white lattice tower. The red beacon at the tip flashes every two seconds and three red side markers stay lit. Under **Edit design… → Radio tower**, you can change the height, brightness and flash timing, or switch off the lights.
+Choose **Radio tower with lights** for a 60 m red-and-white lattice tower. The red beacon at the tip flashes every two seconds and three red side markers stay lit. Under **Object Designer… → Customize… → Radio tower**, you can change the height, brightness and flash timing, or switch off the lights.
 
 Search for `transmission` to see all 20 transmission structures. The region filter narrows the results to **US** or **Europe**. The first gallery shows ten regional designs. The presets also include the US stacked-crossarm and horizontal single-circuit towers, a generic British lattice tower and seven UK L-series towers.
 
@@ -82,13 +90,13 @@ Search for **UK suspension** or a series designation such as **L4**. Each UK pre
 
 ![Seven UK suspension towers at the same scale, from left to right: L2 (41.6 m), L3 (36.8 m), L4(m) (26.1 m), L6 (50 m), L7(c) (26.9 m), L8(c) (46.4 m) and L12 (46.5 m).](docimages/uk-suspension-towers.jpg)
 
-Open **Edit design…** to adjust **Height** and **Crossarm span**. On a lattice tower you can change the braced sections. On a monopole you can change the pole base diameter. **Regional design** changes the arrangement of the poles, crossarms and insulators. Click **Apply to object** to see the result in the sitch. To run a wire between this support and another one, open **Wire connections → Add To**. [Change wire connections](SceneObjects.md#change-wire-connections)
+Open **Object Designer… → Customize…** to adjust **Height** and **Crossarm span**. On a lattice tower you can change the braced sections. On a monopole you can change the pole base diameter. **Regional design** changes the arrangement of the poles, crossarms and insulators. Click **Apply to object** to see the result in the sitch. To run a wire between this support and another one, open **Wire connections → Add To**. [Change wire connections](SceneObjects.md#change-wire-connections)
 
 The ground presets also include North American and British timber utility poles, a French concrete pole, an industrial chimney and a cooling tower. For vegetation, choose a spreading oak, conifer or palm. **Crown width** changes the spread, and **Shape seed** gives a different tree of the same type. Boulders also have a shape seed, along with **Width**, **Depth** and **Irregularity**.
 
 #### Buildings
 
-The table below covers hangars, offices, apartments and warehouses. For houses, sheds and garages, see [Ground objects](#ground-objects). In **Edit design…**, set the width, length and roof rise. For offices and apartments, **Stories** and **Story height** set the wall height. For hangars and warehouses, use **Wall height (to the eaves)**. To shape a building with handles on the terrain, right-click the ground and choose **Add → Building Type**. See [Building types](SceneObjects.md#building-types).
+The table below covers hangars, offices, apartments and warehouses. For houses, sheds and garages, see [Ground objects](#ground-objects). In **Object Designer… → Customize…**, set the width, length and roof rise. For offices and apartments, **Stories** and **Story height** set the wall height. For hangars and warehouses, use **Wall height (to the eaves)**. To shape a building with handles on the terrain, right-click the ground and choose **Add → Building Type**. See [Building types](SceneObjects.md#building-types).
 
 | Entry | Kind | Preset size: width × length, wall height, roof rise |
 |---|---|---|
@@ -102,7 +110,7 @@ The table below covers hangars, offices, apartments and warehouses. For houses, 
 
 The width is across the gable ends. The length runs along the ridge or the vaults.
 
-Each kind has these settings, in **Edit design…** here and in the **Design** folder of a building in Sitrec:
+Each kind has these settings, in **Object Designer… → Customize…** here and in the **Design** folder of a building in Sitrec:
 
 - **Arched hangar**: **Arched bays** (1 to 16), **Arch profile** (*Circular segment* or *Half ellipse*), **End-wall eave · m** (0 keeps the end walls at the wall height; a lower value makes the vaults meet in valleys at the wall height, and the outer vaults carry on down to the end walls), **Brick plinth · m** and **Doors on the front end · m** (the height of the sliding doors, one per bay; 0 for none). The colors are **Wall cladding**, **Plinth**, **Roof** and **Doors**.
 - **Office block**: **Stories**, **Parapet (flat roof) · m**, **Window spacing · m**, **Window width · fraction of spacing**, **Window height · fraction of story**, **Lit windows · fraction** and **Shape seed**, which chooses the lit windows. **Pitched roof** (*Gable · ridge along the length* or *Hip · sloped ends*) applies when the roof rise is more than 5 cm: in Sitrec, when Ridgeline Height is more than 5 cm above Roof Edge Height. With no rise, the roof is flat, behind the parapet. The colors are **Walls**, **Bands between window rows**, **Glass**, **Lit glass** and **Roof**. The bands are drawn only when their color differs from the wall color.
@@ -112,22 +120,19 @@ Each kind has these settings, in **Edit design…** here and in the **Design** f
 
 Choose **Birds → Pterodactyl** for a flying pterosaur with a 6 m wingspan, a short tail and a long crest that sweeps back over the neck. In **Customize… → Bird**, drag **Head crest** to change its length. Set it to **0** for a smooth head.
 
-The **Birds** type of the Custom Object Designer has 40 birds in flight: gulls, pelicans, cranes, a raven and a crow, pigeons and doves, geese, swans, a duck, eagles, a hawk, a vulture, a heron, an egret, a stork, seabirds, an owl and small birds. Some species have more than one plumage. Each bird has the typical length and wingspan of its species, so its size on the screen is correct for its distance.
+The **Birds** type of the Object Designer has 40 birds in flight: gulls, pelicans, cranes, a raven and a crow, pigeons and doves, geese, swans, a duck, eagles, a hawk, a vulture, a heron, an egret, a stork, seabirds, an owl and small birds. Some species have more than one plumage. Each bird has the typical length and wingspan of its species, so its size on the screen is correct for its distance.
 
 ![Twelve of the bird presets. Ten have their wings up in a wingbeat. The turkey vulture and the frigatebird glide](docimages/custom-models-birds.jpg)
 
-With **Animate moving parts** on, the wings of a bird beat as the sitch time runs. The folder of an object with a bird design has two controls for the wing motion:
+With **Animate moving parts** on in the **Design** tab, the wings move with sitch time. Choose **Customize… → Wing motion** to adjust the flight.
 
-- **Bird flight**: **Flapping**, **Gliding** (the wings are held still), or **Flap, then glide** (bursts of wingbeats with a glide after each burst, as a pelican flies).
-- **Wingbeats per second**: The rate of the wingbeat. Each preset starts with a rate for the cruising flight of its species: a measured value from a published paper where one was found, or an estimate. The description of the preset in the Custom Object Designer says which. To match a video, count the wingbeats in the video and set this value. [Frequency Analysis](FrequencyAnalysis.md) can find the rate of a repeated change of brightness in the video, such as a wingbeat.
+- **Flight** selects **Flapping**, **Gliding** or **Flap, then glide** for bursts of wingbeats separated by glides.
+- **Wingbeats per second** starts at a measured or estimated cruising rate. To match a video, count the wingbeats or use [Frequency Analysis](FrequencyAnalysis.md).
+- **Flap angle, up and down** and **Wing fold on the upstroke** set the size of the stroke and how far the outer wing folds.
+- **Wing angle in a glide** sets the angle of the held wings above the horizontal.
+- **Wingbeats before each glide** and **Length of each glide · s** control the bursts.
 
-These are two values of the design. **Edit design…** opens the design. Its **Wing motion** folder has those two values, and these:
-
-- **Flap angle, up and down** and **Wing fold on the upstroke**: The size of the stroke, and how much the outer wing folds while the wing goes up.
-- **Wing angle in a glide**: The angle of the held wings above the horizontal.
-- **Wingbeats before each glide** and **Length of each glide · s**: The bursts of **Flap, then glide**.
-
-The **Plumage** folder has the colors of the bird and its marks: the wing tips, the flight feathers, wing bars, a head mark and a tail band. With **Animate moving parts** off, a bird has its wings in the glide position. The wing position is a function of the sitch time, so a frame looks the same when you play to it and when you jump to it. A bird does not bank or steer: its path and its speed come from the track of its object. The [Custom Object Designer guide](https://github.com/MickWest/Sitrec2/blob/main/tools/vehicles/README.md#birds) has all the controls.
+The **Plumage** folder has the colors of the bird and its marks: the wing tips, the flight feathers, wing bars, a head mark and a tail band. With **Animate moving parts** off, a bird has its wings in the glide position. The wing position is a function of the sitch time, so a frame looks the same when you play to it and when you jump to it. A bird does not bank or steer: its path and its speed come from the track of its object. The [Object Designer guide](https://github.com/MickWest/Sitrec2/blob/main/tools/vehicles/README.md#birds) has all the controls.
 
 ### Dimensions
 
@@ -147,9 +152,7 @@ Sitrec supports two model file formats. Plain `.gltf` files are not accepted; ex
   - **Gaussian Splat PLY** (header contains `scale_0…scale_2` and `rot_0…rot_3` properties): Rendered using instanced elliptical Gaussian splatting with back-to-front sorting. This is the format produced by 3D Gaussian Splatting tools.
   - **Point Cloud PLY** (vertices only, no faces or splat attributes): Rendered as a point cloud with size attenuation.
 
-Both formats can be dragged and dropped into the Model Inspector, a custom sitch, or a legacy sitch that accepts dropped files, such as FLIR1. The model is added to the "Model" drop-down of every object. If an object's edit window is open (right-click the object to open it), that object takes the model. If not, the sitch's main object takes it: `targetObject` in the Model Inspector, `traverseObject` in a custom sitch.
-
-To put the model on any other object, open that object's folder, set "Model or Geometry" to "model" and select the model from the "Model" drop-down.
+Drop a file into the Model Inspector or a sitch that accepts model files. The model appears in **Object Designer… → Model** for every object in the sitch. If you have an object's edit window open, that object takes the model. Otherwise the file goes to the main object, usually the Traverse Object in a custom sitch. Point clouds and Gaussian splats use a point preview in the designer.
 
 ### Filename Length Parameter
 
@@ -164,7 +167,7 @@ You can embed the real-world length of a model directly in its filename using th
 
 Units are not case-sensitive. A parameter with any other unit is ignored.
 
-This is particularly useful for models that don't have a consistent internal scale, or when you want to quickly try different sizes without editing the model. The length parameter is applied when the model loads — you can still adjust the "Model Length" slider in the Objects menu afterward.
+This is particularly useful for models that don't have a consistent internal scale, or when you want to quickly try different sizes without editing the model. The filename sets the initial length. Change **Model length (m)** in the object's folder or under **Size & rotation** in Object Designer. The sitch retains your choice on reload.
 
 ### PLY Files
 
@@ -388,7 +391,7 @@ For developers who check or extend this pipeline, read the current implementatio
 
 ## Flocks
 
-Check "Flock" in an object's menu to draw it as a flock of birds in place of the one object. Each bird is the object's own model or geometry, so set that up first: for example, a sphere of radius 0.5 for a bird about one meter across, or a bird from **Browse custom objects…** (see [Birds](#birds)). The wings of a bird design beat in the flock, and each bird of the flock is at a different moment of the wingbeat. The propellers and rotors of other custom objects turn in a flock in the same way. The flock follows the object's track, and the track runs through the middle of the flock, not through its leader. An object that is not on a track gives a flock that holds station about that one point.
+Check "Flock" in an object's menu to draw it as a flock of birds in place of the one object. Each bird is the object's own model or geometry, so set that up first: for example, a sphere of radius 0.5 for a bird about one meter across, or a bird from **Object Designer… → Designs** (see [Birds](#birds)). The wings of a bird design beat in the flock, and each bird of the flock is at a different moment of the wingbeat. The propellers and rotors of other custom objects turn in a flock in the same way. The flock follows the object's track, and the track runs through the middle of the flock, not through its leader. An object that is not on a track gives a flock that holds station about that one point.
 
 The figure shows a flock of 18 spheres of radius 0.5, seen from above, with the Canada Goose species. One arm of the V is longer because this species sets an Asymmetry of 0.5.
 

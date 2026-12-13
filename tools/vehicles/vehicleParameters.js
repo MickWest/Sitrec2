@@ -23,6 +23,8 @@ export const PRESETS = [...AIRCRAFT_PRESETS, ...HELICOPTER_PRESETS, ...ROAD_PRES
 });
 
 const byId = new Map(PRESETS.map(p => [p.id,p]));
-export function vehiclePerformance(presetId) {
+export function vehiclePerformance(presetId, parameters) {
+    // Imported and edited ships can have a different hull from the original preset.
+    if (parameters?.vehicleType === "ship") return byId.get("ship-" + parameters.shipStyle)?.performance;
     return byId.get(presetId)?.performance;
 }

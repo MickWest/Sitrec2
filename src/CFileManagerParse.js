@@ -87,7 +87,6 @@ import {CNode3DObject, ModelFiles, stockModelKey} from "./nodes/CNode3DObject";
 import {convertTiffBufferToPngImage} from "./TIFFUtils";
 import {extractFlightClubInfo, flightClubToCSVStrings, isFlightClubJSON} from "./ParseFlightClubJSON";
 import {isSupportedModelFile} from "./ModelLoader";
-import {addOptionToGUIMenu} from "./lil-gui-extras";
 import {importSplineJSON, isSplineJSON} from "./SplineInterchange";
 import {importFOVJSON, isFOVJSON} from "./FOVInterchange";
 import {isCloudFieldJSON} from "./cloudField/CloudFieldFormat";
@@ -305,12 +304,6 @@ export const parseMethods = {
     registerDroppedModel(modelID) {
         ModelFiles[modelID] = {file: modelID};
 
-        NodeMan.iterate((id, node) => {
-            if (node instanceof CNode3DObject && node.modelMenu) {
-                addOptionToGUIMenu(node.modelMenu, modelID, modelID);
-            }
-        });
-
         return ModelFiles[modelID];
     },
 
@@ -329,13 +322,7 @@ export const parseMethods = {
             return false;
         }
 
-        objectNode.selectModel = modelID;
-        objectNode.modelOrGeometry = "model";
-        objectNode.modelMenu?.updateDisplay();
-        objectNode.modelOrGeometryMenu?.updateDisplay();
-        objectNode.rebuild();
-        setRenderOne(true);
-
+        objectNode.useFileModel(modelID, {record: !Globals.deserializing});
         CustomManager?.refreshEditingObjectMenu?.(objectNode.id);
         return true;
     },
@@ -913,13 +900,13 @@ export const parseMethods = {
                 return false;
             } else if (fileManagerEntry.dataType === "model" || fileManagerEntry.dataType === "glb" || isSupportedModelFile(filename)) {
                 // A save lists every model that was used, so a reload brings stock models here
-                // too. They are already in every Model menu, and each saved object has its own model.
+                // too. They are already in Object Designer, and each saved object has its own model.
                 if (stockModelKey(filename) !== null) {
-                    console.log(`Stock model not added to the Model menus: ${filename}`);
+                    console.log(`Stock model already in Object Designer: ${filename}`);
                     return false;
                 }
 
-                console.log(`Adding model to the Model menus: ${filename}`);
+                console.log(`Adding model to Object Designer: ${filename}`);
                 this.registerDroppedModel(filename);
 
                 const targetObject = this.getPreferredDroppedModelTarget();

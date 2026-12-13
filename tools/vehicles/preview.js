@@ -16,7 +16,7 @@ export function createVehiclePreview(mount) {
     function frame() {studio.fit(model.sweepBounds ?? model.bounds,{direction});}
     // A kite's tails move as in a steady 12-knot wind, and a bird's wings beat. Other models are drawn once.
     function animate(now) {
-        if (disposed || !(model?.waves?.length || model?.recipe.parameters.ledEnabled || model?.recipe.parameters.ledTailEnabled ||
+        if (disposed || !model?.recipe || model.animation === false || !(model.waves?.length || model.recipe.parameters.ledEnabled || model.recipe.parameters.ledTailEnabled ||
             (model?.obstructionLamps && model.lamps.length))) return;
         poseVehicleSpinners(model.waves,now/1000,true);
         animateVehicleLights(model,now/1000,true); render();
@@ -27,28 +27,52 @@ export function createVehiclePreview(mount) {
         frame(); render();
     }
     const observer = new ResizeObserver(resize); observer.observe(mount); resize();
+    function replace(next, view, night, keepView) {
+        cancelAnimationFrame(frameId);
+        if (model) disposeVehicle(model.root);
+        model = next;
+        direction = view;
+        studio.setNight(night);
+        studio.setModel(model);
+        scene.add(model.root);
+        if (keepView) render(); else resize();
+        if (model.recipe) frameId = requestAnimationFrame(animate);
+    }
     return {
+        get model() {return model;},
+        get studio() {return studio;},
+        setObject(next, {direction = [-1.6,.75,1], night = false, keepView = false} = {}) {
+            replace(next, direction, night, keepView);
+        },
+        refresh({fit = false, keepOrbit = false} = {}) {
+            if (!model) return;
+            studio.setModel(model);
+            if (model.animation === false) poseVehicleSpinners(model.waves,0,false);
+            if (fit && keepOrbit) {
+                const look = studio.camera.position.clone().sub(studio.controls.target);
+                studio.fit(model.sweepBounds ?? model.bounds,{direction:look.toArray()});
+            } else if (fit) frame();
+            render();
+            cancelAnimationFrame(frameId);
+            if (model.recipe) frameId = requestAnimationFrame(animate);
+        },
         set(recipe, {keepView=false} = {}) {
             const next = generateDisplayVehicle(recipe);
-            if (model) disposeVehicle(model.root);
-            model = next;
-            const parameters = model.recipe.parameters;
+            const parameters = next.recipe.parameters;
             const led = parameters.ledEnabled || parameters.ledTailEnabled;
-            direction = ["pylon", "radioTower"].includes(parameters.groundKind) ? transmissionViewDirection :
+            const view = ["pylon", "radioTower"].includes(parameters.groundKind) ? transmissionViewDirection :
                 ["house","garage"].includes(parameters.groundKind) ? residentialViewDirection :
                 parameters.shipStyle === "independence" ? [-1.30,.55,-1.15] :
                 parameters.shipStyle === "nimitz" ? [-1.25,1.50,-.55] :
                 led ? [0,-1,0.4] : parameters.wingTip === "membrane" ? [-.8,.7,-.65] : [-1.6,.75,1];
-            studio.setNight(!!led || !!(model.obstructionLamps && model.lamps.length));
-            studio.setModel(model); animateVehicleLights(model,0,false,false); scene.add(model.root);
-            if (keepView) render(); else resize();
-            cancelAnimationFrame(frameId); frameId = requestAnimationFrame(animate);
+            animateVehicleLights(next,0,false,false);
+            replace(next, view, !!led || !!(next.obstructionLamps && next.lamps.length), keepView);
             return model.stats.size;
         },
         // A kite's thumbnail has its tails at one fixed moment of that motion. A bird's thumbnail
         // has its wings at one moment of the wingbeat, and the picture is fitted to that one pose.
         thumbnail() {
-            poseVehicleSpinners(model?.waves,3,true,model?.stillPose);
+            poseVehicleSpinners(model?.waves,3,model?.animation !== false,model?.stillPose);
             if (!model?.sweepBounds || !model.waves?.length) return studio.thumbnail();
             studio.fit(visibleVehicleBounds(model.root),{direction,paddingX:1,paddingY:1});
             const image = studio.thumbnail();

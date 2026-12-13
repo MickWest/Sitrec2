@@ -19,7 +19,8 @@ import {
     setRenderOne,
     setSitchEstablished,
     Sit,
-    TrackManager
+    TrackManager,
+    Units
 } from "./Globals";
 import {toggler} from "./KeyBoardHandler";
 import {ALT_SHORTCUTS, altModifierOK, isAltRequired, isAltShortcut} from "./AltShortcuts";
@@ -312,11 +313,7 @@ export const setupMethods = {
                         upgraded = true;
                         const camObj = NodeMan.get("cameraObject", false);
                         if (camObj && camObj.modelOrGeometry === "geometry") {
-                            camObj.selectModel = "MQ-9 (clean)";
-                            camObj.modelOrGeometry = "model";
-                            if (camObj.modelLengthNode?.setValue) camObj.modelLengthNode.setValue(25);
-                            else camObj.common.modelLength = 25;
-                            camObj.rebuild?.();
+                            camObj.useFileModel("MQ-9 (clean)", {lengthM: 25 * Units.small2M, record: false});
                         }
                     }
 

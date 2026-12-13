@@ -556,7 +556,11 @@ export const gradientVertexShader = `
         vGradientD = dot(worldPos.xyz - center, gradientDir);
 
         vec4 mvPosition = modelViewMatrix * localPos;
-        vPosition = applyTerrestrialRefraction_clip(mvPosition);
+        #ifdef OBJECT_PREVIEW
+            vPosition = projectionMatrix * mvPosition;
+        #else
+            vPosition = applyTerrestrialRefraction_clip(mvPosition);
+        #endif
         gl_Position = vPosition;
     }
 `;
@@ -612,6 +616,7 @@ export const gradientFragmentShader = `
         // Logarithmic depth (matching other shaders in the codebase). Orthographic
         // projection makes clip-space w a constant 1.0, collapsing the log formula
         // to one depth per fragment → z-fighting; use linear rasteriser depth there.
+        #ifndef OBJECT_PREVIEW
         float w = vPosition.w;
         if (w == 1.0) {
             gl_FragDepthEXT = gl_FragCoord.z;
@@ -619,6 +624,7 @@ export const gradientFragmentShader = `
             float z = (log2(max(nearPlane, 1.0 + w)) / log2(1.0 + farPlane)) * 2.0 - 1.0;
             gl_FragDepthEXT = z * 0.5 + 0.5;
         }
+        #endif
     }
 `;
 
@@ -817,7 +823,7 @@ export const commonParams = {
         "tetrahedron", 
         "torus", 
         "torusknot", 
-        "superegg"], "Shape of the generated geometry. Choosing one sets Model or Geometry to geometry."],
+        "superegg"], "Shape of the object."],
     rotateX: [[0, -180, 180, 1], "Rotation about the X-axis"],
     rotateY: [[0, -180, 180, 1], "Rotation about the Y-axis"],
     rotateZ: [[0, -180, 180, 1], "Rotation about the Z-axis"],

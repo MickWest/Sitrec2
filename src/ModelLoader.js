@@ -106,6 +106,14 @@ export function extractModelFilenameParameters(filename) {
     return parameters;
 }
 
+// A filename size is an initial suggestion. A saved or edited length, including
+// zero for the original scale, must survive asynchronous model loads and undo.
+export function modelFilenameLengthM(file) {
+    const filename = FileManager?.list?.[file]?.filename ?? file;
+    const feet = extractModelFilenameParameters(filename).modelLength;
+    return feet > 0 ? feet * 0.3048 : 0;
+}
+
 function attachFilenameParameters(modelAsset, filename) {
     const filenameParameters = extractModelFilenameParameters(filename);
     modelAsset.filenameParameters = filenameParameters;

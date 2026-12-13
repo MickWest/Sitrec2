@@ -359,11 +359,16 @@ test("the embedded preset gallery expands one family, filters variants and keeps
         const family = name => families.find(tile => tile.querySelector("strong").textContent === name);
         const boeing = family("Boeing 737");
         expect(tiles.querySelector('[data-key="737-300"]')).toBeNull();
+        const initialRecipe = editor.getRecipe();
         boeing.click();
         expect(boeing.getAttribute("aria-expanded")).toBe("true");
+        expect(chooser.open).toBe(true);
+        expect(tiles.querySelector("#variants [data-key]").getAttribute("aria-pressed")).toBe("true");
+        expect(editor.getRecipe()).toEqual(initialRecipe);
         expect(tiles.querySelector('#variants [data-key="737-300"] img').src).toContain(base.href + "thumbnails/737-300.jpg");
         families.find(tile => tile !== boeing).click();
         expect(boeing.getAttribute("aria-expanded")).toBe("false");
+        expect(tiles.querySelector("#variants [data-key]").getAttribute("aria-pressed")).toBe("true");
         expect(tiles.querySelectorAll("#variants")).toHaveLength(1);
         const search = get("#chooserSearch");
         search.value = "B737-300";

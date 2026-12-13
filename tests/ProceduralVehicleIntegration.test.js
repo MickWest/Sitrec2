@@ -31,7 +31,7 @@ const deferred = () => {let resolve,reject; const promise=new Promise((a,b)=>{re
 function object(value=recipe()) {
     const target = {...proceduralObjectMethods,proceduralModel:{mode:"procedural",recipe:value},modelOrGeometry:"model",lights:[],
         vehicleLightOverrides:{},vehicleAnimation:true,vehicleControls:{freeze:{disable:jest.fn(),enable:jest.fn()}},
-        updateVehicleControls:jest.fn(),rebuildBoundingBox:jest.fn(),common:{applyMaterial:true},modelLengthNode:{setValue:jest.fn()}};
+        updateVehicleControls:jest.fn(),rebuildBoundingBox:jest.fn(),common:{applyMaterial:true},modelLengthM:12,getObjectDesign:()=>({source:{kind:"procedural",mode:"procedural",recipe:value}})};
     target.installModelAsset=jest.fn(a=>{target.model=a.scene;target.configureVehicleModel(a);});
     target.rebuild=jest.fn(()=>target.rebuildProceduralModel());
     return target;
@@ -103,6 +103,41 @@ test("asynchronous model swaps install only the latest request and balance pendi
     expect(target.installModelAsset).toHaveBeenCalledTimes(1);expect(target.model).toBe(latest.scene);
     expect(disposeScene).toHaveBeenCalledWith(stale.scene);expect(Globals.pendingActions).toBe(0);
 });
+test("file to procedural to the same file still discards both earlier requests", async () => {
+    const first = deferred(), middle = deferred(), last = deferred();
+    loadModelAsset.mockReturnValueOnce(first.promise).mockReturnValueOnce(last.promise);
+    loadProceduralVehicle.mockReturnValueOnce(middle.promise);
+    const target = object();
+    target.rebuildFileModel("shared.glb");
+    const a = target._vehicleReady;
+    target.rebuildProceduralModel();
+    const b = target._vehicleReady;
+    target.proceduralModel = null;
+    target.rebuildFileModel("shared.glb");
+    const c = target._vehicleReady;
+    const old = asset(), other = asset(), current = asset();
+    last.resolve(current);
+    await c;
+    first.resolve(old);
+    middle.resolve(other);
+    await Promise.all([a, b]);
+    expect(target.installModelAsset).toHaveBeenCalledTimes(1);
+    expect(target.model).toBe(current.scene);
+    expect(disposeScene).toHaveBeenCalledWith(old.scene);
+    expect(disposeScene).toHaveBeenCalledWith(other.scene);
+    expect(Globals.pendingActions).toBe(0);
+});
+
+test("outgoing lamps are ignored while a new design loads", () => {
+    const target = object();
+    target.currentModel = {vehicleKey:"next"};
+    target.installedModel = {vehicleKey:"old"};
+    target._vehicleLightBaseline = {lamp:{intensity:12}};
+    target.lights = [{light:{name:"lamp",intensity:30,color:new Color()}}];
+    target.vehicleLightOverrides = {lamp:{intensity:15}};
+    expect(target.captureVehicleOverrides()).toEqual({lamp:{intensity:15}});
+});
+
 test.each(["disposed","generation","geometry"])("a pending load is discarded after %s",async reason=>{
     const pending=deferred();loadProceduralVehicle.mockReturnValueOnce(pending.promise);
     const target=object();target.rebuildProceduralModel();await Promise.resolve();
@@ -146,7 +181,7 @@ test("a dialog finishing its lazy load after object disposal is closed",async()=
 test("editing preserves independent object size/material settings; selecting a new preset uses native dimensions",async()=>{
     loadProceduralVehicle.mockImplementation(()=>Promise.resolve(asset()));
     const target=object();target.applyVehicleRecipe(recipe("737",{length:47}),{preserveObjectSettings:true});await target._vehicleReady;
-    expect(target.modelLengthNode.setValue).not.toHaveBeenCalled();expect(target.common.applyMaterial).toBe(true);
+    expect(target.modelLengthM).toBe(12);expect(target.common.applyMaterial).toBe(true);
     target.applyVehicleRecipe(recipe("heli-r44"));await target._vehicleReady;
-    expect(target.modelLengthNode.setValue).toHaveBeenCalledWith(0);expect(target.common.applyMaterial).toBe(false);
+    expect(target.modelLengthM).toBe(0);expect(target.common.applyMaterial).toBe(false);
 });

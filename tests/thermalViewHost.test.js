@@ -72,7 +72,7 @@ test("a timeline drag follows the bound camera and cannot replace a captured fra
         expect(adapter.prepareCameraPreview()).toBe(true);
         adapter.render(scene, 1);
         expect(draw.mock.calls[0][3]).toMatchObject({polarity: "whiteHot", digitalZoom: 3});
-        adapter.render(scene, 2);
+        adapter.render(scene, 2, 30);
         expect(draw.mock.calls[1][3].polarity).toBe("blackHot");
         expect(physical).toHaveBeenCalledTimes(1);
 
@@ -80,11 +80,12 @@ test("a timeline drag follows the bound camera and cannot replace a captured fra
         Globals.inMainViewRender = false;
         expect(adapter.prepareCameraPreview()).toBe(false);
         expect(adapter.wantsScrub()).toBe(false);
-        adapter.render(scene, 2);
+        adapter.render(scene, 2, 30);
         expect(adapter.scrubFrame).toBeNull();
         expect(adapter.scrubCanvas.hidden).toBe(true);
         expect(adapter.pipeline.fastPhysicalPreview).toBe(false);
         expect(physical).toHaveBeenCalledTimes(2);
+        expect(draw.mock.calls[1][3].focalLengthM).toBe(physical.mock.calls[1][0].settings.focalLengthM);
     } finally {
         Globals.inMainViewRender = previous;
         draw.mockRestore();

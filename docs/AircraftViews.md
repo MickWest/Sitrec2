@@ -135,8 +135,8 @@ for both cameras. On a path without a linked object, use each camera's own
 ## Preview a seat in the designer
 
 Select the Look camera and its track first. In the object's folder, click
-**Edit design…** or use **Browse custom objects…**, choose an aircraft and
-click **Customize…**. Turn off **IR** and select **Cockpit** or **Passenger**.
+**Object Designer…**. Keep the current design or choose an aircraft under
+**Designs**, then click **Customize…**. Turn off **IR** and select **Cockpit** or **Passenger**.
 Only supported views appear. For example, the Cessna 152 has cockpit seats
 only. The 172S also offers rear seats **1A** and **1B**.
 
@@ -146,7 +146,7 @@ starting view. The **XYZ** readout here always uses meters.
 selected camera. It keeps the camera's current track. If you see **Different
 track model**, open the track's aircraft in **Objects**. Use **Apply to object**
 there to change the design for all its cameras. On a path without a model,
-**Use in Look View** also supplies the design. The standalone [Custom Object Designer](CustomModels.md#procedural-custom-objects)
+**Use in Look View** also supplies the design. The standalone [Object Designer](CustomModels.md#procedural-custom-objects)
 can preview seats. Only the designer inside Sitrec has **Use in Look View**.
 
 ## Save or leave the seat

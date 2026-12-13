@@ -203,7 +203,7 @@ The field of view always needs adjusting. If this is zoomed in a lot, type the v
 
 To help find the time, if stars are visible, then use their orientation and how far they are above the horizon. 
 
-If there's another plane in the view, then it's very helpful to drop in the track for that plane. To get nav lights, open the folder for that track in the Objects menu, set "Model or Geometry" to "model", and set "Model" to "737 MAX 8 BA". Note that there might be minor discrepancies between the plane position and the satellite position. The plane position is generally more accurate as it's recorded, whereas the satellite positions are calculated.
+If there's another plane in the view, then it's very helpful to drop in the track for that plane. To get nav lights, open the folder for that track in the Objects menu, open **Object Designer… → Model**, select **737 MAX 8 BA** and click **Use this object**. Note that there might be minor discrepancies between the plane position and the satellite position. The plane position is generally more accurate as it's recorded, whereas the satellite positions are calculated.
 
 ### Step 7 - Adjust Visuals
 

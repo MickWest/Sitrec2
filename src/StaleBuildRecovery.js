@@ -1,7 +1,7 @@
 // StaleBuildRecovery.js - what Sitrec does when a part of it cannot load because the server
 // has a new build.
 //
-// Sitrec loads many parts only when they are first used: the Custom Object Designer, some
+// Sitrec loads many parts only when they are first used: the Object Designer, some
 // tools, the workers. Each part is a "chunk" file whose name has a hash of its content. A new
 // build has new names, and an in-place deploy removes the old files. A page that was opened
 // before the deploy still asks for the old names, so its next lazy load fails.

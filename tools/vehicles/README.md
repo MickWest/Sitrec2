@@ -1,6 +1,6 @@
-# Custom Object Designer
+# Object Designer
 
-The Custom Object Designer builds 3D models of aircraft, helicopters, drones,
+The Object Designer builds 3D models of aircraft, helicopters, drones,
 cars, trucks, balloons, sky lanterns, kites, birds, ships and ground objects from presets and sliders.
 Put a model on a Sitrec object, or export it as a GLB (binary glTF) 3D model
 file. The models are procedural: code generates them from a set of parameters.
@@ -49,7 +49,7 @@ and [TenneT's Wintrack brochure](https://netztransparenz.tennet.eu/fileadmin/use
 
 ## Standalone editor
 
-Open **Sitrec → Extra Tools → Custom Object Designer**, or `tools/vehicles/index.html`
+Open **Sitrec → Extra Tools → Object Designer**, or `tools/vehicles/index.html`
 on a built Sitrec site. Presets are on the left, the preview is in the center
 and editing controls are on the right. On narrow screens the
 preview sits above the controls. The fullscreen button hides browser chrome where supported.
@@ -158,22 +158,27 @@ The editor has these file and preview controls:
 
 Each object in a sitch has a folder in the **Objects** menu (see
 [Objects and 3D Models](https://github.com/MickWest/Sitrec2/blob/main/docs/CustomModels.md)).
-Open the folder and select **Browse custom objects…**. The visual picker has all
-presets, with search, type/region filters, Favorites, Recently used, and
-**My models**. Open a family such as **Boeing 737** or **Pylons** to show its
-variants. A specific search such as `737-300` can go directly to one model.
+Open **Object Designer…**. **Geometry** offers simple shapes, **Model** has the
+stock models and files imported into this sitch, and **Designs** has the editable
+presets. The object's folder mirrors the main shape dimensions or model length.
+Use **Size & rotation**, **Material** and **Thermal** in the designer to edit
+the instance. The picker offers search, type and region filters, Favorites,
+Recently used and **My models**. Open a family such as **Boeing 737** or **Pylons** to see its variants and
+preview the first one that matches your filters. A specific search such as `737-300` can go directly to one model.
 Select a model to orbit its preview, then **Use this object**. The
 object in the sitch changes to the chosen model. The preview of a kite moves its
 tails as in a steady 12-knot wind, and the preview of a bird beats its wings.
 
-The preview lists a movement range, typical cruise speed, altitude reference
-and applicable V-speeds where available. Values marked **est.** guide
-simulation. An airspeed differs from ground speed in wind. Indicated and
-calibrated limits have their own labels and Mach is listed separately. Values
-are for the original preset and stay fixed as you edit its shape. They do
-not constrain a path or a traverse. Presets store the speed range in m/s and
-altitude in meters, with its meaning, in `performance`. Wind-driven objects
-have no fixed maximum ground speed.
+The preview lists **Speed (est.)**, typical cruise speed, altitude reference
+and applicable V-speeds where available. Hover over the speed range to see
+what it measures. Ships show knots through the water. Changing the ship
+silhouette updates both speeds. The tug estimate assumes no tow. An airspeed
+differs from ground speed in wind. Indicated and calibrated limits have their
+own labels and Mach is listed separately. Resizing a model leaves the speed
+estimates unchanged. They do not constrain a path or a traverse.
+Presets store the speed range in m/s and altitude in meters, with its
+meaning, in `performance`. Wind-driven objects have no fixed maximum ground
+speed.
 
 For homes, open **Houses & sheds**. Choose a shed, cottage, ranch house,
 townhouse or mansion, then adjust the footprint, roof, trim and windows.
@@ -188,7 +193,7 @@ stories sit above the parking bays. In a scene use **Add → Building Type →
 Garages** to fit a garage to its own footprint.
 
 For a ground object, right-click its intended location, choose **Add 3D Object**,
-then **Browse custom objects… → Ground objects**. The transmission pylon has
+then **Object Designer… → Designs → Ground objects**. The transmission pylon has
 adjustable height, foot spacing, crossarm span, crossarm levels and lattice sections.
 **Radio tower with lights** has a flashing red top beacon and steady side markers.
 Its editor controls the tower dimensions, paint, brightness and beacon timing.
@@ -209,21 +214,23 @@ adjust its footprint and heights.
 
 **Customize…** opens the full live designer. **Apply to object** accepts the
 draft, **Back** returns to the picker and keeps the draft, and **Cancel** leaves
-the scene unchanged. **Edit design…** reopens the current object's parameters and
-preserves its independent size and material settings. **Use file model** returns to the existing model selector.
+the scene unchanged. To edit a design in place, reopen **Object Designer…** and
+choose **Customize…**. The object's size and material settings stay with it.
+Select **Model** to choose a stock model or an imported file.
 
 Sitches save a complete parameter snapshot, its name and a generator revision.
 They do not depend on the preset still existing, or on another user's library.
 Save a design with **Save to My models** in the picker or **My models +** in the
-editor. My models are stored locally in IndexedDB; use **Export design** / **Import
-design…** to move editable recipes between browsers. **Import design…** only
-selects the design, so save it to keep it in My models. Older standalone aircraft
-and vehicle JSON files are accepted. Recipe previews and the catalog load only
-when needed; opening an ordinary sitch does not load the designer.
+editor. The browser stores My models locally in IndexedDB. **Export design** in
+the picker saves a `.object.json` file with the source, size, rotation, material
+and thermal settings. The standalone editor can read the recipe from a procedural
+object file. **Import design…** also reads older aircraft and vehicle recipes.
+Save an imported design to keep it in My models. The catalog and preview load
+only when you open the designer.
 
 **Freeze as GLB** stores generated geometry, materials and lights as an ordinary
 sitch asset. Normal local-folder and shared-sitch saving includes that asset.
-The parameter snapshot remains attached, so **Edit design…** can create a new
+The parameter snapshot remains attached, so **Object Designer… → Customize…** can create a new
 procedural version later. Frozen geometry can still load when its generator
 revision is unavailable. For long-term exact geometry, keep a frozen copy.
 Procedural strobes and moving parts use simulation-frame time, so scrubbing and
@@ -470,7 +477,7 @@ inspect the show in the designer. These are visual examples, with estimated
 dimensions, mass and brightness, rather than calibrated models of particular kits.
 
 In Sitrec, the object's **LED lights** folder changes the pattern without
-rebuilding the array. **Edit design…** changes its layout. The LEDs use the
+rebuilding the array. **Object Designer… → Customize…** changes its layout. The LEDs use the
 same light nodes as aircraft lamps and contribute to long exposures. They use
 sitch time, including simulation speed, so scrubbing repeats the same colors
 and intensities. Saves and **Freeze as GLB** retain the pattern settings and

@@ -26,7 +26,7 @@ describe("A code file that the browser asked for", () => {
         expect(f.level).toBe("error");
         expect(f.title).toBe("Code file 7024 not found (HTTP 404)");
         expect(f.summary).toMatch(/NOT on the server/);
-        expect(f.summary).toMatch(/Custom Object Designer \(Browse custom objects…\)/);
+        expect(f.summary).toMatch(/Object Designer \(catalog\)/);
         expect(f.fix).toMatch(/complete build folder/);
         expect(f.detail.join("\n")).toMatch(/On disk: {2}not in the build folder/);
         expect(f.detail.join("\n")).toMatch(/\[vehicle-browser, vehicle-editor\]/);

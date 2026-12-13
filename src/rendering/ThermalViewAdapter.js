@@ -354,6 +354,9 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
         const cameraState = cameraNode("cameraState", view.cameraNode?.cameraIndex);
         const current = thermalSettingsForCameraState(thermalSettings(view.cameraNode, Sit),
             cameraState?.stateAt(frame) ?? null, {useFreeFocal: cameraState?.useFreeFocal === true});
+        const currentLens = !current.report && lensSource() === "view" ?
+            thermalSettingsForViewField(current.settings, baseVerticalFovDeg) : null;
+        let configured = currentLens?.settings ?? current.settings;
         // The physical pipeline owns calibrated frames, readbacks and exports. A drag only
         // changes what is drawn to the canvas, never its gain history, caches or lastFrame.
         if (wantsPreview()) {
@@ -363,7 +366,7 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
             const terrain = NodeMan.get("TerrainModel", false);
             const options = terrestrialOptsFrom(Sit, Globals);
             const geom = thermalGeometry(view.camera, null);
-            scrubRenderer.render(view.canvas, view.camera, geom, current.settings,
+            scrubRenderer.render(view.canvas, view.camera, geom, configured,
                 options, objects, [terrain?.getGroup(), terrain?.UI?.buildingsNode?.group]);
             if (this.scrubFrame == null) thermalStatus(view, "scrubPreview");
             this.scrubFrame = frame;
@@ -371,9 +374,7 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
         }
         this.hideScrub();
         cameraData = current;
-        let configured = cameraData.settings;
-        fieldLens = !cameraData.report && lensSource() === "view" ? thermalSettingsForViewField(configured, baseVerticalFovDeg) : null;
-        if (fieldLens) configured = fieldLens.settings;
+        fieldLens = currentLens;
         const nextDrive = {lens: ["step", "free"].includes(cameraData.report?.lens), polarity: cameraData.report?.polarity === "row",
             field: !!fieldLens?.report && !fieldLens.report.reason};
         const refreshControls = Object.keys(nextDrive).some(key => nextDrive[key] !== drive[key]) ||
@@ -546,7 +547,9 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
     }};
 }
 
-export function setupThermalZoneControls(node, folder) {
+function updateObjectThermal() {markSitchDirty(); setRenderOne(true);}
+
+export function setupThermalZoneControls(node, folder, update = updateObjectThermal) {
     node._thermalZoneFolder?.destroy(); node._thermalZoneFolder = null;
     node._thermalVehicleFolder?.destroy(); node._thermalVehicleFolder = null;
     if (!node.proceduralModel) return;
@@ -554,7 +557,7 @@ export function setupThermalZoneControls(node, folder) {
     const sounding = activeThermalSounding(configured);
     const initial = sceneVehicleThermal(node, par.frame, thermalSceneAtmosphere(configured, sounding),
         {windField: NodeMan.get("windField", false), atmosphereSource: sounding ? "sounding" : "standard"});
-    setupThermalVehicleControls(node, folder, () => node._thermalSceneState ?? initial);
+    setupThermalVehicleControls(node, folder, () => node._thermalSceneState ?? initial, update);
     const signature = resolveVehicleThermal(node.proceduralModel.recipe, node._thermalSceneState ?? initial);
     const zones = new Set();
     node.model?.traverse(mesh => {if (mesh.userData.thermal?.zone) zones.add(mesh.userData.thermal.zone);});
@@ -571,18 +574,18 @@ export function setupThermalZoneControls(node, folder) {
         // A gas volume (a flame) transmits 1 - emissivity by definition, so it has no separate control.
         for (const key of ["temperatureK", "emissivity", ...(resolved.transmittance !== undefined && !resolved.volume ? ["transmittance"] : [])]) {
             Object.defineProperty(state, key, {get: () => key === "transmittance" ? Math.min(value(key), 1 - value("emissivity")) : value(key),
-                set: value => {node.thermal.zones[zone] = {...node.thermal.zones[zone], [key]: value}; markSitchDirty(); setRenderOne(true);}});
+                set: value => {node.thermal.zones[zone] = {...node.thermal.zones[zone], [key]: value}; update();}});
             // Same ranges and steps as the shared schema's objectTemperatureK and emissivity.
             const [min, max, step] = key === "temperatureK" ? [0, 3000, 1] : [0, 1, 0.01];
             group.add(state, key, min, max, step).name(t(`thermal.object.${key}`))
                 .tooltip(t(`thermal.object.zoneTooltips.${key}`)).listen();
         }
-        group.add({reset() {delete node.thermal.zones[zone]; group.controllers.forEach(c => c.updateDisplay()); setRenderOne(true); markSitchDirty();}}, "reset")
+        group.add({reset() {delete node.thermal.zones[zone]; group.controllers.forEach(c => c.updateDisplay()); update();}}, "reset")
             .name(t("thermal.object.reset")).tooltip(t("thermal.object.resetTooltip"));
     }
 }
 
-export function setupThermalVehicleControls(node, folder, getValues) {
+export function setupThermalVehicleControls(node, folder, getValues, update = updateObjectThermal) {
     const parent = folder.addFolder(t("thermal.object.vehicleState")).close().tooltip(t("thermal.object.vehicleStateTooltip"));
     node._thermalVehicleFolder = parent;
     // A heated canopy (a sky lantern) gets its own heating control; by default it follows the burn power.
@@ -594,7 +597,6 @@ export function setupThermalVehicleControls(node, folder, getValues) {
         const parameter = VEHICLE_THERMAL_GROUP.fields.find(field => field.key === recipeKey);
         const group = parent.addFolder(t(`thermal.object.${key}`)).close().tooltip(t(`thermal.object.stateTooltips.${key}`)), state = {};
         const sourceKey = `${key}Source`;
-        const update = () => {markSitchDirty(); setRenderOne(true);};
         Object.defineProperty(state, key, {get: () => node.thermal[key] ?? getValues()[key],
             set: value => {node.thermal[key] = value; update();}});
         Object.defineProperty(state, sourceKey, {get: () => node.thermal[key] == null ? "scene" : "override",
