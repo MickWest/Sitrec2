@@ -263,13 +263,17 @@ the end are **Add Custom Graph**, **Export Spline** and **Delete Track**. When t
 object, **Delete Track** asks whether to delete the object too; the object can stay without the
 track. Right-click the track line to open the track's menu, titled **Track: *name***.
 
-**Curve Type** sets how a hand-drawn track goes through its control points: **Straight lines**,
-**Smooth (chordal)** (round turns), **Smooth (centripetal)** (never makes a
-loop or a sharp point between control points) or **Smooth (Catmull-Rom)** (can overshoot or loop where
-control points are unevenly spaced). A track needs at least four control points to curve. A track made from
-the ground right-click menu stays straight as you add control points, even though **Curve Type** shows
-**Smooth (chordal)**. To make it curve, choose another **Curve Type**. To use chordal, then
-choose **Smooth (chordal)** again.
+**Curve Type** sets how a hand-drawn track passes through its control points.
+New paths default to **Smooth (timed cubic)**. It uses each point's frame number to keep
+velocity continuous, even when the time intervals differ. It also keeps acceleration
+continuous through ordinary turns and limits overshoot near stops and recording gaps.
+Two points give a straight line. A third can form a curve. Repeating a position at a later
+frame makes a stop. Check the path across long gaps, where a smooth curve can overshoot.
+
+Use **Straight lines** for sharp turns. **Smooth (chordal)**, **Smooth (centripetal)** and
+**Smooth (Catmull-Rom)** keep the earlier curve options and need four points to curve.
+Existing sitches retain their saved curve type. To smooth an older flight path for a
+[cockpit or passenger view](CameraAndTarget.md#cockpit-and-passenger-views), try **Smooth (timed cubic)**.
 
 Turn on **Edit Track** in the track's folder to edit it. Edit mode is modal: while it is
 on, a label at the top of each 3D view names the track, and a plain right-click acts on that
@@ -347,7 +351,9 @@ Track data is often noisy or sparse. Sitrec provides several smoothing methods t
 
 ### Available Methods
 
-The **Smoothing Method** dropdown shows these option keys directly. The default is **spline** for the first track in a file and **none** for the other tracks in the same file (for example, a MISB file's frame-center track). A hand-drawn track defaults to **movingPolyEdge** with a **Smoothing window** of 0, which leaves the track unchanged until you raise the window:
+The **Smoothing Method** dropdown shows these option keys directly. A hand-drawn
+track defaults to **movingPolyEdge** with a **Smoothing window** of 0. This
+leaves the drawn path unchanged until you raise the window.
 
 | Method | Description |
 |--------|-------------|
@@ -356,14 +362,39 @@ The **Smoothing Method** dropdown shows these option keys directly. The default 
 | **movingPolyEdge** | Moving average, as **moving**, with **Edge Fit Order** and **Edge Fit Window** that you can set |
 | **sliding** | Sliding window average |
 | **savgol** | Savitzky-Golay polynomial-fitting filter that preserves peaks better than simple averaging |
+| **timed** | Cubic interpolation using each fix's actual time. Use **Reduce jitter (s)** to smooth noisy recordings before interpolation. |
 | **spline** | Catmull-Rom spline. With no associated data track it fits a smooth curve through interpolated control points; when a data track is present it does a chordal Catmull-Rom spline through the actual data points |
+
+New primary position tracks from KML, KMZ, GPX, CSV, GeoJSON and ADS-B
+traces start with **timed**. This includes each aircraft in a multi-flight
+KML file. Supplementary tracks such as the frame center in a video keep
+**none**. Video telemetry retains its original clock. On a previously
+saved track choose **Smoothing → Smoothing Method → timed** to try it.
+
+With **Reduce jitter (s)** at 0, the curve passes through each valid fix.
+If the aircraft rocks between fixes, raise the slider. Try 10–16 seconds
+for flight data recorded every few seconds with whole-second timestamps.
+The filter reduces rapid changes in acceleration. Its value is the approximate
+period of a wobble the filter reduces by half when fitting positions alone.
+Shorter variations fade more. On a track with recorded ground speeds, such
+as a Flightradar24 CSV or an ADS-B trace, **Use ground speed** also guides
+the distance travelled between fixes. This can reduce speed spikes from
+rounded timestamps at the expense of larger changes to the recorded positions.
+Clear it to fit positions alone. The fit ignores missing or inconsistent speeds.
+The fit keeps the endpoints, intentional stops and boundaries of gaps longer
+than the chosen period fixed. **Max fix shift** shows the largest change
+to a recorded position before any altitude lock. Use it to judge the tradeoff
+against the accuracy you need. The original data stays available.
 
 ### Smoothing Parameters
 
-Only the parameters that the selected method uses are shown. **spline** on a track loaded from a file goes through the data points themselves, so it has no parameters.
+Only controls for the selected method are shown. On an imported track,
+**spline** and **timed** use the recorded fixes without a frame-based window.
 
 | Parameter | Range (default) | Description |
 |-----------|-----------------|-------------|
+| **Reduce jitter (s)** | 0–60 (0) | Smooth noisy fixes for **timed** on an imported track. Higher values apply more smoothing. |
+| **Use ground speed** | On | Available with jitter reduction when the aircraft track includes measured ground speed. |
 | **Smoothing window** | 0-200 (0) | Rolling window size (larger = smoother) |
 | **SavGol Poly Order** | 1-5 (3) | Polynomial degree for Savitzky-Golay |
 | **Catmull Intervals** | 2-100 (10) | Number of control points for spline fitting |

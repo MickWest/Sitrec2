@@ -1,7 +1,7 @@
 const mockViews = [];
 const mockNode = {update: jest.fn()};
 jest.mock("../src/Globals", () => ({
-    Sit: {fps: 30}, GlobalDateTimeNode: {update: jest.fn()},
+    Sit: {fps: 30}, GlobalDateTimeNode: {update: jest.fn()}, incrementMainLoopCount: jest.fn(),
     NodeMan: {get list() { return {test: {data: mockNode}}; }, preRenderAll: jest.fn(), getPostRenderNodes: () => []},
 }));
 jest.mock("../src/CViewManager", () => ({ViewMan: {

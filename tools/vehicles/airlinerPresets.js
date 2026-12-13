@@ -10,19 +10,20 @@ const common = {
     wingHeight: -0.56, thickness: 11, twist: -1.5, dihedral: 5, engineType: "jet", engineCount: 2,
     engineMount: "wing", engineDrop: 0.48, engineFlatness: 0, tailStyle: "conventional",
     windowWidth: 0.28, windowHeight: 0.42, windowLevel: 0.40, windowStart: 15, windowEnd: 83,
-    windows: true, doors: true, livery: "tail", bodyColor: "#f0f2f3", wingColor: "#b6bec6",
+    windows: true, doors: true, wingPanels:true, livery: "tail", bodyColor: "#f0f2f3", wingColor: "#b6bec6",
     engineColor: "#e7ebee", accentColor: "#215a91", roughness: 0.48, gear: false,
 };
-const b737 = {...common,
-    length: 39.47, diameter: 3.76, bodyHeight: 1.064, noseLength: 13.6, tailLength: 20,
-    rootChord: 6.6, sweep: 28, dihedral: 5.5, wingPosition: 40, thickness: 11.6,
+const b737 = {...common, wingColor: "#c8cac8", wingLowerColor: "#a3a5a5",
+    length: 39.47, diameter: 3.76, bodyHeight: 1.064, noseLength: 13.6, tailLength: 32,
+    noseProfile: "boeing737", tailRadius: 9, tailDihedral: 7,
+    rootChord: 7.5, sweep: 28, dihedral: 5.5, wingPosition: 40, thickness: 11.6, fairings: true, tailTaper: .28,
     winglet: 2.5, wingletStyle: "blended", wingletCant: 16.4,
-    tailPosition: 85.5, tailSpan: 14.35, tailChord: 4.6, tailSweep: 33, finHeight: 7.65, finChord: 7.2, finSweep: 35,
-    engineDiameter: 2.44, engineLength: 4.1, engineSpacing: 29, engineOffset: 2.35, engineDrop: 0.4, engineFlatness: 0.19,
-    windowCount: 46, windowStart: 14.8, windowEnd: 84, windowWidth: 0.27, windowLevel: 0.43, gearHeight: 1.65,
+    tailPosition: 85.5, tailSpan: 14.35, tailChord: 4.6, tailSweep: 33, finHeight: 8.27, finChord: 7.2, finSweep: 39.5,
+    engineDiameter: 2.44, engineLength: 4.1, engineSpacing: 29, engineOffset: 2.45, engineDrop: 0.55, engineFlatness: 0.19,
+    windowCount: 46, windowStart: 14.8, windowEnd: 84, windowWidth: 0.27, windowLevel: 0.43, gearHeight: .91,
 };
-const bMax = {...b737, wingletStyle: "split", winglet: 2.2, wingletCant: 21,
-    engineDiameter: 2.65, engineLength: 4.25, engineOffset: 2.7, engineFlatness: 0.07, finHeight: 7.45};
+const bMax = {...b737, wingLowerColor: "#7b7b7b", wingletStyle: "split", winglet: 2.2, wingletCant: 21,
+    engineDiameter: 2.65, engineLength: 4.25, engineOffset: 2.6, engineSpacing: 28.18, engineFlatness: 0.07, engineDrop:.39, finHeight: 8.1, gearHeight:.85};
 const b747 = {...common,
     length: 70.67, diameter: 6.50, bodyHeight: 1.05, noseLength: 14.5, tailLength: 23,
     upperDeckRise: 1.7, upperDeckEnd: 39, doubleDeck: true, upperWindowStart: 14, upperWindowEnd: 31, upperWindowCount: 23,
@@ -63,10 +64,10 @@ const b787 = {...common,
     engineDiameter: 3.25, engineLength: 5.4, engineSpacing: 32, engineOffset: 3.6,
     windowCount: 58, windowStart: 14, windowEnd: 82, windowWidth: 0.38, windowHeight: 0.50, gearHeight: 2.6,
 };
-const a320 = {...common,
+const a320 = {...common, wingColor: "#b6babc", wingLowerColor: "#c0c0c0",
     length: 37.57, diameter: 3.95, bodyHeight: 1.05, noseLength: 14.2, tailLength: 22,
     cockpitPosition: 63, cockpitLength: 27, cockpitHeight: 0.85, cockpitSetback: 10,
-    rootChord: 6.8, sweep: 28, dihedral: 5, wingPosition: 42,
+    rootChord: 6.8, sweep: 28, dihedral: 5, wingPosition: 42, fairings: true,
     winglet: 0.85, wingletStyle: "fence", wingletCant: 0,
     tailPosition: 86, tailSpan: 12.45, tailChord: 4.5, tailSweep: 33, finHeight: 6.8, finChord: 6.7, finSweep: 38,
     engineDiameter: 2.42, engineLength: 3.8, engineSpacing: 34, engineOffset: 2.1,
@@ -83,7 +84,7 @@ const a220 = {...aNeo,
     engineDiameter: 2.4, engineLength: 3.9, engineSpacing: 33, engineOffset: 2.1,
     windowCount: 34, windowWidth: 0.32, windowHeight: 0.45, windowStart: 19, windowEnd: 81,
 };
-const a330 = {...common,
+const a330 = {...common, wingColor: "#b8bcb8", wingLowerColor: "#c0c0c0",
     length: 63.69, diameter: 5.64, bodyHeight: 1.01, noseLength: 13, tailLength: 23,
     cockpitPosition: 61, cockpitLength: 24, cockpitHeight: 0.83, cockpitSetback: 10,
     rootChord: 11.8, sweep: 34, wingPosition: 41, dihedral: 5.5, taper: 0.17,
@@ -117,6 +118,14 @@ const a380 = {...common,
     gearHeight: 3.2, accentColor: "#177d9d",
 };
 
+// Main axle station relative to the nose wheel, in metres. See section
+// 7.2 of the Boeing airport planning manuals and 2-2-0 for the A320 family.
+const wheelbases = {
+    "737-300":12.45, "737-700":12.60, "737":15.60, "737-800":15.60, "737-900er":17.17,
+    "737-max-7":13.36, "737-max-8":15.60, "737-max-9":17.17, "737-max-10":18.34,
+    a319ceo:11.04, a319neo:11.04, a320:12.64, a320neo:12.64, a321ceo:16.90, a321neo:16.90,
+};
+
 function model(id, name, category, base, length, wingspan, source, description, changes = {}) {
     // Stretched variants keep their nose, tail and glazing in physical metres.
     const p = {...base, length,
@@ -127,6 +136,18 @@ function model(id, name, category, base, length, wingspan, source, description, 
         windowStart: base.windowStart * base.length / length,
         windowEnd: 100 - (100 - base.windowEnd) * base.length / length,
         windowCount: Math.round(base.windowCount + (length - base.length) / 0.72), ...changes};
+    if (wheelbases[id]) {
+        p.gearWheelbase = wheelbases[id];
+        if (id.startsWith("a")) {
+            Object.assign(p, {gearStyle:"airbusPair", gearHeight:1.21, gearTrack:7.59, finHeight:7.26,
+                engineDrop:base === aNeo ? .43 : .57});
+        } else if (id === "737-300") {
+            Object.assign(p, {gearStyle:"classicPair", gearTrack:5.23, doorLayout:"singleExit"});
+        } else {
+            Object.assign(p, {gearStyle:"ngPair", gearTrack:5.72});
+            if (id === "737-700") p.doorLayout = "singleExit";
+        }
+    }
     const extension = p.wingletStyle === "raked" ? p.winglet : p.winglet * Math.tan((p.wingletCant ?? 0) * Math.PI / 180);
     const fenceThickness = p.wingletStyle === "fence" ? p.rootChord * p.taper * 0.06 : 0;
     p.span = changes.span ?? (wingspan - 2 * extension - fenceThickness);
@@ -144,6 +165,13 @@ export const AIRLINER_PRESETS = [
     model("737", "737-800 · British Airways reference", "Boeing · 737 NG", b737, 39.47, 35.8, boeing("737ng"),
         "Blended winglets, flattened nacelles and the supplied paint reference.",
         {span: 34.32, livery: "british", bodyColor: "#f0f1f1", wingColor: "#b0b8c0", accentColor: "#102a4b", engineColor: "#102a4b"}),
+    model("737-300","737-300 · Classic","Boeing · 737 Classic",b737,33.4,28.88,
+        "https://www.boeing.com/content/dam/boeing/v2/airports/acaps/737CL_REV_E.pdf#page=32",
+        "Shorter Classic wing with plain tips, low flattened nacelles and cockpit eyebrow windows.",
+        {winglet:0,rootChord:6.42,taper:.25,sweep:28.9,tailSpan:12.7,finHeight:7.19,finChord:6.5,finSweep:39,
+            engineDiameter:2.15,engineLength:3.6,engineSpacing:33.45,engineOffset:2.65,engineFlatness:.22,engineDrop:.55,
+            cockpitEyebrows:true,cockpitPosition:52,cockpitLength:25,windowCount:39,
+            windowStart:17.3832,windowEnd:76.7006,windowWidth:.25,windowHeight:.36,windowLevel:.235,gearHeight:.65,accentColor:"#2c537c"}),
     model("737-700", "737-700 · blended winglets", "Boeing · 737 NG", b737, 33.6, 35.8, boeing("737ng"), "Short NG fuselage; CFM56-style nacelles."),
     model("737-800", "737-800 · blended winglets", "Boeing · 737 NG", b737, 39.47, 35.8, boeing("737ng"), "Standard NG fuselage; CFM56-style nacelles."),
     model("737-900er", "737-900ER · blended winglets", "Boeing · 737 NG", b737, 42.1, 35.8, boeing("737ng"), "Stretched NG fuselage."),

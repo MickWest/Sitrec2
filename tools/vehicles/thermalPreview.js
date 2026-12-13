@@ -47,6 +47,23 @@ export function nearSensorSettings(settings, camera) {
         detectorWidth: Math.max(1, Math.min(2048, Math.round(settings.detectorHeight * camera.aspect)))});
 }
 
+// Keep the sensor window and the image scale in the far view, where a target
+// may cover only a few pixels. The near camera can use fewer rows with the
+// same field of view, pixel pitch and f-number. Never persist these choices.
+export function interactiveSensorSettings(settings, near) {
+    const overrides = {opticalSamplingMode: "manual", supersample: 2, scatterFraction: 0, noiseEnabled: false};
+    if (near && settings.detectorHeight > 240) {
+        const rows = Math.max(240, Math.ceil(settings.detectorHeight * Math.max(.005 / settings.focalLengthM, .0001 / settings.apertureM)));
+        const ratio = Math.min(1, rows / settings.detectorHeight);
+        Object.assign(overrides, {
+            detectorHeight: Math.min(rows, settings.detectorHeight),
+            detectorWidth: Math.max(1, Math.round(settings.detectorWidth * ratio)),
+            focalLengthM: settings.focalLengthM * ratio, apertureM: settings.apertureM * ratio,
+        });
+    }
+    return normalizeSettings({...settings, ...overrides});
+}
+
 /** Distance in m from a camera to the center of the vehicle's bounding sphere: the range of the near view. */
 export function vehicleDistance(camera, bounds) {
     return camera.position.distanceTo(bounds.getBoundingSphere(new Sphere()).center);
@@ -302,6 +319,16 @@ export function createVehicleThermalPreview({renderer, panel, readout, onChange,
         if (saved) {const nextSettings = normalizeSettings(saved.settings), nextView = normalizeSensorView(saved.view); settings = nextSettings; view = nextView;}
     } catch { /* Disabled storage or an obsolete record must not prevent preview. */ }
     const pipeline = new ThermalPipeline(renderer), camera = new PerspectiveCamera();
+    // Keep the live sim's asynchronous optics, paced GPU work and gain history
+    // separate from the full-resolution analysis pass used for stills and counts.
+    let livePipeline, interactive = false;
+    function draw(scene, camera, settings, frame, psfRangeM) {
+        if (interactive) {
+            livePipeline ??= new ThermalPipeline(renderer, {analysis: false, opticsToleranceL1: .001,
+                onReady() {if (interactive && !lifecycle.signal.aborted) onChange();}});
+            livePipeline.render({scene, camera, settings: interactiveSensorSettings(settings, near()), frame, psfRangeM, pace: true});
+        } else pipeline.render({scene, camera, settings, frame, psfRangeM});
+    }
     const lifecycle = new AbortController(), hostFields = new Map();
     const host = document.createElement("div"); host.className = "folder-fields sensor-view-fields";
     const note = document.createElement("p"); note.className = "folder-note";
@@ -323,14 +350,25 @@ export function createVehicleThermalPreview({renderer, panel, readout, onChange,
         label.className = "field thermal-field"; label.textContent = `${parameter.label} · ${parameter.unit}`;
         input.type = "number"; input.min = parameter.min; input.max = parameter.max; input.step = parameter.step;
         input.addEventListener("change", () => edit(parameter.key, input.valueAsNumber));
-        label.append(input); host.append(label); hostFields.set(parameter.key, input); farLabels.push(label);
+        label.append(input);
+        if (parameter.unit === "degree") {
+            const slider = document.createElement("input");
+            slider.type = "range"; slider.min = parameter.min; slider.max = parameter.max; slider.step = parameter.step;
+            slider.setAttribute("aria-label", parameter.label);
+            slider.addEventListener("input", () => edit(parameter.key, slider.valueAsNumber, true));
+            label.append(slider);
+        }
+        host.append(label); hostFields.set(parameter.key, input); farLabels.push(label);
     }
     const schemaMount = document.createElement("div"); panel.append(schemaMount);
     const controls = createThermalControls(schemaMount, () => settings, edit);
     const near = () => view.irView === "near" && !!viewCamera;
     function refresh() {
         controls.refresh(); viewSelect.value = view.irView;
-        for (const [key, input] of hostFields) input.value = view[key];
+        for (const [key, input] of hostFields) {
+            input.value = view[key];
+            if (input.nextElementSibling) input.nextElementSibling.value = view[key];
+        }
         for (const label of farLabels) label.hidden = near();
         distanceLabel.hidden = !near();
         if (near() && model) distanceInput.value = vehicleDistance(viewCamera, model.bounds).toFixed(1);
@@ -351,7 +389,7 @@ export function createVehicleThermalPreview({renderer, panel, readout, onChange,
         viewCamera.far = Math.max(viewCamera.far, distanceM + 4 * sphere.radius); viewCamera.updateProjectionMatrix();
         if (orbit) {orbit.target.copy(sphere.center); orbit.update();}
     }
-    function set(key, value) {
+    function set(key, value, dragging = false) {
         if (key === "irView") {
             if (!(value in IR_VIEWS)) throw new Error(`Unknown IR view: ${value}`);
             view = normalizeSensorView({...view, irView: value});
@@ -363,15 +401,22 @@ export function createVehicleThermalPreview({renderer, panel, readout, onChange,
             const fieldMode = key === "focalLengthM" ? "focalLength" : key === "verticalFovDeg" ? "fieldOfView" : settings.fieldMode;
             settings = normalizeSettings({...settings, [key]: value, fieldMode});
         }
-        counts = null; drawn = false; refresh(); persist(); onError(""); onChange();
+        counts = null; drawn = false;
+        if (dragging) hostFields.get(key).value = view[key];
+        else {refresh(); persist();}
+        onError("");
+        onChange({interactive: dragging || typeof value === "number",
+            resize: ["irView", "sensorPreset", "detectorWidth", "detectorHeight"].includes(key)});
     }
-    function edit(key, value) {try {set(key, value);} catch (error) {onError(error.message); refresh();}}
+    function edit(key, value, dragging) {try {set(key, value, dragging);} catch (error) {onError(error.message); refresh();}}
+    host.addEventListener("change", event => {if (event.target.type === "range") persist();});
     const geometryReadout = document.createElement("div"), countReadout = document.createElement("div"); readout.append(geometryReadout, countReadout);
     function readCounts() {
         if (!counts && drawn) {counts = pipeline.readDetectorCounts(); stats = detectorStatistics(counts);}
         return counts;
     }
     function showCounts() {
+        if (interactive) return;
         if (!readCounts()) {countReadout.textContent = "Detector counts · waiting for a frame"; return;}
         const pixel = pointer && detectorPixelAt(pointer.x, pointer.y, renderer.domElement.getBoundingClientRect(), lastSettings);
         countReadout.textContent = `14-bit counts · pointer ${pixel ? `${counts[pixel.index]} [${pixel.column}, ${pixel.row}]` : "—"} · min ${stats.min} · max ${stats.max} · median ${stats.median}`;
@@ -390,22 +435,22 @@ export function createVehicleThermalPreview({renderer, panel, readout, onChange,
     function renderFar(scene, vehicle, frame) {
         const scale = configureSensorCamera(camera, vehicle.bounds, settings, view);
         ensureAtmosphereRange(scale.requiredRangeM);
-        withThermalVehicle(vehicle, () => pipeline.render({scene, camera, settings, frame, psfRangeM: view.rangeM}));
+        withThermalVehicle(vehicle, () => draw(scene, camera, settings, frame, view.rangeM));
         lastSettings = {...settings};
         geometryReadout.textContent = `Far · ${view.rangeM.toLocaleString()} m · FOV ${scale.verticalFovDeg.toFixed(3)}° V × ${scale.horizontalFovDeg.toFixed(3)}° H · ${scale.pixelSizeM.toFixed(3)} m / detector pixel · aspect ${view.azimuthDeg}°, ${view.elevationDeg}°`;
     }
-    function renderNear(scene, vehicle, frame) {
-        const nearSettings = nearSensorSettings(settings, viewCamera);
+    function renderNear(scene, vehicle, frame, exactRange) {
         const distanceM = vehicleDistance(viewCamera, vehicle.bounds);
         const radius = vehicle.bounds.getBoundingSphere(new Sphere()).radius;
         ensureAtmosphereRange(distanceM + Math.max(10, 2 * radius));
+        const nearSettings = nearSensorSettings(settings, viewCamera);
         // The point-response range follows the distance once it has been still for NEAR_RANGE_SETTLE_MS.
         const now = performance.now();
         if (!nearRange || distanceM !== nearRange.latest) nearRange = {applied: nearRange?.applied ?? distanceM, latest: distanceM, since: now};
-        if (nearRange.applied !== nearRange.latest && now - nearRange.since >= NEAR_RANGE_SETTLE_MS) nearRange.applied = nearRange.latest;
-        withThermalVehicle(vehicle, () => pipeline.render({scene, camera: viewCamera, settings: nearSettings, frame, psfRangeM: nearRange.applied}));
+        if (exactRange || now - nearRange.since >= NEAR_RANGE_SETTLE_MS) nearRange.applied = nearRange.latest;
+        withThermalVehicle(vehicle, () => draw(scene, viewCamera, nearSettings, frame, nearRange.applied));
         lastSettings = {...nearSettings};
-        if (document.activeElement !== distanceInput) distanceInput.value = distanceM.toFixed(1);
+        if (!distanceInput.matches(":focus")) distanceInput.value = distanceM.toFixed(1);
         const half = Math.tan(nearSettings.verticalFovDeg * Math.PI / 360);
         const horizontalFovDeg = 2 * Math.atan(half * nearSettings.detectorWidth / nearSettings.detectorHeight) * 180 / Math.PI;
         geometryReadout.textContent = `Near · ${distanceM.toFixed(1)} m to the vehicle · FOV ${nearSettings.verticalFovDeg.toFixed(2)}° V × ${horizontalFovDeg.toFixed(2)}° H · ${(2 * distanceM * half / nearSettings.detectorHeight).toFixed(3)} m / detector pixel at the vehicle · ${nearSettings.detectorWidth} × ${nearSettings.detectorHeight} detector · f/${(nearSettings.focalLengthM / nearSettings.apertureM).toFixed(2)}${nearRange.applied !== distanceM ? " · point response updating" : ""}`;
@@ -415,15 +460,17 @@ export function createVehicleThermalPreview({renderer, panel, readout, onChange,
         get usesViewCamera() {return near();},
         /** showCounts: false leaves the count readout to the next pointer move (a frame that only advances the
          * detector noise needs no synchronous GPU readback). */
-        render(scene, vehicle, frame, {showCounts: show = true} = {}) {
+        render(scene, vehicle, frame, {showCounts: show = true, interactive: moving = false, exactRange = false} = {}) {
             counts = null; drawn = false; model = vehicle;
+            interactive = moving;
+            if (interactive) countReadout.textContent = "Fast IR preview · release to restore full quality and counts";
             try {
-                if (near()) renderNear(scene, vehicle, frame); else renderFar(scene, vehicle, frame);
-                drawn = true;
+                if (near()) renderNear(scene, vehicle, frame, exactRange); else renderFar(scene, vehicle, frame);
+                drawn = !interactive;
             } finally {if (show) showCounts();}
         },
         dispose() {
-            lifecycle.abort(); pipeline.dispose(); controls.dispose(); panel.replaceChildren(); readout.replaceChildren();
+            lifecycle.abort(); livePipeline?.dispose(); pipeline.dispose(); controls.dispose(); panel.replaceChildren(); readout.replaceChildren();
             detachDebug();
         },
     };

@@ -1,4 +1,8 @@
+import {refractionUniforms} from "../src/atmosphere/refraction";
+import {FileManager, NodeMan, setFileManager, setNodeMan} from "../src/Globals";
+import {CNodeManager} from "../src/nodes/CNodeManager";
 import {
+    CNodeAtmosphericOptics,
     circumhorizontalCenterAltitudeDeg,
     circumzenithalCenterAltitudeDeg,
     lunarOpticsPhaseScale,
@@ -114,4 +118,54 @@ describe("atmospheric optics rainbow geometry", () => {
         // the dark band between the bows
         expect(red - rainbowAngleDeg(WATER_INDEX_RED, 1)).toBeGreaterThan(7);
     });
+});
+
+test("a moving observer reuses one glare mesh and updates the direction, horizon and eclipse light", () => {
+    const nodes=NodeMan, files=FileManager;
+    setNodeMan(new CNodeManager());
+    setFileManager({removeExportButton:jest.fn()});
+    const optics=new CNodeAtmosphericOptics({id:"testSky"});
+    try {
+        const up=new Vector3(0,0,1);
+        const first=new Vector3(1,.2,.6).normalize();
+        optics._rebuild(first,null,up);
+        const mesh=optics.glareMesh;
+        const uniforms=mesh.material.uniforms;
+        const geometryDisposed=jest.fn(), materialDisposed=jest.fn();
+        mesh.geometry.addEventListener("dispose",geometryDisposed);
+        mesh.material.addEventListener("dispose",materialDisposed);
+        const {position,glare}=mesh.geometry.attributes;
+        expect(position.count).toBe(49*27);
+        expect(glare.getX(0)).toBeCloseTo(1.32,6);
+        expect(glare.getX(26)).toBe(0);
+        expect(uniforms.uZenithECEF).toBe(refractionUniforms.uZenithECEF);
+        for(const [i,j] of [[0,0],[7,10],[38,23],[48,26]]) {
+            const expected=optics._ringDir((.15+16*j/26)*DEG,i*Math.PI/24,new Vector3());
+            const actual=new Vector3().fromBufferAttribute(position,27*i+j).transformDirection(mesh.matrix);
+            expect(actual.distanceTo(expected)).toBeLessThan(1e-7);
+        }
+        const second=new Vector3(.4,1,.1).normalize(), localUp=new Vector3(.1,.2,1).normalize();
+        optics._horizonSinLo=-.031;
+        optics._eclipseLight=.5;
+        optics._rebuild(second,null,localUp);
+        expect(optics.sunGroup.children).toHaveLength(1);
+        expect(optics.sunGroup.children[0]).toBe(mesh);
+        expect(new Vector3(0,0,1).transformDirection(mesh.matrix).distanceTo(second)).toBeLessThan(1e-10);
+        expect(uniforms.glareLight.value).toBeCloseTo(.35);
+        expect(uniforms.glareUp.value.distanceTo(localUp)).toBeLessThan(1e-12);
+        expect(uniforms.horizonLow.value).toBe(-.031);
+        optics._eclipseLight=0;
+        optics._rebuild(first,null,up);
+        expect(optics.sunGroup.children).toHaveLength(0);
+        expect(geometryDisposed).not.toHaveBeenCalled();
+        optics._eclipseLight=1;
+        optics._rebuild(first,null,up);
+        expect(optics.sunGroup.children[0]).toBe(mesh);
+        optics.dispose();
+        expect(geometryDisposed).toHaveBeenCalledTimes(1);
+        expect(materialDisposed).toHaveBeenCalledTimes(1);
+    } finally {
+        setNodeMan(nodes);
+        setFileManager(files);
+    }
 });

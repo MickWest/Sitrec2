@@ -17,9 +17,14 @@ import {getLocalUpVector} from "../SphericalMath";
 import {t} from "../i18n";
 
 export const BOX_BUILDING = "box";
-export const BUILDING_PRESETS = GROUND_PRESETS.filter(p => p.category.endsWith("· Buildings"));
+// The palette consumes dimensions before the model generator loads. Include
+// the shape defaults here so even presets containing just overrides (office
+// blocks, hangars) place the same building as the designer preview.
+export const BUILDING_PRESETS = GROUND_PRESETS
+    .filter(p => p.category.endsWith("· Buildings") || p.parameters.groundKind === "garage")
+    .map(preset => ({...preset, parameters: presetDesign(preset)}));
 // The handles set these; a saved design does not hold them.
-const SHAPE_KEYS = new Set(["width", "length", "height", "roofRise", "overallScale"]);
+const SHAPE_KEYS = new Set(["width", "length", "height", "storeyHeight", "roofRise", "overallScale"]);
 
 let generator = null, loading = null;
 export function loadGenerator() {
@@ -41,7 +46,9 @@ export function readBuildingParameters(value) {
 // holds only its changes from those defaults, so its size is not in preset.parameters alone.
 export function presetDesign(preset) {
     const defaults = Object.fromEntries(groundShapeGroup(preset.parameters).fields.map(f => [f.key, f.value]));
-    return {...defaults, ...preset.parameters};
+    const design = {...defaults, ...preset.parameters};
+    if (design.storeys) design.height = design.storeys * design.storeyHeight;
+    return design;
 }
 
 export const proceduralBuildingMethods = {
@@ -57,7 +64,7 @@ export const proceduralBuildingMethods = {
     // The preset's parameters, then the changes made in the Design folder.
     buildingDesign() {
         const preset = this.buildingPreset();
-        return preset ? {...presetDesign(preset), ...this.buildingParameters} : null;
+        return preset ? {...preset.parameters, ...this.buildingParameters} : null;
     },
 
     // Called at the end of buildMesh. The box mesh stays until the generator has loaded.
@@ -100,7 +107,7 @@ export const proceduralBuildingMethods = {
         if (!(width > .01 && length > .01)) return null;
 
         const model = generator.buildVehicle({...this.buildingDesign(), width, length,
-            height: this.roofAGL, roofRise: this.rooflineHeightAGL, overallScale: 1});
+            height: this.roofAGL, storeyHeight: undefined, roofRise: this.rooflineHeightAGL, overallScale: 1});
         const p = model.root.userData.parameters;
         model.root.updateMatrixWorld(true);
         const pieces = [], materials = [], ground = new Vector3(), point = new Vector3();
@@ -151,29 +158,37 @@ export const proceduralBuildingMethods = {
         for (const preset of BUILDING_PRESETS) options[preset.name] = preset.id;
         this.buildingTypeController = this.guiFolder.add(this, "buildingType", options)
             .name(t("synthBuilding.buildingType.label")).tooltip(t("synthBuilding.buildingType.tooltip"))
-            // A new type starts from its preset. Undo puts back the old type with its changes.
-            .onChange(() => this.applyBuildingDesign({}))
+            .onChange(() => {
+                // Only a menu selection applies the new plan's story and roof heights.
+                // Loading a sitch and editing through the API retain the supplied heights.
+                const preset = this.buildingPreset()?.parameters;
+                this.applyBuildingDesign({}, preset?.storeys ? preset : undefined);
+            })
             .onFinishChange(() => CustomManager.saveGlobalSettings(true));
         this.rebuildDesignFolder();
     },
 
-    // Set the type and its changes from the preset (the Design folder values), for undo and the
-    // API. Does nothing when both are as they are.
-    setBuildingType(type, parameters = {}) {
+    // Undo restores the two roof handles along with the type and Design values.
+    setBuildingType(type, parameters = {}, heights) {
         const next = typeof type === "string" ? type : BOX_BUILDING, changes = readBuildingParameters(parameters);
         const same = Object.keys(changes).length === Object.keys(this.buildingParameters).length &&
             Object.entries(changes).every(([key, value]) => this.buildingParameters[key] === value);
-        if (next === this.buildingType && same) return;
+        if (next === this.buildingType && same && (!heights ||
+            (heights.height === this.roofAGL && heights.roofRise === this.rooflineHeightAGL))) return;
         this.buildingType = next;
         this.buildingTypeController?.updateDisplay();
-        this.applyBuildingDesign(changes);
+        this.applyBuildingDesign(changes, heights);
     },
 
-    applyBuildingDesign(changes) {
+    applyBuildingDesign(changes, heights) {
         this.buildingParameters = changes;
         this.rebuildDesignFolder();
         this.updateBoxOnlyControls();
-        this.buildMesh();
+        if (heights) {
+            // The edge update also moves the ridge and rebuilds the mesh.
+            this.rooflineHeightAGL = heights.roofRise;
+            this.updateRoofEdgeHeight(heights.height);
+        } else this.buildMesh();
         setRenderOne(true);
     },
 
@@ -185,7 +200,15 @@ export const proceduralBuildingMethods = {
             this.ridgelineInsetController, this.roofEavesController]) control?.[box ? "show" : "hide"]();
     },
 
+    syncStoryHeight() {
+        if (!this.storyHeightController || !this.designValues?.storeys) return;
+        this.designValues.storeyHeight = this.roofAGL / this.designValues.storeys;
+        this.storyHeightController.updateDisplay();
+    },
+
     rebuildDesignFolder() {
+        this.storyHeightController = null;
+        this.designValues = {};
         if (this.designFolder) {this.designFolder.destroy(); this.designFolder = null;}
         const design = this.buildingDesign();
         if (!design || !this.guiFolder) return;
@@ -193,9 +216,8 @@ export const proceduralBuildingMethods = {
             .tooltip(t("synthBuilding.designFolder.tooltip"));
         // Under Building Type, also when a later change of type makes the folder anew.
         this.buildingTypeController?.domElement.after(this.designFolder.domElement);
-        this.designValues = {};
         for (const field of groundShapeGroup(design).fields) {
-            if (SHAPE_KEYS.has(field.key)) continue;
+            if (SHAPE_KEYS.has(field.key) && field.key !== "storeyHeight") continue;
             this.designValues[field.key] = design[field.key] ?? field.value;
             let control;
             if (field.type === "color") control = this.designFolder.addColor(this.designValues, field.key);
@@ -203,10 +225,16 @@ export const proceduralBuildingMethods = {
                 Object.fromEntries(Object.entries(field.options).map(([key, label]) => [label, key])));
             else if (field.type === "number") control = this.designFolder.add(this.designValues, field.key, field.min, field.max, field.step);
             else control = this.designFolder.add(this.designValues, field.key);
+            if (field.key === "storeyHeight") {
+                this.storyHeightController = control;
+                this.syncStoryHeight();
+            }
             control.name(field.label).onChange(value => {
                 const typed = field.type === "select" && typeof field.value === "number" ? Number(value) : value;
-                this.buildingParameters = {...this.buildingParameters, [field.key]: typed};
-                this.buildMesh();
+                if (field.key !== "storeyHeight") this.buildingParameters = {...this.buildingParameters, [field.key]: typed};
+                if (field.key === "storeys" || field.key === "storeyHeight")
+                    this.updateRoofEdgeHeight(this.designValues.storeys * this.designValues.storeyHeight);
+                else this.buildMesh();
                 setRenderOne(true);
             }).onFinishChange(() => CustomManager.saveGlobalSettings(true));
             // Undo looks a control up by its key: keep a design's Wall Color apart from the box's.

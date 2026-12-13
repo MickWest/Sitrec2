@@ -1,8 +1,6 @@
-import {waitForClipFrame} from "./VideoTiming";
-import {GlobalDateTimeNode, NodeMan, Sit} from "./Globals";
+import {Sit} from "./Globals";
 import {ViewMan} from "./CViewManager";
-import {GlobalScene, LocalFrame} from "./LocalFrame";
-import {par} from "./par";
+import {drawCaptureView, prepareCaptureFrame} from "./VideoCaptureFrame";
 import {getCanvasDisplayRect} from "./VideoExporter";
 import {createVideoFormatExportLayer, getVideoFormatExportSettings} from "./videoFilters/VideoFormatLayer";
 import {drawVideoWatermark} from "./utils";
@@ -29,37 +27,15 @@ export async function createSingleViewCapture(view, {fps = Sit.fps, retina = fal
     const formatLayer = await createVideoFormatExportLayer(view, {width, height, fps});
     const {getPointTrackOverlays} = await import("./CObjectTracking");
     const {getMotionAnalysisOverlays} = await import("./CMotionAnalysisUI");
-    const jet = Sit.azSlider ? await import("./JetStuff") : null;
-    const angles = Sit.azSlider ? await import("./JetUtils") : null;
-
     return {canvas, width, height, sceneEffectsIncluded: !!formatLayer,
         async render(frame) {
-            par.frame = frame;
-            GlobalDateTimeNode.update(frame);
-            if (jet) {
-                par.az = angles.Frame2Az(frame);
-                par.el = angles.Frame2El(frame);
-                jet.UpdatePRFromEA();
-            }
-            for (const {data: node} of Object.values(NodeMan.list)) {
-                if (node.isController && !node.allowUpdate) continue;
-                node.update?.(frame);
-                if (node.videoData) await waitForClipFrame(node, frame);
-            }
-            GlobalScene.updateMatrixWorld(true);
-            LocalFrame?.updateMatrixWorld(true);
+            await prepareCaptureFrame(frame);
             ViewMan.updateZOrder();
             ViewMan.computeEffectiveVisibility();
             ctx.globalAlpha = 1;
             ctx.fillStyle = "#000";
             ctx.fillRect(0, 0, width, height);
-            if (view.camera) {
-                view.camera.updateMatrix();
-                view.camera.updateMatrixWorld();
-                NodeMan.preRenderAll(view);
-            }
-            view.renderCanvas(frame);
-            for (const node of NodeMan.getPostRenderNodes()) node.postRender(view);
+            drawCaptureView(view, frame);
             ctx.drawImage(view.canvas, 0, 0, width, height);
 
             const rect = view.exportVideo && !formatLayer ? getCanvasDisplayRect(view)
@@ -73,8 +49,7 @@ export async function createSingleViewCapture(view, {fps = Sit.fps, retina = fal
             children.sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
             for (const child of children) {
                 if (!child.canvas || child.canvas.style.display === "none" || child.canvas.style.visibility === "hidden") continue;
-                child.renderCanvas(frame);
-                for (const node of NodeMan.getPostRenderNodes()) node.postRender(child);
+                drawCaptureView(child, frame);
                 if (!child.canvas.width || !child.canvas.height) continue;
                 ctx.globalAlpha = child.transparency ?? 1;
                 ctx.drawImage(child.canvas, (child.leftPx - view.leftPx - rect.x) * sx,

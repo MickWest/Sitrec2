@@ -996,6 +996,7 @@ export const menuMethods = {
         // The building palette: one entry per building preset, sized from the preset. The
         // handles then reshape it, and Building Type in its menu changes the kind.
         const palette = addFolder.addFolder(t("custom.contextMenu.addProceduralBuilding")).close();
+        const garages = palette.addFolder(t("custom.contextMenu.garages")).close();
         const paletteActions = {};
         for (const preset of BUILDING_PRESETS) {
             paletteActions[preset.id] = () => {
@@ -1006,7 +1007,8 @@ export const menuMethods = {
                     building.setEditMode(true);
                 }
             };
-            palette.add(paletteActions, preset.id).name(preset.name)
+            const section = preset.parameters.groundKind === "garage" ? garages : palette;
+            section.add(paletteActions, preset.id).name(preset.name)
                 .tooltip(t("custom.contextMenu.tooltips.addProceduralBuilding"));
         }
         addGroup("groupAddLegacy", [

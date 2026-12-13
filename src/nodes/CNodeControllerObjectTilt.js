@@ -1,3 +1,4 @@
+import {aircraftBasis, isAircraftTrackModel} from "../AircraftCameraMotion";
 import {CNodeController} from "./CNodeController";
 import {guiMenus, NodeMan, setRenderOne, Sit} from "../Globals";
 import {horizontalTurnBank, trackAcceleration, trackVelocity} from "../trackUtils";
@@ -324,6 +325,27 @@ export class CNodeControllerObjectTilt extends CNodeController {
                 if (tiltType === "fixedheading") {
                     this.applyFixedHeading(object, objectNode, pos)
                     return;
+                }
+
+                // The scene model and the seat must use exactly the same pose
+                // when seeking, including on the first and last frames.
+                const aircraft = isAircraftTrackModel(objectNode);
+                const lock = aircraft && getTrackAltitudeLock(this.in.track);
+                if (aircraft && ["none", "banking", "frontpointing", "frontpointingwind"].includes(tiltType) &&
+                    !(lock && isAGLLockActive(lock))) {
+                    const track = this.in.track.getObject?.() ?? this.in.track;
+                    const {right, up, forward} = aircraftBasis(track, f, pos, Sit.fps / (Sit.simSpeed || 1), this);
+                    object.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(right.negate(), up, forward));
+                    object.up.copy(up);
+                    object.updateMatrix();
+                    object.updateMatrixWorld();
+                    return;
+                }
+
+                // The last frame has no forward difference. A fresh seek to
+                // it must follow the final segment, including its roll.
+                if (f >= this.in.track.frames - 1 && f > 0) {
+                    next = pos.clone().add(pos.clone().sub(this.in.track.p(f - 1)));
                 }
 
                 // FIX B/C: distance check on RAW positions (before wind),

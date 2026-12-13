@@ -1,3 +1,5 @@
+import {segments} from "./detail.js";
+import {addDeliveryDetails} from "./delivery.js";
 import {tagThermalMesh} from "./thermalTags.js";
 import * as THREE from "three";
 import {droneMotorLayout} from "./aerialParameters.js";
@@ -18,12 +20,12 @@ export function buildMultirotor(p) {
         const object = mesh(name, new THREE.BoxGeometry(...size), mat, parent); object.position.set(...position); return object;
     }
     function ellipsoid(name, size, position, mat, parent = root) {
-        const object = mesh(name, new THREE.SphereGeometry(1, 24, 16), mat, parent);
+        const object = mesh(name, new THREE.SphereGeometry(1, segments(p,24), segments(p,16)), mat, parent);
         object.scale.set(...size); object.position.set(...position); return object;
     }
     function rod(name, a, b, radius, mat = accent) {
         const start = new THREE.Vector3(...a), end = new THREE.Vector3(...b), delta = end.clone().sub(start);
-        const object = mesh(name, new THREE.CylinderGeometry(radius, radius, delta.length(), 10), mat);
+        const object = mesh(name, new THREE.CylinderGeometry(radius, radius, delta.length(), segments(p,10,2)), mat);
         object.position.copy(start.add(end).multiplyScalar(.5)); object.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), delta.normalize()); return object;
     }
     const bodyWidth=p.droneBody==="spine"?W*.72:W;
@@ -36,7 +38,7 @@ export function buildMultirotor(p) {
     outline.lineTo(deckW/2,deckL/2-radius);outline.quadraticCurveTo(deckW/2,deckL/2,deckW/2-radius,deckL/2);
     outline.lineTo(-deckW/2+radius,deckL/2);outline.quadraticCurveTo(-deckW/2,deckL/2,-deckW/2,deckL/2-radius);
     outline.lineTo(-deckW/2,-deckL/2+radius);outline.quadraticCurveTo(-deckW/2,-deckL/2,-deckW/2+radius,-deckL/2);
-    const coverGeometry=new THREE.ExtrudeGeometry(outline,{depth:H*.18,bevelEnabled:false,curveSegments:5});coverGeometry.rotateX(-Math.PI/2);
+    const coverGeometry=new THREE.ExtrudeGeometry(outline,{depth:H*.18,bevelEnabled:false,curveSegments:segments(p,5,1)});coverGeometry.rotateX(-Math.PI/2);
     const cover=mesh("Battery cover",coverGeometry,paint);cover.position.set(0,baseY+H*.31,-L*.02);
     if(p.droneBody==="stack") {
         box("Frame deck",[W*1.1,H*.16,L],[0,baseY-H*.22,0],accent);
@@ -47,11 +49,13 @@ export function buildMultirotor(p) {
     for (const side of [-1,1]) for (let i=0;i<4;i++)
         box("Cooling vent", [W*.012,H*.10,L*.025], [side*W*.49,baseY,-L*.10-i*L*.065], dark);
 
-    for (const [i,[x,z]] of droneMotorLayout(p).entries()) {
+    const motors = droneMotorLayout(p);
+    addDeliveryDetails(p,{baseY,mesh,box,rod,ellipsoid,material,paint,accent,dark,motors});
+    for (const [i,[x,z]] of motors.entries()) {
         const y = baseY + p.armRise + (z>0?1:-1)*H*.10;
-        rod(`Rotor arm ${i+1}`, [Math.sign(x)*W*.26,baseY,Math.sign(z)*L*.24], [x,y,z], p.armThickness/2);
+        if (p.droneBody !== "hybrid") rod(`Rotor arm ${i+1}`, [Math.sign(x)*W*.26,baseY,Math.sign(z)*L*.24], [x,y,z], p.armThickness/2);
         const motorR = Math.max(p.armThickness*.65, p.rotorDiameter*.065), motorH = Math.max(H*.34, motorR*.75);
-        const motor = mesh(`Motor ${i+1}`, new THREE.CylinderGeometry(motorR,motorR,motorH,20), dark);
+        const motor = mesh(`Motor ${i+1}`, new THREE.CylinderGeometry(motorR,motorR,motorH,segments(p,20)), dark);
         motor.position.set(x,y,z);
         function rotor(level, direction) {
             const spin = new THREE.Group(); spin.name = `Rotor ${i+1}${level<0?" lower":" upper"}`;
@@ -64,7 +68,7 @@ export function buildMultirotor(p) {
                 bladeShape.moveTo(r*.10,-r*.025); bladeShape.lineTo(r*.78,-r*.09);
                 bladeShape.quadraticCurveTo(r*1.06,-r*.075,r,.015*r);
                 bladeShape.lineTo(r*.40,r*.11); bladeShape.lineTo(r*.10,r*.03); bladeShape.closePath();
-                const geometry = new THREE.ExtrudeGeometry(bladeShape,{depth:r*.018,bevelEnabled:false,curveSegments:6});
+                const geometry = new THREE.ExtrudeGeometry(bladeShape,{depth:r*.018,bevelEnabled:false,curveSegments:segments(p,6,1)});
                 geometry.rotateX(Math.PI/2);
                 const b=mesh("Propeller blade",geometry,propPaint,spin); b.rotation.y=blade*Math.PI*2/p.rotorBlades+i*.31;
             }
@@ -74,7 +78,7 @@ export function buildMultirotor(p) {
         if(p.rotorGuards) {
             const r=p.rotorDiameter*.54, top=y+motorH/2;
             for(const dy of [-p.guardHeight/2,p.guardHeight/2]) {
-                const ring=mesh("Propeller guard rim",new THREE.TorusGeometry(r,Math.max(.0015,r*.035),6,40),accent);
+                const ring=mesh("Propeller guard rim",new THREE.TorusGeometry(r,Math.max(.0015,r*.035),segments(p,6,2),segments(p,40)),accent);
                 ring.rotation.x=Math.PI/2; ring.position.set(x,top+dy,z);
             }
             for(let j=0;j<4;j++) {
@@ -100,7 +104,7 @@ export function buildMultirotor(p) {
         for(let j=0;j<p.cameraLenses;j++) {
             const radius=size*(p.cameraLenses===1?.32:.19), x=p.cameraLenses===1?0:Math.cos(j*Math.PI*2/p.cameraLenses)*size*.27;
             const y=p.cameraLenses===1?0:Math.sin(j*Math.PI*2/p.cameraLenses)*size*.27;
-            const lens=mesh("Camera lens",new THREE.CylinderGeometry(radius,radius,size*.10,24),glass,camera);
+            const lens=mesh("Camera lens",new THREE.CylinderGeometry(radius,radius,size*.10,segments(p,24)),glass,camera);
             lens.rotation.x=Math.PI/2; lens.position.set(x,y,size*.37);
         }
     }
@@ -117,8 +121,12 @@ export function buildMultirotor(p) {
     }
     root.updateMatrixWorld(true);
     const bounds=new THREE.Box3().setFromObject(root),size=bounds.getSize(new THREE.Vector3());
+    // The envelope does not get smaller when a two-blade propeller turns.
+    const sweepBounds = new THREE.Box3().setFromObject(root,true), radiusM = p.rotorDiameter*.5;
+    for (const prop of propellers) for (const sign of [-1,1])
+        sweepBounds.expandByPoint(prop.position.clone().add(new THREE.Vector3(sign*radiusM,0,sign*radiusM)));
     const h=Math.min(deckW*.145,L*.065), labelY=baseY+H*.495+.001;
-    return {root,propellers,bounds,statusLamps,stats:{size,rotors:propellers.length},branding:{sides:[1],
+    return {root,propellers,bounds,sweepBounds,statusLamps,stats:{size,rotors:propellers.length},branding:{sides:[1],
         word:(u,v,scale)=>[(u-2.7)*h*scale,labelY,-L*.13-(v-.5)*h*scale],
         globe:(u,v,scale)=>[u*h*.72*scale,labelY,L*.15-v*h*.72*scale]}};
 }

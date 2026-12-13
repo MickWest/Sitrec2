@@ -8,7 +8,7 @@ export const LIGHT_GROUP = {name: "Lights", note: "Lights follow the generated b
     {key:"beaconLights",label:"Beacons / emergency lamps",type:"checkbox",value:true},
     {key:"strobeLights",label:"Aircraft strobes",type:"checkbox",value:true},
     {key:"taxiLights",label:"Taxi light",type:"checkbox",value:false},
-    {key:"landingLayout",label:"Aircraft landing-light location",type:"select",value:"auto",options:{auto:"Automatic family layout",wingroot:"Wing roots",nose:"Nose / chin",gear:"Nose gear (when extended)"}},
+    {key:"landingLayout",label:"Aircraft landing-light location",type:"select",value:"auto",options:{auto:"Automatic family layout",wingroot:"Wing roots",wingtips:"Wing tips",leftWing:"Left leading edge",combo:"Wing tips and nose",nose:"Nose / chin",gear:"Nose gear (when extended)"}},
     {key:"landingAim",label:"Beam elevation · °",type:"number",min:-30,max:10,step:1,value:-3},
     {key:"landingCone",label:"Beam half-angle · °",type:"number",min:5,max:45,step:1,value:17},
     {key:"lightGain",label:"Light brightness multiplier",type:"number",min:0.1,max:5,step:0.1,value:1},
@@ -87,33 +87,52 @@ export function addVehicleLights(model, p) {
         const wingTips=helicopter && !p.wings?[a.cabinLeft,a.cabinRight]:[a.leftWing,a.rightWing];
         if(p.positionLights && p.navLights) {
             for(const [i,pos] of wingTips.entries())if(pos)lamp(i===0?"Left Position Red":"Right Position Green",i===0?"#ff0000":"#00ff16",pos,"point",false,root.getObjectByName(`Navigation lens ${i===0?1:-1}`));
-            lamp("Rear Position White","#ffffff",a.tail);
+            if ((["cirrus","diamond"].includes(p.cabinStyle) || p.noseProfile==="boeing737") && p.wings && a.wingAft[1]) {
+                lamp("Left Rear White","#ffffff",a.wingAft[1]);
+                lamp("Right Rear White","#ffffff",a.wingAft[-1]);
+            } else lamp("Rear Position White","#ffffff",a.tail);
         }
         if(p.beaconLights) {
             lamp("Upper Red Beacon","#ff0800",a.upper,"point",true);
             if(!helicopter && p.bodyStyle==="transport")lamp("Lower Red Beacon","#ff0800",a.lower,"point",true,null,0.5);
         }
         if(p.strobeLights) {
-            for(const [i,pos] of wingTips.entries())if(pos)lamp(i===0?"Left Strobe":"Right Strobe","#ffffff",[pos[0],pos[1]+0.02,pos[2]-0.04],"point",true);
-            if(p.bodyStyle==="transport")lamp("Rear Strobe","#ffffff",[a.tail[0],a.tail[1]+0.06,a.tail[2]],"point",true);
+            for(const [i,pos] of wingTips.entries())if(pos)lamp(i===0?"Left Strobe":"Right Strobe","#ffffff",
+                a.wingLamps[i===0?1:-1] ?? [pos[0],pos[1]+0.02,pos[2]-0.04],"point",true);
+            if(p.bodyStyle==="transport" || (p.noseProfile==="piston" && !["skyhawk","twoSeat","cirrus","diamond"].includes(p.cabinStyle)))lamp("Rear Strobe","#ffffff",[a.tail[0],a.tail[1]+0.06,a.tail[2]],"point",true);
         }
-        const layout=p.landingLayout==="auto"?(helicopter||p.bodyStyle==="light"||p.bodyStyle==="glider"?"nose":p.bodyStyle==="jet"&&!p.windows?"gear":"wingroot"):p.landingLayout;
-        if(p.landingLights && (layout!=="gear" || p.gear)) {
-            if(layout==="wingroot"&&p.wings)for(const [i,pos] of [a.leftLanding,a.rightLanding].entries())lamp(i===0?"Left Landing":"Right Landing","#fff5df",pos,"spot");
-            else lamp("Landing Spotlight","#fff5df",layout==="gear"?a.gear:a.nose,"spot");
+        const family = {archer:"wingtips",skyhawk:"leftWing",diamond:"leftWing",cirrus:"combo"}[p.cabinStyle];
+        const automatic = family ?? (helicopter || p.bodyStyle==="light" || p.bodyStyle==="glider" ? "nose" :
+            p.bodyStyle==="jet" && !p.windows ? "gear" : "wingroot");
+        const layout = p.landingLayout==="auto" ? automatic : p.landingLayout;
+        if (p.landingLights && (layout!=="gear" || p.gear)) {
+            if (layout==="leftWing" && a.highWingLanding) lamp("Left Landing","#fff5df",a.highWingLanding,"spot");
+            else if (["wingroot","wingtips","combo"].includes(layout) && p.wings) {
+                for (const side of [1,-1]) {
+                    const wingRoot = side>0 ? a.leftLanding : a.rightLanding;
+                    const tip = a.tipLandings[side] ?? wingTips[side>0 ? 0 : 1];
+                    lamp(side>0 ? "Left Landing" : "Right Landing","#fff5df",layout==="wingroot" ? wingRoot : (tip ?? wingRoot),"spot");
+                }
+                if (layout==="combo") lamp("Landing Spotlight","#fff5df",a.nose,"spot");
+            } else lamp("Landing Spotlight","#fff5df",layout==="gear" ? a.gear : a.nose,"spot");
         }
-        if(p.taxiLights && p.gear)lamp("Taxi Spotlight","#fff5df",a.gear,"spot");
+        if (p.taxiLights && (p.gear || layout==="leftWing" || layout==="nose")) {
+            const single = layout==="nose" && ["twoSeat","warrior"].includes(p.cabinStyle);
+            if (!single || !p.landingLights) lamp("Taxi Spotlight","#fff5df",
+                single ? a.nose : layout==="leftWing" && a.highWingTaxi ? a.highWingTaxi : a.gear,"spot");
+        }
     }
     root.updateMatrixWorld(true);
 }
 
-export function animateVehicleLights(model,time,animate=true) {
+export function animateVehicleLights(model,time,animate=true,night=true) {
     for(const lamp of model.lamps??[]) {
         const data=lamp.light.userData;
         if (data.kiteLED) {animateKiteLamp(lamp, time, animate); continue;}
         const on=!animate||!data.strobeEvery||((time+lamp.phase*data.strobeEvery)%data.strobeEvery)<data.strobeLength;
         // Keep the light count stable during flashing to avoid shader recompiles.
-        lamp.light.intensity=on?lamp.intensity*0.025:0;
+        const daylight = model.recipe?.parameters?.vehicleType === "aircraft" || model.recipe?.parameters?.vehicleType === "drone";
+        lamp.light.intensity=on ? lamp.intensity * (!night && daylight ? .002 : .025) : 0;
         lamp.lens.material.emissiveIntensity=on?2.5:0.025;
         if (model.obstructionLamps) updatePreviewGlow(model.root, lamp, lamp.light, on ? 1 : 0, Math.sqrt(lamp.intensity) * .13);
     }

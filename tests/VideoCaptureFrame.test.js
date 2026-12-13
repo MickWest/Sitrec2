@@ -1,0 +1,126 @@
+/** @jest-environment jsdom */
+import {PerspectiveCamera, Vector3} from "three";
+import {GlobalDateTimeNode, Globals, NodeMan, setGlobalDateTimeNode, setNodeMan, setSit} from "../src/Globals";
+import {par, resetPar} from "../src/par";
+import {CNodeManager} from "../src/nodes/CNodeManager";
+import {VideoExportManager} from "../src/VideoExporter";
+import {beginVideoCapture} from "../src/VideoCaptureFrame";
+import {updateLockTrack} from "../src/updateLockTrack";
+
+// Exercise the real frame plan and both compositors without a GPU or codecs.
+const mockViews = [];
+const mockAddFrame = jest.fn();
+const mockDispose = jest.fn();
+jest.mock("../src/CViewManager", () => ({ViewMan: {
+    widthPx: 640, heightPx: 360, topPx: 0,
+    get: id => mockViews.find(v => v.id === id),
+    iterate: fn => mockViews.forEach(v => fn(v.id, v)),
+    updateZOrder() {}, computeEffectiveVisibility() {},
+}}));
+jest.mock("../src/LocalFrame", () => ({GlobalScene: {updateMatrixWorld() {}}, LocalFrame: null}));
+jest.mock("../src/JetStuff", () => ({updateSize() {}}));
+jest.mock("../src/AttributionOverlay", () => ({drawAttributionOnCanvas() {}}));
+jest.mock("../src/CMotionAnalysisUI", () => ({getMotionAnalysisOverlays: () => null}));
+jest.mock("../src/CObjectTracking", () => ({getPointTrackOverlays: () => []}));
+jest.mock("../src/videoFilters/VideoFormatLayer", () => ({
+    createVideoFormatExportLayer: async () => null, getVideoFormatExportSettings: () => null,
+}));
+jest.mock("mediabunny", () => ({Mp4OutputFormat: class {}}));
+jest.mock("../src/MediabunnyExporter", () => ({MediabunnyExporter: class {
+    initialize() {}
+    addFrame(...args) {return mockAddFrame(...args);}
+    finalize() {return {size: 1024};}
+    dispose() {mockDispose();}
+}}));
+
+let view, flight, manager;
+const originalRAF = global.requestAnimationFrame;
+beforeEach(() => {
+    resetPar();
+    par.frame = 2.5;
+    par.time = 2.5 / 30;
+    setSit({fps: 30, aFrame: 1, bFrame: 5, frames: 10});
+    setGlobalDateTimeNode({frameToDate: () => new Date(0), update: jest.fn()});
+    setNodeMan(new CNodeManager());
+    Globals.lastNodeUpdateFrame = par.frame;
+    global.VideoEncoder = {isConfigSupported: async () => ({supported: true})};
+    global.requestAnimationFrame = fn => fn(performance.now());
+    jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({fillRect() {}, drawImage() {}});
+    const utils = require("../src/utils");
+    jest.spyOn(utils, "drawVideoWatermark").mockImplementation(() => {});
+    jest.spyOn(utils, "getExportPrefix").mockReturnValue("test");
+    mockAddFrame.mockReset();
+    mockDispose.mockClear();
+    flight = {frames: 10, p: f => new Vector3(6378137, f * 5.3, .04 * f * f)};
+    NodeMan.add("flight", flight);
+    const camera = new PerspectiveCamera();
+    // Use the actual view method. Nothing else needs a WebGL context.
+    const {CNodeView3D} = require("../src/nodes/CNodeView3D");
+    view = Object.assign(Object.create(CNodeView3D.prototype), {
+        id: "mainView", _lockTrackName: "flight", cameraNode: {camera},
+        _effectivelyVisible: true, canvas: document.createElement("canvas"),
+        leftPx: 0, topPx: 0, widthPx: 640, heightPx: 360, renderCanvas: jest.fn(),
+    });
+    camera.position.copy(flight.p(par.frame)).add(new Vector3(30, 40, 0));
+    updateLockTrack(view, par.frame);
+    mockViews.splice(0, mockViews.length, view);
+    manager = new VideoExportManager();
+    manager.videoFormat = "mp4-h264";
+});
+
+afterEach(() => {
+    jest.restoreAllMocks();
+    global.requestAnimationFrame = originalRAF;
+    delete global.VideoEncoder;
+});
+
+test.each([null, "mainView"])("capture %s follows the aircraft on every draw without live animation ticks", async viewId => {
+    const rendered = [];
+    NodeMan.add("observer", {preRender(v) {
+        const position = new Vector3().setFromMatrixPosition(v.camera.matrixWorld);
+        expect(position.distanceTo(flight.p(par.frame))).toBeCloseTo(50, 6);
+        expect(par.time).toBeCloseTo(par.frame / 30, 9);
+        rendered.push(par.frame);
+    }});
+    par.pingPong = true;
+    manager.videoExportLoops = 2;
+    mockAddFrame.mockImplementation((canvas, frame) => {
+        expect(Globals.capturingVideo).toBe(true);
+        expect(par.paused).toBe(true);
+        expect(view.renderCanvas).toHaveBeenLastCalledWith(frame);
+    });
+    const output = await manager.exportViewportVideo({download: false, viewId});
+    const cycle = [1,2,3,4,5,4,3,2];
+    expect(output.totalFrames).toBe(16);
+    expect(rendered).toEqual([1,1,1,...cycle,...cycle]);
+    expect(GlobalDateTimeNode.update.mock.calls.flat()).toEqual(rendered);
+    expect(mockAddFrame.mock.calls.map(([,frame]) => frame)).toEqual([...cycle,...cycle]);
+    expect(par).toMatchObject({frame:2.5, time:2.5/30, paused:false});
+    expect(Globals.capturingVideo).toBe(false);
+    expect(Globals.lastNodeUpdateFrame).toBeUndefined();
+    expect(mockDispose).toHaveBeenCalledTimes(1);
+});
+
+test.each(["abort", "error"])("%s restores playback and releases the encoder", async reason => {
+    mockAddFrame.mockImplementationOnce(() => {
+        if (reason === "error") throw new Error("encoder stopped");
+        document.getElementById("exportAbort").click();
+    });
+    const task = manager.exportViewportVideo({download: false});
+    if (reason === "error") await expect(task).rejects.toThrow("encoder stopped");
+    else await expect(task).resolves.toBeNull();
+    expect(mockAddFrame).toHaveBeenCalledTimes(1);
+    expect(mockDispose).toHaveBeenCalledTimes(1);
+    expect(Globals.capturingVideo).toBe(false);
+    expect(par).toMatchObject({frame:2.5, time:2.5/30, paused:false});
+    expect(document.getElementById("exportProgress")).toBeNull();
+});
+
+test("a competing capture cannot take the playhead from the first", () => {
+    const end = beginVideoCapture();
+    try {
+        expect(() => beginVideoCapture()).toThrow(/controlling playback/);
+        expect(Globals.capturingVideo).toBe(true);
+    } finally { end(); }
+    expect(par.paused).toBe(false);
+});

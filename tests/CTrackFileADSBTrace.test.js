@@ -55,6 +55,7 @@ describe("CTrackFileADSBTrace.toMISB", () => {
         expect(misb.length).toBe(3);
         expect(misb[0][MISB.UnixTimeStamp]).toBe(1724650000000);
         expect(misb[1][MISB.UnixTimeStamp]).toBe(1724650010000);
+        expect(misb[0][MISB.PlatformGroundSpeed]).toBeCloseTo(250 * 1852 / 3600, 3);
         expect(misb[0][MISB.SensorLatitude]).toBe(34.00);
         expect(misb[0][MISB.SensorLongitude]).toBe(-118.00);
         // geometric altitude used (10200 ft), converted to meters

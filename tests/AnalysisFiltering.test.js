@@ -90,3 +90,15 @@ test("summary reports actual finite-difference and spline spans and escapes sour
     expect(html).not.toContain('<img src=x');
     expect(html).toContain("simulation speed");
 });
+
+test("a timed fit reports its smoothing period and maximum correction separately from interpolation", () => {
+    const track = position("flight", "timed", 0);
+    track.in.dataTrack = {misb:[0,1,2,3],getTime:i=>i*2000};
+    const row = () => captureInputFiltering([{node:track,role:"Camera"}],context)[0];
+    expect(row().detail).toContain("original sparse samples");
+    Object.assign(track,{jitterSeconds:16,jitterShift:"22.78 m"});
+    expect(row().duration).toContain("16 s");
+    expect(row().detail).toContain("22.78 m");
+    track.method="spline";
+    expect(row().detail).not.toContain("22.78 m");
+});

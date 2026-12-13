@@ -46,11 +46,21 @@ To replace a model's own materials with the settings in the Material folder, che
 
 **Browse custom objects…** in an object's folder opens the Custom Object Designer. Its presets include aircraft, helicopters, road vehicles, drones, balloons, sky lanterns, kites, birds and ground objects. Choose one to put it on the object. **Edit design…** changes its dimensions and appearance, and **Freeze as GLB** stores it as a fixed model. **Sitrec → Extra Tools → Custom Object Designer** opens the standalone designer, where you can export a GLB file. [Custom Object Designer guide](https://github.com/MickWest/Sitrec2/blob/main/tools/vehicles/README.md)
 
+Select a family tile such as **Boeing 737**, **DJI drones** or **Pylons** to expand its variants. A search for `B737 300` goes directly to the Classic. Favorites, recent designs and personal copies remain individually selectable. For passenger aircraft you can try airline paint in the picker and edit the upper and lower wing colors separately under **Livery & details**.
+
+**Cockpit** and **Passenger** in the preview put you inside an aircraft. Drag to look around, scroll to zoom and click **Use in Look View** to give the current look camera the same seat, direction, vertical field of view and window cleanliness. This leaves the scene object unchanged. [Choose a seat and adjust its offsets](CameraAndTarget.md#cockpit-and-passenger-views)
+
+**Mesh quality** adjusts the number of polygons used for curved and detailed parts. Use **IR** beside **Grid**, **Wireframe**, **Orbit** and **Night** for a thermal preview. The preview uses a faster pass while you drag, then redraws at full quality.
+
 In the designer, **Scale → Overall scale** multiplies every dimension of the object, from 0.01 to 100. A value of 0.1 makes a 1:10 scale model of the object. The **Model Length** of the Sitrec object still sets its length in the scene when it is not zero.
 
 With **Animate moving parts** on, propellers, rotors and wheels turn as the sitch time runs, and the tails and tentacles of a kite move in the wind. A kite design also has the mass, lifting area, lift and drag that **Add → Kite** uses: see [Kites](SceneObjects.md#kites).
 
 #### Ground objects
+
+Open **Houses & sheds** to choose a shed, cottage, ranch house, townhouse, mansion or another residential plan. For homes and multi-story blocks, **Stories** multiplied by **Story height** sets the wall height. **Roof rise** adds height above the eaves.
+
+Choose **Garages** for a separate building. Place and rotate it independently of the house. Set the width across the doors and the length from front to back. Change **Garage doors** to choose the number of openings. For a two-car garage you can have one wide door or two narrower doors. The ground menu also has **Add → Building Type → Garages**.
 
 For a whole line of mapped towers, import a power grid from a region or drop an Overpass Turbo KML. Right-click the support you want to change. [Import a power network and edit its poles](SceneObjects.md#importing-power-lines-and-supports)
 
@@ -74,7 +84,7 @@ The ground presets also include North American and British timber utility poles,
 
 #### Buildings
 
-Search for **Buildings** to find seven buildings: an arched hangar with four barrel-vault bays and one with a single bay, a flat-roof office block, a banded office building with a low hip roof, an apartment block, a gabled warehouse and an aircraft hangar with one wide door. **Edit design…** has the **Width (gable end) · m**, **Length (along the ridge) · m**, **Wall height (to the eaves) · m** and **Roof rise above the eaves · m** of the building, and the bays, floors, windows, doors and colors of its kind. To shape a building with handles on the terrain instead, right-click the ground and choose **Add → Building Type**: see [Building types](SceneObjects.md#building-types).
+The table below covers hangars, offices, apartments and warehouses. For houses, sheds and garages, see [Ground objects](#ground-objects). In **Edit design…**, set the width, length and roof rise. For offices and apartments, **Stories** and **Story height** set the wall height. For hangars and warehouses, use **Wall height (to the eaves)**. To shape a building with handles on the terrain, right-click the ground and choose **Add → Building Type**. See [Building types](SceneObjects.md#building-types).
 
 | Entry | Kind | Preset size: width × length, wall height, roof rise |
 |---|---|---|

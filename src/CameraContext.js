@@ -56,6 +56,21 @@ export function videoForCamera(index = 1, mirror = false) {
     return cameraNode("video", number);
 }
 
+// With a real clip the project must continue to follow its frame clock,
+// even when the video pane is hidden or the other camera is selected.
+export function hasOnboardViewWithoutVideo() {
+    const first = NodeMan.get("lookView", false);
+    if (!first) return false;
+    const views = first.lookSystem?.views ?? [first];
+    if (!views.some(v => v.visible && v._effectivelyVisible !== false &&
+        v.cameraNode?.aircraftView && !v.cameraNode.freeLook)) return false;
+    for (const id of ["video", "video2"]) {
+        const clip = NodeMan.get(id, false);
+        if (clip?.videoData || clip?.videoLoadPending || clip?.pendingVideoRestore) return false;
+    }
+    return true;
+}
+
 // Sky labels and other CPU projections can use a tagged copy of the render camera.
 export function projectionIndex(camera) {
     const live = camera?._fisheyeProxyFor ?? camera?._panoramaProxyFor ?? camera;

@@ -253,10 +253,9 @@ control has a fixed unit, its row gives that unit.
 Right-click the ground and choose **Add → Building** or **Add → Building Type → *type***, or
 right-click an existing building. You can also turn on **Edit Mode** in **Objects → Building: *name***.
 
-**Add → Building** makes a 15 × 15 m box, 4 m high, with a flat roof. **Add → Building Type** has
-seven choices, each a detailed building at the size of its preset: see
-[Building types](#building-types). A building sits on the ground: if the terrain or 3D tiles under
-it change, the building moves back onto the ground.
+**Add → Building** makes a 15 × 15 m box, 4 m high, with a flat roof. **Add → Building Type**
+places a [detailed building](#building-types) at its preset size. If the terrain or 3D tiles
+under the building change, it moves back onto the ground.
 
 #### Handles
 
@@ -286,7 +285,7 @@ These are in **Objects → Building: *name*** and in the editor.
 | **Name** | *Building 1*, *Building 2*, ...; for a building from **Add → Building Type**, the first words of the type and a number, for example *Gabled warehouse 1* | The name in the menus and the editor title |
 | **Visible** (title checkbox) | on | Show or hide the building |
 | **Edit Mode** | on when created | Show the handles and the editor |
-| **Building Type** | Box with roof | The model drawn in the building's volume. *Box with roof* is the plain box that the handles show. The other choices are the seven [building types](#building-types). A change of type puts the **Design** folder back to the preset |
+| **Building Type** | Box with roof | Choose a [building type](#building-types) for this footprint. A change of type resets the **Design** folder to the preset |
 | **Design** | | Shown for a building type other than *Box with roof*. The details of the type: bays, floors, windows, doors and colors. See [Building types](#building-types) |
 | **Height → Roof Edge Height** | 4 m | Height of the top of the walls, above the highest ground point under the building. The slider goes up to 1000 m. The grey roof handle has no upper limit |
 | **Height → Ridgeline Height** | same as Roof Edge Height | Height of the roof ridge, up to 1000 m. When it equals Roof Edge Height, the roof is flat. It cannot be lower than the roof edge |
@@ -305,12 +304,14 @@ These are in **Objects → Building: *name*** and in the editor.
 
 #### Building types
 
-**Add → Building Type** holds the seven building presets of the Custom Object Designer: two arched
-hangars, an office block, a banded office building, an apartment block, a gabled warehouse and an
-aircraft hangar. Each entry adds a building of that type at the size of its preset, in edit mode.
-**Building Type** in the menu of a building changes the type of that building, and *Box with roof*
-returns it to the plain box. [Buildings](CustomModels.md#buildings) lists the presets, their sizes
-and their Design settings.
+Use **Add → Building Type** for houses, sheds, hangars, offices, apartments and warehouses.
+Open **Garages** in the same menu to add a garage with its own footprint. Each building starts at
+its preset size in edit mode. See [Ground objects](CustomModels.md#ground-objects) and
+[Buildings](CustomModels.md#buildings) for the designs and their settings.
+
+Changing **Building Type** keeps the footprint. For types with **Stories**, the preset sets the
+wall height and roof rise. **Stories** times **Story height** gives the wall height. Moving the
+roof edge adjusts **Story height**. Choose *Box with roof* to return to the plain box.
 
 The handles keep their meaning. The four corners give the footprint, **Roof Edge Height** gives the
 height of the walls (the eaves) and **Ridgeline Height** gives the top of the roof. The design is
@@ -328,7 +329,7 @@ hidden, and so are **Ridgeline Inset** and **Roof Eaves**, which shape the plain
 glow with the lambert, phong and physical types. With basic, they show their lit color, unshaded.
 
 The type and the Design settings are saved with the sitch, and an **Option** / **Alt** drag copy
-keeps them. **Undo** after a change of **Building Type** restores the type and the Design settings.
+keeps them. **Undo** after a change of **Building Type** restores the type, design and roof heights.
 
 ### Clouds
 

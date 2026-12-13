@@ -216,6 +216,7 @@ export function syncGlobalSphereResize() {
     control.setValue(max, true);              // true = quietly, no onChange
 }
 import {CTrackFile} from "./TrackFiles/CTrackFile";
+import {CTrackFileADSBTrace} from "./TrackFiles/CTrackFileADSBTrace";
 import {addFireballTrackControls} from "./FireballUI";
 import {CTrackFileSonde} from "./TrackFiles/CTrackFileSonde";
 import {CNodeDisplayBalloonSphere} from "./nodes/CNodeDisplayBalloonSphere";
@@ -808,7 +809,15 @@ class CTrackManager extends CManager {
         // points, not flight paths — smoothing introduces lag relative to the
         // raw KLV positions, which shows up as drift in look-view alignment.
         // Default them to "none" so they pass through the unsmoothed positions.
-        const defaultMethod = trackIndex === 0 ? "spline" : "none";
+        // New geographic tracks often have irregular fix intervals. Keep
+        // the old default when restoring a sitch without a saved method,
+        // and leave video-linked telemetry on its existing clock and curve.
+        const file = FileManager.get(sourceFile);
+        const timed = !Globals.deserializing && (file instanceof CTrackFileADSBTrace ||
+            ["kml","kmz","gpx","csv","geojson"].includes(getFileExtension(fileInfo.filename ?? sourceFile)));
+        // Multiple aircraft in a single KML are all primary tracks.
+        const secondary = trackIndex !== 0 && (!timed || file?.isSupplementaryTrack?.(trackIndex) !== false);
+        const defaultMethod = secondary ? "none" : timed ? "timed" : "spline";
 
         return new CNodeSmoothedPositionTrack({
             id: trackID,
@@ -1301,10 +1310,10 @@ class CTrackManager extends CManager {
                             let exists = false;
                             TrackManager.iterate((k, t) => { if (t.menuText === newShortName) exists = true; });
                             if (exists) return;
-                            const numPoints = 10;
+                            const numPoints = Math.min(10, frames);
                             const initialPoints = [];
                             for (let i = 0; i < numPoints; i++) {
-                                const frame = Math.floor(i * (frames - 1) / (numPoints - 1));
+                                const frame = Math.floor(i * (frames - 1) / Math.max(1, numPoints - 1));
                                 const pos = trackNode.p(frame);
                                 initialPoints.push([frame, pos.x, pos.y, pos.z]);
                             }
@@ -1314,7 +1323,7 @@ class CTrackManager extends CManager {
                                 name: newShortName,
                                 shortName: newShortName,
                                 initialPoints: initialPoints,
-                                curveType: "chordal",
+                                curveType: "timed",
                                 editMode: true,
                             });
                             if (newTrackOb && newTrackOb.guiFolder) {
@@ -2759,7 +2768,7 @@ class CTrackManager extends CManager {
      * @param {string} options.name - Optional name for the track
      * @param {string} options.objectID - Optional 3D object to associate with track
      * @param {boolean} options.editMode - Whether to start in edit mode (default: true)
-     * @param {string} options.curveType - Type of curve: "linear", "catmull", "chordal", "centripetal" (default: "chordal")
+     * @param {string} options.curveType - Type of curve: "linear", "catmull", "chordal", "centripetal", "timed" (default)
      * @param {number} options.color - Track color as hex (default: 0xffff00)
      * @param {number} options.lineWidth - Track line width (default: 1)
      * @param {number} options.startFrame - Frame number for the initial point (default: 0)
@@ -2773,7 +2782,7 @@ class CTrackManager extends CManager {
     addSyntheticTrack(options) {
         const trackNumber = this.size();
         const name = options.name || this.nextTrackName();
-        const curveType = options.curveType || "chordal";
+        const curveType = options.curveType || "timed";
         const editMode = options.editMode !== undefined ? options.editMode : true;
         const colorHex = options.color;
         const lineWidth = options.lineWidth || 1;
@@ -2824,13 +2833,8 @@ class CTrackManager extends CManager {
             initialPoints.push([startFrame, sp.x, sp.y, sp.z]);
         }
         
-        // Smart fallback: Use linear interpolation if we don't have enough points for spline curves
-        let effectiveCurveType = curveType;
-        if (initialPoints.length < 4 && curveType !== "linear") {
-            effectiveCurveType = "linear";
-            console.log(`TrackManager: Using linear interpolation (only ${initialPoints.length} point(s), need 4 for ${curveType})`);
-        }
-        
+        // SplineEditor falls back to straight segments for short tracks.
+        // Retain the chosen type so adding further keys activates the curve.
         // Create GUI folder in Contents menu using the DISPLAY TRACK ID
         // This is important: CNodeDisplayTrack will look for a folder with this.in.track.id
         // So we create the folder with trackID, which is what the display track will reference
@@ -2853,7 +2857,7 @@ class CTrackManager extends CManager {
         const unsmoothedID = trackID + "_unsmoothed";
         const splineEditorNode = new CNodeSplineEditor({
             id: unsmoothedID,
-            type: effectiveCurveType,
+            type: curveType,
             altitudeLockAGL: options.altitudeLockAGL,
             scene: scene,
             camera: "mainCamera",
@@ -3091,6 +3095,7 @@ class CTrackManager extends CManager {
         // are the ones a sitch saves.
         const curveTypeOptions = {
             [t("trackManager.curveTypes.linear")]: "linear",
+            [t("trackManager.curveTypes.timed")]: "timed",
             [t("trackManager.curveTypes.chordal")]: "chordal",
             [t("trackManager.curveTypes.centripetal")]: "centripetal",
             [t("trackManager.curveTypes.catmull")]: "catmull",
@@ -4440,7 +4445,7 @@ class CTrackManager extends CManager {
                     // track count, which drifts when other tracks (e.g. sondes) load first.
                     // Fall back to menuText for older saves (they were kept identical).
                     shortName: trackData.shortName ?? trackData.menuText,
-                    curveType: trackData.curveType,
+                    curveType: trackData.curveType ?? 'chordal',
                     editMode: false, // Will be restored by mods
                     color: trackData.color,
                     lineWidth: trackData.lineWidth,

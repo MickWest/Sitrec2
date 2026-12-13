@@ -14,8 +14,27 @@ const buildingBox = (width, length, height, rise) => [
     number("height", "Wall height (to the eaves) · m", .5, 300, .05, height),
     number("roofRise", "Roof rise above the eaves · m", 0, 100, .05, rise),
 ];
+const floors = (width,length,stories,storeyHeight,roofRise,max) => [
+    ...buildingBox(width,length,stories*storeyHeight,roofRise).filter(f=>f.key==="width" || f.key==="length"),
+    number("storeys","Stories",1,max,1,stories),
+    number("storeyHeight","Story height · m",1.8,6,.05,storeyHeight),
+    number("roofRise","Roof rise above the eaves · m",0,100,.05,roofRise),
+];
+const residentialFloors = (...args) => floors(...args).map(field =>
+    field.key === "width" ? {...field,label:"Width across front · m"} :
+        field.key === "length" ? {...field,label:"Depth · m"} : field);
 const roofStyle = {key: "roofStyle", label: "Pitched roof", type: "select", value: "gable",
     options: {gable: "Gable · ridge along the length", hip: "Hip · sloped ends"}};
+const houseRoof = {key:"houseRoof", label:"Roof", type:"select", value:"side",
+    options:{side:"Side gable",front:"Front gable",hip:"Hip",mono:"Single slope"}};
+const residentialWindows = [
+    number("windowSpacing","Window spacing · m",1.2,6,.05,3.15),
+    number("litFraction","Lit windows · fraction",0,1,.01,.18),{...seed,label:"Window seed"},
+];
+const residentialColors = [
+    color("wallColor","Siding","#c8bca5"),color("roofColor","Roof","#504945"),color("trimColor","Trim","#f3f0e7"),
+    color("doorColor","Doors and shutters","#314e53"),color("windowColor","Glass","#345566"),color("litColor","Lit glass","#ffcf82"),
+];
 
 // These are visual starting dimensions in metres. The style key is also the
 // sitrec:design value accepted on a mapped transmission support.
@@ -120,8 +139,7 @@ const forms = {
         color("roofColor", "Roof", "#a2a39c"), color("doorColor", "Doors", "#7d8284"),
     ]},
     officeBlock: {name: "Office block", fields: [
-        ...buildingBox(30, 12, 10.5, 0),
-        roofStyle, number("storeys", "Stories", 1, 60, 1, 3),
+        ...floors(30,12,3,3.5,0,60), roofStyle,
         number("parapet", "Parapet (flat roof) · m", 0, 3, .05, .6),
         number("windowSpacing", "Window spacing · m", .8, 12, .05, 2.7),
         number("windowWidth", "Window width · fraction of spacing", .1, 1, .01, .6),
@@ -130,6 +148,30 @@ const forms = {
         color("wallColor", "Walls", "#e4e0d6"), color("bandColor", "Bands between window rows", "#e4e0d6"),
         color("windowColor", "Glass", "#262c31"), color("litColor", "Lit glass", "#ffd8a0"),
         color("roofColor", "Roof", "#55585a"),
+    ]},
+    house: {name:"Residential building",note:"Wall height is the number of stories times the height of one story. Set the roof rise to zero for a flat roof.",fields:[
+        ...residentialFloors(13,10,2,2.9,2.5,6),
+        {key:"housePlan",label:"Plan",type:"select",value:"single",options:{
+            single:"Single block",shed:"Garden shed",split:"Split level",estate:"Center and two wings"}},
+        houseRoof,
+        number("porch","Porch width · %",0,100,1,40),
+        number("dormers","Front dormers",0,6,1,0),
+        {key:"chimney",label:"Brick chimney",type:"checkbox",value:true},
+        {key:"shutters",label:"Shutters",type:"checkbox",value:true},
+        ...residentialWindows,...residentialColors,
+    ]},
+    garage: {name:"Detached garage",note:"Set the width across the doors. Additional stories sit above the garage.",fields:[
+        ...residentialFloors(6.8,7,1,2.8,1.65,3),
+        {...houseRoof,value:"front"},
+        number("garageBays","Garage doors",1,4,1,2),
+        number("doorHeight","Door height · m",1.5,5,.05,2.15),
+        {key:"garageStyle",label:"Door style",type:"select",value:"panel",options:{
+            panel:"Raised panels",slats:"Horizontal slats",carriage:"Carriage doors"}},
+        {key:"doorWindows",label:"Door windows",type:"checkbox",value:true},
+        {key:"sideDoor",label:"Side entry",type:"checkbox",value:true},
+        {key:"garageWindows",label:"Ground floor windows",type:"checkbox",value:true},
+        ...residentialWindows,...residentialColors.map(field=>field.key==="doorColor" ?
+            {...field,label:"Doors",value:"#e1dfd3"} : field),
     ]},
     warehouse: {name: "Warehouse or shed", fields: [
         ...buildingBox(30, 50, 7, 3),
@@ -156,6 +198,14 @@ function preset(id, name, kind, group, parameters = {}, region = kind === "pylon
     return {id: "ground-" + id, name, category: "Ground objects · " + group,
         region, parameters: {vehicleType: "ground", groundKind: kind, ...parameters}};
 }
+function home(id,name,width,length,storeys,storeyHeight,roofRise,options) {
+    return preset(id,name,"house","Buildings",{width,length,storeys,storeyHeight,roofRise,...options});
+}
+function garage(id,name,width,length,garageBays,roofRise,options) {
+    return preset("garage-"+id,name,"garage","Garages",{width,length,garageBays,storeys:1,storeyHeight:2.8,roofRise,
+        litFraction:0,thermalPower:0,...options});
+}
+
 export const GROUND_PRESETS = [
     preset("pylon", "US high-voltage transmission pylon", "pylon", "Utilities"),
     preset("telegraph-pole", "Wooden telegraph pole", "pole", "Utilities"),
@@ -189,12 +239,39 @@ export const GROUND_PRESETS = [
     preset("arched-hangar", "Arched hangar · four barrel-vault bays", "archedHangar", "Buildings"),
     preset("arched-hangar-single", "Arched hangar · one bay", "archedHangar", "Buildings",
         {width: 40, length: 50, height: 4, roofRise: 12, bays: 1, archProfile: "ellipse", plinthHeight: 1.2, doorHeight: 9}),
+    home("garden-shed","Garden shed",3.4,4.6,1,2.15,1.05,{housePlan:"shed",houseRoof:"front",porch:0,chimney:false,
+        shutters:false,wallColor:"#97543b",doorColor:"#89523e",roofColor:"#454942"}),
+    home("tool-shed","Lean-to shed",4.5,3.1,1,2.2,.65,{housePlan:"shed",houseRoof:"mono",porch:0,chimney:false,
+        shutters:false,wallColor:"#82938a",doorColor:"#56665e",roofColor:"#475355"}),
+    home("cottage","Garden cottage",8.4,7.5,1,2.65,2.8,{dormers:2,porch:34,wallColor:"#ead5ad",doorColor:"#6e3936"}),
+    home("bungalow","Craftsman bungalow",11.8,12.3,1,3,2.7,{houseRoof:"front",porch:84,shutters:false,wallColor:"#859787",doorColor:"#74452e"}),
+    home("ranch","Ranch house",14.4,10.6,1,2.76,1.9,{porch:22,wallColor:"#cdbca4",roofColor:"#756457"}),
+    home("cape-cod","Cape Cod house",13.4,10.2,1,3.1,3.55,{dormers:3,porch:0,wallColor:"#a3afb5",doorColor:"#334357"}),
+    home("split-level","Split-level home",17,11.5,2,2.8,2.4,{housePlan:"split",porch:24,wallColor:"#c6c9c3",roofColor:"#535761",doorColor:"#884c40"}),
+    home("suburban","Two-story suburban home",11.6,12.5,2,2.9,2.8,{houseRoof:"hip",porch:59,
+        wallColor:"#dbcdb6",roofColor:"#53453c",doorColor:"#355361"}),
+    home("colonial","Colonial house",15.6,11.4,2,3.05,3.3,{porch:24,dormers:3,wallColor:"#e3e2d8",roofColor:"#45494c",doorColor:"#263d4c"}),
+    home("townhouse","Three-story townhouse",6.8,12,3,2.9,1.6,{houseRoof:"front",porch:36,wallColor:"#9b6653",shutters:false}),
+    home("modern-house","Contemporary house",12.5,13,2,3.25,0,{porch:100,chimney:false,shutters:false,
+        wallColor:"#ebe9df",trimColor:"#3b4144",doorColor:"#935938",windowSpacing:2.4}),
+    home("villa","Stucco villa",21,15,2,3.2,2.7,{housePlan:"estate",houseRoof:"hip",porch:85,shutters:false,
+        wallColor:"#ecdabb",roofColor:"#a45438",doorColor:"#56443a"}),
+    home("mansion","Country mansion",32,19,3,3.4,4.3,{housePlan:"estate",houseRoof:"hip",porch:56,dormers:4,
+        wallColor:"#d9cebb",roofColor:"#404955",doorColor:"#2a363a",windowSpacing:3.45}),
+    garage("single","Single-car garage",3.9,6.4,1,1.3,{wallColor:"#a5b0ab",doorColor:"#475c62"}),
+    garage("double","Two-car garage · wide door",6.5,6.7,1,1.55,{houseRoof:"hip",wallColor:"#ad856e",roofColor:"#53463c"}),
+    garage("twin","Two-car garage · twin doors",6.9,7,2,1.85,{wallColor:"#dfd7c3",doorColor:"#52635d"}),
+    garage("triple","Three-car garage",10.3,7.3,3,2.25,{houseRoof:"side",wallColor:"#a29683",roofColor:"#524b49"}),
+    garage("modern","Modern flat-roof garage",6.4,6.8,1,0,{garageStyle:"slats",doorWindows:false,garageWindows:false,
+        wallColor:"#ebe9df",trimColor:"#3b4144",doorColor:"#925639",storeyHeight:3}),
+    garage("loft","Carriage garage with loft",7.6,7.8,2,2.65,{garageStyle:"carriage",houseRoof:"side",
+        storeys:2,storeyHeight:2.7,wallColor:"#994f3a",doorColor:"#69503b",roofColor:"#413e3a",litFraction:.25,thermalPower:.2}),
     preset("office-block", "Flat-roof office block", "officeBlock", "Buildings"),
     preset("banded-office", "Banded office building · low hip roof", "officeBlock", "Buildings",
-        {width: 36, length: 13, height: 7, roofRise: 1.6, roofStyle: "hip", storeys: 2, windowSpacing: 3.2,
+        {width: 36, length: 13, storeyHeight: 3.5, roofRise: 1.6, roofStyle: "hip", storeys: 2, windowSpacing: 3.2,
             windowWidth: .55, bandColor: "#a49c90", wallColor: "#ddd7c9", roofColor: "#4c4f51"}),
     preset("apartment-block", "Apartment block", "officeBlock", "Buildings",
-        {width: 40, length: 14, height: 24, storeys: 8, windowSpacing: 3.4, windowHeight: .45, litFraction: .35,
+        {width: 40, length: 14, storeyHeight: 3, storeys: 8, windowSpacing: 3.4, windowHeight: .45, litFraction: .35,
             wallColor: "#cfc2ae", bandColor: "#cfc2ae"}),
     preset("warehouse", "Gabled warehouse", "warehouse", "Buildings"),
     preset("aircraft-hangar", "Aircraft hangar · gabled, one wide door", "warehouse", "Buildings",

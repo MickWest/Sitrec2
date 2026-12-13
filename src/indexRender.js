@@ -39,7 +39,6 @@ import {updateFrame} from "./updateFrame";
 import {flushCameraInputUpdates} from "./CameraInputUpdates";
 import {advanceShaderFeatureFrame} from "./ShaderFeatureVariants";
 import {isKeyHeld} from "./KeyBoardHandler";
-import {updateLockTrack} from "./updateLockTrack";
 import {assert} from "./assert";
 import {updateSize} from "./JetStuff";
 import {updateVideoInsets} from "./VideoInsetLayout";
@@ -51,10 +50,9 @@ export function windowChanged() {
 // Mutable isTransitioning flag — set by index.js/newSitch, read by renderMain
 // below. Exported via setter to avoid index.js → indexRender import cycle.
 let isTransitioning = false;
-let lastNodeUpdateFrame;
 export function setIsTransitioning(v) {
     isTransitioning = v;
-    if (v) lastNodeUpdateFrame = undefined;
+    if (v) Globals.lastNodeUpdateFrame = undefined;
 }
 export function getIsTransitioning() { return isTransitioning; }
 
@@ -262,11 +260,10 @@ export function renderMain(elapsed) {
         return;
     }
 
-    // The Scripted Video offline renderer drives its own render loop and forces the
-    // view to the export resolution. If the main loop also ran it would reset the view
-    // size (updateWH/adjustSize) and re-pump nodes every tick, making camera.aspect (and
-    // the 3D-tile LOD frustum) oscillate frame-to-frame. So it takes exclusive control.
-    if (Globals.scriptedVideoRendering) {
+    // Offline renderers step the scene and draw their own frames. Browser
+    // ticks during decode, tile loading or encoder backpressure must not
+    // reapply controllers, change camera locks or reset the export layout.
+    if (Globals.scriptedVideoRendering || Globals.capturingVideo) {
         return;
     }
 
@@ -378,7 +375,7 @@ export function renderMain(elapsed) {
     // Render-only passes usually reuse node/controller state. Scrubbing can
     // change par.frame between logic ticks, so update once when the rendered
     // frame differs from the frame that last drove the nodes.
-    const frameNeedsNodeUpdate = lastNodeUpdateFrame !== par.frame;
+    const frameNeedsNodeUpdate = Globals.lastNodeUpdateFrame !== par.frame;
     const nodesUpdated = (!par.noLogic || frameNeedsNodeUpdate) && !Globals.justVideoAnalysis;
     if (nodesUpdated) {
         if (globalProfiler) globalProfiler.push('#ff7f0e', 'Updates');
@@ -477,7 +474,7 @@ export function renderMain(elapsed) {
             }
         }
 
-        lastNodeUpdateFrame = par.frame;
+        Globals.lastNodeUpdateFrame = par.frame;
     } else if (Globals.justVideoAnalysis) {
         const frameSlider = NodeMan.get("FrameSlider", false);
         if (frameSlider && frameSlider.update) {
@@ -528,8 +525,7 @@ export function renderMain(elapsed) {
                 view.updateWH()
                 // view needs to a 3D view, not just have a camea
                 if (view.camera && ( view instanceof CNodeView3D ) ) {
-                    view.camera.updateMatrix();
-                    view.camera.updateMatrixWorld();
+                    view.prepareCameraForFrame(par.frame);
 
                     if (view.updateIsIR) view.updateIsIR();
 
@@ -552,7 +548,6 @@ export function renderMain(elapsed) {
                     }
 
                 }
-                updateLockTrack(view, par.frame)
 
                 if (globalProfiler) globalProfiler.push('#9467bd', 'RenderCanvas');
                 if (typeof window !== 'undefined' && window._profileNodes) {

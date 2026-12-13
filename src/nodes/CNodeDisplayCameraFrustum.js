@@ -572,44 +572,24 @@ export class CNodeDisplayCameraFrustum extends CNode3DGroup {
     }
 
     rebuild() {
+        // The look pane reads this aspect even when its wireframe is hidden.
+        const video = this.matchVideoAspect && videoForCamera(this.cameraNode?.cameraIndex)?.videoData;
+        this.videoAspect = video?.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : undefined;
+        // A moving camera changes the refracted shape every frame. Only the
+        // separate video projection needs ground intersections while hidden.
+        if (!this.updateOnCameraInput) return;
 
-        // TODO: This is rather messy in the way it handles colors and line materials
-        // a CNodeGUIColor is returning a hex string, as that's what lil-gui uses
-        // but would a CNodeConstant do the same?
-        // generally color handling is a bit of a mess, and needs to be cleaned up
-        // specifically the converting between various format. Can we settle on just one type for colors?
-        // what about HDR later?
-
-        // rebuild the matLine if the color or lineWeight has changed
-        // (only color for now, but if lightWeight becomes a node, add that here)
         const color = this.in.color.v0;
-        // we assume that the color is a THREE.Color
-        // but we need a hex string for lil-gui
-        // so we convert it to a hex string
-        const hexColor = "#"+color.getHexString();
-
+        const hexColor = "#" + color.getHexString();
         if (this.matLine === undefined || hexColor !== this.lastColor) {
             disposeMatLine(this.matLine);
             this.matLine = makeMatLine(hexColor, this.lineWeigh);
             this.lastColor = hexColor;
         }
-
-
         const fov = this.camera.renderedFOV || this.camera.fov;
-        var h = this.radius * tan(radians(fov/2))
+        let h = this.radius * tan(radians(fov/2));
         assert(!isNaN(h), "h is NaN, fov="+fov+" radius="+this.radius+" aspect="+this.camera.aspect+" units="+this.units+" step="+this.step);
-        // When matchVideoAspect is on, use the ground footprint aspect for the frustum.
-        // This comes from MISB hFOV/vFOV (computed from ground dimensions, not pixel dimensions)
-        // to ensure square-pixel rendering without distortion.
-        let effectiveAspect = this.camera.aspect;
-        this.videoAspect = undefined;
-        if (this.matchVideoAspect) {
-            const videoNode = videoForCamera(this.cameraNode?.cameraIndex);
-            if (videoNode && videoNode.videoData && videoNode.videoData.videoWidth && videoNode.videoData.videoHeight) {
-                this.videoAspect = videoNode.videoData.videoWidth / videoNode.videoData.videoHeight;
-                effectiveAspect = this.videoAspect;
-            }
-        }
+        const effectiveAspect = this.videoAspect ?? this.camera.aspect;
         // Terrestrial refraction for THIS camera, with the zenith turned into the camera's
         // frame, because the frustum is built in that frame. Null when refraction is off,
         // and then everything below is the plain straight frustum.
@@ -633,9 +613,8 @@ export class CNodeDisplayCameraFrustum extends CNode3DGroup {
         // Ground footprints still recompute as streamed terrain arrives. The
         // ordinary camera-local frustum changes only with its shape, not pose.
         this._lastFrustumShape = this.showQuad || this.showVideoOnGround ? null : shape;
-        var w = h * effectiveAspect;
-        var d = (this.radius - 2)
-//        console.log("REBUILDING FRUSTUM h="+h+" w="+w+" d="+d);
+        let w = h * effectiveAspect;
+        let d = this.radius - 2;
         const line_points = [
             0, 0, 0, w, h, -d,
             0, 0, 0, w, -h, -d,
@@ -914,27 +893,13 @@ export class CNodeDisplayCameraFrustum extends CNode3DGroup {
             this.radius = Math.max(3, this.frustumDistanceNode.getValueFrame(f));
         }
 
-      //  this.label.changePosition(this.camera.position)
-
-        // const A = this.camera.position;
-        // let B;
-        // if (NodeMan.exists("TerrainModel")) {
-        //     let terrainNode = NodeMan.get("TerrainModel")
-        //     B = terrainNode.getPointBelow(A)
-        // } else {
-        //     B = pointOnSphereBelow(A);
-        // }
-     //   this.measureAltitude.changeAB(A,B)
-
-        this.group.position.copy(this.camera.position)
-        this.group.quaternion.copy(this.camera.quaternion)
+        this.group.position.copy(this.camera.position);
+        this.group.quaternion.copy(this.camera.quaternion);
         this.group.updateMatrix();
         this.group.updateMatrixWorld();
-    //    if (this.lastFOV !== this.camera.fov || this.lastAspect !== this.camera.aspect || (this.in.targetTrack !== undefined)) {
-            this.lastAspect = this.camera.aspect;
-            this.lastFOV = this.camera.fov;
-            this.rebuild();
-    //    }
+        this.lastAspect = this.camera.aspect;
+        this.lastFOV = this.camera.fov;
+        this.rebuild();
         this.updateDistanceLabel();
 
         this.updateVideoQuad(f);

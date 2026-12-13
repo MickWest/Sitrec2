@@ -5,7 +5,7 @@ const color = (key, label, value) => ({key, label, value, type: "color"});
 
 export const DRONE_GROUPS = [
     {name: "Drone airframe", open: true, note: "Motor spacing expands as needed to keep propellers and guards clear.", fields: [
-        choice("droneBody", "Body profile", {compact:"Compact / folding", dome:"Smooth shell", spine:"Cinema spine", stack:"FPV deck & battery"}, "compact"),
+        choice("droneBody", "Body profile", {compact:"Compact / folding", dome:"Smooth shell", spine:"Cinema spine", stack:"FPV deck & battery", cargo:"Freight frame", courier:"Parcel hexagon", hybrid:"Delivery wing"}, "compact"),
         number("length", "Center body length · m", 0.01, 2, 0.005, 0.18),
         number("width", "Center body width · m", 0.01, 1.5, 0.005, 0.09),
         number("height", "Body height · m", 0.01, 0.8, 0.005, 0.065),
@@ -32,6 +32,14 @@ export const DRONE_GROUPS = [
         check("cargoTank", "Agricultural / cargo tank", false),
         choice("droneGear", "Landing gear", {feet: "Short feet", skids: "Tall skids", none: "None"}, "feet"),
         number("gearHeight", "Landing gear height · m", 0.005, 1, 0.005, 0.035),
+    ]},
+    {name:"Delivery equipment",fields:[
+        choice("deliveryLoad", "Payload", {none:"None",case:"Cargo case",parcel:"Parcel",winch:"Winch & parcel"}, "none"),
+        number("parcelWidth", "Load width · m", .01, 1.5, .005, .24),
+        number("parcelLength", "Load length · m", .01, 2, .005, .34),
+        number("parcelHeight", "Load height · m", .01, 1, .005, .18),
+        number("winchDrop", "Suspended length · m", 0, 30, .01, .35),
+        color("parcelColor", "Load", "#be9565"),
     ]},
     {name: "Drone colors", fields: [color("bodyColor", "Body", "#a8adb0"), color("accentColor", "Arms / accent", "#66717a"),
         color("propColor", "Propellers", "#242b30"), number("roughness", "Surface roughness", 0.15, 1, 0.01, 0.5)]},
@@ -72,6 +80,13 @@ export const isMultirotor = p => p.vehicleType === "drone" && p.droneStyle !== "
 export const isBalloon = p => p.vehicleType === "balloon";
 
 export function droneMotorLayout(p) {
+    if (p.droneBody === "hybrid") {
+        const n = p.rotorCount/2;
+        return Array.from({length:p.rotorCount},(_,i) => {
+            const j = i%n, x = n===4 ? [-.5,-.21,.21,.5][j] : j/(n-1)-.5;
+            return [x*p.armSpan,(i<n ? .5 : -.5)*p.armLength];
+        });
+    }
     return Array.from({length:p.rotorCount},(_,i)=>{
         const theta=(i+.5)*Math.PI*2/p.rotorCount;
         return [p.rotorCount===4?Math.sign(Math.sin(theta))*p.armSpan/2:Math.sin(theta)*p.armSpan/2,

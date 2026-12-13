@@ -4,7 +4,7 @@ import {findColumn, parseISODate} from "./ParseUtils";
 import {MISB, MISBFields} from "./MISBUtils";
 import {GlobalDateTimeNode, Sit} from "./Globals";
 import {showError} from "./showError";
-import {f2m} from "./utils";
+import {f2m, metersPerSecondFromKnots} from "./utils";
 import {parseCoordinateCell, parseLatLonPair, parseMGRS} from "./CoordinateParser";
 import {ecefToLLA, extendECEFTelemetryWithOrbit} from "./ParseFlightClubJSON";
 
@@ -593,7 +593,11 @@ export function parseFR24CSV(csv) {
         MISBArray[i - 1][MISB.SensorTrueAltitude] = isNaN(altitude) ? null : altitude;
 
         MISBArray[i - 1][MISB.PlatformTailNumber] = csv[i][2]; // Callsign
-
+        // The export reports ground speed in knots. Missing cells are not stops.
+        const speed = String(csv[i][5] ?? "").trim();
+        if (speed && Number.isFinite(+speed) && +speed >= 0) {
+            MISBArray[i - 1][MISB.PlatformGroundSpeed] = metersPerSecondFromKnots(+speed);
+        }
     }
 
     return MISBArray;

@@ -22,7 +22,7 @@ jest.mock("../src/Globals", () => ({
         },
     },
     CustomManager: {saveGlobalSettings: jest.fn()},
-    Synth3DManager: {},
+    Synth3DManager: {bindElementControls: jest.fn()},
     UndoManager: null,
     NodeMan: {},
     markShadowCastersDirty: jest.fn(),
@@ -31,14 +31,15 @@ jest.mock("../src/Globals", () => ({
 }));
 jest.mock("../src/nodes/CNode3DGroup", () => ({CNode3DGroup: class {}}));
 jest.mock("../src/showError", () => ({showConfirm: jest.fn()}));
-jest.mock("../src/SphericalMath", () => ({getLocalUpVector: jest.fn()}));
+jest.mock("../src/SphericalMath", () => ({getLocalUpVector: () => new (require("three").Vector3)(0, 1, 0)}));
 jest.mock("../src/LLA-ECEF-ENU", () => ({}));
-jest.mock("../src/threeExt", () => ({}));
+jest.mock("../src/threeExt", () => ({pointAbove: (p, h) => p.clone().setY(p.y + h)}));
 jest.mock("../src/CEventManager", () => ({EventManager: {addEventListener: jest.fn()}}));
 jest.mock("../src/i18n", () => ({t: key => key}));
 jest.mock("../src/CViewManager", () => ({ViewMan: {topPx: 0, updateSize: jest.fn(), get: jest.fn(), iterate: jest.fn()}}));
 jest.mock("../src/mouseMoveView", () => ({}));
 
+import {Vector3} from "three";
 import GUI from "../src/js/lil-gui.esm";
 import "../src/lil-gui-extras";
 import {guiMenus, Units} from "../src/Globals";
@@ -69,6 +70,7 @@ afterEach(() => {
 function makeBuilding(roofAGL = 4, rooflineHeightAGL = 0) {
     const building = Object.assign(Object.create(CNodeSynthBuilding.prototype), {
         name: "Building 1", visible: true, editMode: false,
+        buildingType: "box", buildingParameters: {},
         roofAGL, rooflineHeightAGL, ridgelineInset: 0, roofEaves: 0,
         materialType: "lambert", wallColor: "#c0c0c0", roofColor: "#404040",
         materialOpacity: 1, materialTransparent: true, materialDepthTest: true, materialWireframe: false,
@@ -150,4 +152,26 @@ test("the low end keeps its 0.1 m minimum and 0.01 m step", () => {
 
     arrowDown(building.roofEdgeHeightController);
     expect(building.roofAGL).toBeCloseTo(3.99, 9);
+});
+
+test("a menu choice applies story heights and undo restores the edited roof and story controls", () => {
+    const building = makeBuilding(12, 1.5);
+    building.vertices = [[0, 0], [10, 0], [10, 8], [0, 8]].map(([x, z]) =>
+        ({type: "bottom", position: new Vector3(x, 0, z)}));
+    for (const type of ["top", "top", "top", "top", "roofline", "roofline"])
+        building.vertices.push({type, position: new Vector3()});
+
+    // Applying a design through the API preserves the building's current dimensions.
+    building.setBuildingType("ground-office-block", {storeys: 4});
+    expect(building.storyHeightController.getValue()).toBe(3);
+    building.buildingTypeController.setValue("ground-garage-loft");
+    expect(building.storyHeightController.getValue()).toBeCloseTo(2.7);
+    expect(building.vertices[4].position.y).toBeCloseTo(5.4);
+    expect(building.vertices[8].position.y).toBeCloseTo(8.05);
+
+    building.setBuildingType("ground-office-block", {storeys: 4}, {height: 12, roofRise: 1.5});
+    expect(building.storyHeightController.getValue()).toBe(3);
+    expect(building.vertices[4].position.y).toBe(12);
+    expect(building.vertices[8].position.y).toBe(13.5);
+    expect(building.ridgelineHeightController.getSIValue()).toBe(13.5);
 });

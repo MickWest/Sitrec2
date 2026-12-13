@@ -1,7 +1,7 @@
 // No generator, preset catalog, editor, renderer or exporter is eagerly imported.
 export async function loadProceduralVehicle(recipe) {
-    const {generateVehicle} = await import(/* webpackChunkName: "vehicle-generator" */ "./VehicleGenerator");
-    return generateVehicle(recipe);
+    const {generateDisplayVehicle} = await import(/* webpackChunkName: "vehicle-generator" */ "./VehicleGenerator");
+    return generateDisplayVehicle(recipe);
 }
 export async function openVehicleBrowser(options) {
     const {openVehicleBrowserDialog} = await import(/* webpackChunkName: "vehicle-browser" */ "./VehicleBrowser");

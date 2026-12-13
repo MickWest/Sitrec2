@@ -1,5 +1,5 @@
 import {
-    cameraNode, lookViewForCamera, lookViewForVideo, projectionIndex, selectedCameraIndex, selectedCameraNode,
+    hasOnboardViewWithoutVideo, cameraNode, lookViewForCamera, lookViewForVideo, projectionIndex, selectedCameraIndex, selectedCameraNode,
     videoForCamera,
 } from "../src/CameraContext";
 import {NodeMan} from "../src/Globals";
@@ -71,4 +71,31 @@ test("Video 1 overlays use a shown pane, then the lowest camera that uses Video 
     look1.visible = false;
     expect(lookViewForVideo({id: "video"})).toBe(look3);
     expect(lookViewForVideo({id: "video2"})).toBeUndefined();
+});
+
+test("a visible onboard view can move continuously only when neither video has a clip", () => {
+    const {lookView,lookView2,lookCamera2} = nodes;
+    lookView.lookSystem = {views:[lookView,lookView2]};
+    Object.assign(lookView2,{cameraNode:lookCamera2,visible:true});
+    expect(hasOnboardViewWithoutVideo()).toBe(false);
+    lookCamera2.aircraftView = {mode:"passenger"};
+    expect(hasOnboardViewWithoutVideo()).toBe(true);
+    for (const clip of [nodes.video,nodes.video2]) {
+        for (const key of ["videoData","videoLoadPending","pendingVideoRestore"]) {
+            clip[key] = {};
+            expect(hasOnboardViewWithoutVideo()).toBe(false);
+            delete clip[key];
+        }
+    }
+    lookView2._effectivelyVisible = false;
+    expect(hasOnboardViewWithoutVideo()).toBe(false);
+    lookView2._effectivelyVisible = true;
+    lookCamera2.freeLook = true;
+    expect(hasOnboardViewWithoutVideo()).toBe(false);
+    lookCamera2.freeLook = false;
+    lookView2.visible = false;
+    expect(hasOnboardViewWithoutVideo()).toBe(false);
+    delete lookView.lookSystem;
+    Object.assign(lookView,{cameraNode:lookCamera2,visible:true});
+    expect(hasOnboardViewWithoutVideo()).toBe(true);
 });

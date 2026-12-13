@@ -105,7 +105,9 @@ export function railing(p, parts) {
             parts.beam("Horizontal pipe rails", metal, new Vector3(0, y, -p.length / 2), new Vector3(0, y, p.length / 2), r, r, 12);
     } else {
         const bottom = p.height * .13, top = p.height - .04;
-        parts.box("Top rail", metal, 0, p.height - .02, 0, .062, .04, p.length);
+        // A rounded handrail caps the square balusters.
+        parts.beam("Top rail", metal, new Vector3(0, p.height - topRadius, -p.length / 2),
+            new Vector3(0, p.height - topRadius, p.length / 2), topRadius, topRadius, 16);
         parts.box("Bottom rail", metal, 0, bottom - .015, 0, .033, .03, p.length);
         for (let bay = 1; bay < posts.length; bay++) {
             const span = posts[bay] - posts[bay - 1], gaps = Math.ceil(span / .125);

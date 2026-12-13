@@ -154,8 +154,17 @@ add("US", "Helicopter / tiltrotor", "uh1y", "UH-1Y Venom", 13.63, 3, helicopter,
     "Tall pilot panes, broad rectangular cabin windows, four-blade rotor and skids.", {rotorDiameter: 14.63, windowCount: 2, gearStyle: "skids", noseLength: 19});
 add("US", "Helicopter / tiltrotor", "v22", "V-22 Osprey", 17.48, 13.97, transport, B + "military-rotorcraft/v-22-osprey",
     "Tall transport cockpit; three-blade tip rotors tilt live between hover and forward flight.", {diameter: 2.8, rotorLayout: "tiltrotor", rotorDiameter: 11.61, rotorBlades: 3, rotorTilt: 0, engineType: "none", engineDiameter: 1.25, engineLength: 3.2, rootChord: 2.8, sweep: 0, tailStyle: "twin", finCant: 0, finHeight: 2.1, tailSpan: 5.6});
-add("US", "Drone", "mq9", "MQ-9A Reaper", 11, 20.12, drone, "https://www.ga-asi.com/remotely-piloted-aircraft/mq-9a",
-    "No cockpit or cabin glazing; raised nose, sensor turret, V-tail and rear pusher.", {diameter: 1.1, rootChord: 1.8, propDiameter: 2.6});
+// NASA SP-2009-4544, p. 12. The drawing gives overall dimensions and chords.
+// Remaining contours and lamp positions are visual estimates for a clean airframe.
+add("US", "Drone", "mq9", "MQ-9A Reaper · clean", 10.9728, 20.1168, drone,
+    "https://www.nasa.gov/wp-content/uploads/2023/03/sp-4544.pdf#page=23",
+    "Clean exterior based on NASA’s civil Ikhana. Raised forebody, tapered wings, Y-tail and three-blade pusher. Estimated navigation lights.",
+    {bodyStyle: "pusher", diameter: 1.24, bodyHeight: .89, noseLength: 27, tailLength: 30,
+        rootChord: 1.6561, taper: .4417, sweep: 2.65, wingPosition: 48.1, wingHeight: .06, dihedral: 0, twist: -.8,
+        tailStyle: "y", tailTaper: .52, tailSpan: 6.76, tailChord: 1.38, tailPosition: 77.8, tailSweep: 11.1, tailDihedral: 27.3,
+        finHeight: 1.42, finChord: 1.32, finSweep: 22, engineType: "turboprop", engineDiameter: .72, engineLength: 1.92,
+        propDiameter: 2.84, gearHeight: 1.24, wingPanels:true,
+        bodyColor: "#afb5b8", wingColor: "#a5a5a5", wingLowerColor: "#646464", engineColor: "#989fa3"});
 add("US", "Drone", "rq4", "RQ-4B Global Hawk", 14.5, 39.9, drone, "https://www.northropgrumman.com/what-we-do/air/global-hawk",
     "Windowless bulbous nose, long narrow wings and a dorsal jet engine.", {diameter: 1.8, noseLength: 14, engineType: "jet", engineMount: "top", engineDiameter: 0.95, engineLength: 2.8, rootChord: 2.6, sweep: 8, sensorTurret: false});
 

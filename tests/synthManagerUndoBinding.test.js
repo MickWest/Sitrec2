@@ -63,17 +63,20 @@ test("undo restores a control by its own key, not by a property name another con
     expect(design.load).toHaveBeenCalledTimes(1);
 });
 
-test("undo of a Building Type change puts back the old type with its Design changes", () => {
+test("undo of a Building Type change puts back the old type, design and roof heights", () => {
     const type = control("buildingType", "ground-warehouse");
     const building = element("synthBuilding_3", [type], {buildingID: "synthBuilding_3",
+        roofAGL: 8, rooflineHeightAGL: 2,
         buildingType: "ground-warehouse", buildingParameters: {doorCount: 3}, setBuildingType: jest.fn()});
     new C3DSynthManager().bindElementControls(building);
     const [, capture, restore] = bindingOf(type);
     const before = capture();
-    expect(before).toEqual({type: "ground-warehouse", parameters: {doorCount: 3}});
+    expect(before).toEqual({type: "ground-warehouse", parameters: {doorCount: 3}, heights: {height: 8, roofRise: 2}});
     // The capture is a copy: a later change to the building does not reach it.
     building.buildingParameters.doorCount = 1;
+    building.roofAGL = 10.5;
+    building.rooflineHeightAGL = 0;
     restore(before);
-    expect(building.setBuildingType).toHaveBeenCalledWith("ground-warehouse", {doorCount: 3});
+    expect(building.setBuildingType).toHaveBeenCalledWith("ground-warehouse", {doorCount: 3}, {height: 8, roofRise: 2});
     expect(type.load).not.toHaveBeenCalled();
 });

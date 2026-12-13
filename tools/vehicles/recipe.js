@@ -1,3 +1,4 @@
+import {isAirline} from "./airlineLiveries.js";
 import {normalizeParameters, readParameterFile} from "./vehicleSchema.js";
 import {copyVehicleRecipe, VEHICLE_GENERATOR} from "./recipeFormat.js";
 
@@ -8,8 +9,17 @@ export function createVehicleRecipe(parameters, name = "My vehicle", presetId = 
         archedHangar: 8, officeBlock: 8, warehouse: 8};
     const pterosaur = normalized.wingTip === "membrane" || normalized.billShape === "jaws";
     const birdRevision = normalized.length > 2 || normalized.wingspan > 3.6 ? 7 : pterosaur ? 6 : normalized.headCrest > 0 ? 5 : 1;
+    const delivery = ["cargo","hybrid","courier"].includes(normalized.droneBody) ||
+        (normalized.deliveryLoad && normalized.deliveryLoad !== "none");
+    const needsDetail = delivery || (normalized.wingLowerColor !== undefined && normalized.wingLowerColor !== normalized.wingColor) ||
+        (isAirline(normalized.livery) && normalized.livery !== "british") || (normalized.meshQuality ?? 3) !== 3 || normalized.bodyStyle === "pusher" ||
+        normalized.tailStyle === "y" || normalized.fairings || ["piston","twin","boeing737"].includes(normalized.noseProfile) || normalized.doorLayout === "singleExit" ||
+        normalized.wingPanels || normalized.gearStyle?.endsWith("Pair") || normalized.gearWheelbase > 0 || (!!normalized.cabinStyle && normalized.cabinStyle !== "standard") ||
+        normalized.engineMount === "inline" || normalized.wheelFairings || normalized.gearTrack > 0 ||
+        normalized.wingPlanform === "semi" || (normalized.tailTaper ?? .4) !== .4 || normalized.roadShape === "sculpted" || normalized.storeyHeight !== undefined;
+    const revision = normalized.vehicleType === "bird" ? birdRevision : revisions[normalized.groundKind] ?? 1;
     return {format: "sitrec-procedural-vehicle", version: 1, generator: VEHICLE_GENERATOR,
-        generatorRevision: normalized.vehicleType === "bird" ? birdRevision : revisions[normalized.groundKind] ?? 1, name: String(name).slice(0, 100),
+        generatorRevision: ["house","garage"].includes(normalized.groundKind) ? 10 : needsDetail ? 9 : revision, name: String(name).slice(0, 100),
         presetId, parameters: normalized};
 }
 export function readVehicleRecipe(value) {

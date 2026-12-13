@@ -45,6 +45,37 @@ for(const preset of drones) {
     if(preset.id.startsWith("drone-inspire"))preset.parameters.droneBody="spine";
     if(["drone-fpv-racer","drone-tiny-whoop","drone-avata2"].includes(preset.id))preset.parameters.droneBody="stack";
 }
+// The envelope includes the unfolded propellers. The parcel and cable
+// dimensions are independent so a load can hang below the landing skids.
+function delivery(id,name,body,armSpan,armLength,rotor,span,length,source,description,options) {
+    drone(id,name,"Delivery",...body,armSpan,armLength,rotor,source,{
+        droneBody:"cargo",droneGear:"skids",camera:false,armRise:0,deliveryLoad:"parcel",...options});
+    const item = drones.at(-1);
+    item.name = name;
+    item.reference = source ? {quality:"Airframe reference",length,wingspan:span,spanLabel:"wide",lengthLabel:"long",
+        source,description} : undefined;
+    item.description = description;
+}
+delivery("flycart30","DJI FlyCart 30 · case",[.86,.68,.37],1.715,1.43,1.37,3.085,2.8,DJI+"flycart-30/specs",
+    "Coaxial cargo quad with the standard 754 × 472 × 385 mm case. Dimensions include the rotor sweep.",
+    {coaxial:true,gearHeight:.558,bodyColor:"#505861",accentColor:"#20252a",camera:true,cameraSize:.13,
+        deliveryLoad:"case",parcelWidth:.472,parcelLength:.754,parcelHeight:.385,parcelColor:"#333a41"});
+delivery("flycart100","DJI FlyCart 100 · winch",[.96,.67,.38],1.65,1.646,1.574,3.224,3.22,DJI+"flycart-100/specs",
+    "Heavy-lift coaxial frame with suspended freight. Manufacturer envelope excludes the lowered parcel.",
+    {coaxial:true,gearHeight:.576,bodyColor:"#343b43",accentColor:"#191e22",armThickness:.08,
+        deliveryLoad:"winch",parcelWidth:.61,parcelLength:.72,parcelHeight:.52,winchDrop:.63});
+delivery("wingcopter198","Wingcopter 198 · delivery wing",[.79,.24,.196],1.27,.8,.35,1.98,1.52,"https://wingcopter.com/wingcopter-198",
+    "Delivery wing in hover configuration. Eight motors on four longitudinal booms, upswept tips and a slim tail boom.",
+    {droneBody:"hybrid",droneGear:"skids",rotorCount:8,gearHeight:.276,armThickness:.026,bodyColor:"#eef3f6",
+        accentColor:"#ced5dc",parcelWidth:.236,parcelLength:.38,parcelHeight:.195,parcelColor:"#d4e0e9"});
+delivery("parcel-hex","Parcel delivery · guarded hexacopter",[.72,.45,.32],1.31,1.43,.52,0,0,null,
+    "Generic six-motor courier with a perimeter frame and a parcel suspended beneath its center.",
+    {droneBody:"courier",rotorCount:6,gearHeight:.46,armThickness:.04,bodyColor:"#3977ab",accentColor:"#d4e8ed",
+        parcelWidth:.33,parcelLength:.44,parcelHeight:.27});
+delivery("parcel-quad","Local delivery · quadcopter",[.39,.265,.16],.59,.56,.39,0,0,null,
+    "Short-range parcel quadcopter with a lidded case between the landing skids.",
+    {gearHeight:.275,bodyColor:"#eeeee8",accentColor:"#bf4533",armThickness:.027,
+        deliveryLoad:"case",parcelWidth:.235,parcelLength:.28,parcelHeight:.185,parcelColor:"#e1e7ea"});
 export const DRONE_PRESETS = drones;
 
 const balloons = [];

@@ -75,12 +75,14 @@ const visibleGeometryHashes = {
 };
 // A recipe saved before a later preset correction keeps the values it was saved with. These
 // restore what each preset held when its hash above was recorded.
-const savedBeforeCorrection = {"a340-600": {engineSpacing: 28}};
+const savedBeforeCorrection = {"road-sedan":{roadShape:"angular", cabFront:30, cabRear:82, beltLevel:54,
+    windshieldRake:35, rearRake:32, roofWidth:87, glassColor:"#173346"},"a340-600": {engineSpacing: 28, wingPanels:false, wingColor:"#b6bec6", wingLowerColor:"#b6bec6"}};
 test.each(Object.keys(visibleGeometryHashes))("old %s recipe gains defaults and round-trips the same visible geometry", id => {
     const old = recipe(id, savedBeforeCorrection[id]);
     for (const field of VEHICLE_THERMAL_GROUP.fields) delete old.parameters[field.key];
     // engineStep did not exist when these recipes were saved; its default keeps their engines in place.
     delete old.parameters.engineStep;
+    delete old.parameters.wingPanels;
     const loaded = readVehicleRecipe(JSON.parse(JSON.stringify(old)));
     expect(loaded.version).toBe(1); expect(loaded.generatorRevision).toBe(1);
     expect(loaded.parameters).toMatchObject(vehicleThermalDefaults(old.parameters));

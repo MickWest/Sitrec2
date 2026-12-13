@@ -1,5 +1,5 @@
 // Generic visual classes, not exact model-year replicas or engineering drawings.
-const car = {vehicleType: "car", bodyColor: "#526f91", trimColor: "#252d36"};
+const car = {vehicleType: "car", roadShape:"sculpted", cabFront:27, cabRear:84, beltLevel:59, windshieldRake:52, rearRake:53, roofWidth:82, glassColor:"#354e60", bodyColor: "#526f91", trimColor: "#252d36"};
 const truck = {vehicleType: "truck", bodyColor: "#d2d7da", cabFront: 10, cabRear: 37, cabHeight: 82,
     windshieldRake: 14, rearRake: 5, roofWidth: 92, wheelRadius: 0.50, tireWidth: 0.32,
     clearance: 0.30, beltLevel: 43, cargoStyle: "box", dualRear: true};
@@ -7,7 +7,9 @@ const items = [];
 function add(id, name, category, length, width, height, base, changes = {}) {
     items.push({id: `road-${id}`, name, category, vehicleType: base.vehicleType, region: "General", role: category,
         description: "Generic editable proportions; no manufacturer or model-year specification is implied.",
-        parameters: {...base, length, width, height, ...changes}});
+        parameters: {...base, length, width, height, ...changes,
+            ...(["electric-hatch","ev-sedan"].includes(id) ? {thermalProfile:"electric"} : {}),
+            ...(category === "Trucks · pickups" || category === "Trucks · vans" ? {roadShape:"sculpted"} : {})}});
 }
 add("city", "City car · three door", "Cars · hatchbacks", 3.55, 1.64, 1.48, car, {cabFront: 29, cabRear: 92, sideWindows: 2, doorsPerSide: 1, wheelbase: 66});
 add("compact", "Compact hatchback · five door", "Cars · hatchbacks", 4.15, 1.78, 1.47, car, {cabFront: 29, cabRear: 92, rearRake: 15});

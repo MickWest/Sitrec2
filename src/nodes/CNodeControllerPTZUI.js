@@ -103,7 +103,14 @@ export class CNodeControllerAzElZoom extends CNodeController {
 
             const track = objectNode.getPositionTrack?.();
             const lock = getTrackAltitudeLock(track);
-            if (isRoadTrackActive(lock)) {
+            if (objectNode.aircraftView && objectNode._aircraftBasis) {
+                // The eye, cabin and relative pan share one track frame. Pan
+                // rotates a copy so it cannot turn the cabin beneath the eye.
+                const basis=objectNode._aircraftBasis;
+                fwd=basis.forward.clone();
+                right=basis.right.clone();
+                up=basis.up.clone();
+            } else if (isRoadTrackActive(lock)) {
                 // A Road Track camera's zero tilt follows the smoothed road's slope. Use
                 // the conformed path, before the cabin offset, not the horizon.
                 const basis = getTrackPositionBasis(track, f, track.p(f));

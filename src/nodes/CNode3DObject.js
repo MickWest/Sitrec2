@@ -1,3 +1,4 @@
+import {scheduleTrackObjectLinksRefresh} from "../TrackObjectLinks";
 import {bindControllerUndo} from "../ControllerUndo";
 import {objectThermalState, setupObjectThermalMenu} from "../rendering/ThermalLoader";
 import {effectiveRenderMode} from "../rendering/ViewRenderMode";
@@ -530,7 +531,9 @@ export class CNode3DObject extends CNode3DGroup {
     }
 
     show(visible=true) {
+        const changed = this.group.visible !== visible;
         super.show(visible);
+        if (changed) scheduleTrackObjectLinksRefresh();
         if (this.label !== undefined) {
             this.label.show(visible)
         }
@@ -2776,6 +2779,7 @@ ${trackPlacemark}    </Document>
 
         // Cache half extents of the local bounding box for gradient mapping
         const modelBox = computeLocalBoundingBox(this.model);
+        this.cachedModelBox = modelBox;
         this.cachedModelLength = modelBox.max.z - modelBox.min.z;
         this.cachedHalfHeight = (modelBox.max.y - modelBox.min.y) / 2;
         this.cachedHalfLength = (modelBox.max.z - modelBox.min.z) / 2;
@@ -2791,6 +2795,7 @@ ${trackPlacemark}    </Document>
         this.flock?.rebuildMeshes();
         console.log("ADDED TO SCENE : ", label);
         this.noteShadowCasterState("model-loaded");
+        scheduleTrackObjectLinksRefresh();
         setRenderOne(true);
     }
 

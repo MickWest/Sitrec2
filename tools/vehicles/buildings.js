@@ -1,3 +1,4 @@
+import {segments} from "./detail.js";
 import {BufferGeometry, Float32BufferAttribute} from "three";
 
 // Buildings for the Custom Object Designer and for Sitrec's Add Building. A building stands on
@@ -8,7 +9,7 @@ import {BufferGeometry, Float32BufferAttribute} from "three";
 
 const WALL = .3;   // thickness of a plinth or a parapet, in metres
 
-function triangles() {
+export function triangles() {
     const positions = [];
     const api = {
         tri(a, b, c) {positions.push(...a, ...b, ...c);},
@@ -113,7 +114,7 @@ export function vaultLayout(p) {
 // With an end-wall eave (endEave) lower than the wall height, the vaults are arcs of one circle
 // that meet in valleys at the wall height, and the outer arcs carry on down to the end walls.
 export function archedHangar(p, parts) {
-    const W = p.width, L = p.length, valley = p.height, bays = p.bays, steps = 24;
+    const W = p.width, L = p.length, valley = p.height, bays = p.bays, steps = segments(p,24);
     const vaults = vaultLayout(p);
     const span = vaults ? vaults.span : W / bays, eave = vaults ? p.endEave : valley;
     const plinth = Math.min(p.plinthHeight, eave);
@@ -166,18 +167,21 @@ export function archedHangar(p, parts) {
 // Window panes on the four facades: `rows` storeys from `base`, each `storey` high.
 function facadeWindows(parts, p, random, W, L, base, rows, storey) {
     const paneHeight = storey * p.windowHeight, sill = base + (storey - paneHeight) * .55;
+    // One pair of triangles per pane keeps tall blocks inexpensive to edit.
+    const windows = triangles(), lit = triangles();
     for (const [length, axis, side] of [[W, "x", -1], [W, "x", 1], [L, "z", -1], [L, "z", 1]]) {
         const count = Math.max(1, Math.floor((length - 1) / p.windowSpacing));
         const pitch = length / count, width = Math.min(pitch - .2, p.windowSpacing * p.windowWidth);
+        const out = side*((axis === "x" ? L : W) / 2 + .035);
+        const point = (u,y) => axis === "x" ? [u,y,out] : [out,y,u];
         for (let row = 0; row < rows; row++) for (let i = 0; i < count; i++) {
-            const along = -length / 2 + (i + .5) * pitch, y = sill + row * storey + paneHeight / 2;
-            const lit = random() < p.litFraction;
-            const name = lit ? "Lit windows" : "Windows", color = lit ? p.litColor : p.windowColor;
-            const out = (axis === "x" ? L : W) / 2 + .03;
-            if (axis === "x") parts.box(name, color, along, y, side * out, width, paneHeight, .06, lit ? color : undefined);
-            else parts.box(name, color, side * out, y, along, .06, paneHeight, width, lit ? color : undefined);
+            const x = -length / 2 + (i + .5) * pitch, y = sill + row * storey;
+            const batch = random() < p.litFraction ? lit : windows;
+            batch.quad(point(x-width/2,y),point(x+width/2,y),point(x+width/2,y+paneHeight),point(x-width/2,y+paneHeight));
         }
     }
+    if (!windows.empty) parts.add("Windows",p.windowColor,windows.geometry());
+    if (!lit.empty) parts.add("Lit windows",p.litColor,lit.geometry(),p.litColor);
 }
 
 // A block of offices or flats: storeys of windows, optional bands of a second color between

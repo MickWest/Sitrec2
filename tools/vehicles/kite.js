@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import {segments} from "./detail.js";
 
 // Editable visual kites in metres. +Y is up and +Z points into the wind, so the
 // tails stream toward -Z. The origin is the tow point, where the flying line
@@ -6,6 +7,7 @@ import * as THREE from "three";
 
 const RAINBOW = ["#db3e36", "#f18d32", "#eed04b", "#43a867", "#298ccb", "#8456b5"];
 const rad = THREE.MathUtils.degToRad;
+
 
 export function buildKite(p) {
     const root = new THREE.Group(); root.name = "Procedural kite";
@@ -56,7 +58,7 @@ export function buildKite(p) {
     }
     function rod(name, a, b, radius, rodMaterial, parent = sail) {
         const start = new THREE.Vector3(...a), delta = new THREE.Vector3(...b).sub(start);
-        const part = mesh(name, new THREE.CylinderGeometry(radius, radius, delta.length(), 6), rodMaterial, parent);
+        const part = mesh(name, new THREE.CylinderGeometry(radius, radius, delta.length(), segments(p,6,2)), rodMaterial, parent);
         part.position.copy(start).addScaledVector(delta, 0.5);
         part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize());
         return part;
@@ -128,8 +130,8 @@ export function buildKite(p) {
             return [x, y + (side > 0 ? 0.75 * bulge : -0.25) * thickness(u), H / 2 - u * H];
         };
         const cellOf = column => Math.min(cells - 1, Math.floor(column * cells));
-        surface("Kite upper skin", skin(1), 12, cells * 6, cellOf);
-        surface("Kite lower skin", skin(-1), 12, cells * 6, cellOf);
+        surface("Kite upper skin", skin(1), segments(p,12), cells * segments(p,6,2), cellOf);
+        surface("Kite lower skin", skin(-1), segments(p,12), cells * segments(p,6,2), cellOf);
         const inlet = new THREE.MeshStandardMaterial({name: "Cell openings", color: "#1c2126", roughness: 0.9, side: THREE.DoubleSide});
         const strip = [], ribs = [];
         for (let column = 0; column < cells * 6; column++) {
@@ -159,10 +161,11 @@ export function buildKite(p) {
             const ribs = y > 0 ? 1 + 0.07 * Math.abs(Math.sin(Math.PI * cells * (x + 1) / 2)) : 0.55;     // the cells bulge between their ribs
             return [x * W / 2 * size, y * D / 2 * size * (1 - 0.35 * u) * ribs, H / 2 - u * H];
         };
-        surface("Kite head", head, 24, 48, column => Math.floor(column * 8));
+        const headColumns = segments(p,48,8);
+        surface("Kite head", head, segments(p,24), headColumns, column => Math.floor(column * 8));
         const cap = (name, u, capMaterial) => {
             const positions = [], [, , z] = head(u, 0);
-            for (let column = 0; column < 48; column++) positions.push(0, 0, z, ...head(u, column / 48), ...head(u, (column + 1) / 48));
+            for (let column = 0; column < headColumns; column++) positions.push(0, 0, z, ...head(u, column / headColumns), ...head(u, (column + 1) / headColumns));
             const geometry = new THREE.BufferGeometry();
             geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3)); geometry.computeVertexNormals();
             return mesh(name, geometry, capMaterial);
@@ -226,7 +229,7 @@ export function buildKite(p) {
         if (tube) {
             // Each tube overlaps the one before it, to hide the bend at the joint.
             const length = stepLength * 1.12;
-            return new THREE.CylinderGeometry(start / 2, end / 2, length, 8, 1, true).rotateX(Math.PI / 2).translate(0, 0, length / 2 - stepLength);
+            return new THREE.CylinderGeometry(start / 2, end / 2, length, segments(p,8), 1, true).rotateX(Math.PI / 2).translate(0, 0, length / 2 - stepLength);
         }
         const geometry = new THREE.BufferGeometry();
         geometry.setAttribute("position", new THREE.Float32BufferAttribute([start / 2, 0, 0, -start / 2, 0, 0, end / 2, 0, -stepLength,

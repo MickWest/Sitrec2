@@ -40,13 +40,14 @@
 
 import {CTrackFile} from "./CTrackFile";
 import {MISB, MISBFields} from "../MISBFields";
-import {f2m} from "../utils";
+import {f2m, metersPerSecondFromKnots} from "../utils";
 
 // readsb trace-array field indices
 const TRACE_TIME = 0;
 const TRACE_LAT = 1;
 const TRACE_LON = 2;
 const TRACE_ALT = 3;        // barometric ft, or "ground", or null (see FLAG_ALT_GEOMETRIC)
+const TRACE_GS = 4;         // ground speed, knots
 const TRACE_TRACK = 5;      // course over ground, degrees
 const TRACE_FLAGS = 6;
 const TRACE_AIRCRAFT = 8;   // occasional full aircraft object (has `flight`)
@@ -116,7 +117,7 @@ export class CTrackFileADSBTrace extends CTrackFile {
                 callsign = aircraft.flight.trim();
             }
 
-            points.push({t, lat, lon, baroFt, geomFt, heading: track});
+            points.push({t, lat, lon, baroFt, geomFt, speed: num(p[TRACE_GS]), heading: track});
         }
 
         // Prefer geometric (already HAE) when its coverage is at least
@@ -162,6 +163,7 @@ export class CTrackFileADSBTrace extends CTrackFile {
             row[MISB.SensorLongitude] = p.lon;
             row[MISB.SensorTrueAltitude] = f2m(altsFt[i] ?? 0);
             row[MISB.PlatformTailNumber] = tailNumber;
+            if (p.speed !== null && p.speed >= 0) row[MISB.PlatformGroundSpeed] = metersPerSecondFromKnots(p.speed);
             if (p.heading !== null) row[MISB.PlatformHeadingAngle] = p.heading;
             misb.push(row);
         }

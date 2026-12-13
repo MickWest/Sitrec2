@@ -1,7 +1,8 @@
 import {ZONE_TABLE, PROFILE_DEFAULTS, PRESET_OVERRIDES, TURBOFAN_CLIMB_REFERENCE, recoveryTemperature, resolveSignatures} from "../tools/thermal/signatures.js";
 
-test("all 48 zones retain the temperature and emissivity bounds and non-surface distinctions", () => {
-    expect(ZONE_TABLE).toHaveLength(48);
+test("all 60 zones retain the temperature and emissivity bounds and non-surface distinctions", () => {
+    expect(ZONE_TABLE).toHaveLength(60);
+    expect(new Set(ZONE_TABLE.map(z=>z.id)).size).toBe(ZONE_TABLE.length);
     for (const zone of ZONE_TABLE) {
         expect(zone.temperature_K.default).toBeGreaterThanOrEqual(zone.temperature_K.min);
         expect(zone.temperature_K.default).toBeLessThanOrEqual(zone.temperature_K.max);

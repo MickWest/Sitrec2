@@ -38,6 +38,7 @@ import {
     Mesh,
     MeshBasicMaterial,
     NormalBlending,
+    PlaneGeometry,
     ShaderMaterial,
     Vector3,
     MathUtils,
@@ -47,7 +48,7 @@ import {GlobalDateTimeNode, guiMenus, NodeMan, setRenderOne} from "../Globals";
 import {getCelestialDirection} from "../CelestialMath";
 import {getLocalUpVector} from "../SphericalMath";
 import {ECEFToLLAVD_radii} from "../LLA-ECEF-ENU";
-import {applyRefractionECI, refractionOptsFromUniforms, refractionUniforms} from "../atmosphere/refraction";
+import {applyRefractionECI, REFRACTION_VERTEX_GLSL, refractionOptsFromUniforms, refractionUniforms} from "../atmosphere/refraction";
 import {getEclipseState} from "../CEclipseCalc";
 import {radians, degrees} from "../utils";
 import * as LAYER from "../LayerMasks";
@@ -823,7 +824,7 @@ export class CNodeAtmosphericOptics extends CNode {
 
     _clearGroup(group) {
         for (const child of group.children) {
-            child.geometry?.dispose();
+            if (child !== this.glareMesh) child.geometry?.dispose();
         }
         group.clear();
     }
@@ -1419,41 +1420,21 @@ export class CNodeAtmosphericOptics extends CNode {
         );
     }
 
-    // ---- Sun glare (soft aureole of forward-scattered light). ------------
-    // Cosmetic glow around the Sun seen through thin ice cloud — NOT a
-    // refraction optic, so it has no toggle-dependent geometry. A warm radial
-    // falloff: a tight bright core plus a broad faint aureole, filling the sky
-    // inside the 22° halo the way a bright Sun in cirrus actually looks.
+    // Each view on a moving aircraft has its own observer. The radial profile
+    // and grid stay the same across frames and views. Update the Sun basis,
+    // light and horizon, and bend vertices in the same shader as the Sun disk.
     _buildSunGlare() {
-        // Forward-scattered photospheric light: during a solar eclipse it
-        // dims linearly with the remaining (limb-darkened) flux, reaching
-        // zero at totality. _eclipseLight is 1.0 outside an eclipse.
         const base = 0.7 * this.intensity * (this._eclipseLight ?? 1);
         if (base <= 0.001) return;
-        const rMax = radians(16);
-        const tmp = new Vector3();
-        this._buildBand(
-            48, 26,
-            (u, v) => this._ringDir(radians(0.15) + v * rMax, u * Math.PI * 2, tmp),
-            (u, v) => {
-                // v = 0 at the Sun -> 1 at the outer edge of the glow.
-                const core = Math.exp(-v * v * 26);          // tight bright core
-                const halo = Math.exp(-v * v * 2.2) * 0.32;  // broad faint aureole
-                // The aureole term is still ~0.035 at the rim, which an additive
-                // mesh paints as a hard ring; window it smoothly to zero so the
-                // glow fades into the sky with no visible edge.
-                const win = 1 - MathUtils.smoothstep(v, 0.45, 1.0);
-                const b = base * (core + halo) * win;
-                // Neutral, not warm. A warm tint (G 0.96, B 0.86) reads fine in
-                // the faint aureole but not in the core: drawn additively, the
-                // red channel saturates first and the green/blue shortfall shows
-                // up as a yellow disc sitting inside the Sun's own disc, smaller
-                // than it and obviously wrong. Forward-scattered sunlight is
-                // near-neutral anyway — the warmth in a real glare comes from the
-                // sky it is scattering through, which is already in the frame.
-                return [b, b, b];
-            }
-        );
+        const mesh = this.glareMesh ??= createGlareMesh();
+        mesh.matrix.makeBasis(this._Usun, this._Vsun, this._S);
+        mesh.matrixWorldNeedsUpdate = true;
+        const uniforms = mesh.material.uniforms;
+        uniforms.glareLight.value = base * this._sourceFade;
+        uniforms.glareUp.value.copy(this._Z);
+        uniforms.horizonLow.value = this._horizonSinLo;
+        uniforms.horizonHigh.value = this._horizonSinHi;
+        this.sunGroup.add(mesh);
     }
 
     // ---- Parhelic circle (white circle at the Sun's altitude). ----------
@@ -1678,6 +1659,8 @@ export class CNodeAtmosphericOptics extends CNode {
         if (this._rainbowAttached && GlobalScene !== undefined) {
             GlobalScene.remove(this.rainbowGroup);
         }
+        this.glareMesh?.geometry.dispose();
+        this.glareMesh?.material.dispose();
         this.rainbowShaderMaterial?.dispose();
         this.material?.dispose();
         this.gloryShaderMaterial?.dispose();
@@ -1685,4 +1668,65 @@ export class CNodeAtmosphericOptics extends CNode {
         this.fogMaterial?.dispose();
         super.dispose();
     }
+}
+
+// The 48 angular and 26 radial divisions use the same winding and sampling
+// as _buildBand. Local +Z points at the Sun. +X runs towards the zenith.
+function createGlareMesh() {
+    const radialSteps = 26, angularSteps = 48;
+    const geometry = new PlaneGeometry(1, 1, radialSteps, angularSteps);
+    const position = geometry.attributes.position;
+    const brightness = new Float32Array(position.count);
+    for (let i = 0; i < position.count; i++) {
+        const v = (i % (radialSteps + 1)) / radialSteps;
+        const theta = radians(0.15 + v * 16);
+        const phi = Math.floor(i / (radialSteps + 1)) * Math.PI * 2 / angularSteps;
+        const radial = Math.sin(theta) * SPHERE_RADIUS;
+        position.setXYZ(i, radial * Math.cos(phi), radial * Math.sin(phi), Math.cos(theta) * SPHERE_RADIUS);
+        // Fade to zero at the outer rim so the broad aureole has no hard edge.
+        const core = Math.exp(-v * v * 26);
+        const halo = Math.exp(-v * v * 2.2) * 0.32;
+        brightness[i] = (core + halo) * (1 - MathUtils.smoothstep(v, 0.45, 1));
+    }
+    geometry.setAttribute("glare", new BufferAttribute(brightness, 1));
+    geometry.computeBoundingSphere();
+    const material = new ShaderMaterial({
+        name: "Sun glare",
+        transparent: true,
+        blending: AdditiveBlending,
+        depthTest: false,
+        depthWrite: false,
+        side: DoubleSide,
+        toneMapped: false,
+        uniforms: {
+            ...refractionUniforms,
+            glareUp: {value: new Vector3()},
+            glareLight: {value: 1},
+            horizonLow: {value: 0},
+            horizonHigh: {value: 0},
+        },
+        vertexShader: `
+            attribute float glare;
+            uniform vec3 glareUp;
+            uniform float glareLight, horizonLow, horizonHigh;
+            varying float vLight;
+            ${REFRACTION_VERTEX_GLSL}
+            void main() {
+                vec4 worldPos = modelMatrix * vec4(position, 1.0);
+                worldPos.xyz = applyRefractionECEF_chunk(worldPos.xyz);
+                float altitude = dot(normalize(worldPos.xyz), glareUp);
+                vLight = glare * glareLight * smoothstep(horizonLow, horizonHigh, altitude);
+                gl_Position = projectionMatrix * viewMatrix * worldPos;
+            }`,
+        fragmentShader: `
+            varying float vLight;
+            void main() {
+                gl_FragColor = vec4(vec3(vLight), 1.0);
+                #include <colorspace_fragment>
+            }`,
+    });
+    const mesh = new Mesh(geometry, material);
+    mesh.matrixAutoUpdate = false;
+    mesh.frustumCulled = false;
+    return mesh;
 }

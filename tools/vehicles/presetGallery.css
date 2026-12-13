@@ -1,0 +1,18 @@
+.preset-grid,.preset-grid #variants {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(148px,100%),1fr));align-content:start;gap:11px}
+.preset-grid {flex:1;min-height:0;grid-auto-rows:max-content;overflow:auto;scrollbar-gutter:stable;padding:3px 7px 12px 3px}
+.preset-grid #variants {grid-column:1/-1;padding:10px 12px 14px;border-radius:9px;background:#203543;border:1px solid #46717b}
+.preset-grid #variants h3 {grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;margin:0;color:var(--accent);font-size:14px}
+.preset-grid #variants h3 button {padding:4px 9px;font-size:11px}
+.preset-grid .family span {color:var(--accent);font-weight:600}
+.preset-grid .family::after {content:"";display:block;width:7px;height:7px;border:solid var(--accent);border-width:0 2px 2px 0;transform:rotate(45deg);position:absolute;bottom:16px;right:13px}
+.preset-grid .family[aria-expanded=true]::after {transform:rotate(-135deg);bottom:11px}
+.preset-grid .family[aria-expanded=true] {background:#234251;border-color:var(--accent)}
+.preset-grid .family.contains-selected:not([aria-expanded=true]) {border-color:var(--accent)}
+.preset-grid .tile {display:flex;flex-direction:column;padding:0;overflow:hidden;white-space:normal;text-align:left;background:#182634;border-color:#344655;min-width:0;position:relative}
+.preset-grid .tile[aria-pressed=true] {border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.preset-grid .tile img {display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:cover;background:#dfe9f0}
+.preset-grid .tile strong {display:block;padding:9px 10px 5px;line-height:1.35;overflow-wrap:anywhere;font-size:12px}.preset-grid .tile span {display:block;margin-top:auto;font-size:10px;color:#afc0d0;padding:0 10px 11px}
+.preset-grid .empty {grid-column:1/-1;color:#afc0d0;padding:25px}
+.preset-grid .tile:hover {border-color:var(--accent);background:#263c4c}
+.preset-grid .tile:focus-visible {outline-offset:1px}
+.preset-grid .tile.family span {color:var(--accent);padding-right:28px}

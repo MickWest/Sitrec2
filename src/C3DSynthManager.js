@@ -4,7 +4,6 @@ import {bindControllerUndo} from "./ControllerUndo";
 
 import {CManager} from "./CManager";
 import {CNodeSynthBuilding} from "./nodes/CNodeSynthBuilding";
-import {presetDesign} from "./nodes/CNodeSynthBuildingProcedural";
 import {CNodeSynthClouds} from "./nodes/CNodeSynthClouds";
 import {CNodeGroundOverlay} from "./nodes/CNodeGroundOverlay";
 import {CNodeGroundRegion} from "./nodes/CNodeGroundRegion";
@@ -66,10 +65,12 @@ export class C3DSynthManager extends CManager {
             // on one element with the same property name stay apart.
             const key = control._undoKey ?? control.property;
             if (typeof control.getValue() === "function" || key === "editMode") continue;
-            // Building Type resets the Design changes, so its undo must put them back too.
+            // Building Type can reset the Design changes and both roof heights.
             if (key === "buildingType" && element.setBuildingType) {
-                bindControllerUndo(control, () => ({type: element.buildingType, parameters: {...element.buildingParameters}}),
-                    state => NodeMan.get(id).setBuildingType(state.type, state.parameters));
+                bindControllerUndo(control, () => ({
+                    type: element.buildingType, parameters: {...element.buildingParameters},
+                    heights: {height: element.roofAGL, roofRise: element.rooflineHeightAGL},
+                }), state => NodeMan.get(id).setBuildingType(state.type, state.parameters, state.heights));
                 continue;
             }
             // Height controls can change both roof heights. Free transform can
@@ -206,7 +207,7 @@ export class C3DSynthManager extends CManager {
         
         // A 15 x 15 m footprint centered at the point, or the preset's. Corner 0 to 1 is the
         // model's width (across the gable ends), corner 0 to 3 its length (along the ridge).
-        const p = preset ? presetDesign(preset) : null;
+        const p = preset?.parameters;
         const halfWidth = (p?.width ?? 15) / 2, halfLength = (p?.length ?? 15) / 2;
         const corners = [
             centerPoint.clone().add(north.clone().multiplyScalar(-halfWidth))
