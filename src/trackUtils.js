@@ -4,21 +4,22 @@ import {degrees} from "./utils";
 import {assert} from "./assert";
 import {getLocalUpVector, getLocalNorthVector} from "./SphericalMath";
 import {V3} from "./threeUtils";
+import {trackMotion, trackTangent} from "./TrackMotion";
 
-export function trackHeading(source, f) {
-    if (f > Sit.frames - 2) f = Sit.frames - 2; // hand out of range
-    if (f < 0) f = 0
-    const pos = source.p(f);
-    const fwd = source.p(f + 1).sub(pos);
-    // Project fwd onto local tangent plane and compute heading from north
-    const localUp = getLocalUpVector(pos);
-    const localNorth = getLocalNorthVector(pos);
-    const localEast = V3().crossVectors(localUp, localNorth).normalize();
-    // Remove vertical component
-    const fwdH = fwd.clone().sub(localUp.clone().multiplyScalar(fwd.dot(localUp)));
-    const heading = degrees(Math.atan2(fwdH.dot(localEast), fwdH.dot(localNorth)));
-    return heading
-} // per frame closing speed
+// Clockwise from local north. During a hold, use the nearest non-zero
+// displacement so visiting the frame directly gives the same heading.
+export function trackHeading(source, f, pos=source.p(f)) {
+    const up=getLocalUpVector(pos), north=getLocalNorthVector(pos);
+    const east=V3().crossVectors(north,up).normalize();
+    const {velocity}=trackMotion(source,f,pos,Sit.fps/(Sit.simSpeed || 1));
+    velocity.projectOnPlane(up);
+    if (velocity.lengthSq() <= 1e-10 && source.frames > 1) {
+        velocity.copy(trackTangent(source,f)).projectOnPlane(up);
+    }
+    if (velocity.lengthSq()<=1e-10) return 0;
+    return degrees(Math.atan2(velocity.dot(east),velocity.dot(north)));
+}
+
 // per frame velocity vector
 // source = track object
 // f = frame number

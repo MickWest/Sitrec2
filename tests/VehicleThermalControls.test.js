@@ -207,7 +207,7 @@ test("the shared editor lazily activates IR, snapshots it, uses visible thumbnai
     const editor = mountVehicleDesigner(document, {persist: false});
     try {
         expect(ThermalPipeline).not.toHaveBeenCalled();
-        const mode = document.querySelector("#renderMode"); mode.value = "ir"; mode.dispatchEvent(new Event("change"));
+        const mode = document.querySelector("#renderMode"); mode.checked = true; mode.dispatchEvent(new Event("change"));
         for (let turn = 0; turn < 8; turn++) await Promise.resolve();
         expect(ThermalPipeline).toHaveBeenCalledTimes(1);
         expect(document.querySelector("#thermalPanel").hidden).toBe(false);
@@ -219,7 +219,7 @@ test("the shared editor lazily activates IR, snapshots it, uses visible thumbnai
         mockDraws.length = 0; expect(editor.thumbnail()).toContain("image/jpeg");
         expect(mockDraws).toEqual(["visible", "ir"]);
         expect(editor.getRecipe().parameters.rangeM).toBeUndefined();
-        mode.value = "visible"; mode.dispatchEvent(new Event("change"));
+        mode.checked = false; mode.dispatchEvent(new Event("change"));
         mockDraws.length = 0; document.querySelector("#screenshot").click(); expect(mockDraws).toEqual(["visible"]);
     } finally {editor.dispose();}
     expect(window.vehicleThermal).toBeUndefined();
@@ -230,7 +230,7 @@ test("the IR preview draws new sensor frames only for detector noise and reads c
     document.body.innerHTML = parsed.body.innerHTML;
     const editor = mountVehicleDesigner(document, {persist: false});
     try {
-        const mode = document.querySelector("#renderMode"); mode.value = "ir"; mode.dispatchEvent(new Event("change"));
+        const mode = document.querySelector("#renderMode"); mode.checked = true; mode.dispatchEvent(new Event("change"));
         for (let turn = 0; turn < 8; turn++) await Promise.resolve();
         const reads = jest.spyOn(ThermalPipeline.mock.results[0].value, "readDetectorCounts");
         const frameMs = 1000 / window.vehicleThermal.settings.frameRateHz;
@@ -256,6 +256,55 @@ test("closing a studio during lazy load does not create a pipeline or a debug ho
     const loading = studio.loadThermal({}); studio.dispose();
     await expect(loading).resolves.toBeNull();
     expect(ThermalPipeline).not.toHaveBeenCalled(); expect(window.vehicleThermal).toBeUndefined();
+});
+
+test("IR uses paced draws during edits, then restores a full still even without noise", async () => {
+    const html = fs.readFileSync(path.join(__dirname, "../tools/vehicles/index.html"), "utf8");
+    document.body.innerHTML = new DOMParser().parseFromString(html, "text/html").body.innerHTML;
+    const editor = mountVehicleDesigner(document, {persist: false});
+    try {
+        const toggle = document.querySelector(".preview-options #renderMode");
+        expect(toggle.type).toBe("checkbox");
+        toggle.click();
+        for (let turn = 0; turn < 8; turn++) await Promise.resolve();
+        const still = window.vehicleThermal.pipeline, reads = jest.spyOn(still, "readDetectorCounts");
+        const tick = t => requestAnimationFrame.mock.lastCall[0](t);
+        window.vehicleThermal.set("noiseEnabled", false);
+        tick(10);
+        const full = still.render.mock.lastCall[0].settings;
+        const slider = document.querySelector("#slider-length");
+        slider.value = "35"; slider.dispatchEvent(new Event("input"));
+        tick(20);
+        const live = ThermalPipeline.mock.results[1].value;
+        expect(ThermalPipeline.mock.calls[1][1].analysis).toBe(false);
+        expect(live.render.mock.lastCall[0].pace).toBe(true);
+        const draft = live.render.mock.lastCall[0].settings;
+        expect(draft.verticalFovDeg).toBeCloseTo(full.verticalFovDeg, 9);
+        expect(draft.detectorHeight).toBeLessThan(full.detectorHeight);
+        expect(draft.supersample).toBe(2);
+        slider.value = "38"; slider.dispatchEvent(new Event("input"));
+        tick(260);
+        document.querySelector("#canvasMount canvas").dispatchEvent(new MouseEvent("pointermove"));
+        tick(340);
+        expect(reads).toHaveBeenCalledTimes(1);
+        expect(live.render).toHaveBeenCalledTimes(2);
+        expect(document.querySelector("#thermalReadout").textContent).toContain("Fast IR");
+        tick(561);
+        expect(reads).toHaveBeenCalledTimes(2);
+        expect(still.render.mock.lastCall[0].settings).toEqual(full);
+        expect(document.querySelector("#thermalReadout").textContent).toContain("median 56");
+        window.vehicleThermal.set("irView", "far");
+        const angle = document.querySelector(".sensor-view-fields input[type=range]");
+        angle.value = "42"; angle.dispatchEvent(new Event("input")); tick(610);
+        expect(live.render.mock.lastCall[0].settings.detectorHeight).toBe(full.detectorHeight);
+        expect(window.vehicleThermal.settings.azimuthDeg).toBe(42);
+        document.querySelector("#screenshot").click();
+        expect(reads).toHaveBeenCalledTimes(3);
+        toggle.click(); tick(620);
+        expect(mockDraws.at(-1)).toBe("visible");
+        editor.dispose();
+        expect(live.dispose).toHaveBeenCalled();
+    } finally {editor.dispose();}
 });
 
 test.each(["localhost", "127.0.0.1", "[::1]", "local.metabunk.org", "www.metabunk.org", "metabunk.org", "localhost.example.org", "127.0.0.1.example.org", "[::2]"])("debug exposure obeys the exact hostname allowlist on %s", hostname => {
@@ -289,4 +338,66 @@ test("the raw import map versions the thermal dependency graph and ordinary star
     expect(visited.has(path.join(directory, "thermalPreview.js"))).toBe(false);
     visited.clear(); visit(path.join(directory, "designer.js"), true);
     expect(visited.has(path.resolve(directory, "../thermal/ThermalPipeline.js"))).toBe(true);
+});
+
+test("the embedded preset gallery expands one family, filters variants and keeps the selected seat during thumbnail capture", () => {
+    const html = fs.readFileSync(path.join(__dirname, "../tools/vehicles/index.html"), "utf8");
+    document.body.innerHTML = new DOMParser().parseFromString(html, "text/html").body.innerHTML;
+    const get = selector => document.querySelector(selector);
+    const chooser = get("#presetChooser");
+    chooser.showModal = () => {chooser.open = true;};
+    chooser.close = () => {chooser.open = false;};
+    const tiles = get("#chooserTiles");
+    Object.defineProperty(tiles, "clientWidth", {value: 880});
+    tiles.style.gridTemplateColumns = "200px 200px 200px 200px";
+    const base = new URL("https://local.metabunk.org/models/tools/vehicles/");
+    const editor = mountVehicleDesigner(document, {persist: false, presetBase: base});
+    try {
+        get("#browsePresets").click();
+        expect(chooser.open).toBe(true);
+        const families = [...tiles.querySelectorAll(".family")];
+        const family = name => families.find(tile => tile.querySelector("strong").textContent === name);
+        const boeing = family("Boeing 737");
+        expect(tiles.querySelector('[data-key="737-300"]')).toBeNull();
+        boeing.click();
+        expect(boeing.getAttribute("aria-expanded")).toBe("true");
+        expect(tiles.querySelector('#variants [data-key="737-300"] img').src).toContain(base.href + "thumbnails/737-300.jpg");
+        families.find(tile => tile !== boeing).click();
+        expect(boeing.getAttribute("aria-expanded")).toBe("false");
+        expect(tiles.querySelectorAll("#variants")).toHaveLength(1);
+        const search = get("#chooserSearch");
+        search.value = "B737-300";
+        search.dispatchEvent(new Event("input"));
+        expect(get("#chooserCount").textContent).toBe("1 model");
+        tiles.querySelector('[data-key="737-300"]').click();
+        expect(chooser.open).toBe(false);
+        expect(editor.getRecipe().presetId).toBe("737-300");
+        get("#passengerView").click();
+        const canvas = get("#canvasMount canvas");
+        canvas.setPointerCapture = jest.fn();
+        Object.defineProperty(canvas,"clientHeight",{value:630});
+        const initial = editor.getSeat();
+        expect(initial).toMatchObject({mode:"passenger",seat:"12A",aim:{fov:63}});
+        canvas.dispatchEvent(new MouseEvent("pointerdown",{clientX:100,clientY:40}));
+        canvas.dispatchEvent(new MouseEvent("pointermove",{clientX:50,clientY:70}));
+        canvas.dispatchEvent(new WheelEvent("wheel",{deltaY:-110}));
+        const seat = editor.getSeat();
+        expect(seat.aim.pan).toBeCloseTo(initial.aim.pan+5);
+        expect(seat.aim.tilt).toBeCloseTo(initial.aim.tilt+3);
+        expect(seat.aim.fov).toBeCloseTo(63*Math.exp(-.11));
+        const paint = get("#field-livery");
+        paint.value = "united";
+        paint.dispatchEvent(new Event("input"));
+        expect(editor.getRecipe().parameters.livery).toBe("united");
+        expect(editor.getSeat()).toEqual(seat);
+        expect(editor.thumbnail()).toContain("image/jpeg");
+        expect(editor.getSeat()).toEqual(seat);
+        get("#browsePresets").click();
+        get("#chooserReset").click();
+        search.value = "Tiny whoop";
+        search.dispatchEvent(new Event("input"));
+        tiles.querySelector('[data-key="drone-tiny-whoop"]').click();
+        expect(get("#presetSource").href).toBe(base.href + "ReferenceReview.md");
+        expect(editor.getSeat()).toBeNull();
+    } finally {editor.dispose();}
 });

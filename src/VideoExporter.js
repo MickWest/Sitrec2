@@ -1182,11 +1182,10 @@ export class VideoExportManager {
     async exportViewportVideo({ download = true, plan: injectedPlan = null, fadeOverlay = null, includeAudio = null,
         videoFilter = null, viewId = null } = {}) {
         const { ViewMan } = await import("./CViewManager");
-        const { GlobalDateTimeNode, NodeMan, Sit, Globals, setRenderOne } = await import("./Globals");
+        const { GlobalDateTimeNode, NodeMan, Sit } = await import("./Globals");
         const { par } = await import("./par");
-        const { GlobalScene, LocalFrame } = await import("./LocalFrame");
-        const { Frame2Az, Frame2El } = await import("./JetUtils");
-        const { UpdatePRFromEA, updateSize } = await import("./JetStuff");
+        const { beginVideoCapture, drawCaptureView, prepareCaptureFrame } = await import("./VideoCaptureFrame");
+        const { updateSize } = await import("./JetStuff");
         const { ExportProgressWidget, drawVideoWatermark } = await import("./utils");
         const { drawAttributionOnCanvas } = await import("./AttributionOverlay");
         const { getMotionAnalysisOverlays } = await import("./CMotionAnalysisUI");
@@ -1258,10 +1257,6 @@ export class VideoExportManager {
         const speedInfo = getVideoExportSpeedInfo(plan);
         console.log(`Starting viewport video export (${formatId}): ${plan.totalFrames} output frames from ${plan.totalSourceFrames} source (${startFrame}-${endFrame}) at ${plan.fps} fps${speedInfo}, ${width}x${height} (scale: ${scale}x)`);
 
-        const savedFrame = par.frame;
-        const savedPaused = par.paused;
-        par.paused = true;
-
         const progress = new ExportProgressWidget(plan.progressLabel
             ?? (fading ? 'Exporting viewport fade...' : 'Exporting viewport video...'), plan.totalFrames);
         let exportResult = null;
@@ -1306,7 +1301,9 @@ export class VideoExportManager {
 
         let formatLayer = null;
         let singleCapture = null;
+        let endCapture, exporter;
         try {
+            endCapture = beginVideoCapture();
             if (exportView) {
                 const {createSingleViewCapture} = await import("./SingleViewCapture");
                 singleCapture = await createSingleViewCapture(exportView, {width, height, fps: plan.fps});
@@ -1319,7 +1316,7 @@ export class VideoExportManager {
                     fps: plan.fps,
                 });
             }
-            const exporter = await createVideoExporter(formatId, {
+            exporter = await createVideoExporter(formatId, {
                 width,
                 height,
                 fps: plan.fps,
@@ -1345,25 +1342,7 @@ export class VideoExportManager {
                     await singleCapture.render(frame);
                     return;
                 }
-                par.frame = frame;
-                GlobalDateTimeNode.update(frame);
-
-                if (Sit.azSlider) {
-                    par.az = Frame2Az(par.frame);
-                    par.el = Frame2El(par.frame);
-                    UpdatePRFromEA();
-                }
-
-                for (const entry of Object.values(NodeMan.list)) {
-                    const node = entry.data;
-                    if (node.update !== undefined) {
-                        node.update(frame);
-                    }
-                    if (node.videoData) await waitForClipFrame(node, frame);
-                }
-
-                GlobalScene.updateMatrixWorld(true);
-                if (LocalFrame) LocalFrame.updateMatrixWorld(true);
+                await prepareCaptureFrame(frame);
 
                 compositeCtx.fillStyle = '#000000';
                 compositeCtx.fillRect(0, 0, width, height);
@@ -1415,15 +1394,7 @@ export class VideoExportManager {
                         const ctx = view.canvas.getContext('2d');
                         ctx.clearRect(0, 0, view.canvas.width, view.canvas.height);
                     }
-                    if (view.camera && view instanceof CNodeView3D) {
-                        view.camera.updateMatrix();
-                        view.camera.updateMatrixWorld();
-                        NodeMan.preRenderAll(view);
-                    }
-                    view.renderCanvas(frame);
-                    for (const node of NodeMan.getPostRenderNodes()) {
-                        node.postRender(view);
-                    }
+                    drawCaptureView(view, frame);
                     // Skip 0-sized canvases (drawImage throws InvalidStateError on them).
                     if (view.canvas && view.canvas.width > 0 && view.canvas.height > 0) {
                         const parentView = view.overlayView;
@@ -1436,15 +1407,7 @@ export class VideoExportManager {
                 };
 
                 for (const view of nonOverlays) {
-                    if (view.camera && view instanceof CNodeView3D) {
-                        view.camera.updateMatrix();
-                        view.camera.updateMatrixWorld();
-                        NodeMan.preRenderAll(view);
-                    }
-                    view.renderCanvas(frame);
-                    for (const node of NodeMan.getPostRenderNodes()) {
-                        node.postRender(view);
-                    }
+                    drawCaptureView(view, frame);
                     if (view.renderer) {
                         view.renderer.getContext().finish();
                     }
@@ -1589,12 +1552,11 @@ export class VideoExportManager {
             if (!download) throw e;
             alert('Viewport video export failed: ' + e.message);
         } finally {
+            endCapture?.();
             formatLayer?.dispose();
             singleCapture?.dispose();
             progress.remove();
-            par.frame = savedFrame;
-            par.paused = savedPaused;
-            setRenderOne(true);
+            await exporter?.dispose();
         }
         return exportResult;
     }

@@ -10,6 +10,24 @@ const ground = PRESETS.filter(p => p.vehicleType === "ground");
 const towers = ground.filter(p => p.parameters.groundKind === "pylon");
 const barriers = ground.filter(p => p.category === "Ground objects · Walls and fences");
 
+test("garage doors, glazing and extra stories stay within their own footprint", () => {
+    const garage = ground.find(p => p.id === "ground-garage-triple");
+    const make = changes => generateVehicle(createVehicleRecipe({...garage.parameters, ...changes}));
+    const bare = make({garageBays:1,doorWindows:false,sideDoor:false,garageWindows:false});
+    const multiple = make({garageBays:3,storeys:2,storeyHeight:3,roofRise:2});
+    try {
+        expect(bare.root.getObjectByName("Windows")).toBeUndefined();
+        expect(multiple.root.getObjectByName("Windows").userData.thermal.zone).toBe("glass");
+        expect(multiple.root.getObjectByName("Walls").userData.thermal.zone).toBe("siding");
+        expect(multiple.root.getObjectByName("Steel hardware").userData.thermal.zone).toBe("weathered_metal");
+        expect(multiple.root.getObjectByName("Door recesses").geometry.attributes.position.count)
+            .toBeGreaterThan(bare.root.getObjectByName("Door recesses").geometry.attributes.position.count);
+        expect(multiple.stats.size.x).toBeCloseTo(garage.parameters.width, 5);
+        expect(multiple.stats.size.z).toBeCloseTo(garage.parameters.length, 5);
+        expect(multiple.stats.size.y).toBeCloseTo(8, 5);
+    } finally {disposeVehicle(bare.root); disposeVehicle(multiple.root);}
+});
+
 test.each(barriers.map(p => [p.id, p]))("%s keeps its edited run centered at ground level", (_, preset) => {
     const recipe = createVehicleRecipe({...preset.parameters, length: 7.3, height: 1.45, overallScale: .5});
     expect(recipe.generatorRevision).toBe(4);
@@ -135,7 +153,7 @@ test.each(ground.map(p => [p.id,p]))("%s restores its design in metres at ground
     try {
         expect(model.bounds.min.y).toBeCloseTo(0, 4);
         // A building's height is the wall height to the eaves; its roof rises roofRise above that.
-        const building = ["archedHangar", "officeBlock", "warehouse"].includes(recipe.parameters.groundKind);
+        const building = ["archedHangar", "officeBlock", "house", "garage", "warehouse"].includes(recipe.parameters.groundKind);
         const top = recipe.parameters.height + (building ? recipe.parameters.roofRise : 0);
         expect(Math.abs(model.stats.size.y - top)).toBeLessThan(.05);
         expect(model.stats.size.toArray().every(v => Number.isFinite(v) && v > 0)).toBe(true);

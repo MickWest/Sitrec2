@@ -1,25 +1,20 @@
 import {getLocalNorthVector, getLocalUpVector} from "./SphericalMath";
 import {getTrackAltitudeLock, isAGLLockActive} from "./AltitudeLock";
+import {trackTangent} from "./TrackMotion";
 import {isRoadTrackActive} from "./TrackGround";
 
 // A cabin offset follows the path, independently of where the camera pans.
 // X is right, Y is up from the path, and Z is forward. A stopped endpoint uses
 // its nearest moving segment, so scrubbing gives the same pose as playback.
 // level keeps the heading but ignores the path's slope: Y is then local up.
-export function getTrackPositionBasis(track, frame, position, level = false) {
+export function getTrackPositionBasis(track, frame, position, level = false, tangent = null) {
     const vertical = getLocalUpVector(position);
     let forward = getLocalNorthVector(position);
     const last = (track?.frames ?? 0) - 1;
-    if (last > 0) {
-        const f = Math.max(0, Math.min(last, frame));
-        for (let span = 1; ; span = Math.min(last, span * 2)) {
-            const delta = track.p(Math.min(last, f + span)).sub(track.p(Math.max(0, f - span)));
-            if (delta.lengthSq() > 1e-10) {
-                forward = delta.normalize();
-                break;
-            }
-            if (span >= last) break;
-        }
+    if (tangent?.lengthSq()>1e-10) forward=tangent.clone().normalize();
+    else if (last > 0) {
+        const delta = trackTangent(track, frame);
+        if (delta.lengthSq() > 1e-10) forward = delta.normalize();
     }
     let right = forward.clone().cross(vertical);
     if (right.lengthSq() < 1e-12) {

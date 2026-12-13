@@ -144,7 +144,19 @@ const en = {
             "road_hood": "Hood",
             "road_exhaust": "Exhaust",
             "road_tire": "Tires",
-            "road_brake": "Brakes"
+            "road_brake": "Brakes",
+            "siding": "Siding",
+            "masonry": "Masonry and stone",
+            "timber": "Timber",
+            "roof": "Roof",
+            "weathered_metal": "Weathered metal",
+            "foliage": "Foliage",
+            "lit_glass": "Lit windows",
+            "flue": "Chimney and flue",
+            "rubber": "Rubber",
+            "lamp_lens": "Lamp lenses",
+            "fabric": "Fabric and packaging",
+            "composite": "Composite parts"
         },
         "vehicleSources": {
             "standard": "standard atmosphere, calculated",
@@ -1422,6 +1434,7 @@ const en = {
         displayFolder: "Display",
         curveTypes: {
             linear: "Straight lines",
+            timed: "Smooth (timed cubic)",
             chordal: "Smooth (chordal)",
             centripetal: "Smooth (centripetal)",
             catmull: "Smooth (Catmull-Rom)",
@@ -1435,7 +1448,7 @@ const en = {
             kiteFolder: "Settings for this simulated kite: its anchor, its line and the gusts.\nThe wind and the kite's design set where it flies. Hover over the title to highlight the track line in white",
             editTrack: "Show this track's control points in the main view, so that you can move, add and delete them.\nOnly one track can be edited at a time. Press Esc to stop",
             constantSpeed: "Move along the path at one steady speed, from the first point at the start of the sitch to the last point at the end.\nOff: the track reaches each point at that point's own frame",
-            extrapolateTrack: "Before the first point and after the last, continue the track in a straight line from the two end points.\nOff: the track stays at the first or last point",
+            extrapolateTrack: "Continue in a straight line beyond the first and last points. Timed curves follow the endpoint tangents.\nWhen off, the track stays at the first or last point.",
             exportSpline: "Save this track's control points as a .spline.json file. Drop that file onto Sitrec to load it as an editable track.\nFile > Export has the same, and the track as CSV and KML",
             deleteSynthetic: "Delete this track, after you confirm. If an object moves along it, you choose whether to delete the object too",
             deleteImported: "Delete this track from the sitch, after you confirm. The file it came from is not changed: drop the file again to get the track back",
@@ -1445,7 +1458,8 @@ const en = {
         },
         curveTypeTooltip: "How the track goes through its points.\n"
             + "Straight lines: straight from point to point.\n"
-            + "Chordal: smooth, with round turns. The default.\n"
+            + "Timed cubic keeps speed and acceleration continuous through waypoints. Repeated positions create stops. Long gaps can cause overshoot.\n"
+            + "Chordal rounds the turns using the distance between points.\n"
             + "Centripetal: smooth, and never makes a loop or a sharp point between points.\n"
             + "Catmull-Rom: smooth, but can overshoot or loop where points are unevenly spaced.",
         // Asked when one file with two or more tracks, and no camera or target of its own,
@@ -2601,6 +2615,7 @@ const en = {
             addSpotlight: "Spotlight",
             addBuilding: "Building",
             addProceduralBuilding: "Building Type",
+            garages: "Garages",
             addClouds: "Clouds",
             addGroundOverlay: "Ground Overlay",
             addGroundGrid: "Ground Grid",
@@ -4689,7 +4704,7 @@ const en = {
         notDrawn: {
             label: "Not Drawn",
             text: "Same track as {{name}}",
-            tooltip: "Sitrec does not draw this object while it is on the same track as another object, because the two would be at one place",
+            tooltip: "A visible object on the same track takes the place of this marker in each view.",
         },
         // The tracks and objects that a custom sitch always has. They were titled with their
         // node ids, which each tooltip still gives for a script that uses one.
@@ -5469,9 +5484,17 @@ const en = {
             label: "Angular Traverse",
             tooltip: "Angle, in degrees, that Zaine Triangulation turns the A-frame and B-frame lines of sight about the local vertical.",
         },
+        trackJitter: {
+            label: "Reduce jitter (s)",
+            tooltip: "Zero keeps the recorded fixes. Increase this to smooth noise in a flight track. Shorter variations fade more. A period of 16 seconds can help with whole-second timestamps. Stops and endpoints stay fixed.",
+            speed: "Use ground speed",
+            speedTooltip: "Guide the fit with recorded ground speeds where available. This can reduce speed spikes on whole-second timestamps but move fixes farther. Clear to fit positions alone.",
+            shift: "Max fix shift",
+            shiftTooltip: "Largest change in a recorded position due to jitter reduction, before any ground or altitude lock. Compare it with the accuracy of your recording.",
+        },
         smoothingMethod: {
             label: "Smoothing Method",
-            tooltip: "How this track's positions are smoothed. None turns off this stage only; camera, angle and traverse filters are separate.\nmoving, movingPolyEdge: moving average, with polynomial fits at the ends (movingPolyEdge has settings for them).\nsliding: smooths the velocity, then rebuilds the positions from it.\nsavgol: Savitzky–Golay filter, a moving polynomial fit.\nspline: smooth curve through the recorded data points, or through smoothed points at regular intervals.\nThe traverse analysis filtering summary lists the active processing.",
+            tooltip: "How this track's positions are smoothed. None turns off this stage only; camera, angle and traverse filters are separate.\nmoving, movingPolyEdge: moving average, with polynomial fits at the ends (movingPolyEdge has settings for them).\nsliding: smooths the velocity, then rebuilds the positions from it.\nsavgol: Savitzky–Golay filter, a moving polynomial fit.\nspline: smooth curve through the recorded data points, or through smoothed points at regular intervals.\nTimed uses the same points and their actual times. It keeps velocity continuous and limits overshoot across gaps.\nThe traverse analysis filtering summary lists the active processing.",
         },
         showInLookView: {
             label: "Show in look view",

@@ -214,7 +214,7 @@ export class C3DSynthManager extends CManager {
 
         const building = this.addBuilding({
             footprint: corners,
-            height: p?.height ?? 4,
+            height: p?.storeys ? p.storeys * p.storeyHeight : p?.height ?? 4,
             name: preset ? `${preset.name.split(" · ")[0]} ${this.nextBuildingID}` : `Building ${this.nextBuildingID}`,
             ...(preset ? {buildingType: preset.id} : {}),
         });

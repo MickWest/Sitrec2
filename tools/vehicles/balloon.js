@@ -1,7 +1,9 @@
 import {tagThermalMesh} from "./thermalTags.js";
 import * as THREE from "three";
+import {segments} from "./detail.js";
 
 /** Editable visual envelopes in metres, +Y up. No flight simulation. */
+
 export function buildBalloon(p) {
     const root = new THREE.Group(); root.name = "Procedural balloon";
     const W=p.width, H=p.height, L=p.length, shape=p.balloonShape;
@@ -24,7 +26,7 @@ export function buildBalloon(p) {
     function box(name,size,position,material=basket) {const m=mesh(name,new THREE.BoxGeometry(...size),material);m.position.set(...position);return m;}
     function rod(name,a,b,r,material=rope) {
         const start=new THREE.Vector3(...a),end=new THREE.Vector3(...b),delta=end.clone().sub(start);
-        const m=mesh(name,new THREE.CylinderGeometry(r,r,delta.length(),8),material);
+        const m=mesh(name,new THREE.CylinderGeometry(r,r,delta.length(),segments(p,8)),material);
         m.position.copy(start.add(end).multiplyScalar(.5));m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());return m;
     }
     function panel(u,v) {
@@ -80,17 +82,18 @@ export function buildBalloon(p) {
         for(const side of [-1,1])surfaces[side]=grid(`Foil envelope ${side}`,(u,v)=>{
             const [x,y]=outline(v),bulge=u<.62?1:Math.cos((u-.62)/.38*Math.PI/2);
             return[x*u*W/2,H/2+y*u*H/2,side*L/2*bulge];
-        },20,120,side<0);
+        },segments(p,20),segments(p,120,20),side<0);
         const h=Math.min(W/(shape==="star"?12:8),H*.12),r=Math.min(W,H)*.07;
-        const edge=Array.from({length:121},(_,i)=>outline(i/120));
+        const perimeter=segments(p,120,20);
+        const edge=Array.from({length:perimeter+1},(_,i)=>outline(i/perimeter));
         function foilSurface(x,y,side) {
             const px=x/(W/2),py=(y-H/2)/(H/2);
             if(Math.hypot(px,py)<1e-8)return[0,y,side*(L/2+L*.002)];
-            for(let i=0;i<120;i++) {
+            for(let i=0;i<perimeter;i++) {
                 const [ax,ay]=edge[i],dx=edge[i+1][0]-ax,dy=edge[i+1][1]-ay,den=px*dy-py*dx;
                 if(Math.abs(den)<1e-10)continue;
                 const distance=(ax*dy-ay*dx)/den,fraction=(ax*py-ay*px)/den;
-                if(distance>0&&fraction>=-1e-8&&fraction<=1+1e-8)return surfaces[side](Math.min(.96,1/distance),(i+fraction)/120,side);
+                if(distance>0&&fraction>=-1e-8&&fraction<=1+1e-8)return surfaces[side](Math.min(.96,1/distance),(i+fraction)/perimeter,side);
             }
             return[0,H/2,side*L/2];
         }
@@ -106,7 +109,7 @@ export function buildBalloon(p) {
             const power=shape==="boxlantern"?.30:1,r=profile(u)*bulge;
             const axis=n=>Math.sign(n)*Math.pow(Math.abs(n),power);
             return[axis(Math.cos(theta))*W/2*r,u*H,axis(Math.sin(theta))*L/2*r];
-        },64,Math.max(96,p.goreCount*4),airship);
+        },segments(p,64),Math.max(p.goreCount*2,segments(p,Math.max(96,p.goreCount*4))),airship);
         const h=Math.min(H*.12,L*.075);
         function project(u,v,side) {
             const row=airship?.50-side*u/L:.56+v/H;
@@ -172,7 +175,7 @@ export function buildBalloon(p) {
     if(p.flame) {
         const radius=lantern?small*.042:Math.min(small*.018,p.basketWidth*.12),y=lantern?radius*2:Math.max(0,-p.suspension*.08)+radius*2;
         const fire=new THREE.MeshStandardMaterial({name:"Warm flame",color:"#ffc562",emissive:"#ff9c26",emissiveIntensity:p.lightsEnabled?2:0,roughness:.8});
-        const m=mesh("Lantern flame / burner",new THREE.SphereGeometry(1,12,10),fire);m.scale.set(radius,radius*2.5,radius);m.position.set(0,y,0);
+        const m=mesh("Lantern flame / burner",new THREE.SphereGeometry(1,segments(p,12),segments(p,10,2)),fire);m.scale.set(radius,radius*2.5,radius);m.position.set(0,y,0);
         internalLamps.push({name:"Envelope warm light",color:"#ffb34d",position:[0,y,0],lens:m,intensity:Math.max(.1,small*small*12)});
     }
     root.updateMatrixWorld(true);const bounds=new THREE.Box3().setFromObject(root);

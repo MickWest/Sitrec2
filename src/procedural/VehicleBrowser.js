@@ -1,5 +1,8 @@
+import {airlineName, airlineOptions, airlinePaint, isAirline} from "../../tools/vehicles/airlineLiveries.js";
+import {showPerformance} from "../../tools/vehicles/performanceDisplay.js";
 import {PRESETS} from "../../tools/vehicles/vehicleParameters.js";
-import {VEHICLE_GENERATOR_REVISION} from "../../tools/vehicles/recipeFormat.js";
+import {createPresetGallery, modelThumbnail} from "../../tools/vehicles/presetGallery.js";
+import galleryCss from "../../tools/vehicles/presetGallery.css?raw";
 import {createVehicleRecipe, readVehicleRecipe} from "../../tools/vehicles/recipe.js";
 import {createVehiclePreview} from "../../tools/vehicles/preview.js";
 import {deleteMyVehicle, listMyVehicles, readVehiclePreferences, saveMyVehicle, saveVehiclePreferences} from "./VehicleLibrary";
@@ -18,10 +21,10 @@ export async function openVehicleBrowserDialog({initialRecipe,edit=false,isAlive
     dialog.setAttribute("aria-label","Custom Object Designer");
     const host = document.createElement("div"); dialog.append(host);
     const shadow = host.attachShadow({mode:"open"});
-    const style = document.createElement("style"); style.textContent = css;
+    const style = document.createElement("style"); style.textContent = galleryCss + css;
     const shell = document.createElement("div"); shell.className = "shell";
     shell.innerHTML = `
-        <header><div><h1>Custom Object Designer</h1><p>Choose an object, or make it your own.</p></div><button id="close">Cancel ×</button></header>
+        <header><div><h1>Custom Object Designer</h1><p>Expand a family to see its models. Select a model to preview or customize it.</p></div><button id="close">Cancel ×</button></header>
         <section id="browser">
             <div class="catalog">
                 <div class="filters">
@@ -30,19 +33,21 @@ export async function openVehicleBrowserDialog({initialRecipe,edit=false,isAlive
                     <select id="collection" aria-label="Collection"><option value="all">All presets</option><option value="favorites">Favorites</option><option value="recent">Recently used</option><option value="mine">My models</option></select>
                     <select id="region" aria-label="Region"></select>
                 </div>
-                <div class="catalog-meta"><span id="count" role="status"></span><button id="import">Import design…</button></div>
+                <div class="catalog-meta"><span id="count" role="status"></span><div><button id="clear" hidden>Clear filters</button> <button id="import">Import design…</button></div></div>
                 <input type="file" id="importFile" accept=".json,application/json" hidden>
                 <div id="tiles" aria-label="Object presets"></div>
             </div>
             <aside>
-                <div id="preview"></div>
+                <div id="preview" aria-label="Selected object. Drag to orbit and scroll to zoom."><span class="gesture">Drag to orbit · scroll to zoom</span></div>
                 <div class="selection">
                     <span id="category" class="eyebrow"></span><h2 id="name"></h2>
                     <p id="description"></p><a id="reference" target="_blank" rel="noopener noreferrer">Model reference ↗</a>
-                    <p class="hint">Drag to orbit · scroll to zoom.<br>Editable visual approximation. Dimensions are in metres.</p>
+                    <div id="dimensions"></div>
+                    <label id="paintRow" hidden>Airline livery <select id="airline" aria-label="Airline livery"></select></label>
+                    <div id="specs"></div>
                     <div class="actions"><button id="edit">Customize…</button><button id="apply" class="primary">Use this object</button></div>
                     <div class="actions secondary"><button id="favorite">☆ Favorite</button><button id="save">Save to My models</button><button id="export">Export design</button><button id="delete" hidden>Delete saved copy</button></div>
-                    <p class="hint">My models are stored in this browser. Applied designs are saved inside the sitch. Export a design to keep a separate editable copy.</p>
+                    <p class="hint">Saved copies stay in this browser. Applied designs are saved in the sitch.</p>
                 </div>
             </aside>
         </section>
@@ -50,51 +55,60 @@ export async function openVehicleBrowserDialog({initialRecipe,edit=false,isAlive
     shadow.append(style,shell); document.body.append(dialog);
     const $ = id => shadow.getElementById(id);
     populateVehicleFilters($("kind"),$("region"));
+    $("airline").add(new Option("Original paint",""));
+    for (const [id,name] of Object.entries(airlineOptions)) $("airline").add(new Option(name,id));
+    $("airline").onchange = () => {
+        const key = $("airline").value, original = selected.recipe;
+        const name = airlineName(original.name,key,original.parameters.livery);
+        const repainted = key ? createVehicleRecipe({...original.parameters,...airlinePaint(key)},name,original.presetId) : original;
+        try {
+            preview.set(repainted,{keepView:true});
+            recipe = repainted; $("name").textContent = recipe.name;
+        } catch (e) {notice(e.message);}
+    };
     let disposed = false, selected, recipe, preview, editor, editorRequest = 0, myModels = [];
     const preferences = readVehiclePreferences();
+    const presetBase = new URL("tools/vehicles/", document.baseURI);
     const presets = PRESETS.map(p => ({...p,key:p.id,recipe:createVehicleRecipe(p.parameters,p.name,p.id),
-        thumbnail:new URL(`tools/vehicles/thumbnails/${p.id}.jpg?v=${VEHICLE_GENERATOR_REVISION}`,document.baseURI).href}));
+        thumbnail:modelThumbnail(p.id,presetBase)}));
     const alive = () => !disposed && isAlive();
     function notice(message) {if (disposed) return; $("notice").textContent = message; $("notice").hidden = !message;}
     function savePreferences() {try {saveVehiclePreferences(preferences);} catch {notice("Browser preferences could not be saved. You can still use and export designs.");}}
     function entries() {return [...presets,...myModels.map(m => ({key:`mine:${m.id}`,savedId:m.id,name:m.recipe.name,recipe:m.recipe,
         vehicleType:m.recipe.parameters.vehicleType || "aircraft",category:"My models",thumbnail:m.thumbnail}))];}
-    function renderTiles() {
+    const gallery = createPresetGallery($("tiles"), {selection:()=>selected?.key, onSelect:select, onApply:apply});
+    function renderTiles(reset=false) {
         const collection = $("collection").value;
         const matchesVehicle = createVehicleFilter({query:$("search").value,kind:$("kind").value,region:$("region").value});
-        let matches = entries().filter(p => matchesVehicle(p) &&
+        const matches = entries().filter(p => matchesVehicle(p) &&
             (collection === "mine" ? p.savedId : collection === "favorites" ? preferences.favorites.includes(p.key) :
                 collection === "recent" ? preferences.recent.includes(p.key) : !p.savedId));
         if (collection === "recent") matches.sort((a,b) => preferences.recent.indexOf(a.key) - preferences.recent.indexOf(b.key));
-        $("tiles").replaceChildren(); $("count").textContent = `${matches.length} objects · ${PRESETS.length} presets`;
-        if (!matches.length) {
-            const empty = document.createElement("p"); empty.className = "empty";
-            empty.textContent = collection === "mine" ? "Your saved designs will appear here. Customize a preset, then save it to My models." : "No objects match these filters.";
-            $("tiles").append(empty);
-        }
-        for (const item of matches) {
-            const tile = document.createElement("button"); tile.className = "tile"; tile.dataset.key = item.key;
-            tile.setAttribute("aria-pressed",String(selected?.key === item.key));
-            const image = document.createElement("img"); image.src = item.thumbnail; image.alt = "";
-            image.width = 300; image.height = 200; image.loading = "lazy"; image.decoding = "async";
-            const title = document.createElement("strong"); title.textContent = item.name;
-            const category = document.createElement("span"); category.textContent = item.category;
-            tile.append(image,title,category); tile.addEventListener("click",() => select(item));
-            tile.addEventListener("dblclick",() => apply()); $("tiles").append(tile);
-        }
+        const emptyText = collection === "mine" && !myModels.length
+            ? "Your saved designs will appear here. Customize a preset, then save it to My models." : undefined;
+        $("count").textContent = gallery.render(matches,{reset, group:collection==="all", emptyText});
+        $("clear").hidden = !$("search").value && !$("kind").value && !$("region").value && collection === "all";
     }
     function select(item) {
         try {
             const next = readVehicleRecipe(item.recipe);
             if (!preview) preview = createVehiclePreview($("preview"));
-            preview.set(next); selected = item; recipe = next;
+            const size = preview.set(next);
+            selected = item; recipe = next;
+            $("dimensions").textContent = size ? `${size.z.toFixed(2)} m long  ·  ${size.x.toFixed(2)} m wide  ·  ${size.y.toFixed(2)} m high` : "";
+            $("paintRow").hidden = !(next.parameters.vehicleType === "aircraft" && next.parameters.bodyStyle === "transport" && next.parameters.windows);
+            $("airline").value = isAirline(next.parameters.livery) ? next.parameters.livery : "";
             $("name").textContent = recipe.name; $("category").textContent = item.category || "Custom design";
-            $("description").textContent = item.reference?.description || "A full editable design. Changes to catalog presets will not replace your saved parameters.";
-            $("reference").hidden = !item.reference?.source;
-            if (item.reference?.source) $("reference").href = item.reference.source;
+            const original = presets.find(p => p.id === recipe.presetId);
+            const reference = item.reference ?? original?.reference;
+            showPerformance($("specs"),original?.performance);
+            $("description").textContent = reference?.description || item.description || "";
+            $("reference").hidden = !reference?.source;
+            if (reference?.source) $("reference").href = new URL(reference.source, presetBase).href;
+            else $("reference").removeAttribute("href");
             $("favorite").textContent = preferences.favorites.includes(item.key) ? "★ Favorited" : "☆ Favorite";
             $("favorite").disabled = !item.key; $("delete").hidden = !item.savedId;
-            $("tiles").querySelectorAll(".tile").forEach(tile => tile.setAttribute("aria-pressed",String(tile.dataset.key === item.key)));
+            gallery.markSelection();
         } catch (e) {notice(e.message);}
     }
     function apply(value = recipe) {
@@ -127,7 +141,8 @@ export async function openVehicleBrowserDialog({initialRecipe,edit=false,isAlive
             $("browser").hidden = true; $("editor").hidden = false;
             editor = mountEmbeddedVehicleEditor($("editor"),{recipe,onApply:apply,onSave:save,onCancel:dispose,onBack:draft => {
                 editor.dispose(); editor = undefined; $("editor").hidden = true; $("browser").hidden = false;
-                select({...selected,recipe:draft,name:draft.name}); notice("");
+                const source = draft.presetId === recipe.presetId ? selected : presets.find(p => p.id === draft.presetId);
+                select({...source,recipe:draft,name:draft.name}); notice("");
             }});
             notice("");
         } catch (e) {
@@ -136,7 +151,7 @@ export async function openVehicleBrowserDialog({initialRecipe,edit=false,isAlive
     }
     function dispose() {
         if (disposed) return;
-        disposed = true; editorRequest++; preview?.dispose(); editor?.dispose();
+        disposed = true; editorRequest++; gallery.dispose(); preview?.dispose(); editor?.dispose();
         dialog.close(); dialog.remove(); if (activeDialog === api) activeDialog = undefined;
         previousFocus?.focus?.();
     }
@@ -145,13 +160,22 @@ export async function openVehicleBrowserDialog({initialRecipe,edit=false,isAlive
     // Do not let Sitrec's scene shortcuts consume typing or slider keys.
     dialog.addEventListener("keydown",event => event.stopPropagation());
     $("close").onclick = dispose;
-    for (const id of ["search","kind","collection","region"]) $(id).addEventListener(id === "search" ? "input" : "change",renderTiles);
+    const filters = ["search","kind","collection","region"];
+    function refresh() {
+        renderTiles(true);
+    }
+    for (const id of filters) $(id).addEventListener(id === "search" ? "input" : "change",refresh);
+    $("clear").onclick = () => {
+        for (const id of filters) $(id).value = id === "collection" ? "all" : "";
+        refresh(); $("search").focus();
+    };
     $("apply").onclick = () => apply(); $("edit").onclick = customize;
     $("save").onclick = () => save().catch(e => notice(e.message));
     $("favorite").onclick = () => {
         const key = selected?.key; if (!key) return;
         preferences.favorites = preferences.favorites.includes(key) ? preferences.favorites.filter(id => id !== key) : [...preferences.favorites,key];
-        savePreferences(); renderTiles(); select(selected);
+        savePreferences(); renderTiles();
+        $("favorite").textContent = preferences.favorites.includes(key) ? "★ Favorited" : "☆ Favorite";
     };
     $("delete").onclick = async () => {
         const id = selected?.savedId; if (!id) return;

@@ -4,7 +4,7 @@ import {analysisInputEdges, analysisNodeEnabled} from "./AnalysisDependencies";
 const methodNames = {
     none: "None", moving: "Moving average with polynomial edges",
     movingPolyEdge: "Moving average with polynomial edges", sliding: "Smoothed velocity, reintegrated",
-    savgol: "Savitzky–Golay", spline: "Spline interpolation", catmull: "Catmull–Rom spline",
+    savgol: "Savitzky–Golay", spline: "Spline interpolation", timed: "Timed cubic spline", catmull: "Catmull–Rom spline",
 };
 const value = (node, fallback = 0) => node?.v0 ?? node?.value ?? fallback;
 const seconds = n => Number.isFinite(n) ? `${Number(n.toFixed(3))} s` : "not available";
@@ -50,7 +50,8 @@ function positionInfo(node, context) {
         return {...base, status: "bypassed", duration: "0 s", detail: "Analytic or constant source passes through without position filtering."};
     }
     if (method === "none") return {...base, status: "off", duration: "0 s", detail: "This stage is disabled."};
-    if (method === "spline" && node.in.dataTrack) {
+    const resample = method === "spline" || method === "timed";
+    if (resample && node.in.dataTrack) {
         const data = node.in.dataTrack;
         let minGap = Infinity, maxGap = -Infinity;
         for (let i = 1; i < (data.misb?.length ?? 0); i++) {
@@ -60,17 +61,24 @@ function positionInfo(node, context) {
                 maxGap = Math.max(maxGap, gap);
             }
         }
-        return {...base, duration: "No fixed filter window", detail: "Chordal spline through original sparse samples; " +
+        if (method === "timed" && node.jitterSeconds > 0) {
+            return {...base, duration: "Jitter reduction " + seconds(node.jitterSeconds),
+                detail: "Timed cubic through filtered fixes. The filter reduces changes in acceleration while retaining stops and endpoints. " +
+                    (node.useGroundSpeed && node.hasGroundSpeed ? "Recorded ground speeds guide the fit. " : "") +
+                    (node.jitterShift ? "Maximum fix shift " + node.jitterShift + ". " : "") +
+                    (Number.isFinite(minGap) ? `Sample gaps ${seconds(minGap)}–${seconds(maxGap)}.` : "")};
+        }
+        return {...base, duration: "No fixed filter window", detail: (method === "timed" ? "Timed cubic" : "Chordal") + " spline through original sparse samples. " +
             (Number.isFinite(minGap) ? `sample gaps ${seconds(minGap)}–${seconds(maxGap)}. ` : "") +
             "A zero window does not disable interpolation."};
     }
     let window = Math.min(value(node.in.window), n - 3);
     const iterations = Math.max(1, Math.floor(value(node.in.iterations, 1)));
-    const spline = method === "spline" || method === "catmull";
+    const spline = resample || method === "catmull";
     if (!spline && window <= 0) return {...base, status: "off", duration: "0 s", detail: "Window is zero; this stage is disabled."};
     let span = 0, detail = "";
     if (window > 0 && method !== "catmull") {
-        if (method === "savgol" || method === "spline") {
+        if (method === "savgol" || resample) {
             let samples = Math.max(3, Math.floor(window));
             if (samples % 2 === 0) samples++;
             samples = Math.min(samples, n % 2 === 0 ? n - 1 : n);

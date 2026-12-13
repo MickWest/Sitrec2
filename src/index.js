@@ -1,4 +1,4 @@
-import {lookViewForCamera, selectedCameraIndex} from "./CameraContext";
+import {hasOnboardViewWithoutVideo, lookViewForCamera, selectedCameraIndex} from "./CameraContext";
 /**
  * Module: main Sitrec browser entrypoint.
  *
@@ -30,6 +30,7 @@ import {
     infoDiv,
     NodeFactory,
     NodeMan,
+    requiresSingleFrameMode,
     setCustomManager,
     setFileManager,
     setGlobalDateTimeNode,
@@ -112,7 +113,6 @@ import {SituationSetup, startLoadingInlineAssets} from "./SituationSetup";
 import {sitrecAPI} from "./CSitrecAPI";
 import {registerSitrecWebMCP} from "./WebMCP";
 import {CUnits} from "./CUnits";
-import {updateLockTrack} from "./updateLockTrack";
 import {updateFrame} from "./updateFrame";
 import {checkLogin} from "./login";
 import {CFileManager, waitForParsingToComplete} from "./CFileManager";
@@ -361,6 +361,7 @@ const menuButtonSitches = {};
 let toTest;
 let testing = false;
 let fpsInterval, rafInterval, startTime, now, then, thenRender;
+let lastMotionTime;
 
 // Sitch transitions run one at a time. setupFunctions() reads the global Sit, NodeMan
 // and FileManager after each of its awaits, so a second transition that disposed and
@@ -463,6 +464,7 @@ function wakeAnimationLoop({playbackResumed = false} = {}) {
         // from the moment playback resumes, even if a redraw is already queued.
         then = performance.now();
         thenRender = then;
+        lastMotionTime = then;
     }
     // forceRenderLoop / the MCP bridge bypass the hidden gate so the loop can
     // be (re)started while backgrounded; the keep-awake worker then paces it.
@@ -2919,6 +2921,7 @@ function startAnimating(fps) {
     startTime = performance.now();
     then = startTime;
     thenRender = startTime;
+    lastMotionTime = startTime;
     console.log("STARTUP TIME = " + startTime/1000);
     // fpsInterval controls logic updates (based on video framerate)
     fpsInterval = 1000 / fps ;           // e.g. 1000/30 = 33.333333
@@ -2996,8 +2999,16 @@ function animate(newtime, displayFrame = false) {
     const logicStep = frameClockStep(now, then, fpsInterval, tolerance);
     if (logicStep.due) {
         then = logicStep.time;
-        // Skip missed periods in one update; never queue a burst of stale draws.
-        renderMain(logicStep.elapsed);
+        // Keep the scheduler on its original deadlines. On a flight without
+        // video the view can sample fractional positions at the actual draw
+        // time. Rounding a 70 ms draw to two frames, then three, visibly
+        // changes the speed of the ground passing the window.
+        const continuous = Sit.isCustom && !par.paused && !par.playbackLocked &&
+            par._frameOverride === undefined && Globals.fixedFrame === undefined &&
+            !Globals.orbitPreviewApply && hasOnboardViewWithoutVideo() && !requiresSingleFrameMode();
+        const elapsed = continuous ? Math.max(0, now - lastMotionTime) : logicStep.elapsed;
+        lastMotionTime = now;
+        renderMain(elapsed);
         logicRan = true;
     } else {
         // Camera interaction can still draw between source/video frames.

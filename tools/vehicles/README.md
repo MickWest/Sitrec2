@@ -54,13 +54,19 @@ on a built Sitrec site. Presets are on the left, the preview is in the center
 and editing controls are on the right. On narrow screens the
 preview sits above the controls. The fullscreen button hides browser chrome where supported.
 
-Choose a preset, then drag sliders or type exact values. The model
+Choose **Browse models…** to expand family tiles and select a thumbnail, or
+use the preset list and previous/next arrows. Then drag sliders or type exact values. The model
 updates live, including during a drag. Edits preserve the camera; **Fit** (or **F**) frames the new shape. Drag to orbit,
 scroll to zoom, and right-drag to pan. The presets use approximate proportions
 inspired by common vehicles, not manufacturer engineering geometry. Filter by object
 type or region, or search a name. The previous/next buttons cycle through the filtered
 results, with wrapping. Left/right arrow keys (or [ and ]) also cycle when you are
 not editing a control. Selecting an entry previews it immediately.
+
+**Scale → Mesh quality** changes polygon density on curved parts. Level 3
+is the default. Use 1 for a light mesh and 5 for close-ups. It affects the
+generated model, including exports. Objects built from flat panels alone
+omit this control.
 
 **Scale → Overall scale** multiplies every dimension of the object, from 0.01 to
 100. A value of 0.1 makes a 1:10 scale model. The other controls keep the
@@ -102,6 +108,25 @@ gaps between them without separating the front and side window bands.
 Both styles stay attached to the fuselage as their position changes. These
 controls save with the design; older parameter files receive suitable defaults.
 
+## Cockpit and passenger views
+
+Choose **Cockpit** on an aircraft with pilot seats or **Passenger** for a cabin
+seat. The Cessna 152 has two cockpit seats. The Cessna 172S, Skylane, Piper
+Archer and Warrior, Cirrus SR22 and Diamond DA40 NG have a rear row as well. Pick a **Seat**, then drag to look around. Scroll to zoom and
+use **Fit** to center the view. **Window cleanliness** ranges from dusty at
+zero to completely clear at 100. Switch off **IR** to see the cabin options.
+
+The XYZ readout gives the camera offset in meters from the track, with positive
+X to the right, Y up and Z forward. On the 737-300, try **12A** on the left.
+Its 149-seat reference layout follows the [737 Classic airport planning manual, page 44](https://www.boeing.com/content/dam/boeing/v2/airports/acaps/737CL_REV_E.pdf#page=44).
+The other layouts use window stations, seat pitch and cabin width. Actual airline
+arrangements vary. Interior panels, trim and instruments are illustrative.
+
+Inside Sitrec, **Use in Look View** places the selected look camera at this seat with the same direction, vertical field of view and window cleanliness.
+**Camera → Camera Tweaks → Camera Position Offset → Aircraft view** also lets
+you pick a seat directly. **Manual offset** restores the previous camera setup.
+The interior belongs to the camera. Only the exterior goes into an exported GLB.
+
 ## Save and export
 
 The editor has these file and preview controls:
@@ -126,9 +151,32 @@ Each object in a sitch has a folder in the **Objects** menu (see
 [Objects and 3D Models](https://github.com/MickWest/Sitrec2/blob/main/docs/CustomModels.md)).
 Open the folder and select **Browse custom objects…**. The visual picker has all
 presets, with search, type/region filters, Favorites, Recently used, and
-**My models**. Select a tile to orbit its preview, then **Use this object**. The
+**My models**. Open a family such as **Boeing 737** or **Pylons** to show its
+variants. A specific search such as `737-300` can go directly to one model.
+Select a model to orbit its preview, then **Use this object**. The
 object in the sitch changes to the chosen model. The preview of a kite moves its
 tails as in a steady 12-knot wind, and the preview of a bird beats its wings.
+
+The preview lists a movement range, typical cruise speed, altitude reference
+and applicable V-speeds where available. Values marked **est.** guide
+simulation. An airspeed differs from ground speed in wind. Indicated and
+calibrated limits have their own labels and Mach is listed separately. Values
+are for the original preset and stay fixed as you edit its shape. They do
+not constrain a path or a traverse. Presets store the speed range in m/s and
+altitude in meters, with its meaning, in `performance`. Wind-driven objects
+have no fixed maximum ground speed.
+
+For homes, open **Houses & sheds**. Choose a shed, cottage, ranch house,
+townhouse or mansion, then adjust the footprint, roof, trim and windows.
+Homes and multi-story buildings use **Stories** × **Story height** for the
+wall height. **Roof rise** adds height above it. Older designs derive story
+height from their existing wall height.
+
+Open **Garages** to place a garage independently. Choose a single, double,
+twin-door, three-car, flat-roof or carriage garage. Adjust the number of
+doors, their height, style and glazing, and the side entry. Additional
+stories sit above the parking bays. In a scene use **Add → Building Type →
+Garages** to fit a garage to its own footprint.
 
 For a ground object, right-click its intended location, choose **Add 3D Object**,
 then **Browse custom objects… → Ground objects**. The transmission pylon has
@@ -170,11 +218,12 @@ survive design edits and freezing.
 
 ## Boeing and Airbus presets
 
-There are 39 airliner presets plus 15 regional, propeller, light and special
-configurations. The selector groups airliners by manufacturer and family:
+There are 40 airliner presets plus 19 regional, propeller, light and special
+configurations. The selector groups airliners by manufacturer and family.
 
 | Family | Variants |
 | --- | --- |
+| Boeing 737 Classic | -300 with original tips, single overwing exits and paired main wheels |
 | Boeing 737 NG | -700, -800, -900ER; an additional -800 paint-reference preset |
 | Boeing 737 MAX | 7, 8, 9, 10, with split tips |
 | Boeing 747 | -400 and -8 Intercontinental, with short upper decks |
@@ -201,7 +250,8 @@ Window counts do not represent a particular airline seating plan.
 Airframe controls include an upper-deck hump and its length. Upper-deck window
 start/end, count and level are independent, allowing a short 747 deck or a full
 A380 deck. Door arrangements include overwing exits and four/five doors per side.
-Landing gear remains a simplified generic layout. The 777-9 is shown with tips
+The 737 and A320 families use paired wheels and model-specific gear locations.
+Other gear layouts are simplified. The 777-9 is shown with tips
 extended; the presets do not simulate a folding mechanism. Published design
 dimensions do not imply certification or service status.
 
@@ -214,6 +264,16 @@ for the 747/757/767. Airbus dimensions and configurations come from its
 and individual model specifications linked in the selector. The 757/767 use the
 plan-view overall lengths in their manuals. A320ceo presets use the original
 34.10 m fence configuration; neo presets use the 35.80 m sharklet configuration.
+
+### Airline paint and wings
+
+The picker has an **Airline livery** selector. In the editor, use **Livery &
+details → Paint scheme**. Choose from 20 stylized schemes including British
+Airways, American, Delta, United, Southwest, Lufthansa, Emirates, Qantas and ANA.
+Markings are generated locally and adapt to the model. They represent a typical
+color scheme and may differ from an individual aircraft. **Wing upper surface**
+and **Wing underside** set independent colors. A saved design that only
+specifies one wing color uses it on both faces.
 
 ## 737-800 paint reference
 
@@ -229,7 +289,7 @@ start/end positions and count remain editable.
 
 ## Military aircraft presets
 
-The catalog includes 136 military presets. The other 211 presets appear under the
+The catalog includes 136 military presets. All other presets appear under the
 **Civil & general** region filter. Search by aircraft name or role, then filter by region. Region groups
 refer to design families or the named operator scheme, not exclusive ownership.
 The set covers modern and Cold War families; it is not an inventory of every
@@ -306,7 +366,12 @@ turning-rotor envelope. Fuselage/glazing proportions remain family approximation
 
 ## Drones, balloons and sky lanterns
 
-**Drones** has fixed-wing drones and 29 multirotor examples:
+**Delivery drones** includes the [DJI FlyCart 30](https://www.dji.com/flycart-30/specs),
+[FlyCart 100](https://www.dji.com/flycart-100/specs), [Wingcopter 198](https://wingcopter.com/wingcopter-198)
+in hover configuration and two generic parcel carriers. Adjust the cargo or
+show the empty airframe.
+
+**Drones** also has fixed-wing drones and 29 other multirotor examples.
 DJI Mini, Air, Mavic, Phantom, Inspire, Neo, Avata, FPV, Matrice and Agras families;
 Autel EVO, Parrot ANAFI, Skydio, Yuneec and Freefly; and generic FPV, hexacopter
 and octocopter layouts. Body profile, motor spacing, propeller diameter, blade count,
@@ -599,8 +664,8 @@ and an inner and an outer part of each wing.
 
 The sizes are typical values for each species. The shapes and the colors are
 estimates from photographs, and they are not measurements of a bird. Birds have
-no lights and no SITREC livery. In the IR preview a bird has the temperature of
-the air: the heat of its body is not modeled. The tail and the legs do not move,
+no lights and no SITREC livery. The IR preview estimates separate temperatures
+for insulating feathers and exposed skin. The tail and the legs do not move,
 and the bird does not bank or steer: in Sitrec its path and its speed come from
 the track of its object.
 
@@ -618,7 +683,7 @@ Artwork is mesh geometry, so GLB exports need no external font or texture files.
 ## Procedural vehicle lights
 
 The **Lights** folder controls position lights, landing lights/headlights, beacons,
-aircraft strobes, taxi lights (with **Landing gear extended** on), beam angle, aim,
+aircraft strobes, taxi lights, beam angle, aim,
 intensity, flash timing and road indicators. **Night** changes the preview lighting,
 and **Animate lights** animates beacons/strobes/indicators and kite LED patterns. Switching the procedural lights off leaves unlit lenses.
 
@@ -632,9 +697,10 @@ editable visual defaults, not calibrated photometry.
 
 Aircraft use red port, green starboard and white rear position lights following
 the [FAA night operations handbook](https://www.faa.gov/sites/faa.gov/files/regulations_policies/handbooks_manuals/aviation/airplane_handbook/12_afh_ch11.pdf).
-Transport defaults use wing-root landing lights, light aircraft/helicopters use
-nose lights, and fighters use nose-gear lights when their gear is extended. These
-are family defaults, not a claim about the exact lamp fit of every variant.
+Transport defaults use wing-root landing lights. The Skyhawk has separate
+landing and taxi lamps in the left wing. The Archer has outboard landing lamps
+and the SR22 has lamps in the nose and tips. Gear-mounted lights depend on
+**Landing gear extended**. Designs use representative family installations.
 Helicopter position lights attach to the cabin rather than rotating blades.
 Road vehicles use headlights, red tail lights and selectable amber indicators;
 service presets can add flashing roof lamps. See [reference review](ReferenceReview.md)
@@ -642,7 +708,9 @@ for the source coverage and remaining geometry limits.
 
 ## Infrared preview
 
-Choose **IR preview** under Preview mode, then the **IR view**:
+Check **IR** next to Grid, Wireframe, Orbit and Night. While you drag or adjust
+a slider, a faster pass reduces the work per frame. A stationary view returns
+to the selected full settings. **IR view** offers Near and Far.
 
 - **Near** uses the normal view's camera: the same position, direction and field
   of view, so both preview modes show the same picture. Drag to orbit, scroll to

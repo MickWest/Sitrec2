@@ -1,6 +1,6 @@
 import {Camera, PerspectiveCamera, Raycaster, Vector3} from "three";
 import {f2m, m2f} from "../utils";
-import {GlobalDateTimeNode, guiMenus, markSitchDirty, NodeMan, setRenderOne, Sit, Units} from "../Globals";
+import {GlobalDateTimeNode, guiMenus, markSitchDirty, NodeMan, setRenderOne, Sit, TrackManager, Units} from "../Globals";
 import {disposePSF, loadPSF} from "../CameraPSF";
 import {ECEFToLLAVD_radii, LLAToECEF, LLAVToECEF} from "../LLA-ECEF-ENU";
 import {
@@ -20,11 +20,15 @@ import {lookAtDrawnPosition, turnToGeometricAim} from "../atmosphere/refractionA
 import {createCameraPoseSample} from "../CameraPoseSample";
 import {t} from "../i18n";
 import {raycastLocalGround} from "../raycastGround";
+import {clampAboveGround} from "../threeExt";
 import {ViewMan} from "../CViewManager";
 import {viewMenuKey} from "../ViewUIBarMenus";
 import {installFreeLookGuards} from "../FreeLookGuard";
 import {meanSeaLevelOffset} from "../EGM96Geoid";
 import {cameraNode} from "../CameraContext";
+import {CameraAircraft} from "../CameraAircraft";
+import {aircraftBasis, aircraftCarrier} from "../AircraftCameraMotion";
+import {findRootTrack} from "../FindRootTrack";
 import {offsetCameraPosition} from "../CameraPositionOffset";
 
 export class CNodeCamera extends CNode3D {
@@ -146,7 +150,9 @@ export class CNodeCamera extends CNode3D {
             this.lookYCompress = 1;
             this.addSimpleSerial("lookYCompress");
         }
+        if (this.cameraIndex) this.aircraft = new CameraAircraft(this);
         this.applyEarlyMods();
+        if (this.aircraft && !this.aircraft.serial && v.aircraftView) this.restoreAircraftView(v.aircraftView);
 
         if (this.cameraIndex) {
             this.camera._lookCameraIndex = this.cameraIndex;
@@ -183,6 +189,7 @@ export class CNodeCamera extends CNode3D {
         return {
             ...super.modSerialize(),
             ...this.captureCameraPose(),
+            ...(this.aircraftView ? {aircraftView:JSON.parse(JSON.stringify(this.aircraftView))} : {}),
             fov: this.camera.fov,
             orthographic: this.orthographic,
             nearPlane: this.nearPlane,
@@ -198,6 +205,7 @@ export class CNodeCamera extends CNode3D {
 
     modDeserialize(v) {
         super.modDeserialize(v);
+        if (this.aircraft && (v.aircraftView || this.aircraftView)) this.restoreAircraftView(v.aircraftView);
         this.thermalSensor = v.thermalSensor ? JSON.parse(JSON.stringify(v.thermalSensor)) : undefined;
         this.startPosLLA = v.startPosLLA;
         this.lookAtLLA = v.lookAtLLA;
@@ -646,7 +654,39 @@ export class CNodeCamera extends CNode3D {
         return null;
     }
 
+    restoreAircraftView(value) {
+        this.aircraftView=value ?? null;
+        this._aircraftReady = this.aircraft.set(value,{restoring:true}).catch(error=>{
+            this.aircraftView=null;
+            console.error("Could not restore the onboard view",error);
+        });
+    }
+
+    setAircraftView(options) {
+        return this._aircraftReady=this.aircraft.set(options);
+    }
+
+    aircraftTrackRoot() {
+        return findRootTrack(this.getPositionTrack());
+    }
+
+    dispose() {
+        this.aircraft?.dispose();
+        super.dispose();
+    }
+
     offsetPosition(position, track, frame) {
+        if (this.aircraftView) {
+            const {source, tilt, animation, groundClearance} = aircraftCarrier(track, TrackManager);
+            this._aircraftAnimation = animation;
+            const origin = source === track ? position : source.p(frame);
+            const basis = aircraftBasis(source, frame, origin, Sit.fps / (Sit.simSpeed || 1), tilt);
+            this._aircraftBasis = basis;
+            const center = groundClearance !== undefined && this.forceAboveSurface !== false
+                ? clampAboveGround(origin, groundClearance, true) : origin;
+            return center.clone().addScaledVector(basis.right, this.positionOffsetX)
+                .addScaledVector(basis.up, this.positionOffsetY).addScaledVector(basis.forward, this.positionOffsetZ);
+        }
         return offsetCameraPosition(position, track, frame,
             this.positionOffsetX, this.positionOffsetY, this.positionOffsetZ);
     }
@@ -655,6 +695,7 @@ export class CNodeCamera extends CNode3D {
         const menu = guiMenus.cameraTweaks ?? guiMenus.camera;
         if (!menu) return;
         const folder = menu.addFolder("Camera Position Offset").close();
+        this.aircraft?.addControls(folder);
         const display = {};
         this.positionOffsetControllers = ["X", "Y", "Z"].map(axis => {
             const key = "positionOffset" + axis;

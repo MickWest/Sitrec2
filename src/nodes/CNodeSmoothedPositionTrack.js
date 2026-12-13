@@ -5,6 +5,11 @@ import {beginTrackGroundPass, getTrackGroundPoint} from "../TrackGround";
 import {GlobalDateTimeNode, guiMenus, markSitchDirty, NodeMan, setRenderOne, Sit} from "../Globals";
 import {RollingAveragePolyEdge, SavitzkyGolay, SlidingAverage} from "../smoothing";
 import {CatmullRomCurve3} from "three";
+import {TimedSpline} from "../TimedSpline";
+import {filterTrackJitter} from "../TrackJitterFilter";
+import {MISB} from "../MISBFields";
+import {getLocalUpVector} from "../SphericalMath";
+import {bindControllerUndo} from "../ControllerUndo";
 import {CCachedCurveSampler} from "../CachedCurveSampler";
 import {V3} from "../threeUtils";
 import {assert} from "../assert";
@@ -45,12 +50,21 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
                 this.input("window")
                 this.optionalInputs(["iterations", "polyOrder", "edgeOrder", "fitWindow"])
             }
+            if (this.method === "timed" || this.method === "spline") {
+                this.optionalInputs(["window", "intervals", "iterations", "dataTrack", "polyOrder", "edgeOrder", "fitWindow"]);
+            }
             if (this.method === "catmull") {
                 this.input("tension")
                 this.input("intervals")
             }
         }
 
+        if (this.in.dataTrack) {
+            this.jitterSeconds = v.jitterSeconds ?? 0;
+            this.addSimpleSerial("jitterSeconds");
+            this.useGroundSpeed = v.useGroundSpeed ?? true;
+            this.addSimpleSerial("useGroundSpeed");
+        }
         this.frames = this.in.source.frames;
         this.useSitFrames = this.in.source.useSitFrames;
 
@@ -79,11 +93,28 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
         const parameterFolder = this.guiFolder ?? this.in.window?.gui ?? guiMenus.physics;
         this.guiFolder = parameterFolder;
 
-        const methods = ["none", "moving", "movingPolyEdge", "sliding", "savgol", "spline"];
+        const methods = ["none", "moving", "movingPolyEdge", "sliding", "savgol", "spline", "timed"];
         this.smoothingMethodController = this.guiFolder.add(this, "method", methods)
             .name(t("misc.smoothingMethod.label"))
             .tooltip(t("misc.smoothingMethod.tooltip"))
             .onChange(() => this._onMethodChanged());
+        if (this.in.dataTrack) {
+            this.jitterControl = this.guiFolder.add(this, "jitterSeconds", 0, 60, .5)
+                .name(t("misc.trackJitter.label"))
+                .tooltip(t("misc.trackJitter.tooltip"))
+                .listen().onChange(() => this._onMethodChanged());
+            const id = this.id;
+            bindControllerUndo(this.jitterControl, () => this.jitterSeconds,
+                value => NodeMan.get(id).jitterControl.setValue(value));
+            this.speedControl = this.guiFolder.add(this, "useGroundSpeed")
+                .name(t("misc.trackJitter.speed")).tooltip(t("misc.trackJitter.speedTooltip"))
+                .listen().onChange(() => this._onMethodChanged());
+            bindControllerUndo(this.speedControl, () => this.useGroundSpeed,
+                value => NodeMan.get(id).speedControl.setValue(value));
+            this.jitterShift = "";
+            this.shiftControl = this.guiFolder.add(this, "jitterShift")
+                .name(t("misc.trackJitter.shift")).tooltip(t("misc.trackJitter.shiftTooltip")).listen().disable();
+        }
         // Set initial visibility, and defer a second pass to ensure the GUI is fully settled
         this._updateParameterVisibility();
         setTimeout(() => this._updateParameterVisibility(), 0);
@@ -106,8 +137,11 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
     modDeserialize(v) {
         const previousMethod = this.method;
         super.modDeserialize(v);
-        if (!["none", "moving", "movingPolyEdge", "sliding", "savgol", "spline", "catmull"].includes(this.method)) {
+        if (!["none", "moving", "movingPolyEdge", "sliding", "savgol", "spline", "timed", "catmull"].includes(this.method)) {
             this.method = previousMethod;
+        }
+        if (this.in.dataTrack) {
+            this.jitterSeconds = Number.isFinite(this.jitterSeconds) ? Math.min(60, Math.max(0, this.jitterSeconds)) : 0;
         }
         this.smoothingMethodController?.updateDisplay();
         this._updateParameterVisibility();
@@ -115,15 +149,26 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
         this._needsRecalculate = true;
     }
 
+    get hasGroundSpeed() {
+        // The reported speed belongs to the aircraft, never a frame centre
+        // or another target recorded in the same rows.
+        const data = this.in.dataTrack;
+        return data?.latCol === MISB.SensorLatitude && data.lonCol === MISB.SensorLongitude &&
+            data.misb.some(row => Number.isFinite(row?.[MISB.PlatformGroundSpeed]) && row[MISB.PlatformGroundSpeed] > 0);
+    }
+
     _updateParameterVisibility() {
         const isCatmull = this.method === "catmull";
-        const isSpline = this.method === "spline";
+        const isSpline = this.method === "spline" || this.method === "timed";
         const isDataTrackSpline = isSpline && !!this.in.dataTrack;
         const isNone = this.method === "none";
         const usesWindow = !isCatmull && !isDataTrackSpline && !isNone;
         const usesPoly = this.method === "savgol" || (isSpline && !isDataTrackSpline);
         const usesEdgeFit = this.method === "savgol" || this.method === "movingPolyEdge" || (isSpline && !isDataTrackSpline);
         const usesIntervals = isCatmull || (isSpline && !isDataTrackSpline);
+        this.jitterControl?.show(this.method === "timed");
+        this.speedControl?.show(this.method === "timed" && this.jitterSeconds > 0 && this.hasGroundSpeed);
+        this.shiftControl?.show(this.method === "timed" && this.jitterSeconds > 0);
 
         if (this.in.window?.show) this.in.window.show(usesWindow);
         if (this.in.tension?.show) this.in.tension.show(isCatmull);
@@ -192,33 +237,27 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
 
         assert(!this.in.source._needsRecalculate,
             "CNodeSmoothedPositionTrack(" + this.id + "): direct lazy source " + this.in.source.id + " not supported; use a switch or materialize first");
-        this.sourceArray = this.in.source.array;
-
-        if (this.sourceArray === undefined) {
-            // need to build it from source node, possibly calculating the values
-            // this gives us a per-frame array of {position:...} type vectors
-            // and the original data if we want to copy that
-            this.sourceArray = []
-            for (var i = 0; i < this.in.source.frames; i++) {
-                if (this.copyData) {
-                    const original = this.in.source.v(i);
-                    // make a copy of the original object
-                    // and add the smoothed position to it
-                    const copy = {...original, position: this.in.source.p(i)};
-                    this.sourceArray.push(copy)
-                } else {
-                    this.sourceArray.push({position: this.in.source.p(i)})
-                }
-            }
+        // A MISB array is baked on its original clock. Manual and start-time
+        // offsets are applied at lookup, including fractional frames. Keep the
+        // copied row and all filters on the same clock as the displayed track.
+        const source = this.in.source;
+        this.sourceArray = source.getTimeOffsetFrames?.() ? undefined : source.array;
+        if (!this.sourceArray) {
+            this.sourceArray = Array.from({length: source.frames}, (_, i) => {
+                if (!this.copyData) return {position: source.p(i)};
+                const original = source.v(i);
+                return {...original, position: original.position?.clone() ?? source.p(i)};
+            });
         }
 
-        if (this.method === "spline" && this.in.dataTrack) {
-            // Spline: smooth chordal spline through the original sparse data points,
-            // sampled per frame with time-based parameter mapping to preserve velocity.
+        this.frames = this.in.source.frames;
+        const isSpline = this.method === "spline" || this.method === "timed";
+        if (isSpline && this.in.dataTrack) {
+            // Sample on the source clock, including uneven record spacing.
             const dataTrack = this.in.dataTrack;
             const numPoints = dataTrack.misb.length;
 
-            const startMS = GlobalDateTimeNode.getStartTimeValue();
+            const startMS = resolved?.fixedStartTime ?? GlobalDateTimeNode.getStartTimeValue();
             const msPerFrame = (Sit.simSpeed ?? 1) * 1000 / Sit.fps;
 
             // Account for time offsets that CNodeTrackFromMISB applies
@@ -264,66 +303,24 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
 
             const sparsePositions = [];
             const sparseTimes = [];
-            if (canUseBaked) {
-                const baked = dataTrack.array;
-                for (let i = 0; i < numPoints; i++) {
-                    const pos = baked[i].position;
-                    if (pos === undefined) continue;
-                    // clone: the original pushed a fresh Vector3 per point, and
-                    // the baked vectors belong to the dataTrack
-                    sparsePositions.push(pos.clone());
-                    sparseTimes.push(sparseTime(i));
-                }
-            } else {
-                for (let i = 0; i < numPoints; i++) {
-                    if (!dataTrack.isValid(i)) continue;
-                    sparsePositions.push(dataTrack.getPosition(i));
-                    sparseTimes.push(sparseTime(i));
+            const unitsPerSecond = usePES ? 1000 : 1000 / msPerFrame;
+            const speeds = this.method === "timed" && this.jitterSeconds > 0 && this.useGroundSpeed &&
+                this.hasGroundSpeed ? [] : undefined;
+            for (let i = 0; i < numPoints; i++) {
+                // Baked positions belong to the source. Keep parallel speed
+                // samples aligned even when dropping an invalid position.
+                const pos = canUseBaked ? dataTrack.array[i]?.position?.clone() :
+                    dataTrack.isValid(i) ? dataTrack.getPosition(i) : undefined;
+                if (!pos) continue;
+                sparsePositions.push(pos);
+                sparseTimes.push(sparseTime(i));
+                if (speeds) {
+                    const speed = dataTrack.misb[i]?.[MISB.PlatformGroundSpeed];
+                    speeds.push(Number.isFinite(speed) ? speed / unitsPerSecond : undefined);
                 }
             }
 
-            if (sparsePositions.length >= 2) {
-                this.spline = new CatmullRomCurve3(sparsePositions);
-                this.spline.curveType = 'chordal';
-
-                // Sample per frame using time-based parameter mapping
-                const n = sparsePositions.length;
-                this.array = [];
-                // f is visited in increasing order, so the bracketing segment
-                // index only ever moves forward — persist it across frames
-                // (O(frames + points)) instead of rescanning from 0 each frame
-                // (O(frames * points), which dominated start-time scrubbing).
-                let idx = 0;
-                // bit-identical getPoint that reuses the segment's cubic
-                // coefficients while consecutive frames stay in one segment
-                const sampler = new CCachedCurveSampler(this.spline);
-                for (let f = 0; f < this.frames; f++) {
-                    const time = frameTime(f);
-                    let t;
-                    if (time <= sparseTimes[0]) {
-                        t = 0;
-                    } else if (time >= sparseTimes[n - 1]) {
-                        t = 1;
-                    } else {
-                        // Find the bracketing sparse points for this frame
-                        while (idx < n - 2 && sparseTimes[idx + 1] < time) {
-                            idx++;
-                        }
-                        // Interpolate spline parameter proportional to time within this segment
-                        const alpha = (time - sparseTimes[idx]) / (sparseTimes[idx + 1] - sparseTimes[idx]);
-                        t = (idx + alpha) / (n - 1);
-                    }
-                    const pos = V3();
-                    sampler.getPoint(t, pos);
-                    this.array.push({position: pos});
-                }
-            } else {
-                // Not enough sparse points — fall back to copying the source positions
-                this.array = [];
-                for (let i = 0; i < this.frames; i++) {
-                    this.array.push({position: this.in.source.p(i)});
-                }
-            }
+            this.bakeSpline(sparsePositions, sparseTimes, frameTime, unitsPerSecond, speeds);
             this.frames = this.array.length;
 
         } else if (this.method === "none") {
@@ -332,7 +329,7 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
                 this.array.push({position: this.in.source.p(i)})
             }
             this.frames = this.array.length;
-        } else if (this.method === "spline") {
+        } else if (isSpline) {
             // Build a spline from SavGol-smoothed samples, then resample per-frame.
             const [x, y, z] = this._extractSourceXYZ();
 
@@ -342,7 +339,7 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
                 iterations = this.in.iterations.v0
 
             if (window > this.sourceArray.length - 3) {
-                console.warn("Window size is larger tha 3 less than the number of frames, reducing.")
+                console.warn("Reducing the smoothing window to fit the available frames.")
                 window = this.sourceArray.length - 3;
             }
 
@@ -360,56 +357,7 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
                 sz = SavitzkyGolay(z, window, polyOrder, iterations, edgeOrder, fitWindow)
             }
 
-            const intervalCount = this.in.intervals ? this.in.intervals.v0 : 20
-            const step = Math.max(1, Math.floor(this.frames / intervalCount))
-            const controlPoints = []
-            const controlFrames = []
-
-            for (let i = 0; i < this.frames; i += step) {
-                controlPoints.push(V3(sx[i], sy[i], sz[i]))
-                controlFrames.push(i)
-            }
-            if (controlFrames[controlFrames.length - 1] !== this.frames - 1) {
-                const i = this.frames - 1
-                controlPoints.push(V3(sx[i], sy[i], sz[i]))
-                controlFrames.push(i)
-            }
-
-            if (controlPoints.length < 2) {
-                this.array = []
-                for (let i = 0; i < this.frames; i++) {
-                    this.array.push({position: V3(sx[i], sy[i], sz[i])})
-                }
-            } else {
-                this.spline = new CatmullRomCurve3(controlPoints);
-                this.spline.curveType = 'chordal';
-                this.array = []
-                const n = controlPoints.length
-
-                // Monotonic bracket search — same optimization as the
-                // dataTrack spline path above.
-                let idx = 0;
-                const sampler = new CCachedCurveSampler(this.spline);
-                for (let f = 0; f < this.frames; f++) {
-                    let t;
-                    if (f <= controlFrames[0]) {
-                        t = 0;
-                    } else if (f >= controlFrames[n - 1]) {
-                        t = 1;
-                    } else {
-                        while (idx < n - 2 && controlFrames[idx + 1] < f) {
-                            idx++;
-                        }
-                        const denom = controlFrames[idx + 1] - controlFrames[idx];
-                        const alpha = denom > 0 ? (f - controlFrames[idx]) / denom : 0;
-                        t = (idx + alpha) / (n - 1);
-                    }
-                    const pos = V3()
-                    sampler.getPoint(t, pos)
-                    this.array.push({position: pos})
-                }
-            }
-            this.frames = this.array.length;
+            this.resampleControls(20, i => V3(sx[i], sy[i], sz[i]));
         } else if (this.method === "moving" || this.method === "movingPolyEdge" || this.method === "sliding" || this.method === "savgol") {
 
             const [x, y, z] = this._extractSourceXYZ();
@@ -422,7 +370,7 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
             var xs, ys, zs;
 
             if (window > this.sourceArray.length-3) {
-                console.warn("Window size is larger tha 3 less than the number of frames, reducing.")
+                console.warn("Reducing the smoothing window to fit the available frames.")
                 window = this.sourceArray.length - 3;
             }
 
@@ -463,30 +411,8 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
             }
             this.frames = this.array.length;
         } else {
-            // Catmull: spline through uniformly-sampled points from the per-frame data
-            const intervalCount = this.in.intervals ? this.in.intervals.v0 : 10
-            var interval = Math.max(1, Math.floor(this.frames / intervalCount))
-            var data = []
-            for (var i = 0; i < this.frames; i += interval) {
-                var splinePoint = this.sourceArray[i].position.clone()
-                data.push(splinePoint)
-            }
-            this.spline = new CatmullRomCurve3(data);
-            this.spline.tension = this.in.tension ? this.in.tension.v0 : 0.5;  // only has effect for catmullrom
-
-            // chordal keeps the velocity smooth across a segment
-            this.spline.curveType = 'chordal';
-
-            // pre-compute the array of positions
-            this.array = []
-            const catmullSampler = new CCachedCurveSampler(this.spline);
-            for (var i = 0; i < this.frames; i++) {
-                var pos = V3()
-                var t = i / this.frames
-                catmullSampler.getPoint(t, pos)
-                this.array.push({position: pos})
-            }
-
+            // Keep legacy chordal geometry, including the last partial interval.
+            this.resampleControls(10, i => this.in.source.p(i));
         }
 
         // Smoothing changes horizontal position as well as height. Sample the
@@ -514,6 +440,56 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
         //     }
         // }
 
+    }
+
+    resampleControls(defaultIntervals, positionAt) {
+        const intervalCount = Math.max(1, this.in.intervals?.v0 || defaultIntervals);
+        const step = Math.max(1, Math.floor(this.frames / intervalCount));
+        const times = [];
+        for (let f = 0; f < this.frames; f += step) times.push(f);
+        if (this.frames && times[times.length - 1] !== this.frames - 1) times.push(this.frames - 1);
+        this.bakeSpline(times.map(positionAt), times);
+    }
+
+    bakeSpline(points, times, frameTime = f => f, timeUnitsPerSecond = 0, speeds) {
+        this.jitterShift = "0 m";
+        // Missing, duplicated or backwards timestamps do not define a moving
+        // interval. Compact the local arrays without changing the input track.
+        let n = 0;
+        for (let i = 0; i < times.length; i++) {
+            if (!Number.isFinite(times[i]) || (n && times[i] <= times[n - 1])) continue;
+            points[n] = points[i];
+            if (speeds) speeds[n] = speeds[i];
+            times[n++] = times[i];
+        }
+        points.length = times.length = n;
+        if (n < 2) {
+            this.spline = undefined;
+            this.array = Array.from({length: this.frames}, (_, f) => ({position: this.in.source.p(f)}));
+            return;
+        }
+        const timed = this.method === "timed";
+        if (timed && this.jitterSeconds > 0 && timeUnitsPerSecond > 0) {
+            const adjusted = filterTrackJitter(points, times, this.jitterSeconds * timeUnitsPerSecond,
+                speeds, getLocalUpVector);
+            let max = 0;
+            for (let i = 0; i < n; i++) max = Math.max(max, points[i].distanceTo(adjusted[i]));
+            this.jitterShift = max.toFixed(2) + " m";
+            points = adjusted;
+        }
+        this.spline = timed ? new TimedSpline(points, times) : new CatmullRomCurve3(points, false, "chordal");
+        const sampler = timed ? this.spline : new CCachedCurveSampler(this.spline);
+        this.array = [];
+        // Monotonic bracket search, O(frames + points) even during time scrubs.
+        let idx = 0;
+        for (let f = 0; f < this.frames; f++) {
+            const time = frameTime(f);
+            while (idx < n - 2 && times[idx + 1] < time) idx++;
+            const alpha = Math.max(0, Math.min(1, (time - times[idx]) / (times[idx + 1] - times[idx])));
+            const position = V3();
+            sampler.getPoint((idx + alpha) / (n - 1), position);
+            this.array.push({position});
+        }
     }
 
     // Extract per-frame x/y/z arrays for the smoothing functions, reading
@@ -557,16 +533,10 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
         if (this._passthrough) {
             return this.in.source.getValueFrame(frame);
         }
-        let pos;
-        if (getTrackAltitudeLock(this) || this.method === "none" || this.method === "moving" || this.method === "movingPolyEdge" || this.method === "sliding" || this.method === "savgol" || this.method === "spline") {
-            // lazy assert message — hot read path, ~tens of thousands of calls per tick
-            if (this.array[frame] === undefined) assert(0, "CNodeSmoothedPositionTrack: array[frame] is undefined, frame=" + frame + " id=" + this.id)
-            pos = this.array[frame].position
-        } else {
-            pos = V3()
-            var t = frame / this.frames
-            this.spline.getPoint(t, pos)
-        }
+        // The baked positions include timing, altitude locks and endpoint handling.
+        // Read the same values in playback, export and downstream analysis.
+        if (this.array[frame] === undefined) assert(0, "CNodeSmoothedPositionTrack: array[frame] is undefined, frame=" + frame + " id=" + this.id)
+        const pos = this.array[frame].position;
 
         if (this.copyData) {
             return {
@@ -635,8 +605,8 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
             this.spline.getPoint(0, lastPos)
             for (var f = 1; f < this.frames; f++) {
                 var pos = V3()
-                var t = f / this.frames
-                this.spline.getPoint(t, pos)
+                var t = f / (this.frames - 1)
+                pos.copy(this.array[f].position)
 
                 var v = pos.clone().sub(lastPos).length()
 

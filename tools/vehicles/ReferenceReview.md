@@ -1,24 +1,23 @@
 # Vehicle reference review
 
-The catalog contains 347 editable visual presets. All were rendered in groups
-to check their generated silhouettes, glazing, attachments and SITREC markings.
-Reference research is strongest for the Boeing/Airbus dimensioned airliners;
-the other named aircraft use family photographs and published specifications.
-This is a review of procedural approximations, not a claim that every variant
-has been matched to an engineering drawing or an individual airframe.
+The catalog contains 423 editable visual presets. The review compares
+aircraft proportions, glazing, equipment and lights against manufacturer
+drawings, photographs and the GLBs supplied with Sitrec. Detail varies by
+family. The measurements below describe the default generated shapes.
 
 ## Coverage
 
 | Set | Coverage and limits |
 | --- | --- |
-| 39 Boeing/Airbus airliners | Manufacturer dimensions, cockpit pane families, upper decks and wingtip configurations. Linked sources and target dimensions appear beside each preset. Cabin layouts remain representative. |
+| 40 Boeing/Airbus airliners | Manufacturer dimensions, cockpit pane families, upper decks and wingtip configurations. Linked sources and target dimensions appear beside each preset. Cabin layouts remain representative. |
 | 136 military presets | Published dimensions where available; otherwise explicitly marked estimates. Family review covers canopy arrangement, cabin/navigator glazing, wing/tail configuration, engine count and mounting, and rotor layout. Operator variants inherit the reviewed family geometry. |
-| 15 general aircraft | Editable family-style examples or generic configurations. They are not replicas of a specified aircraft serial number. |
+| 22 general aircraft | Includes the high-wing Cessnas, Piper Archer and Warrior, DA40 NG, conventional and V-tail Bonanzas, Baron and SR22. Family contours and seating are representative. |
 | 15 civil helicopters | Manufacturer family references and rotor dimensions; approximate fuselages, cabins and equipment. Length excludes the turning rotor envelope. |
 | 36 road vehicles | Generic body classes, not named makes or model years. Cab, glazing, wheel openings, axles and cargo geometry are checked for visual consistency. There is no single definitive reference for these generic designs. |
-| 29 multirotor drones | Named manufacturer families plus generic FPV, six-arm and eight-arm examples. Rotor layout, guards, camera lens count and equipment distinguish families. Body contours and motor spacing are editable approximations; status LEDs are generic visual defaults. |
-| 15 kites | Generic kite types: diamond, delta, rokkaku, sled, box, parafoil and octopus. They are not named products. The octopus follows photographs of soft ram-air octopus kites: a wide head with open cells at its front, eyes low on its sides and eight tapering tentacles. Sizes are typical of each type. Mass, lifting area, lift and drag are estimates, not measurements of a kite, and no kite preset has a published reference. |
-| 40 birds | Common species in the flight pose, with more than one plumage of some species. They are generic examples, not one bird. Length and wingspan are the middle of the range on the linked species page; for a bird that flies with its neck drawn back, the length in flight is an estimate. Body proportions, wing and tail shapes and plumage colors are estimates from photographs. 24 presets (19 species) have a measured wingbeat rate from a published paper, and 16 have an estimate: README.md ("Sizes and wingbeat rates of the presets") has the table and the sources. The number of wingbeats in a burst, the length of a glide, the flap angle and the wing fold are estimates for every preset. |
+| 34 civil drones | Five parcel-delivery designs including a lift-and-cruise wing. Named manufacturer families plus generic FPV, six-arm and eight-arm examples. Rotor layout, guards, camera lens count and equipment distinguish families. Body contours and motor spacing are editable approximations; status LEDs are generic visual defaults. |
+| 20 kites | Five illuminated variants and 15 base designs include diamond, delta, rokkaku, sled, box, parafoil and octopus. They are not named products. The octopus follows photographs of soft ram-air octopus kites: a wide head with open cells at its front, eyes low on its sides and eight tapering tentacles. Sizes are typical of each type. Mass, lifting area, lift and drag are estimates, not measurements of a kite, and no kite preset has a published reference. |
+| 41 birds and relatives | One pterosaur and 40 modern birds. Common species in the flight pose, with more than one plumage of some species. They are generic examples, not one bird. Length and wingspan are the middle of the range on the linked species page; for a bird that flies with its neck drawn back, the length in flight is an estimate. Body proportions, wing and tail shapes and plumage colors are estimates from photographs. 24 presets (19 species) have a measured wingbeat rate from a published paper, and 16 have an estimate: README.md ("Sizes and wingbeat rates of the presets") has the table and the sources. The number of wingbeats in a burst, the length of a glide, the flap angle and the wing fold are estimates for every preset. |
+| 57 ground objects | Houses and sheds, utility structures, warehouses, office blocks, fences and other scenery. Dimensions represent common examples. |
 | 22 balloons and lanterns | Generic envelope classes and color schemes. Hot-air gores, suspended equipment, inflated foil outlines, blimp fins and open lantern rims are modeled. No particular balloon registration or lantern product is replicated. |
 
 Some public Chinese, Iranian and Russian material supplies photographs without
@@ -42,23 +41,80 @@ intakes, nozzle sections and equipment remain simplified throughout the catalog.
 | General F-16-style example | Integrated exhaust and chin intake replace the rear-pod defaults. [Manufacturer family reference](https://www.lockheedmartin.com/en-us/products/f-16.html). |
 | Concorde-style example | Small framed cockpit and paired engines replace generic canopy/separate-pod defaults. Ogival wing curvature, visor and droop mechanism remain simplified. [Heritage Concorde restoration and engineering reference](https://www.heritageconcorde.com/airframe-structure). |
 
+## Measurements against the bundled GLBs
+
+Sizes are span × height × length in metres, measured from transformed mesh
+vertices. The two columns include the airframe as supplied in each file or
+preset. Gear state, propeller position, winglets and small protrusions
+contribute to those bounds. The last column gives approximate upper and
+lower wing colors sampled from each GLB's base paint, before scene lighting.
+
+| Local reference | GLB (m) | Generated preset (m) | Upper / lower sRGB |
+| --- | --- | --- | --- |
+| MQ9-clean | 19.86 × 2.73 × 8.58 | 20.12 × 3.28 × 10.97 | `#a5a5a5` / `#646464` |
+| PA28 | 10.91 × 2.92 × 7.41 | 10.80 × 2.20 × 7.30 | `#f6f6f6` / `#f7f7f7` |
+| B737Max8 | 36.44 × 12.19 × 39.39 | 35.95 × 11.78 × 39.50 | `#c8cac8` / `#7b7b7b` |
+| A340-600 | 63.37 × 16.24 × 75.24 | 63.49 × 16.77 × 75.36 | `#b8bcb8` / `#c0c0c0` |
+
+For the wing samples, cast rays from both directions at five span
+stations from 42% to 83% of the semispan. Take the median of each channel
+across the intersected paint and textures. The samples can contain baked
+shading. The **Wing upper surface** and **Wing underside** controls allow
+independent adjustments. Airline markings use simplified procedural shapes.
+
+- The clean exterior uses the 66 ft span and 36 ft length of NASA's
+  [Ikhana](https://airbornescience.nasa.gov/aircraft/Ikhana).
+  The [side view](https://www.nasa.gov/image-article/ikhana-7/) and
+  [aircraft description](https://www.nasa.gov/wp-content/uploads/2023/03/sp-4544.pdf#page=23)
+  inform the raised nose profile, tail and pusher propeller. The local file
+  is considerably shorter.
+- The [Cessna 152 handbook](https://clemsonflyingclub.org/wp-content/uploads/2020/11/C152-Pilot-Operating-Handbook.pdf#page=8)
+  shows the optional strobe tips, wheel spacings, short cabin and rear glazing.
+  The two seats are both on the flight deck. The [Warrior III handbook](https://www.camarilloairport.com/downloads/N356ND_AFM-POH.pdf#page=16)
+  supplies the PA-28-161 outline and dimensions. The 75% power cruise and
+  [service ceiling](https://aopa.org/go-fly/aircraft-and-ownership/aircraft-fact-sheets/piper-warrior)
+  are approximate.
+- For the [Diamond DA40 NG](https://www.diamondaircraft.com/en/private-owners/aircraft/da40/tech-specs/),
+  use the manufacturer's [profile drawing](https://www.diamondaircraft.com/fileadmin/diamondaircraft/products/da40/DA40-tech-specs-dimensions.png)
+  and the [three views](https://www.caa.govt.nz/assets/aircraft/type-acceptance-reports/Diamond_DA40.pdf#page=16).
+  The wheel track is dimensioned. Wheelbase and the canopy outline are estimated
+  from the side view. The reference height is to the T-tail with a blade parked down.
+- For the [Cessna 172S](https://cessna.txtav.com/piston/cessna-skyhawk)
+  see the [three-view drawing](https://data.ntsb.gov/Docket/Document/docBLOB?FileExtension=.PDF&FileName=Cessna+172S+Three+View+Drawing-Master.PDF&ID=40398219#page=1)
+  and [gear dimensions](https://mxdocs.thrustinstitute.com/wp-content/uploads/2025/06/240903411-Cessna-172-Maintenance-Manual_unlocked-compressed.pdf#page=107).
+  The high wing, lifting struts, wheel spacing and cowl distinguish the Skyhawk.
+- The PA-28 preset uses the [Archer LX dimensions](https://www.piper.com/wp-content/uploads/2026/01/2026_Archer_LX_Brochure.pdf#page=3)
+  and [gear stations](https://mxdocs.thrustinstitute.com/wp-content/uploads/2025/06/PA28-181-MM-pages-1-compressed.pdf#page=105).
+  The fuselage has holes for the glazing to avoid overlapping faces.
+- The [737 Classic cabin drawing](https://www.boeing.com/content/dam/boeing/v2/airports/acaps/737CL_REV_E.pdf#page=44)
+  informs the 149-seat reference layout. The [737 NG](https://www.boeing.com/content/dam/boeing/v2/airports/acaps/737NG_REV_C.pdf#page=200),
+  [737 MAX](https://www.boeing.com/content/dam/boeing/v2/airports/acaps/737MAX_RevK.pdf#page=26)
+  and [A320](https://www.airbus.com/sites/default/files/2023-05/Airbus-techdata-AC-A320_0523.pdf#page=110)
+  airport planning drawings inform airframe and wheel positions. Seat codes
+  select representative camera positions. Carriers change layouts between aircraft.
+
 ## Lights
 
-The local PA28 and B737Max8 models establish the existing Sitrec import convention:
-named point/spot lights with `strobeEvery` and `strobeLength` extras. The procedural
-737 export was loaded through Sitrec's model loader and produced its normal
-Lights folder with ten lights, including five flashing lights and two landing
-spotlights. These local models are compatibility references, not evidence that
-all PA-28 or 737 variants have an identical exterior light installation.
+PA28 and B737Max8 use named point and spot lights with `strobeEvery` and
+`strobeLength` extras. The designer uses the same convention. Counts vary
+with the selected family, gear position and light switches. Position colors
+follow the [FAA night operations handbook](https://www.faa.gov/sites/faa.gov/files/regulations_policies/handbooks_manuals/aviation/airplane_handbook/12_afh_ch11.pdf#page=6).
 
-Position-light colors follow the [FAA night operations handbook](https://www.faa.gov/sites/faa.gov/files/regulations_policies/handbooks_manuals/aviation/airplane_handbook/12_afh_ch11.pdf).
-Light locations are chosen by vehicle family and follow the generated body,
-wings or extended gear. Intensities, flash sequences and beam angles are editable
-visual defaults. They are not certified photometric or variant-specific layouts.
+| Example | Visible lights checked |
+| --- | --- |
+| [Cessna 152](https://clemsonflyingclub.org/wp-content/uploads/2020/11/C152-Pilot-Operating-Handbook.pdf) | Combined cowl lamp, fin beacon and tip strobes. |
+| [Diamond DA40 NG](https://flymyflight.com/wp-content/uploads/2025/02/da40ng_poh.pdf#page=303) | Landing and taxi lights on the left wing, tip position and strobe lights. |
+| [Skyhawk](https://www.purdueaviationllc.com/storage/app/media/Forms/172S%20POH%20and%20AFM.compressed.pdf#page=273) | Landing and taxi lights in the left leading edge, tip strobes, tail position light and fin beacon. |
+| [Archer](https://www.aeroelectric.com/Reference_Docs/Piper/pa-28-181_mmv1994.pdf#page=434) | Paired outboard landing lamps and wingtip lights. Installations differ by year. |
+| [Cirrus](https://cirrusaircraft.com/wp-content/uploads/2023/05/SR-Owners-Guide-Digital.pdf#page=10) | Aft white lights at the tips and landing lights at the nose and tips. See also the [SR22 pilot information manual](https://cfi.thomas-daniel.com/POH/pdf/SR22_G7_Touch%2B_PIM.2025-05-07.pdf#page=111). |
+| [737 family](https://www.hssgweb.com/usr/uploads/2025/01/1179873066.pdf#page=462) | Aft white lights, top and bottom red beacons, wing and tail strobes. |
 
-The SITREC identity is original procedural artwork, loosely inspired by classic
-blue-and-white globe airline liveries. It is not copied airline artwork and makes
-no claim about a real operator's markings.
+Intensities, flash sequences and beam angles are editable visual defaults.
+The thermal preview uses material classes and approximate heat sources.
+Surface finish, sky reflection, load and weather can change apparent brightness.
+See the [FLIR emissivity tables](https://support.flir.com/docdownload/assets/dl/t559495-en-us%24aa.pdf#page=81)
+for examples of how surface treatment changes emissivity. Performance
+guidance and thermal images are for scene reconstruction only.
 
 ## Drone and balloon reference scope
 

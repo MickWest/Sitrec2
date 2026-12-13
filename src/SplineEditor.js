@@ -2,6 +2,7 @@ import {SceneLine} from "./SceneLines";
 import {SceneLineMaterial} from "./SceneLineMaterial";
 // e.g. in SitAguadilla.js:
 
+import {TimedSpline} from "./TimedSpline";
 import {PointEditor} from "./PointEditor";
 import {BufferAttribute, BufferGeometry, CatmullRomCurve3, Vector3} from "three";
 import * as LAYER from "./LayerMasks";
@@ -46,7 +47,7 @@ export class   SplineEditor extends PointEditor{
         this.curveType = curveType;
         // 'chordal' gives a smooth velocity across the segment.
         // For 'linear' mode we handle interpolation ourselves, so set a valid CatmullRom type as fallback
-        this.spline.curveType = curveType === 'catmull' ? 'catmullrom' : (curveType === 'linear' ? 'chordal' : curveType);
+        this.spline.curveType = curveType === 'catmull' ? 'catmullrom' : (['linear', 'timed'].includes(curveType) ? 'chordal' : curveType);
         this.spline.mesh = new SceneLine(geometry.clone(), new SceneLineMaterial({
             color: 0xFF0FF,
             opacity: 0.35
@@ -89,7 +90,8 @@ export class   SplineEditor extends PointEditor{
      * through what is left is both correct and what the user sees coming.
      */
     isLinear() {
-        return this.curveType === 'linear'
+        if (this.timedSpline?.valid) return this.numPoints < 3;
+        return this.curveType === 'linear' || this.curveType === 'timed'
             || this.numPoints < 4
             || !this.spline
             || !this.localPositions
@@ -111,6 +113,7 @@ export class   SplineEditor extends PointEditor{
         }
         // CatmullRomCurve3 maps t across the whole curve as p = (n-1)*t, so control
         // point i sits exactly at t = i/(n-1).
+        if (this.timedSpline) return this.timedSpline.velocityAt(i, out);
         this.spline.getTangent(i / (this.localPositions.length - 1), out);
         return out;
     }
@@ -159,6 +162,18 @@ export class   SplineEditor extends PointEditor{
         for (let i = 0; i < this.positions.length; i++) {
             this.localPositions[i].copy(this.positions[i]).sub(this.splineLocalOrigin);
         }
+        this.timedSpline = this.curveType === 'timed' ? new TimedSpline(this.localPositions, this.frameNumbers) : null;
+    }
+
+    getPointFrame(frame) {
+        const last = this.frameNumbers.length - 1;
+        if (this.timedSpline?.valid && last > 0 && this.parentNode?.extrapolateTrack !== false) {
+            const index = frame < this.frameNumbers[0] ? 0 : frame > this.frameNumbers[last] ? last : -1;
+            if (index >= 0) {
+                return this.positions[index].clone().addScaledVector(this.timedSpline.velocityAt(index), frame - this.frameNumbers[index]);
+            }
+        }
+        return super.getPointFrame(frame);
     }
 
     getLength(steps) {
@@ -190,7 +205,7 @@ export class   SplineEditor extends PointEditor{
             return super.getPoint(t, point);
         }
         // Get point in local coordinates, then add the offset to get world coordinates
-        this.spline.getPoint(t, point);
+        (this.timedSpline ?? this.spline).getPoint(t, point);
         point.add(this.splineLocalOrigin);
         return point;
     }
@@ -233,7 +248,7 @@ export class   SplineEditor extends PointEditor{
                 const f = t * (np - 1) - a;
                 point.copy(this.localPositions[b]).sub(this.localPositions[a]).multiplyScalar(f).add(this.localPositions[a]);
             } else {
-                this.spline.getPoint(t, point); // Get in local coords (don't add offset)
+                (this.timedSpline ?? this.spline).getPoint(t, point); // Get in local coords (don't add offset)
             }
             position.setXYZ(i, point.x, point.y, point.z);
         }
@@ -246,7 +261,7 @@ export class   SplineEditor extends PointEditor{
 
     setCurveType(type) {
         this.curveType = type;
-        if (type !== 'linear') {
+        if (type !== 'linear' && type !== 'timed') {
             this.spline.curveType = type === 'catmull' ? 'catmullrom' : type;
         }
         this.updatePointEditorGraphics();

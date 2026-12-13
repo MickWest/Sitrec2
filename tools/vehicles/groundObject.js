@@ -6,6 +6,8 @@ import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
 
 import {buildTransmissionTower, towerCapacity, towerClamp} from "./transmissionTower.js";
 import {brickWall, chainLink, woodFence, railing} from "./wallsAndFences.js";
+import {segments} from "./detail.js";
+import {house} from "./houses.js";
 import {archedHangar, officeBlock, warehouse} from "./buildings.js";
 
 const tau = Math.PI * 2;
@@ -23,7 +25,7 @@ function randomSequence(seed) {
 
 // A tower has hundreds of steel members. Bake their transforms into a mesh per
 // material so that placing several towers or trees costs only a few draws each.
-function groundParts(simple) {
+function groundParts(simple,p) {
     const batches = new Map();
     // `emissive` makes the batch glow at night (lit windows); a batch keeps its first value.
     function add(name, color, shape, emissive) {
@@ -34,7 +36,7 @@ function groundParts(simple) {
     }
     function beam(name, color, a, b, baseRadius, tipRadius = baseRadius, sides = 6) {
         const axis = b.clone().sub(a);
-        const shape = new CylinderGeometry(tipRadius, baseRadius, axis.length(), sides);
+        const shape = new CylinderGeometry(tipRadius, baseRadius, axis.length(), sides <= 4 ? sides : Math.max(3,segments(p,sides,1)));
         const midpoint = a.clone().lerp(b, .5);
         shape.applyQuaternion(new Quaternion().setFromUnitVectors(up, axis.normalize()));
         shape.translate(midpoint.x, midpoint.y, midpoint.z);
@@ -44,7 +46,7 @@ function groundParts(simple) {
         add(name, color, new BoxGeometry(width, height, depth).translate(x, y, z), emissive);
     }
     function lathe(name, color, profile) {
-        add(name, color, new LatheGeometry(profile.map(([r, y]) => new Vector2(r, y)), 64));
+        add(name, color, new LatheGeometry(profile.map(([r, y]) => new Vector2(r, y)), segments(p,64)));
     }
     function finish() {
         const root = new Group();
@@ -227,7 +229,7 @@ function roughEllipsoid(random, roughness, detail) {
 }
 
 function boulder(p, parts, random) {
-    const shape = roughEllipsoid(random,p.irregularity,2), pos = shape.attributes.position;
+    const shape = roughEllipsoid(random,p.irregularity,segments(p,3,1)-1), pos = shape.attributes.position;
     for (let i=0; i<pos.count; i++) {
         const y = pos.getY(i);
         pos.setXYZ(i, pos.getX(i)+.17*y*p.irregularity, Math.max(-.58,y), pos.getZ(i));
@@ -260,7 +262,7 @@ function tree(p, parts, random) {
                 for (let i=0; i<2+p.density; i++) {
                     const center = tip.clone().add(polar(random()*tau, random()*.087, random()*.078));
                     const size = .064 + random()*.052;
-                    foliage(roughEllipsoid(random,1,1).scale(size,size*.85,size).translate(center.x,center.y,center.z));
+                    foliage(roughEllipsoid(random,1,segments(p,2,1)-1).scale(size,size*.85,size).translate(center.x,center.y,center.z));
                 }
             }
         }
@@ -320,9 +322,9 @@ function triangles(vertices) {
 }
 
 export function buildGroundObject(p, {simple = false} = {}) {
-    const parts = groundParts(simple), random = randomSequence(p.seed);
+    const parts = groundParts(simple,p), random = randomSequence(p.seed);
     const builders = {pylon: buildTransmissionTower, pole: telegraphPole, radioTower, chimney, cooling: coolingTower, tree, boulder,
-        brickWall, chainLink, woodFence, railing, archedHangar, officeBlock, warehouse};
+        brickWall, chainLink, woodFence, railing, archedHangar, officeBlock, house, garage:house, warehouse};
     const obstructionLamps = builders[p.groundKind](p, parts, random);
     const root = parts.finish();
     if (p.groundKind === "pole" || p.groundKind === "pylon") {

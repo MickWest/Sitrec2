@@ -17,9 +17,18 @@ import {getLocalUpVector} from "../SphericalMath";
 import {t} from "../i18n";
 
 export const BOX_BUILDING = "box";
-export const BUILDING_PRESETS = GROUND_PRESETS.filter(p => p.category.endsWith("· Buildings"));
+// The palette consumes dimensions before the model generator loads. Include
+// the shape defaults here so even presets containing just overrides (office
+// blocks, hangars) place the same building as the designer preview.
+export const BUILDING_PRESETS = GROUND_PRESETS
+    .filter(p => p.category.endsWith("· Buildings") || p.parameters.groundKind === "garage")
+    .map(preset => {
+        const fields = groundShapeGroup(preset.parameters).fields;
+        const defaults = Object.fromEntries(fields.map(field => [field.key, field.value]));
+        return {...preset, parameters:{...defaults, ...preset.parameters}};
+    });
 // The handles set these; a saved design does not hold them.
-const SHAPE_KEYS = new Set(["width", "length", "height", "roofRise", "overallScale"]);
+const SHAPE_KEYS = new Set(["width", "length", "height", "storeyHeight", "roofRise", "overallScale"]);
 
 let generator = null, loading = null;
 export function loadGenerator() {
@@ -90,7 +99,7 @@ export const proceduralBuildingMethods = {
         if (!(width > .01 && length > .01)) return null;
 
         const model = generator.buildVehicle({...this.buildingDesign(), width, length,
-            height: this.roofAGL, roofRise: this.rooflineHeightAGL, overallScale: 1});
+            height: this.roofAGL, storeyHeight: undefined, roofRise: this.rooflineHeightAGL, overallScale: 1});
         const p = model.root.userData.parameters;
         model.root.updateMatrixWorld(true);
         const pieces = [], materials = [], ground = new Vector3(), point = new Vector3();
@@ -142,7 +151,13 @@ export const proceduralBuildingMethods = {
                 this.buildingParameters = {};
                 this.rebuildDesignFolder();
                 this.updateBoxOnlyControls();
-                this.buildMesh();
+                // Apply the new plan's vertical dimensions only on a deliberate
+                // type change. Saved roof handles remain authoritative on load.
+                if (this.designValues?.storeys) {
+                    const p = this.buildingDesign();
+                    this.updateRooflineHeight(p.roofRise);
+                    this.updateRoofEdgeHeight(p.storeys * p.storeyHeight);
+                } else this.buildMesh();
                 setRenderOne(true);
             })
             .onFinishChange(() => CustomManager.saveGlobalSettings(true));
@@ -157,15 +172,22 @@ export const proceduralBuildingMethods = {
             this.ridgelineInsetController, this.roofEavesController]) control?.[box ? "show" : "hide"]();
     },
 
+    syncStoryHeight() {
+        if (!this.storyHeightController || !this.designValues?.storeys) return;
+        this.designValues.storeyHeight = this.roofAGL / this.designValues.storeys;
+        this.storyHeightController.updateDisplay();
+    },
+
     rebuildDesignFolder() {
+        this.storyHeightController = null;
+        this.designValues = {};
         if (this.designFolder) {this.designFolder.destroy(); this.designFolder = null;}
         const design = this.buildingDesign();
         if (!design || !this.guiFolder) return;
         this.designFolder = this.guiFolder.addFolder(t("synthBuilding.designFolder.label")).close()
             .tooltip(t("synthBuilding.designFolder.tooltip"));
-        this.designValues = {};
         for (const field of groundShapeGroup(design).fields) {
-            if (SHAPE_KEYS.has(field.key)) continue;
+            if (SHAPE_KEYS.has(field.key) && field.key !== "storeyHeight") continue;
             this.designValues[field.key] = design[field.key] ?? field.value;
             let control;
             if (field.type === "color") control = this.designFolder.addColor(this.designValues, field.key);
@@ -173,10 +195,16 @@ export const proceduralBuildingMethods = {
                 Object.fromEntries(Object.entries(field.options).map(([key, label]) => [label, key])));
             else if (field.type === "number") control = this.designFolder.add(this.designValues, field.key, field.min, field.max, field.step);
             else control = this.designFolder.add(this.designValues, field.key);
+            if (field.key === "storeyHeight") {
+                this.storyHeightController = control;
+                this.syncStoryHeight();
+            }
             control.name(field.label).onChange(value => {
                 const typed = field.type === "select" && typeof field.value === "number" ? Number(value) : value;
-                this.buildingParameters = {...this.buildingParameters, [field.key]: typed};
-                this.buildMesh();
+                if (field.key !== "storeyHeight") this.buildingParameters = {...this.buildingParameters, [field.key]: typed};
+                if (field.key === "storeys" || field.key === "storeyHeight")
+                    this.updateRoofEdgeHeight(this.designValues.storeys * this.designValues.storeyHeight);
+                else this.buildMesh();
                 setRenderOne(true);
             }).onFinishChange(() => CustomManager.saveGlobalSettings(true));
         }

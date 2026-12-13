@@ -26,7 +26,7 @@ export const SPLINE_FILE_VERSION = 1;
 
 // Mirrors the Curve Type dropdown the synthetic track folder offers. An unknown
 // value would reach SplineEditor.setCurveType and silently pick no curve.
-export const SPLINE_CURVE_TYPES = ["linear", "catmull", "centripetal", "chordal"];
+export const SPLINE_CURVE_TYPES = ["linear", "catmull", "centripetal", "chordal", "timed"];
 
 // Content sniff used by the .json parse path: does this file CLAIM to be a spline?
 // The fileType alone decides, so a spline file that is malformed still reaches
@@ -114,7 +114,7 @@ export function validateSplineJSON(data) {
  * @param {Vector3[]} v.positions - control points in ECEF
  * @param {number[]} v.frameNumbers - frame number per control point
  * @param {number} v.frames - the track's frame count (for reference)
- * @param {string} [v.curveType] - linear | catmull | centripetal | chordal
+ * @param {string} [v.curveType] - linear | catmull | centripetal | chordal | timed
  * @param {boolean} [v.constantSpeed]
  * @param {boolean} [v.extrapolateTrack]
  * @param {number} [v.altitudeLock] - -1 = off
@@ -261,7 +261,7 @@ export function importSplineJSON(filename, json) {
         name: name,
         shortName: name,
         initialPoints: initialPoints,
-        curveType: json.curveType,
+        curveType: json.curveType ?? "chordal",
         color: colorHexToInt(json.color),
         editMode: false,
     });

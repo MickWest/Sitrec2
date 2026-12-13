@@ -1,5 +1,6 @@
 import {cameraNode as cameraSource, videoForCamera} from "../CameraContext";
 import {createSingleViewCapture} from "../SingleViewCapture";
+import {beginVideoCapture} from "../VideoCaptureFrame";
 import {activeSkyPhoto, renderSkyPhoto} from "../SkyPhotoRegistration";
 import {clearThermalStatus, disposeThermalView, ensureThermalView, releaseThermalView, thermalRenderMode, thermalStatus, thermalUnavailable} from "../rendering/ThermalLoader";
 import {migrateViewColorSettings, splitViewEffects, viewColorPolicy} from "../rendering/ViewColorPipeline";
@@ -10,6 +11,7 @@ import {setLineViewHeight} from "../SceneLineMaterial";
 import {par} from "../par";
 import {playbackVideoGaps, timedAudio} from "../VideoTiming";
 import {requestCameraFocusSync} from "../CameraFocusUI";
+import {updateLockTrack} from "../updateLockTrack";
 import {showError} from "../showError";
 import {videoFilterFilenameSuffix} from "../videoFilters/VideoFilterSettings";
 import {
@@ -563,10 +565,6 @@ export class CNodeView3D extends CNodeViewCanvas {
         const speedInfo = getVideoExportSpeedInfo(plan);
         console.log(`Starting video export (${formatId}): ${plan.totalFrames} output frames from ${plan.totalSourceFrames} source (${startFrame}-${endFrame}) at ${plan.fps} fps${speedInfo}, ${width}x${height}`);
         
-        const savedFrame = par.frame;
-        const savedPaused = par.paused;
-        par.paused = true;
-        
         const progress = new ExportProgressWidget('Exporting video...', plan.totalFrames);
         
         const videoStartDate = GlobalDateTimeNode ? GlobalDateTimeNode.frameToDate(startFrame) : null;
@@ -612,9 +610,11 @@ export class CNodeView3D extends CNodeViewCanvas {
         };
 
         let capture = null;
+        let endCapture, exporter;
         try {
+            endCapture = beginVideoCapture();
             capture = await createSingleViewCapture(this, {width, height, fps: plan.fps});
-            const exporter = await createVideoExporter(formatId, {
+            exporter = await createVideoExporter(formatId, {
                 width,
                 height,
                 fps: plan.fps,
@@ -686,11 +686,10 @@ export class CNodeView3D extends CNodeViewCanvas {
             console.error('Export failed:', e);
             alert('Video export failed: ' + e.message);
         } finally {
+            endCapture?.();
             capture?.dispose();
             progress.remove();
-            par.frame = savedFrame;
-            par.paused = savedPaused;
-            setRenderOne(true);
+            await exporter?.dispose();
         }
     }
 
@@ -3630,6 +3629,15 @@ export class CNodeView3D extends CNodeViewCanvas {
         return this._panoramaCamera ?? this.cameraNode.camera;
     }
 
+    // Both playback and offline capture must move a following camera before
+    // preRender reads its matrices. An encoder can draw many source frames
+    // between browser animation ticks, or draw the same frame several times.
+    prepareCameraForFrame(frame) {
+        updateLockTrack(this, frame);
+        this.camera.updateMatrix();
+        this.camera.updateMatrixWorld();
+    }
+
     // Per-frame camera data (node "cameraState") records the state of the camera that made the video, and the look
     // camera is the one that reproduces it, so only the look view follows the data; the main view and other views
     // keep their saved mode. Read for the current frame, so node pre-renders, this view's render and an export see
@@ -3751,45 +3759,53 @@ export class CNodeView3D extends CNodeViewCanvas {
         // Profile: Pre-render Callbacks
         if (globalProfiler) globalProfiler.push('#8c564b', 'preRenderCallbacks');
         this.preRenderFunction();
-        CustomManager.preRenderUpdate(this)
-        if (globalProfiler) globalProfiler.pop();
-
-        // Profile: Arrow Scaling
-        if (globalProfiler) globalProfiler.push('#e377c2', 'arrowScaling');
-        // patch in arrow head scaling, probably a better place for this
-        // but we want to down AFTER the camera is updated
-        // mainly though it's because the camera control call updateMeasureArrow(), which was before
-        scaleArrows(this);
-        if (globalProfiler) globalProfiler.pop();
-
-        // Profile: Track Position Indicator
-        if (globalProfiler) globalProfiler.push('#17becf', 'trackIndicator');
-        // Update the position indicator cone for the currently editing track
-        updateTrackPositionIndicator(this);
-        // Reveal/scale the move widget on the object currently in edit mode
-        updateObjectMoveWidget(this);
-        if (globalProfiler) globalProfiler.pop();
-
-        // Scale shared building handles immediately before each editing view renders.
-        if (this.id === "mainView" || this.isLookView) {
-            if (globalProfiler) globalProfiler.push('#9467bd', 'buildingHandles');
-            scaleBuildingHandles(this);
-            if (globalProfiler) globalProfiler.pop();
-        }
-
-        // Profile: Render Target and Effects (typically the most expensive)
-        if (globalProfiler) globalProfiler.push('#ff0000', 'renderTargetEffects');
-        const restoreBuildings = NodeMan.get("TerrainModel", false)?.UI?.buildingsNode?.scopeView?.(this.id);
         try {
-            this.renderTargetAndEffects();
-        } finally {
-            restoreBuildings?.();
-        }
-        if (globalProfiler) globalProfiler.pop();
+            CustomManager.preRenderUpdate(this);
+            if (globalProfiler) globalProfiler.pop();
 
-        // Profile: Post-render Callbacks
-        if (globalProfiler) globalProfiler.push('#7f7f7f', 'postRenderCallbacks');
-        CustomManager.postRenderUpdate(this)
+            // Profile: Arrow Scaling
+            if (globalProfiler) globalProfiler.push('#e377c2', 'arrowScaling');
+            // patch in arrow head scaling, probably a better place for this
+            // but we want to down AFTER the camera is updated
+            // mainly though it's because the camera control call updateMeasureArrow(), which was before
+            scaleArrows(this);
+            if (globalProfiler) globalProfiler.pop();
+
+            // Profile: Track Position Indicator
+            if (globalProfiler) globalProfiler.push('#17becf', 'trackIndicator');
+            // Update the position indicator cone for the currently editing track
+            updateTrackPositionIndicator(this);
+            // Reveal/scale the move widget on the object currently in edit mode
+            updateObjectMoveWidget(this);
+            if (globalProfiler) globalProfiler.pop();
+
+            // Scale shared building handles immediately before each editing view renders.
+            if (this.id === "mainView" || this.isLookView) {
+                if (globalProfiler) globalProfiler.push('#9467bd', 'buildingHandles');
+                scaleBuildingHandles(this);
+                if (globalProfiler) globalProfiler.pop();
+            }
+
+            // Profile: Render Target and Effects (typically the most expensive)
+            if (globalProfiler) globalProfiler.push('#ff0000', 'renderTargetEffects');
+            const restoreBuildings = NodeMan.get("TerrainModel", false)?.UI?.buildingsNode?.scopeView?.(this.id);
+            const cabin = this.cameraNode?.freeLook ? null : this.cameraNode?.aircraft?.seatView;
+            let unmount;
+            try {
+                unmount = cabin?.mount(this, this.cameraNode._aircraftBasis, this.cameraNode,
+                    par.frame * (Sit.simSpeed ?? 1) / (Sit.fps || 30));
+                this.renderTargetAndEffects();
+            } finally {
+                unmount?.();
+                restoreBuildings?.();
+            }
+            if (globalProfiler) globalProfiler.pop();
+
+            // Profile: Post-render Callbacks
+            if (globalProfiler) globalProfiler.push('#7f7f7f', 'postRenderCallbacks');
+        } finally {
+            CustomManager.postRenderUpdate(this);
+        }
         this.postRenderFunction();
         if (globalProfiler) globalProfiler.pop();
 

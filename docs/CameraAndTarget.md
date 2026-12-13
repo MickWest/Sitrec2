@@ -354,6 +354,19 @@ heights along the path change from frame to frame. X and Z let you move the came
 sideways or forward within the vehicle. These offsets use the path's direction; they
 do not depend on a model's size or banking animation.
 
+### Cockpit and passenger views
+
+1. Under **Camera → Location**, choose the aircraft's track as **Position**. With a fixed position you can still inspect the cabin.
+2. Open **Camera → Camera Tweaks → Camera Position Offset**. Set **Aircraft view** to **Passenger view** or **Cockpit view**.
+3. Pick the aircraft and **Seat**. For example, try the **737-300 · Classic** and **12A** for a view over the left wing. With a compatible custom aircraft on the path, the camera starts with that design. **Current design** brings it back after trying a different preset.
+4. Adjust **Window cleanliness (%)**. At 100 the glass is clear. Lower values show dust and wipe marks. Use **Pan**, **Tilt** and **FOV** to look around or move the eye with the X, Y and Z offsets.
+
+Changing seats resets the offsets and view angles. **Manual offset** restores the camera settings from before you entered the cabin. Saving the sitch preserves the seat, design, lens, offsets and window setting. Each look camera has its own interior. You can also choose a seat while editing a model in the [Custom Object Designer](CustomModels.md#procedural-custom-objects) and click **Use in Look View**.
+
+The seat follows the aircraft object's position track, including its smoothing and banking when enabled. Adjust smoothing on the **track** to change both together. A path without a linked object uses the camera's own smoothing. The exterior view shows the aircraft instead of a second camera marker. The onboard view draws the cabin and the visible parts of the aircraft around the eye.
+
+These are simplified reference interiors with open windows. The 737-300 uses Boeing's single-class example. Other cabins use the model dimensions and window spacing. Airline seat plans vary. The panel graphics are static.
+
 ### Camera → Smoothing
 
 Smoothing for the camera position track (whatever the **Position** source is). It is
@@ -361,17 +374,19 @@ closed by default.
 
 | Control | Default | What it does |
 |---|---|---|
-| **Smoothing Method** | savgol | none, moving, movingPolyEdge, sliding, savgol or spline. See [Smoothing and Interpolation in Tracks](Tracks.md). |
+| **Smoothing Method** | savgol | none, moving, movingPolyEdge, sliding, savgol, spline or timed. See [Smoothing and interpolation](Tracks.md#smoothing-and-interpolation). |
 | **Camera Smooth Window** | 20 | Window size, in frames. Larger is smoother. |
-| **Camera SavGol Poly Order** | 3 | Polynomial degree for savgol and spline. |
+| **Camera SavGol Poly Order** | 3 | Polynomial degree for savgol, spline and timed. |
 | **Camera Edge Fit Order** | 2 | Polynomial order of the fit at the ends of the track. |
 | **Camera Edge Fit Window** | 100 | Window size of the fit at the ends of the track. |
-| **Camera Catmull Intervals** | 20 | Spline setting. Shown only for spline. |
+| **Camera Catmull Intervals** | 20 | Control spacing for spline and timed. |
 
 Only the controls that the selected method uses are shown. This smoothing is on by default.
 It makes the camera move smoothly, but it also changes the data. To turn it off, set
 **Smoothing Method** to none. An imported track also has its own smoothing, in the track's
-folder. See [Tracks](Tracks.md).
+folder. See [Tracks](Tracks.md). A seat on a linked aircraft follows its track
+directly so the camera stays inside the cabin. Use the track's own smoothing
+controls to adjust that flight.
 
 ### Camera → Tracking Wobble
 

@@ -1,7 +1,7 @@
-import {generateVehicle} from "./generator.js";
+import {generateDisplayVehicle} from "./generator.js";
 import {disposeVehicle} from "./vehicle.js";
 import {animateVehicleLights} from "./vehicleLights.js";
-import {createVehicleStudio, transmissionViewDirection} from "./studio.js";
+import {createVehicleStudio, residentialViewDirection, transmissionViewDirection} from "./studio.js";
 import {poseVehicleSpinners} from "./motion.js";
 import {visibleVehicleBounds} from "./thermalTags.js";
 
@@ -28,23 +28,25 @@ export function createVehiclePreview(mount) {
     }
     const observer = new ResizeObserver(resize); observer.observe(mount); resize();
     return {
-        set(recipe) {
-            const next = generateVehicle(recipe);
+        set(recipe, {keepView=false} = {}) {
+            const next = generateDisplayVehicle(recipe);
             if (model) disposeVehicle(model.root);
             model = next;
             const parameters = model.recipe.parameters;
             const led = parameters.ledEnabled || parameters.ledTailEnabled;
             direction = ["pylon", "radioTower"].includes(parameters.groundKind) ? transmissionViewDirection :
-                led ? [0,-1,0.4] : parameters.wingTip === "membrane" ? [-.8,.7,-.65] : [-1.6,.75,1];
+                ["house","garage"].includes(parameters.groundKind) ? residentialViewDirection : led ? [0,-1,0.4] : parameters.wingTip === "membrane" ? [-.8,.7,-.65] : [-1.6,.75,1];
             studio.setNight(!!led || !!(model.obstructionLamps && model.lamps.length));
-            studio.setModel(model); animateVehicleLights(model,0,false); scene.add(model.root); resize();
+            studio.setModel(model); animateVehicleLights(model,0,false,false); scene.add(model.root);
+            if (keepView) render(); else resize();
             cancelAnimationFrame(frameId); frameId = requestAnimationFrame(animate);
+            return model.stats.size;
         },
         // A kite's thumbnail has its tails at one fixed moment of that motion. A bird's thumbnail
         // has its wings at one moment of the wingbeat, and the picture is fitted to that one pose.
         thumbnail() {
             poseVehicleSpinners(model?.waves,3,true,model?.stillPose);
-            if (!model?.sweepBounds) return studio.thumbnail();
+            if (!model?.sweepBounds || !model.waves?.length) return studio.thumbnail();
             studio.fit(visibleVehicleBounds(model.root),{direction,paddingX:1,paddingY:1});
             const image = studio.thumbnail();
             frame(); return image;

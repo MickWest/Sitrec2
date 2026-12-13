@@ -452,6 +452,7 @@ export class CNodeSynthBuilding extends CNode3DGroup {
      * Controllers store display units, so we use setSIValue to convert from building's SI values
      */
     updateGUIControllers() {
+        this.syncStoryHeight();
         if (this.roofEdgeHeightController) {
             // Update proxy display value from building's SI value
             this.roofEdgeHeightController.setSIValue(this.roofAGL);

@@ -1,3 +1,4 @@
+import {scopeTrackObjects} from "./TrackObjectVisibility";
 import {cameraId, cameraNode} from "./CameraContext";
 /**
  * Module: custom sitch and mod support.
@@ -1276,19 +1277,19 @@ export class CCustomManager {
 
         migrateInputToSmoothingFolder("window", "cameraTrackSwitchSmooth_windowValue", 20, 0, 1000, 1, "Camera Smooth Window",
             "Number of frames in the smoothing window for the camera position track. 0 = no smoothing.\n"
-            + "The Spline method uses it for the Savitzky-Golay pass before it fits the spline.");
+            + "Spline and timed use it for the Savitzky-Golay pass before fitting the spline.");
         migrateInputToSmoothingFolder("tension", "cameraTrackSwitchSmooth_tensionValue", 0.5, 0, 1, 0.01, "Camera Catmull Tension",
             "Tension for the legacy catmull method. It shows only when an old save selects that method. "
             + "The chordal spline that the method draws does not use this value.");
         migrateInputToSmoothingFolder("intervals", "cameraTrackSwitchSmooth_intervalsValue", 20, 2, 200, 1, "Camera Catmull Intervals",
-            "Number of spline sections along the whole camera track for the Spline method. "
+            "Number of spline sections along the whole camera track for spline and timed. "
             + "A control point goes every (frames / this value) frames. More sections follow the data more closely.");
         migrateInputToSmoothingFolder("polyOrder", "cameraTrackSwitchSmooth_polyOrderValue", 3, 1, 5, 1, "Camera SavGol Poly Order",
             "Order of the polynomial that the Savitzky-Golay (SavGol) filter fits in each window. "
-            + "A higher order keeps sharper curves but smooths less. Used by the savgol and Spline methods.");
+            + "A higher order keeps sharper curves but smooths less. Used by the savgol, spline and timed methods.");
         migrateInputToSmoothingFolder("edgeOrder", "cameraTrackSwitchSmooth_edgeOrderValue", 2, 1, 5, 1, "Camera Edge Fit Order",
             "Order of the polynomial fitted to each end of the track to extend it before smoothing, so the ends do not lag. "
-            + "Used by the movingPolyEdge, savgol and Spline methods.");
+            + "Used by the movingPolyEdge, savgol, spline and timed methods.");
         migrateInputToSmoothingFolder("fitWindow", "cameraTrackSwitchSmooth_fitWindowValue", 100, 3, 1000, 1, "Camera Edge Fit Window",
             "Number of frames at each end of the track that Camera Edge Fit Order fits its polynomial to.");
 
@@ -1303,7 +1304,7 @@ export class CCustomManager {
         if (smoothTrack.method === "catmull") {
             smoothTrack.method = "spline";
         }
-        const validMethods = new Set(["none", "moving", "movingPolyEdge", "sliding", "savgol", "spline"]);
+        const validMethods = new Set(["none", "moving", "movingPolyEdge", "sliding", "savgol", "spline", "timed"]);
         const methodWasNotExplicitlyModified = Sit.mods?.[smoothTrack.id]?.method === undefined;
         if (methodWasNotExplicitlyModified && (smoothTrack.method === undefined || smoothTrack.method === "moving" || smoothTrack.method === "movingPolyEdge")) {
             smoothTrack.method = "savgol";
@@ -2678,95 +2679,17 @@ export class CCustomManager {
 
     preRenderUpdate(view) {
         if (!Sit.isCustom) return;
-
         this.hideTracksForRender(view);
-
-        // Track which CNode3DObjects we hide for this view's render so the
-        // right-click picker can ignore them even after postRenderUpdate
-        // restores .visible.
-        view._renderHiddenNodeIDs = new Set();
-
-        //
-        // infoDiv.style.display = 'block';
-        // infoDiv.innerHTML = "Look Camera<br>"
-        // let camera = NodeMan.get("lookCamera").camera
-        // infoDiv.innerHTML += "Position: " + camera.position.x.toFixed(2) + ", " + camera.position.y.toFixed(2) + ", " + camera.position.z.toFixed(2) + "<br>"
-        // infoDiv.innerHTML += "Rotation: " + camera.rotation.x.toFixed(2) + ", " + camera.rotation.y.toFixed(2) + ", " + camera.rotation.z.toFixed(2) + "<br>"
-        // infoDiv.innerHTML += "FOV: " + camera.fov.toFixed(2) + "<br>"
-        // infoDiv.innerHTML += "Aspect: " + camera.aspect.toFixed(2) + "<br>"
-        // infoDiv.innerHTML += "Near: " + camera.near.toFixed(2) + "<br>"
-        // infoDiv.innerHTML += "Far: " + camera.far.toFixed(2) + "<br>"
-        // infoDiv.innerHTML += "Zoom: " + camera.zoom.toFixed(2) + "<br>"
-        //
-        //
-        // infoDiv.innerHTML += "<br><br>Main Camera<br>"
-        // camera = NodeMan.get("mainCamera").camera
-        // infoDiv.innerHTML += "Position: " + camera.position.x.toFixed(2) + ", " + camera.position.y.toFixed(2) + ", " + camera.position.z.toFixed(2) + "<br>"
-        // infoDiv.innerHTML += "Rotation: " + camera.rotation.x.toFixed(2) + ", " + camera.rotation.y.toFixed(2) + ", " + camera.rotation.z.toFixed(2) + "<br>"
-        // infoDiv.innerHTML += "FOV: " + camera.fov.toFixed(2) + "<br>"
-        //
-        // infoDiv.innerHTML += "<br>Sit.lat: " + Sit.lat.toFixed(2) + " Sit.lon " + Sit.lon.toFixed(2) + "<br>"
-        //
-
-
-        // special logic for custom model visibility
-        // if the custom model is following the same track as this one, then turn it off
-
-        let targetObject = NodeMan.get("targetObject", false);
-        if (targetObject === undefined) {
-            targetObject = NodeMan.get("traverseObject", false);
-        }
-
-        // patch for legacy sitches with different configuation of target Object (e.g. Gimbal)
-        if(!targetObject) return;
-
-        const tob = targetObject._object;
-
-        // root track are calculate and cached for all CNode3DObjects in their recalculate()
-        const targetRoot = targetObject.rootTrack;
-
-        // iterate over the NodeMan objects
-        // if the object has a displayTargetSphere, then check if it's following the same track
-        // as the camera track, and if so, turn it off
-        for (const node of this._getCNode3DObjects()) {
-            {
-                const ob = node._object;
-                if (disableIfNearCameraTrack(node, ob, view.camera)) {
-                    view._renderHiddenNodeIDs.add(node.id);
-                }
-
-                // This is for when we set the target object to follow one of the other object tracks, like a KML track
-                // we don't want two objects in the same spot.
-                if (ob !== tob) {
-                    if (tob.customOldVisible === undefined) {
-
-                        // removed this assert as it was sometimes triggering on the first frame
-                        // due to async issues
-                        // assert (findRootTrack(node) === node.rootTrack, "findRootTrack(node) is not equal to node.rootTrack")
-
-                        // check if they share the same root track
-                        if (targetRoot && node.rootTrack === targetRoot) {
-
-                            tob.customOldVisible = tob.visible;
-                            tob.visible = false;
-                            view._renderHiddenNodeIDs.add(targetObject.id);
-                        }
-                    }
-                }
-            }
-        }
+        view._restoreTrackObjects?.();
+        view._restoreTrackObjects = scopeTrackObjects(view,this._getCNode3DObjects());
     }
 
     postRenderUpdate(view) {
-        if (!Sit.isCustom) return;
+        view._restoreTrackObjects?.();
+        view._restoreTrackObjects = null;
         this.restoreTracksAfterRender();
-        for (const node of this._getCNode3DObjects()) {
-            restoreIfDisabled(node._object, view.camera)
-        }
     }
 
-
-    // per-frame update code for custom sitches
     update(f) {
 
 
@@ -2835,41 +2758,3 @@ Object.assign(
     menuMethods,
     serializeMethods,
 );
-
-
-function disableIfNearCameraTrack(node, ob, camera) {
-    // Check if the camera is inside the object's bounding sphere
-    let shouldHide = false;
-
-    // Use the cached bounding sphere if available (computed when model/geometry was loaded)
-    if (node.cachedBoundingSphere) {
-        // Clone the cached bounding sphere (in local coordinates)
-        const boundingSphere = node.cachedBoundingSphere.clone();
-
-        // Transform to world space using the object's world matrix
-        boundingSphere.applyMatrix4(ob.matrixWorld);
-
-        // Check if camera is inside the bounding sphere
-        const distToCenter = camera.position.distanceTo(boundingSphere.center);
-        shouldHide = distToCenter < boundingSphere.radius;
-    } else {
-        // Fallback: use simple distance check if no cached bounding sphere
-        const dist = ob.position.distanceTo(camera.position);
-        shouldHide = dist < 1;
-    }
-
-    if (shouldHide) {
-        ob.customOldVisible = ob.visible;
-        ob.visible = false;
-    } else {
-        ob.customOldVisible = undefined;
-    }
-    return shouldHide;
-}
-
-function restoreIfDisabled(ob) {
-    if (ob.customOldVisible !== undefined) {
-        ob.visible = ob.customOldVisible;
-        ob.customOldVisible = undefined;
-    }
-}

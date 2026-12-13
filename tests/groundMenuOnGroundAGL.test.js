@@ -8,6 +8,7 @@
 // stubbed, and the camera and target position nodes are fakes that record setLLA.
 import {menuMethods} from '../src/CustomManagerMenus';
 import {BUILDING_PRESETS} from '../src/nodes/CNodeSynthBuildingProcedural';
+import {C3DSynthManager} from '../src/C3DSynthManager';
 import {CNodeManager} from '../src/nodes/CNodeManager';
 import {Globals, setNodeMan, setSit, setSynth3DManager, setTrackManager, TrackManager} from '../src/Globals';
 import {ECEFToLLAVD_radii, LLAToECEF} from '../src/LLA-ECEF-ENU';
@@ -150,9 +151,28 @@ test("the Add and Add (Legacy) folders are adjacent, closed and have distinct ac
     const palette = menu.folders.get("Add").folders.get("Building Type");
     expect([...menu.folders.get("Add").folders.keys()]).toEqual(["Building Type"]);
     expect(palette.close).toHaveBeenCalledTimes(1);
-    expect(palette.add.mock.calls.map(([, key]) => key)).toEqual(BUILDING_PRESETS.map(p => p.id));
+    const garage = p => p.parameters.groundKind === "garage";
+    const garages = palette.folders.get("Garages");
+    expect(garages.close).toHaveBeenCalledTimes(1);
+    expect(garages.add.mock.calls.map(([, key]) => key)).toEqual(BUILDING_PRESETS.filter(garage).map(p => p.id));
+    expect(palette.add.mock.calls.map(([, key]) => key)).toEqual(BUILDING_PRESETS.filter(p => !garage(p)).map(p => p.id));
     expect(BUILDING_PRESETS.length).toBeGreaterThan(0);
 });
+
+test.each(["ground-ranch", "ground-suburban", "ground-garage-single", "ground-garage-loft", "ground-apartment-block", "ground-office-block"])(
+    "placing %s uses the preset footprint and story height", id => {
+        const preset = BUILDING_PRESETS.find(p => p.id === id);
+        const {width, length, storeys, storeyHeight, roofRise} = preset.parameters;
+        const updateRooflineHeight = jest.fn();
+        const creator = {nextBuildingID: 1, addBuilding: data => ({...data, updateRooflineHeight})};
+        const building = C3DSynthManager.prototype.createBuildingAtPoint.call(creator, LLAToECEF(LAT, LON, GROUND_HAE), preset);
+        expect(building.buildingType).toBe(id);
+        expect(building.height).toBeCloseTo(storeys * storeyHeight);
+        expect(building.footprint[0].distanceTo(building.footprint[1])).toBeCloseTo(width);
+        expect(building.footprint[0].distanceTo(building.footprint[3])).toBeCloseTo(length);
+        if (roofRise) expect(updateRooflineHeight).toHaveBeenCalledWith(roofRise);
+        else expect(updateRooflineHeight).not.toHaveBeenCalled();
+    });
 
 test.each([
     ["addFlyingObject", 300, 600, 700],

@@ -733,95 +733,38 @@ export class PointEditor {
         point.add(this.positions[a])
     }
 
-    // given a frame number, find the matching value for t (i.e how far along the curve
+    // Find the two waypoints bracketing a frame on the source clock.
     getPointFrame(f) {
-        let point;
-        point = new Vector3()
-        // frameNumbers is an array of the frame number that each control point is at
-        // it's on greater that the number of segments.
-        assert(this.frameNumbers.length > 0, "Can't work with zero frame in a spline")
-        if (this.frameNumbers.length === 1) {
-            point.copy(this.positions[0])
-            return point
-        }
-        // this is the index of the last control point
-        // i.e. the last fencepost
-        const lastIndex = this.frameNumbers.length - 1
-        
-        // Check if extrapolation is enabled for this track
-        // Default to true if not set or if parentNode is not available
-        const shouldExtrapolate = this.parentNode?.extrapolateTrack ?? true;
-        
-        // Handle frames before the first control point
-        if (f < this.frameNumbers[0]) {
-            if (shouldExtrapolate) {
-                // Linear extrapolation using the first two control points
-                const frame0 = this.frameNumbers[0];
-                const frame1 = this.frameNumbers[1];
-                const pos0 = this.positions[0];
-                const pos1 = this.positions[1];
-                
-                // Calculate the extrapolation factor (negative since we're going backwards)
-                const frameDelta = frame1 - frame0;
-                const extrapolationFactor = (f - frame0) / frameDelta;
-                
-                // Linear extrapolation: pos = pos0 + (pos1 - pos0) * factor
-                point.copy(pos1).sub(pos0).multiplyScalar(extrapolationFactor).add(pos0);
-                return point;
-            } else {
-                // Clamp to first control point
-                f = this.frameNumbers[0];
-            }
-        }
-        
-        // Handle frames after the last control point
-        if (f > this.frameNumbers[lastIndex]) {
-            if (shouldExtrapolate) {
-                // Linear extrapolation using the last two control points
-                const frame0 = this.frameNumbers[lastIndex - 1];
-                const frame1 = this.frameNumbers[lastIndex];
-                const pos0 = this.positions[lastIndex - 1];
-                const pos1 = this.positions[lastIndex];
-                
-                // Calculate the extrapolation factor (positive since we're going forward)
-                const frameDelta = frame1 - frame0;
-                const extrapolationFactor = (f - frame0) / frameDelta;
-                
-                // Linear extrapolation: pos = pos0 + (pos1 - pos0) * factor
-                point.copy(pos1).sub(pos0).multiplyScalar(extrapolationFactor).add(pos0);
-                return point;
-            } else {
-                // Clamp to last control point
-                f = this.frameNumbers[lastIndex];
-            }
+        const times = this.frameNumbers;
+        const last = times.length - 1;
+        assert(last >= 0, "Can't work with zero frame in a spline");
+        if (last === 0) return this.positions[0].clone();
+
+        if (f < times[0] || f > times[last]) {
+            const i = f < times[0] ? 0 : last;
+            const j = i === 0 ? 1 : i - 1;
+            const point = this.positions[i].clone();
+            const dt = times[j] - times[i];
+            if (this.parentNode?.extrapolateTrack === false || !dt) return point;
+            return point.lerp(this.positions[j], (f - times[i]) / dt);
         }
 
-        const numFramesCovered = this.frameNumbers[lastIndex] - this.frameNumbers[0]
-        let segment = 0
-        let t = 0;
-        const tPerSegment = 1/lastIndex;
-        while (segment<lastIndex
-        && (f < this.frameNumbers[segment] || f > this.frameNumbers[segment+1])) {
-            segment++
-            t += tPerSegment
+        // Lower bound. Return exact keys directly, even for coincident times.
+        // Computing the normalized parameter once avoids accumulating rounding
+        // errors over a long track, especially at its final waypoint.
+        let lo = 0, hi = last;
+        while (lo < hi) {
+            const mid = (lo + hi) >>> 1;
+            if (times[mid] < f) lo = mid + 1;
+            else hi = mid;
         }
-        if (segment === lastIndex) {
-            t = 1.0;
-        } else {
-            // t is the value of t at the start of this segment
-            // t + tPerSegment will be the value at the end.
-            // so need to add the fraction of tPerSegment that we are into this segment.
-            t = t + (tPerSegment * (f - this.frameNumbers[segment]) / (this.frameNumbers[segment+1] - this.frameNumbers[segment]))
-
-        }
-//        if (f===3015)
-//            console.log("f:"+f+", t:"+t)
-        this.getPoint(t,point)
-        //console.log("f:"+f+", t:"+t+" -> "+vdump(point,2))
+        if (lo === 0 || times[lo] === f) return this.positions[lo].clone();
+        const i = lo - 1;
+        const fraction = (f - times[i]) / (times[lo] - times[i]);
+        const point = new Vector3();
+        this.getPoint((i + fraction) / last, point);
         return point;
-
     }
-
 
     // find the first point that has a frame equal to, or less than this frame
     // and either it's the last frame, or the next frame is higher

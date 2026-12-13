@@ -1,4 +1,5 @@
 export * from "./vehicleSchema.js";
+import {performanceForPreset} from "./performance.js";
 import {normalizeParameters, vehicleKind, isMultirotor} from "./vehicleSchema.js";
 import {PRESETS as AIRCRAFT_PRESETS} from "./parameters.js";
 import {ROAD_PRESETS} from "./roadPresets.js";
@@ -12,9 +13,15 @@ import {droneMotorLayout} from "./aerialParameters.js";
 export const PRESETS = [...AIRCRAFT_PRESETS, ...HELICOPTER_PRESETS, ...ROAD_PRESETS,...DRONE_PRESETS,...BALLOON_PRESETS,...KITE_PRESETS,...BIRD_PRESETS,...GROUND_PRESETS].map(p => {
     const parameters = normalizeParameters(p.role==="Drone"&&p.parameters.vehicleType!=="drone"?{...p.parameters,vehicleType:"drone",droneStyle:"fixedwing"}:p.parameters);
     let reference=p.reference;
-    if(isMultirotor(parameters)) {
+    if(isMultirotor(parameters) && parameters.deliveryLoad === "none") {
         const motors=droneMotorLayout(parameters),extent=axis=>Math.max(...motors.map(m=>m[axis]))-Math.min(...motors.map(m=>m[axis]))+parameters.rotorDiameter;
         reference={...reference,length:extent(1),wingspan:extent(0)};
     }
-    return {...p, reference,parameters, vehicleType: vehicleKind(parameters)};
+    const preset = {...p, reference, parameters, vehicleType:vehicleKind(parameters)};
+    return {...preset, performance:performanceForPreset(preset)};
 });
+
+const byId = new Map(PRESETS.map(p => [p.id,p]));
+export function vehiclePerformance(presetId) {
+    return byId.get(presetId)?.performance;
+}

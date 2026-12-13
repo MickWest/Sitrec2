@@ -7,7 +7,7 @@ const aerial=PRESETS.filter(p=>isMultirotor(p.parameters)||isBalloon(p.parameter
 const preset=id=>PRESETS.find(p=>p.id===id).parameters;
 describe("Drones and balloons",()=>{
     test("categories include multirotors, existing fixed-wing drones and balloons",()=>{
-        expect(aerial.filter(p=>isMultirotor(p.parameters))).toHaveLength(29);
+        expect(aerial.filter(p=>isMultirotor(p.parameters))).toHaveLength(34);
         expect(aerial.filter(p=>isBalloon(p.parameters))).toHaveLength(22);
         expect(PRESETS.find(p=>p.id==="mil-mq9").vehicleType).toBe("drone");
         expect(preset("mil-mq9").droneStyle).toBe("fixedwing");

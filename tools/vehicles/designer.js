@@ -1,17 +1,21 @@
 import * as THREE from "three";
 import {PRESETS, parameterGroups, isRoad, isMultirotor, isBalloon, isKite, isBird, isGroundObject, normalizeParameters} from "./vehicleParameters.js";
 import {kiteFlightProperties, kiteLiftingArea, kiteMinimumWind} from "./kiteFlight.js";
+import {setupCabinPreview,seatedView} from "./cabinPreview.js";
+import {showPerformance} from "./performanceDisplay.js";
+import {airlineName, airlinePaint, isAirline} from "./airlineLiveries.js";
 import {usesCanopy, usesAirlinerWindscreen} from "./aircraftSchema.js";
 import {disposeVehicle} from "./vehicle.js";
 import {animateVehicleLights} from "./vehicleLights.js";
 import {withSRGBInputs} from "./designColors.js";
 
 import {createVehicleRecipe, readVehicleRecipe} from "./recipe.js";
-import {generateVehicle} from "./generator.js";
+import {generateDisplayVehicle} from "./generator.js";
 import {poseVehicleSpinners} from "./motion.js";
-import {createVehicleStudio, transmissionViewDirection} from "./studio.js";
+import {createVehicleStudio, residentialViewDirection, transmissionViewDirection} from "./studio.js";
 import {tubularTower} from "./groundParameters.js";
 import {createVehicleFilter, populateVehicleFilters} from "./catalog.js";
+import {createPresetGallery, modelThumbnail} from "./presetGallery.js";
 import {vehicleFileStem} from "./recipeFormat.js";
 import {downloadVehicleBlob, downloadVehicleRecipe, readVehicleRecipeFile} from "./files.js";
 
@@ -54,55 +58,83 @@ try {
 
 if (options.initialRecipe) {
     const recipe = readVehicleRecipe(options.initialRecipe);
-    params = recipe.parameters; designName = recipe.name; activePreset = recipe.presetId || ""; modified = true;
+    params = recipe.parameters; designName = recipe.name; activePreset = recipe.presetId || "";
+    const original = PRESETS.find(p => p.id === activePreset);
+    modified = !original || original.name !== designName || JSON.stringify(original.parameters) !== JSON.stringify(params);
 }
 
-const studio = createVehicleStudio($("canvasMount"),{background:"#e4ebf2",damping:true,onChange:() => {renderDirty = true;}});
+// Track actual changes, including damping after pointer-up, wheel zoom and keyboard
+// edits. A quiet frame must also redraw at full quality when detector noise is off.
+let interactionPending = false, settleAt = 0;
+function interact() {
+    renderDirty = true;
+    if (studio.mode === "ir") interactionPending = true;
+}
+const studio = createVehicleStudio($("canvasMount"),{background:"#e4ebf2",damping:true,onChange:interact});
 const {renderer,scene,controls} = studio;
 const grid = withSRGBInputs(() => new THREE.GridHelper(1, 20, "#a8bbca", "#c2d0da"));
 grid.material.transparent = true; scene.add(grid);
 grid.userData.thermal = false;
+const cabin=setupCabinPreview(studio,grid,$,events,interact);
 
 // The near IR view shares the normal view's camera, so it keeps the view buttons.
 function updatePreviewClasses() {
-    $("preview").classList.toggle("thermal-preview", studio.mode === "ir");
-    $("preview").classList.toggle("thermal-near", studio.mode === "ir" && studio.sharesCamera);
+    const ir = studio.mode === "ir";
+    $("preview").classList.toggle("thermal-preview", ir);
+    $("preview").classList.toggle("thermal-near", ir && studio.sharesCamera);
+    for (const key of ["showGrid", "wireframe", "nightPreview", "animateLights"]) $(key).disabled = ir;
+    $("autoRotate").disabled = !studio.sharesCamera;
+    controls.autoRotate = studio.sharesCamera && $("autoRotate").checked;
 }
 
 $("renderMode").addEventListener("change", async () => {
     try {
-        if ($("renderMode").value === "ir") {
+        if ($("renderMode").checked) {
             status("Loading IR preview…");
             await studio.loadThermal({panel:$("thermalPanel"),readout:$("thermalReadout"),onError:error,
-                onChange() {thermalFailed = false; renderDirty = true; studio.resize(); updatePreviewClasses();}});
+                onChange({interactive, resize} = {}) {
+                    thermalFailed = false; renderDirty = true;
+                    if (interactive) interact();
+                    if (resize) {updatePreviewClasses(); studio.resize();}
+                }});
         }
         if (disposed) return;
-        const mode = $("renderMode").value;
-        studio.setMode(mode); thermalFailed = false; renderDirty = true;
+        const mode = $("renderMode").checked ? "ir" : "visible";
+        interactionPending = false; settleAt = 0;
         $("thermalPanel").hidden = mode !== "ir"; $("thermalReadout").hidden = mode !== "ir";
+        if (mode==="ir" && cabin.active) selectView("perspective");
+        studio.setMode(mode); thermalFailed = false; renderDirty = true;
         updatePreviewClasses();
-        $("autoRotate").checked = false; controls.autoRotate = false;
+        cabin.refresh(model,params,activePreset,currentView);
+        studio.resize();
         renderer.domElement.setAttribute("aria-label", mode === "ir" ? "Infrared image. Near view: drag to orbit, scroll to zoom, as in the normal view. Far view: use the range and aspect controls beside the image." : "3D object. Drag to orbit, scroll to zoom, right-drag to pan.");
         error(""); status(mode === "ir" ? "IR sensor preview · estimated signature and camera values" : "Live preview");
-    } catch (failure) {$("renderMode").value = studio.mode; error(`Could not load IR preview: ${failure.message}`);}
+    } catch (failure) {$("renderMode").checked = studio.mode === "ir"; error(`Could not load IR preview: ${failure.message}`);}
 }, events);
 
-function render(showCounts = true) {
-    try {studio.render({frame:sensorFrame, showCounts}); thermalFailed = false; return true;}
+function render({showCounts = true, interactive = false, exactRange = false} = {}) {
+    try {studio.render({frame:sensorFrame, showCounts, interactive, exactRange}); thermalFailed = false; return true;}
     catch (failure) {
         thermalFailed = true; renderer.clear(); error(`IR preview failed: ${failure.message}`); return false;
     }
 }
 
+let displayedPreset;
 function updateName() {
     $("aircraftName").textContent = designName + (modified ? " · edited" : "");
-    const reference = PRESETS.find(p => p.id === activePreset)?.reference;
+    const preset = PRESETS.find(p => p.id === activePreset), reference = preset?.reference;
+    if (preset !== displayedPreset) {
+        showPerformance($("presetSpecs"),preset?.performance);
+        displayedPreset = preset;
+    }
     $("resetPreset").disabled = !activePreset;
     $("presetReference").hidden = !reference;
     if (reference) {
         $("presetDescription").textContent = reference.description;
         $("presetDimensions").textContent = `${reference.quality ?? "Preset reference"}: ${reference.length.toFixed(2)} m ${reference.lengthLabel ?? "long"} · ${reference.wingspan.toFixed(2)} m ${reference.spanLabel ?? "span"}`;
-        $("presetSource").href = reference.source;
+        $("presetSource").hidden = !reference.source;
+        if (reference.source) $("presetSource").href = new URL(reference.source, options.presetBase ?? document.baseURI).href;
+        else $("presetSource").removeAttribute("href");
     }
 }
 
@@ -124,7 +156,8 @@ function updateCockpitControls() {
     if (isGroundObject(params)) {
         const fixedHead = params.poleStyle === "british" || params.poleStyle === "vaulted";
         const tower = params.groundKind === "pylon", style = params.towerStyle, tubular = tubularTower(style);
-        const inactive = {armLevels: fixedHead || (tower && !["us","british"].includes(style)), pins: fixedHead,
+        const inactive = {dormers: params.roofRise <= .65 || !["side","hip"].includes(params.houseRoof),
+            chimney: params.roofRise <= .35, armLevels: fixedHead || (tower && !["us","british"].includes(style)), pins: fixedHead,
             bays: tubular, shaftDiameter: !tubular, baseWidth: tubular && !["woodH","wintrack"].includes(style),
             steelColor: style === "woodH", concreteColor: params.poleStyle !== "vaulted",
             woodColor: tower ? style !== "woodH" : params.poleStyle === "vaulted"};
@@ -133,7 +166,16 @@ function updateCockpitControls() {
         }
         return;
     }
-    if(isMultirotor(params)||isBalloon(params)||isKite(params))return;
+    if (isMultirotor(params)) {
+        for (const key of ["parcelLength","parcelWidth","parcelHeight","parcelColor","winchDrop"]) {
+            const disabled = params.deliveryLoad==="none" || (key==="winchDrop" && params.deliveryLoad!=="winch");
+            for (const field of fieldControls.get(key) ?? []) {
+                field.disabled=disabled; field.closest(".field").classList.toggle("inactive",disabled);
+            }
+        }
+        return;
+    }
+    if(isBalloon(params)||isKite(params))return;
     for (const key of ["strobeLights","taxiLights","landingLayout","turnSignal"]) for (const control of fieldControls.get(key) ?? []) {
         const inactive = key === "turnSignal" ? !isRoad(params) : isRoad(params);
         control.disabled = inactive; control.closest(".field").classList.toggle("inactive",inactive);
@@ -174,7 +216,7 @@ function updateFields() {
 }
 
 function changed(field, value, source) {
-    const next = normalizeParameters({...params, [field.key]: value});
+    const next = normalizeParameters({...params, ...(field.key === "livery" ? airlinePaint(value) : {[field.key]: value})});
     // A number box keeps the text that the user types. The limits change the value that the model
     // uses, but not the text: with a least value of 3, the "2" of "20" must not become "3". The
     // change event of the box (Enter, or the focus goes away) then shows the value that is used.
@@ -183,12 +225,18 @@ function changed(field, value, source) {
         if(source && !typed && value!==next[field.key])show(source,field.key);
         return;
     }
+    if (field.key === "livery") {
+        const preset = PRESETS.find(p => p.id === activePreset);
+        if (preset && (designName === preset.name || designName === airlineName(preset.name,params.livery,preset.parameters.livery))) {
+            designName = $("designName").value = airlineName(preset.name,value,preset.parameters.livery);
+        }
+    }
     params = next;
     for (const [key, controls] of fieldControls) for (const control of controls) {
         if (control === source && (typed || value===next[field.key])) continue;
         show(control, key);
     }
-    modified = true; modelDirty = true;
+    modified = true; modelDirty = true; interact();
     updateCockpitControls(); updateName(); saveSession();
 }
 
@@ -258,11 +306,51 @@ $("presetRegion").addEventListener("change", updatePresetList);
 $("presetKind").addEventListener("change", () => {$("presetRegion").value = ""; updatePresetList();});
 $("presetCount").textContent = String(PRESETS.length);
 
+// Build thumbnails only when the visual chooser is actually opened.
+// Copy filters back on selection so the previous/next controls stay in sync.
+const chooser=$("presetChooser");
+let gallery;
+const chooserFields=["Search","Kind","Region"];
+function refreshChooser() {
+    const filter=createVehicleFilter({query:$("chooserSearch").value,kind:$("chooserKind").value,region:$("chooserRegion").value});
+    const matches=PRESETS.filter(filter).map(p=>({...p,key:p.id,thumbnail:modelThumbnail(p.id,options.presetBase ?? document.baseURI)}));
+    $("chooserCount").textContent=gallery.render(matches,{reset:true});
+}
+function chooseModel(item) {
+    for (const key of chooserFields) $("preset"+key).value=$("chooser"+key).value;
+    chooser.close();
+    applyPreset(item.id);
+}
+$("browsePresets").addEventListener("click",()=>{
+    if (!gallery) {
+        populateVehicleFilters($("chooserKind"),$("chooserRegion"));
+        gallery=createPresetGallery($("chooserTiles"), {selection:()=>activePreset,onSelect:chooseModel});
+    }
+    for (const key of chooserFields) $("chooser"+key).value=$("preset"+key).value;
+    chooser.showModal();
+    refreshChooser();
+    $("chooserSearch").select();
+}, events);
+$("chooserSearch").addEventListener("input",refreshChooser,events);
+$("chooserKind").addEventListener("change",()=>{$("chooserRegion").value="";refreshChooser();},events);
+$("chooserRegion").addEventListener("change",refreshChooser,events);
+$("chooserReset").addEventListener("click",()=>{
+    for (const key of chooserFields) $("chooser"+key).value="";
+    refreshChooser(); $("chooserSearch").focus();
+},events);
+$("chooserClose").addEventListener("click",()=>chooser.close(),events);
+chooser.addEventListener("keydown",event=>event.stopPropagation(),events);
+
 function applyPreset(id = $("presetSelect").value, keepIdentity = true) {
     const preset = PRESETS.find(item => item.id === id);
     if (!preset) return;
     const identity = !isGroundObject(preset.parameters) && keepIdentity && params.brandLivery === "sitrec" ? {brandLivery:params.brandLivery,brandColor:params.brandColor,brandScale:params.brandScale} : {};
-    params = {...preset.parameters,...identity}; activePreset = preset.id; designName = preset.name; modified = Boolean(identity.brandLivery);
+    const prior = PRESETS.find(p => p.id === activePreset);
+    const carryPaint = keepIdentity && isAirline(params.livery) && params.livery !== prior?.parameters.livery &&
+        preset.vehicleType === "aircraft" && preset.parameters.bodyStyle === "transport" && preset.parameters.windows;
+    const paint = carryPaint ? airlinePaint(params.livery) : {};
+    params = {...preset.parameters,...identity,...paint}; activePreset = preset.id;
+    designName = airlineName(preset.name,paint.livery,preset.parameters.livery); modified = Boolean(identity.brandLivery || carryPaint);
     error(""); buildFields(); updateFields(); modelDirty = true; rebuild(); fit(); setDesignNight(); saveSession();
 }
 function cyclePreset(direction) {
@@ -285,11 +373,13 @@ function setWireframe(root, value) {
 
 function rebuild() {
     const start = performance.now();
-    const replacement = generateVehicle(createVehicleRecipe(params,designName,activePreset || null));
+    const replacement = generateDisplayVehicle(createVehicleRecipe(params,designName,activePreset || null));
     if (!isKite(params) && !isBird(params)) propellerTime = 0;       // kite tails and bird wings keep moving while a slider is dragged
+    const previousSeat=cabin.selection();
+    cabin.leave();
     if (model) disposeVehicle(model.root);
     model = replacement; studio.setModel(model); scene.add(model.root); thermalFailed = false;
-    animateVehicleLights(model,0,false);
+    animateVehicleLights(model,0,false,$("nightPreview").checked);
     setWireframe(model.root, $("wireframe").checked);
     const road = isRoad(params), drone=isMultirotor(params),balloon=isBalloon(params),kite=isKite(params),bird=isBird(params), aerial=drone||balloon||kite;
     const ground = isGroundObject(params);
@@ -315,11 +405,11 @@ function rebuild() {
     $("animateLights").parentElement.hidden = ground && !model.lamps.length;
     if (ground) {
         for (const [metric, label, value] of [["length", params.length ? "LENGTH" : "DEPTH", model.stats.size.z],
-            ["span", params.length ? "THICKNESS" : "WIDTH", model.stats.size.x], ["area", "HEIGHT", model.stats.size.y]]) {
+            ["span", params.length && !params.width ? "THICKNESS" : "WIDTH", model.stats.size.x], ["area", "HEIGHT", model.stats.size.y]]) {
             $(metric + "Label").textContent = label;
             $(metric + "Metric").textContent = metres(value);
         }
-        $("spanMetric").title = params.length ? "Overall thickness" : "Overall width";
+        $("spanMetric").title = params.length && !params.width ? "Overall thickness" : "Overall width";
     } else {
         $("lengthMetric").textContent = metres(drone||kite?model.stats.size.z:params.length*scale);
         $("lengthLabel").textContent = bird?"LENGTH":drone||kite?"OVERALL LENGTH":balloon?"ENVELOPE LENGTH":road ? "BODY LENGTH" : "FUSELAGE";
@@ -339,23 +429,35 @@ function rebuild() {
     wasMoving=kite||bird;
     $("geometryStats").textContent = `${Math.round(model.stats.triangles).toLocaleString()} triangles · metres`;
     lastBuildMs = performance.now() - start;
+    if (!cabin.refresh(model,params,activePreset,currentView,previousSeat)) selectView("perspective");
     status(`Live preview · ${lastBuildMs.toFixed(0)} ms update`);
     modelDirty = false; renderDirty = true;
 }
 
 function fit() {
     if (!model) return;
+    if (cabin.active) {cabin.center();return;}
     const view = currentView === "perspective" && (params.ledEnabled || params.ledTailEnabled) ? "underside" : currentView;
-    const direction = view === "perspective" && ["pylon", "radioTower"].includes(params.groundKind) ? transmissionViewDirection : undefined;
-    studio.fit(model.sweepBounds ?? model.bounds,{view,direction,paddingX:1.25,paddingY:1.55});
+    const direction = view !== "perspective" ? undefined :
+        ["pylon", "radioTower"].includes(params.groundKind) ? transmissionViewDirection :
+        ["house", "garage"].includes(params.groundKind) ? residentialViewDirection : undefined;
+    studio.fit(model.sweepBounds ?? model.bounds,{view,direction,paddingX:1.15,paddingY:1.22});
     renderDirty = true;
 }
 
-root.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => {
-    currentView = button.dataset.view;
-    root.querySelectorAll("[data-view]").forEach(item => {const active = item === button; item.classList.toggle("active", active); item.setAttribute("aria-pressed", String(active));});
+function selectView(view) {
+    if (seatedView(view) || cabin.active) {
+        if (!cabin.refresh(model,params,activePreset,view)) view="perspective";
+    }
+    currentView=view;
+    root.querySelectorAll("[data-view]").forEach(item => {
+        const active = item.dataset.view === view;
+        item.classList.toggle("active", active);
+        item.setAttribute("aria-pressed",String(active));
+    });
     $("autoRotate").checked = false; controls.autoRotate = false; fit();
-}));
+}
+root.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => selectView(button.dataset.view),events));
 $("fitView").addEventListener("click", fit);
 root.addEventListener("keydown", event => {
     if (event.key.toLowerCase() === "f" && !event.ctrlKey && !event.metaKey && !["INPUT", "SELECT", "TEXTAREA"].includes(event.target.tagName)) {event.preventDefault(); fit();}
@@ -370,14 +472,16 @@ function setNightPreview(night) {
     $("preview").classList.toggle("night", night);
     grid.material.color.setScalar(night ? 1 : .18);
     grid.material.opacity = night ? .6 : .9;
-    studio.setNight(night); renderDirty = true;
+    studio.setNight(night);
+    if (model) animateVehicleLights(model,0,false,night);
+    renderDirty = true;
 }
 // Choose a useful starting light when a design opens; manual Night changes survive edits.
 function setDesignNight() {
     setNightPreview(!!(params.ledEnabled || params.ledTailEnabled || (params.groundKind === "radioTower" && params.lightsEnabled)));
 }
 $("nightPreview").addEventListener("change", () => setNightPreview($("nightPreview").checked));
-$("animateLights").addEventListener("change", () => {animateVehicleLights(model,0,false);renderDirty=true;});
+$("animateLights").addEventListener("change", () => {animateVehicleLights(model,0,false,$("nightPreview").checked);renderDirty=true;});
 $("wireframe").addEventListener("change", () => {setWireframe(model.root, $("wireframe").checked); renderDirty = true;});
 $("autoRotate").addEventListener("change", () => {controls.autoRotate = $("autoRotate").checked;});
 $("fullscreen").addEventListener("click", async () => {
@@ -414,12 +518,13 @@ $("exportGLB").addEventListener("click", async () => {
 });
 
 $("screenshot").addEventListener("click", () => {
-    if (modelDirty) rebuild(); if (!render()) return;
+    if (modelDirty) rebuild(); if (!render({exactRange:true})) return;
     renderer.domElement.toBlob(blob => {if (blob) downloadVehicleBlob(blob, `${filename()}.png`);}, "image/png");
 });
 
 function resize() {
     if (studio.resize()) renderDirty = true;
+    if (cabin.active) controls.enabled=false;
 }
 const observer = new ResizeObserver(resize); observer.observe($("canvasMount"));
 renderer.domElement.addEventListener("webglcontextlost", event => {event.preventDefault(); error("The 3D graphics context was lost. Save your design, then reload this page.");});
@@ -430,31 +535,44 @@ function animate(now) {
     if (disposed) return;
     const dt = Math.min((now - lastTime) / 1000, 0.05); lastTime = now;
     if (modelDirty) rebuild();
-    if (studio.sharesCamera) controls.update(dt);
-    if (studio.mode === "visible" && $("animateLights").checked && model.lamps?.length) {animateVehicleLights(model,now/1000,true);renderDirty=true;}
+    if (studio.sharesCamera && !cabin.active) controls.update(dt);
+    if (studio.mode === "visible" && $("animateLights").checked && model.lamps?.length) {animateVehicleLights(model,now/1000,true,$("nightPreview").checked);renderDirty=true;}
     if ($("animateProps").checked && (model.propellers.length || model.waves?.length)) {
         propellerTime += dt; poseVehicleSpinners([...model.propellers,...(model.waves ?? [])],propellerTime,true);
         renderDirty = true;
     }
     // The IR picture changes from one sensor frame to the next only through detector noise. Without noise a frame
     // is drawn after a change only; with noise, a frame that changes nothing else does not read the counts back.
+    if (interactionPending) {settleAt = now + 300; interactionPending = false;}
+    const settled = settleAt > 0 && now >= settleAt;
+    if (settled) {settleAt = 0; renderDirty = true;}
     let noiseFrame = false;
-    if (studio.mode === "ir" && !thermalFailed && studio.thermal.settings.noiseEnabled) {
+    if (!settleAt && studio.mode === "ir" && !thermalFailed && studio.thermal.settings.noiseEnabled) {
         const nextFrame = Math.floor(now / 1000 * studio.thermal.settings.frameRateHz) >>> 0;
         if (nextFrame !== sensorFrame) {sensorFrame = nextFrame; noiseFrame = !renderDirty; renderDirty = true;}
     }
-    if (renderDirty) {render(!noiseFrame); renderDirty = false;}
+    if (renderDirty) {
+        renderDirty = false;
+        render({showCounts: !noiseFrame, interactive: settleAt > 0, exactRange: settled});
+    }
     frameId = requestAnimationFrame(animate);
 }
 frameId = requestAnimationFrame(animate);
 function dispose() {
     if (disposed) return;
     lifecycle.abort(); clearTimeout(saveTimer);
+    gallery?.dispose();
+    if (chooser.open) chooser.close();
     disposed = true; cancelAnimationFrame(frameId); observer.disconnect();
-    disposeVehicle(model.root); grid.geometry.dispose(); grid.material.dispose(); studio.dispose();
+    cabin.leave(); disposeVehicle(model.root); grid.geometry.dispose(); grid.material.dispose(); studio.dispose();
 }
 window.addEventListener("pagehide", event => {if (!event.persisted) dispose();}, events);
-return {dispose, getRecipe: () => createVehicleRecipe(params, designName, activePreset || null), thumbnail() {
-    if (modelDirty) rebuild(); return studio.thumbnail();
+return {dispose, getSeat() {
+    if (modelDirty) rebuild();
+    return cabin.selection();
+},
+    getRecipe: () => createVehicleRecipe(params, designName, activePreset || null), thumbnail() {
+    if (modelDirty) rebuild();
+    return cabin.active ? cabin.thumbnail() : studio.thumbnail();
 }};
 }

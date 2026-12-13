@@ -3,12 +3,12 @@ import {buildAircraft, disposeAircraft} from "../tools/vehicles/aircraft.js";
 import {DEFAULTS, PRESETS, normalizeParameters, parameterFile, readParameterFile} from "../tools/vehicles/parameters.js";
 
 describe("Procedural aircraft", () => {
-    test("presets have unique stable IDs and researched families carry manufacturer references", () => {
+    test("presets have unique stable IDs and the researched families use approved reference sources", () => {
         expect(new Set(PRESETS.map(p => p.id)).size).toBe(PRESETS.length);
-        expect(PRESETS.filter(p => p.category.startsWith("Boeing"))).toHaveLength(22);
+        expect(PRESETS.filter(p => p.category.startsWith("Boeing"))).toHaveLength(23);
         expect(PRESETS.filter(p => p.category.startsWith("Airbus"))).toHaveLength(17);
         for (const preset of PRESETS.filter(p => p.reference && !p.military)) {
-            expect(new URL(preset.reference.source).hostname).toMatch(/^(www\.boeing\.com|www\.aircraft\.airbus\.com)$/);
+            expect(new URL(preset.reference.source).hostname).toMatch(/^(www\.boeing\.com|www\.aircraft\.airbus\.com|cessna\.txtav\.com|www\.piper\.com|beechcraft\.txtav\.com|www\.bonanza\.org|cirrusaircraft\.com|aviataircraft\.com|www\.schempp-hirth\.com|www\.diamondaircraft\.com|www\.camarilloairport\.com|clemsonflyingclub\.org)$/);
             expect(preset.reference.description.length).toBeGreaterThan(15);
         }
     });
@@ -16,6 +16,7 @@ describe("Procedural aircraft", () => {
     test.each(PRESETS.filter(p => p.reference && !p.military).map(p => [p.id, p]))("%s matches its published length and span envelope", (_, preset) => {
         const model = buildAircraft(preset.parameters);
         expect(model.stats.size.z).toBeCloseTo(preset.reference.length, 2);
+        if (preset.reference.height) expect(Math.abs(model.stats.size.y-preset.reference.height)).toBeLessThan(.025);
         expect(Math.abs(model.stats.wingspan - preset.reference.wingspan)).toBeLessThan(0.10);
         expect(Math.abs(model.stats.size.x - preset.reference.wingspan)).toBeLessThan(0.10);
         disposeAircraft(model.root);

@@ -6,6 +6,7 @@
     <meta name="color-scheme" content="dark">
     <title>Custom Object Designer · Sitrec</title>
     <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="presetGallery.css?v=__BUILD_V__">
     <link rel="stylesheet" href="style.css?v=__BUILD_V__">
     <script type="importmap">
     {"imports": {
@@ -19,7 +20,16 @@
         "./motion.js": "./motion.js?v=__BUILD_V__",
         "./exportGLB.js": "./exportGLB.js?v=__BUILD_V__",
         "./files.js": "./files.js?v=__BUILD_V__",
+        "./presetGallery.js": "./presetGallery.js?v=__BUILD_V__",
         "./catalog.js": "./catalog.js?v=__BUILD_V__",
+        "./airlineLiveries.js": "./airlineLiveries.js?v=__BUILD_V__",
+        "./delivery.js": "./delivery.js?v=__BUILD_V__",
+        "./wingFinish.js": "./wingFinish.js?v=__BUILD_V__",
+        "./lightAircraft.js": "./lightAircraft.js?v=__BUILD_V__",
+        "./glazing.js": "./glazing.js?v=__BUILD_V__",
+        "./performance.js": "./performance.js?v=__BUILD_V__",
+        "./performanceDisplay.js": "./performanceDisplay.js?v=__BUILD_V__",
+        "./detail.js": "./detail.js?v=__BUILD_V__",
         "./thermalTags.js": "./thermalTags.js?v=__BUILD_V__",
         "./thermalPreview.js": "./thermalPreview.js?v=__BUILD_V__",
         "../thermal/ThermalPipeline.js": "../thermal/ThermalPipeline.js?v=__BUILD_V__",
@@ -62,8 +72,14 @@
         "./pterosaur.js": "./pterosaur.js?v=__BUILD_V__",
         "./birdParameters.js": "./birdParameters.js?v=__BUILD_V__",
         "./birdPresets.js": "./birdPresets.js?v=__BUILD_V__",
+        "./roadBody.js": "./roadBody.js?v=__BUILD_V__",
         "./roadVehicle.js": "./roadVehicle.js?v=__BUILD_V__",
         "./groundObject.js": "./groundObject.js?v=__BUILD_V__",
+        "./houses.js": "./houses.js?v=__BUILD_V__",
+        "./aircraftGear.js": "./aircraftGear.js?v=__BUILD_V__",
+        "./aircraftCabin.js": "./aircraftCabin.js?v=__BUILD_V__",
+        "./cabinLayout.js": "./cabinLayout.js?v=__BUILD_V__",
+        "./cabinPreview.js": "./cabinPreview.js?v=__BUILD_V__",
         "./buildings.js": "./buildings.js?v=__BUILD_V__",
         "./wallsAndFences.js": "./wallsAndFences.js?v=__BUILD_V__",
         "./transmissionTower.js": "./transmissionTower.js?v=__BUILD_V__",
@@ -88,9 +104,10 @@
     </header>
     <main class="workspace">
         <aside class="sidebar preset-sidebar" aria-label="Presets and preview settings">
-            <button type="button" id="toggleSetup" aria-controls="presetPanel previewModePanel thermalPanel" aria-expanded="false">Presets and preview settings</button>
+            <button type="button" id="toggleSetup" aria-controls="presetPanel thermalPanel" aria-expanded="false">Presets and preview settings</button>
             <section class="preset-panel" id="presetPanel">
                 <div class="section-label">START WITH A PRESET <span id="presetCount"></span></div>
+                <button id="browsePresets" class="browse-presets" aria-haspopup="dialog"><span aria-hidden="true">▦</span> Browse models…</button>
                 <label for="presetSearch" class="sr-only">Search objects, region or role</label>
                 <input id="presetSearch" type="search" placeholder="Search objects or role…" autocomplete="off">
                 <label for="presetKind" class="sr-only">Object type</label>
@@ -100,26 +117,21 @@
                 <label for="presetSelect" class="sr-only">Object preset</label>
                 <div class="preset-cycle"><button id="previousPreset" title="Previous matching preset (← or [)" aria-label="Previous preset">‹</button><select id="presetSelect"></select><button id="nextPreset" title="Next matching preset (→ or ])" aria-label="Next preset">›</button></div>
                 <span id="presetResults" class="preset-results" role="status"></span>
-                <p>Approximate object types. Every dimension and detail is yours to change.</p>
                 <div id="presetReference" class="preset-reference" hidden>
                     <span id="presetDimensions"></span>
                     <p id="presetDescription"></p>
                     <a id="presetSource" target="_blank" rel="noopener noreferrer">Reference ↗</a>
                 </div>
+                <div id="presetSpecs" hidden></div>
                 <div class="name-row"><label for="designName">Design name</label><button id="resetPreset" class="text-button">Reset preset</button></div>
                 <input id="designName" type="text" maxlength="100" value="My object">
-            </section>
-            <section class="preview-mode-panel" id="previewModePanel">
-                <label for="renderMode">Preview mode</label>
-                <select id="renderMode"><option value="visible">Normal view</option><option value="ir">IR preview</option></select>
             </section>
             <div id="thermalPanel" hidden></div>
         </aside>
         <section class="preview" id="preview" aria-label="Interactive 3D object preview">
             <div id="canvasMount"></div>
             <div class="preview-heading">
-                <div><span class="eyebrow">DESIGN PREVIEW</span><h2 id="aircraftName">Object</h2></div>
-                <span class="live-badge"><span></span> LIVE</span>
+                <h2 id="aircraftName">Object</h2>
             </div>
             <div class="viewbar" aria-label="Camera views">
                 <button data-view="perspective" class="active" aria-pressed="true">3D</button>
@@ -128,13 +140,21 @@
                 <button data-view="underside" aria-pressed="false">Underside</button>
                 <button data-view="front" aria-pressed="false">Front</button>
                 <button data-view="rear" aria-pressed="false">Rear</button>
+                <button id="cockpitView" data-view="cockpit" aria-pressed="false" title="Cockpit view" hidden>Cockpit</button>
+                <button id="passengerView" data-view="passenger" aria-pressed="false" title="Passenger view" hidden>Passenger</button>
                 <span class="divider"></span><button id="fitView" title="Fit the object in the view (F)">Fit <kbd>F</kbd></button>
+            </div>
+            <div class="cabin-controls" id="cabinControls" hidden>
+                <label>Seat <select id="cabinSeat" title="Reference seating layout. Airline and aircraft configurations vary."></select></label>
+                <label>Window cleanliness <input type="range" min="0" max="100" step="1" value="95" id="cleanliness"><output id="cleanlinessValue" for="cleanliness">95%</output></label>
+                <span id="seatOffset" title="Camera Position Offset in metres. X right, Y up, Z forward."></span>
             </div>
             <div class="preview-options">
                 <label><input id="showGrid" type="checkbox" checked> Grid</label>
                 <label><input id="wireframe" type="checkbox"> Wireframe</label>
                 <label><input id="autoRotate" type="checkbox"> Orbit</label>
                 <label><input id="nightPreview" type="checkbox"> Night</label>
+                <label title="Preview the infrared image"><input id="renderMode" type="checkbox"> IR</label>
                 <label><input id="animateLights" type="checkbox" checked> Animate lights</label>
                 <label><input id="animateProps" type="checkbox"> <span id="spinLabel">Spin rotors / props</span></label>
                 <button id="screenshot" title="Save a PNG of the current 3D view">Snapshot</button>
@@ -149,6 +169,7 @@
                     <div><span id="areaLabel">WING AREA</span><strong id="areaMetric">—</strong></div>
                     <div><span id="aspectLabel">ASPECT RATIO</span><strong id="aspectMetric">—</strong></div>
                 </div>
+                <p class="seat-hint">Reference seating · Drag to look around · Scroll to zoom · Fit to recenter</p>
                 <p class="orbit-hint">Drag to orbit <span>·</span> Scroll to zoom <span>·</span> Right-drag to pan</p>
             </div>
         </section>
@@ -157,6 +178,17 @@
             <p class="sidebar-note">Dimensions in metres · angles in degrees.</p>
         </aside>
     </main>
+    <dialog id="presetChooser" aria-labelledby="chooserTitle">
+        <div class="chooser-head"><h2 id="chooserTitle">Browse models</h2><button id="chooserClose">Cancel ×</button></div>
+        <div class="chooser-filters">
+            <input type="search" id="chooserSearch" aria-label="Search models" placeholder="Search models, manufacturer or role…" autocomplete="off" autofocus>
+            <select id="chooserKind" aria-label="Object type"></select>
+            <select id="chooserRegion" aria-label="Region"></select>
+            <button id="chooserReset">Clear filters</button>
+        </div>
+        <p id="chooserCount" role="status"></p>
+        <div id="chooserTiles" aria-label="Object presets"></div>
+    </dialog>
     <footer><span id="status" role="status">Starting 3D preview…</span><span id="geometryStats"></span><a href="README.md" target="_blank" rel="noopener noreferrer">Help & model conventions ↗</a></footer>
     <script type="module">
         import("./app.js?v=__BUILD_V__").catch(error => {

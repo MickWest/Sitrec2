@@ -19,7 +19,35 @@ function turbofanZone(id, temperatureK, rangeK, emissivity, emissivityRange, not
         source_ids: ["STUDY", "PRIOR"], source: turbofanSource, notes};
 }
 
+// Estimated 3–5 µm material priors. The solar term is the fraction of the
+// designer's specified roof warming. The last column is an illustrative
+// temperature rise in K at full load. Neither is a weather or HVAC model.
+// For the spread among real finishes see FLIR, Emissivity tables, table 14.1.
+// https://support.flir.com/docdownload/assets/dl/t559495-en-us%24aa.pdf#page=81
+const surfaces = [
+    // id                  emissivity     low   high    solar  load
+    ["siding",                    .89,    .65,   .97,    .54,    1],
+    ["masonry",                   .95,    .80,   .99,    .58,    0],
+    ["timber",                    .91,    .75,   .98,    .45,    0],
+    ["roof",                      .92,    .70,   .99,      1,    1],
+    ["weathered_metal",           .55,    .12,   .85,    .42,    0],
+    ["foliage",                   .97,    .85,   .99,    .12,    0],
+    ["lit_glass",                 .88,    .65,   .97,    .16,    6],
+    ["flue",                      .91,    .70,   .99,    .53,   40],
+    ["rubber",                    .94,    .75,   .99,    .65,    0],
+    ["lamp_lens",                 .87,    .55,   .97,    .25,    4],
+    ["fabric",                    .91,    .65,   .98,    .42,    0],
+    ["composite",                 .84,    .52,   .96,    .45,    0],
+];
+
 export const ZONE_TABLE = [
+    ...surfaces.map(([id,emissivity,min,max,solar,load]) => ({
+        id, vehicle_class:"material", radiator_kind:"surface",
+        temperature_K:{default:293, min:150, max:430, status:"estimated"},
+        emissivity_3_5:{default:emissivity,min,max,status:"estimated"},
+        scaling:"Local surface temperature plus solar and load terms", solar, load,
+        source_ids:["PRIOR"], notes:"Estimated material and surface finish",
+    })),
     // Separate-flow zones use disjoint visible regions, including plug/nozzle occlusion.
     // The intervals are estimated sensitivities, not operating limits or measurements.
     turbofanZone("turbofan_cavity", 750, [650, 850], 0.90, [0.70, 0.98],
@@ -1265,7 +1293,15 @@ export function resolveSignatures(recipe = {}, ambientK = 293, mach, power) {
             source: "Recovery temperature; estimated opaque glazing without cabin heating"};
     }
     const referenceRecovery = profile ? recoveryTemperature(profile.ambient_temperature_K, profile.mach) : ambient;
-    for (const id of PROFILE_ZONES[profileName] ?? []) {
+    const parameters = recipe.parameters;
+    const profileZones = [...(PROFILE_ZONES[profileName] ?? [])];
+    // An electric car still has running gear, and a piston helicopter still
+    // drives a gearbox. Keep these independent of the engine family.
+    const electricRoad = profileName === "electric" && ["car","truck"].includes(parameters?.vehicleType);
+    if (electricRoad) profileZones.push("road_tire","road_brake");
+    if (profileName === "piston" && parameters?.rotorLayout && parameters.rotorLayout !== "none")
+        profileZones.push("helicopter_gearbox","rotor_hub","exhaust_heated_boom");
+    for (const id of profileZones) {
         const zone = zonesById[id];
         const referenceK = zone.temperature_K.default;
         // The exponent and unit convection ratio are estimated wall interpolation.
@@ -1294,6 +1330,31 @@ export function resolveSignatures(recipe = {}, ambientK = 293, mach, power) {
             ...(zone.transmittance_3_5 ? {transmittance: zone.transmittance_3_5.default} : {}),
             ...diffuser(zone),
             status: "estimated", source: zone.source ?? "Family zone prior and equilibrium power interpolation", fallback: false};
+    }
+    if (parameters && profile) {
+        const ground = parameters.vehicleType === "ground";
+        const sun = ground ? finite(parameters.thermalSolarK,0,0,40,"solar warming") : 0;
+        // A ground object's emissivity slider offsets all its finishes equally
+        // relative to the 0.85 default. Preserve differences between materials.
+        const offset = ground ? emissivity - .85 : 0;
+        const material = (id,temperatureK,source) => ({
+            temperatureK, emissivity:Math.max(0,Math.min(1,zonesById[id].emissivity_3_5.default+offset)),
+            status:"estimated",source,fallback:false,
+        });
+        for (const [id,,,,solar,load] of surfaces) {
+            const powered = id !== "lamp_lens" || parameters.lightsEnabled !== false;
+            zones[id] = material(id, skinK + sun*solar + (powered ? load*powerFraction : 0), "Estimated surface finish and heating");
+        }
+        if (ground) zones.glass = material("glass",skinK+sun*.16+powerFraction*2,"Estimated exterior glazing");
+        if (electricRoad) zones.road_hood = {...zones.electric_motor,
+            temperatureK: skinK + .20*(zones.electric_motor.temperatureK-skinK), source:"Estimated electric drive cover"};
+        if (parameters.vehicleType === "bird") {
+            // Insulation reduces the surface excess. Keep the warmer exposed
+            // regions separate without painting the silhouette at core temperature.
+            const warm = Math.max(0,313-skinK);
+            zones.bird_feathers = material("bird_feathers",skinK+.45*warm,"Estimated insulated surface");
+            zones.bird_exposed_skin = material("bird_exposed_skin",skinK+.8*warm,"Estimated exposed surface");
+        }
     }
     for (const [id, values] of Object.entries(thermal.zones ?? {})) {
         const zone = zonesById[id];

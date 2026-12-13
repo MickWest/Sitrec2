@@ -1,5 +1,7 @@
 import {visibleVehicleBounds, tagThermalMesh, thermalPartition, addThermalOutlet} from "./thermalTags.js";
 import * as THREE from "three";
+import {segments} from "./detail.js";
+import {addRoadBody, tireGeometry} from "./roadBody.js";
 
 const rad = Math.PI / 180, mix = THREE.MathUtils.lerp;
 export function roadLayout(p) {
@@ -37,64 +39,71 @@ export function buildRoadVehicle(p) {
     }
     function rod(name, a, b, radius, mat = trim, parent = root) {
         const v = new THREE.Vector3(...a), end = new THREE.Vector3(...b), delta = end.clone().sub(v);
-        const m = mesh(name, new THREE.CylinderGeometry(radius, radius, delta.length(), 8), mat, parent);
+        const m = mesh(name, new THREE.CylinderGeometry(radius, radius, delta.length(), segments(p,8)), mat, parent);
         m.position.copy(v.add(end).multiplyScalar(0.5)); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize()); return m;
     }
     function quad(name, vertices, mat, parent = root) {
         const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(vertices.flat(), 3));
         g.setIndex([0, 1, 2, 0, 2, 3]); g.computeVertexNormals(); return mesh(name, g, mat, parent);
     }
-    // Extruded side silhouette with actual wheel openings. A solid box through
-    // the tires makes wheelbase and ride-height edits look disconnected.
-    const shape = new THREE.Shape();
-    shape.moveTo(-L / 2, bottom); shape.lineTo(-L / 2, belt * 0.88); shape.lineTo(Math.min(cabRear,-L * 0.44), belt);
-    shape.lineTo(Math.max(cabFront,L * 0.42), belt); shape.lineTo(L / 2, belt * 0.87); shape.lineTo(L / 2, bottom);
-    const arch = r * 1.16, startAngle = Math.asin(THREE.MathUtils.clamp((bottom - r) / arch, -1, 1));
-    for (const z of axles) {
-        shape.lineTo(z + Math.cos(startAngle) * arch, bottom);
-        for (let j = 1; j <= 24; j++) {
-            const a = mix(startAngle, Math.PI - startAngle, j / 24); shape.lineTo(z + Math.cos(a) * arch, r + Math.sin(a) * arch);
-        }
-    }
-    shape.lineTo(-L / 2, bottom); shape.closePath();
-    const lower = new THREE.ExtrudeGeometry(shape, {depth: W, bevelEnabled: false, curveSegments: 16});
-    lower.translate(0, 0, -W / 2); lower.rotateY(-Math.PI / 2); const body = mesh("Body with wheel arches", lower, paint);
-    thermalPartition(body, point => point.y > belt * .95 && point.z > Math.max(cabFront, L * .15), "road_hood");
-    const thermalAnchors = [addThermalOutlet(root, {position: [W * .32, bottom * .8, -L / 2], radius: Math.min(.06, W * .025),
-        engineIndex: 0, zone: "road_exhaust", cavityZone: "road_exhaust"})];
+    const rounded = p.roadShape === "sculpted";
     const bw = W * 0.47, rw = W * p.roofWidth / 200;
-    const sides = {};
-    for (const side of [-1, 1]) {
-        const corners = [[side*bw,belt,cabFront],[side*bw,belt,cabRear],[side*rw,roof,roofRear],[side*rw,roof,roofFront]];
-        sides[side] = corners;
-        quad(`Cabin side ${side}`, side > 0 ? corners : [...corners].reverse(), paint);
-        const at = (u, v, lift = 0) => {
-            const lo = corners[0].map((n,k) => mix(n,corners[1][k],u)), hi = corners[3].map((n,k) => mix(n,corners[2][k],u));
-            const pos = lo.map((n,k) => mix(n,hi[k],v)); pos[0] += side * lift; return pos;
-        };
-        if (p.glazing) for (let i = 0; i < p.sideWindows; i++) {
-            const gap = Math.min(0.15 / p.sideWindows, p.pillarWidth / 100 / (cabFront - cabRear));
-            const a = i / p.sideWindows + gap, b = (i + 1) / p.sideWindows - gap;
-            quad(`Side window ${side} ${i}`, [at(a,0.12,0.006),at(b,0.12,0.006),at(b,0.89,0.006),at(a,0.89,0.006)], glass);
+    let sidePoint;
+    if (rounded) {
+        sidePoint = addRoadBody(p,layout,{mesh,box,rod,paint,trim,rubber,metal,glass,white,red,amber});
+    } else {
+        // Extruded side silhouette with actual wheel openings. A solid box through
+        // the tires makes wheelbase and ride-height edits look disconnected.
+        const shape = new THREE.Shape();
+        shape.moveTo(-L / 2, bottom); shape.lineTo(-L / 2, belt * 0.88); shape.lineTo(Math.min(cabRear,-L * 0.44), belt);
+        shape.lineTo(Math.max(cabFront,L * 0.42), belt); shape.lineTo(L / 2, belt * 0.87); shape.lineTo(L / 2, bottom);
+        const arch = r * 1.16, startAngle = Math.asin(THREE.MathUtils.clamp((bottom - r) / arch, -1, 1));
+        for (const z of axles) {
+            shape.lineTo(z + Math.cos(startAngle) * arch, bottom);
+            for (let j = 1; j <= 24; j++) {
+                const a = mix(startAngle, Math.PI - startAngle, j / 24); shape.lineTo(z + Math.cos(a) * arch, r + Math.sin(a) * arch);
+            }
         }
-        for (let i = 0; i < p.doorsPerSide; i++) {
-            const u = (i + 0.82) / p.doorsPerSide, z = mix(cabFront, cabRear, u);
-            box(`Door handle ${side} ${i}`, [0.025,0.03,Math.min(0.19,L*0.035)], [side*(W/2+0.012),belt-0.07,z], metal);
-        }
-        if (p.sideStripe) box(`Side stripe ${side}`, [0.012,Math.min(0.18,belt*0.15),L*0.91], [side*(W/2+0.008),belt*0.82,0], trim);
-    }
-    quad("Cabin roof", [[-rw,roof,roofFront],[rw,roof,roofFront],[rw,roof,roofRear],[-rw,roof,roofRear]], paint);
-    for (const front of [true, false]) {
-        const z = front ? cabFront : cabRear, topZ = front ? roofFront : roofRear;
-        const corners = [[-bw,belt,z],[bw,belt,z],[rw,roof,topZ],[-rw,roof,topZ]];
-        quad(front ? "Windscreen surround" : "Rear window surround", front ? corners : [...corners].reverse(), paint);
-        if (p.glazing) {
-            const at = (u,v) => {
-                const pos = [mix(-mix(bw,rw,v),mix(bw,rw,v),u),mix(belt,roof,v),mix(z,topZ,v)+(front?0.007:-0.007)]; return pos;
+        shape.lineTo(-L / 2, bottom); shape.closePath();
+        const lower = new THREE.ExtrudeGeometry(shape, {depth: W, bevelEnabled: false, curveSegments: 16});
+        lower.translate(0, 0, -W / 2); lower.rotateY(-Math.PI / 2); const body = mesh("Body with wheel arches", lower, paint);
+        thermalPartition(body, point => point.y > belt * .95 && point.z > Math.max(cabFront, L * .15), "road_hood");
+
+        const sides = {};
+        for (const side of [-1, 1]) {
+            const corners = [[side*bw,belt,cabFront],[side*bw,belt,cabRear],[side*rw,roof,roofRear],[side*rw,roof,roofFront]];
+            sides[side] = corners;
+            quad(`Cabin side ${side}`, side > 0 ? corners : [...corners].reverse(), paint);
+            const at = (u, v, lift = 0) => {
+                const lo = corners[0].map((n,k) => mix(n,corners[1][k],u)), hi = corners[3].map((n,k) => mix(n,corners[2][k],u));
+                const pos = lo.map((n,k) => mix(n,hi[k],v)); pos[0] += side * lift; return pos;
             };
-            quad(front ? "Front windscreen" : "Rear glazing", [at(0.06,0.12),at(0.94,0.12),at(0.94,0.88),at(0.06,0.88)], glass);
+            if (p.glazing) for (let i = 0; i < p.sideWindows; i++) {
+                const gap = Math.min(0.15 / p.sideWindows, p.pillarWidth / 100 / (cabFront - cabRear));
+                const a = i / p.sideWindows + gap, b = (i + 1) / p.sideWindows - gap;
+                quad(`Side window ${side} ${i}`, [at(a,0.12,0.006),at(b,0.12,0.006),at(b,0.89,0.006),at(a,0.89,0.006)], glass);
+            }
+            for (let i = 0; i < p.doorsPerSide; i++) {
+                const u = (i + 0.82) / p.doorsPerSide, z = mix(cabFront, cabRear, u);
+                box(`Door handle ${side} ${i}`, [0.025,0.03,Math.min(0.19,L*0.035)], [side*(W/2+0.012),belt-0.07,z], metal);
+            }
+            if (p.sideStripe) box(`Side stripe ${side}`, [0.012,Math.min(0.18,belt*0.15),L*0.91], [side*(W/2+0.008),belt*0.82,0], trim);
+        }
+        quad("Cabin roof", [[-rw,roof,roofFront],[rw,roof,roofFront],[rw,roof,roofRear],[-rw,roof,roofRear]], paint);
+        for (const front of [true, false]) {
+            const z = front ? cabFront : cabRear, topZ = front ? roofFront : roofRear;
+            const corners = [[-bw,belt,z],[bw,belt,z],[rw,roof,topZ],[-rw,roof,topZ]];
+            quad(front ? "Windscreen surround" : "Rear window surround", front ? corners : [...corners].reverse(), paint);
+            if (p.glazing) {
+                const at = (u,v) => {
+                    const pos = [mix(-mix(bw,rw,v),mix(bw,rw,v),u),mix(belt,roof,v),mix(z,topZ,v)+(front?0.007:-0.007)]; return pos;
+                };
+                quad(front ? "Front windscreen" : "Rear glazing", [at(0.06,0.12),at(0.94,0.12),at(0.94,0.88),at(0.06,0.88)], glass);
+            }
         }
     }
+    const thermalAnchors = p.thermalProfile === "electric" ? [] : [addThermalOutlet(root, {
+        position: [W*.32,bottom*.8,-L/2], radius:Math.min(.06,W*.025),engineIndex:0,zone:"road_exhaust",cavityZone:"road_exhaust"})];
     // Chassis and axles keep the running gear visibly connected to the body.
     for (const side of [-1,1]) box(`Chassis rail ${side}`, [0.10,0.12,L*0.88], [side*W*0.24,Math.max(bottom+0.03,r*0.82),0], trim);
     function wheel(side, z, axle, inner = false) {
@@ -102,11 +111,17 @@ export function buildRoadVehicle(p) {
         const mount = new THREE.Group(); mount.name = `Wheel mount ${side} ${axle}${inner ? " inner" : ""}`; mount.position.set(x,r,z); root.add(mount);
         if (axle === 0) mount.rotation.y = p.steering * rad;
         const spin = new THREE.Group(); spin.name = "Wheel"; spin.userData = {spinAxis:"x",spinSpeed:2}; mount.add(spin); propellers.push(spin);
-        const tire = mesh("Tire", new THREE.CylinderGeometry(r,r,p.tireWidth,32),rubber,spin); tire.rotation.z = Math.PI / 2;
-        const rim = mesh("Alloy rim",new THREE.CylinderGeometry(r*0.60,r*0.60,p.tireWidth+0.009,24),metal,spin);rim.rotation.z = Math.PI/2;
+        const tire = mesh("Tire", rounded ? tireGeometry(p,r) : new THREE.CylinderGeometry(r,r,p.tireWidth,segments(p,32)),rubber,spin); tire.rotation.z = Math.PI / 2;
+        const rim = mesh("Alloy rim",new THREE.CylinderGeometry(r*0.60,r*0.60,p.tireWidth+0.009,segments(p,24)),metal,spin);rim.rotation.z = Math.PI/2;
+        if (rounded) {
+            const center = mesh("Hub cap",new THREE.CylinderGeometry(r*.14,r*.14,p.tireWidth+.034,segments(p,16)),metal,spin);
+            center.rotation.z=Math.PI/2;
+            const ring = mesh("Alloy lip",new THREE.TorusGeometry(.60*r,.024*r,6,segments(p,32)),metal,spin);
+            ring.rotation.y=Math.PI/2; ring.position.x = side * (.5*p.tireWidth+.006);
+        }
         for (const face of [-1,1]) {
             const faceX = face * (p.tireWidth/2+0.008);
-            const disk = mesh("Wheel recess",new THREE.CircleGeometry(r*0.49,24),trim,spin);disk.rotation.y=face*Math.PI/2;disk.position.x=faceX;
+            const disk = mesh("Wheel recess",new THREE.CircleGeometry(r*0.49,segments(p,24)),trim,spin);disk.rotation.y=face*Math.PI/2;disk.position.x=faceX;
             for (let i=0;i<5;i++) {const a=i*Math.PI*2/5;rod("Wheel spoke",[faceX+face*0.003,0,0],[faceX+face*0.003,Math.cos(a)*r*0.50,Math.sin(a)*r*0.50],r*0.045,metal,spin);}
         }
     }
@@ -136,17 +151,19 @@ export function buildRoadVehicle(p) {
     } else if(p.cargoStyle==="fifthwheel") {
         const fifth=mesh("Fifth wheel",new THREE.CylinderGeometry(W*0.24,W*0.24,0.10,24),trim);fifth.position.set(0,deck,cargoZ);
     }
-    for(const side of [-1,1]) {
-        box(`Headlamp ${side}`,[W*0.19,Math.min(0.18,belt*0.17),0.025],[side*W*0.32,belt*0.71,L/2-0.003],white);
-        box(`Tail lamp ${side}`,[W*0.13,0.18,0.025],[side*W*0.36,belt*0.66,-L/2+0.003],red);
-        box(`Front indicator ${side}`,[W*0.08,0.07,0.028],[side*W*0.405,belt*0.53,L/2-0.003],amber);
-        if(p.mirrors) {rod("Mirror arm",[side*bw,belt+0.09,cabFront-0.05],[side*(W/2+0.12),belt+0.14,cabFront-0.08],0.022);box("Mirror housing",[0.15,0.13,0.22],[side*(W/2+0.14),belt+0.17,cabFront-0.10],trim);}
+    if (!rounded) {
+        for(const side of [-1,1]) {
+            box(`Headlamp ${side}`,[W*0.19,Math.min(0.18,belt*0.17),0.025],[side*W*0.32,belt*0.71,L/2-0.003],white);
+            box(`Tail lamp ${side}`,[W*0.13,0.18,0.025],[side*W*0.36,belt*0.66,-L/2+0.003],red);
+            box(`Front indicator ${side}`,[W*0.08,0.07,0.028],[side*W*0.405,belt*0.53,L/2-0.003],amber);
+            if(p.mirrors) {rod("Mirror arm",[side*bw,belt+0.09,cabFront-0.05],[side*(W/2+0.12),belt+0.14,cabFront-0.08],0.022);box("Mirror housing",[0.15,0.13,0.22],[side*(W/2+0.14),belt+0.17,cabFront-0.10],trim);}
+        }
+        for(const z of [-L/2+0.04,L/2-0.04])box("Bumper",[W*0.95,0.12,0.08],[0,bottom+0.13,z],trim);
+        if(p.grille)for(let i=0;i<4;i++)box("Grille slot",[W*0.42,0.025,0.012],[0,belt*0.52+i*0.047,L/2+0.002],trim);
     }
-    for(const z of [-L/2+0.04,L/2-0.04])box("Bumper",[W*0.95,0.12,0.08],[0,bottom+0.13,z],trim);
-    if(p.grille)for(let i=0;i<4;i++)box("Grille slot",[W*0.42,0.025,0.012],[0,belt*0.52+i*0.047,L/2+0.002],trim);
     if(p.roofRack)for(const side of [-1,1]) {
         rod("Roof rail",[side*rw*0.80,roof+0.075,roofFront],[side*rw*0.80,roof+0.075,roofRear],0.028,metal);
-        for(const z of [roofFront,roofRear])rod("Rack support",[side*rw*0.80,roof,z],[side*rw*0.80,roof+0.075,z],0.025,trim);
+        for(const z of [roofFront,roofRear])rod("Rack support",[side*rw*0.80,roof-(rounded ? Math.min(.13,W*.08) : 0),z],[side*rw*0.80,roof+0.075,z],0.025,trim);
     }
     if(p.spoiler) {for(const side of [-1,1])box("Spoiler support",[0.07,0.18,0.08],[side*W*0.28,belt+0.09,-L*0.43],trim);box("Rear spoiler",[W*0.93,0.06,0.25],[0,belt+0.21,-L*0.43],trim);}
     if(p.lightbar) {
@@ -157,5 +174,5 @@ export function buildRoadVehicle(p) {
     if(p.roofSign)box("Taxi roof sign",[W*0.30,0.16,0.24],[0,roof+0.09,(roofFront+roofRear)/2],white);
     root.updateMatrixWorld(true);const bounds=visibleVehicleBounds(root),size=bounds.getSize(new THREE.Vector3());let triangles=0;
     root.traverse(o=>{if(o.isMesh && !o.userData.thermalOnly)triangles+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3;});
-    return {root,propellers,bounds,thermalAnchors,brandArea:{y:belt*0.73,z:(axles[0]+axles[1])/2,length:Math.max(0.4,axles[0]-axles[1]-r*2.2),height:Math.max(0.12,belt-bottom)},stats:{triangles,size,width:W,height:size.y,wheelbase:layout.wheelbase}};
+    return {root,propellers,bounds,thermalAnchors,brandArea:{sidePoint,y:belt*0.73,z:(axles[0]+axles[1])/2,length:Math.max(0.4,axles[0]-axles[1]-r*2.2),height:Math.max(0.12,belt-bottom)},stats:{triangles,size,width:W,height:size.y,wheelbase:layout.wheelbase}};
 }

@@ -3,7 +3,7 @@ import {GLTFExporter} from "three/addons/exporters/GLTFExporter.js";
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import {createVehicleRecipe} from "../tools/vehicles/recipe.js";
 import {PRESETS} from "../tools/vehicles/vehicleParameters.js";
-import {generateVehicle} from "../tools/vehicles/generator.js";
+import {generateVehicle, generateDisplayVehicle} from "../tools/vehicles/generator.js";
 import {exportVehicleGLB} from "../tools/vehicles/exportGLB.js";
 import {generateVehicle as nativeGenerate} from "../src/procedural/VehicleGenerator";
 import {bakeVehicle as nativeBake} from "../src/procedural/VehicleExporter";
@@ -128,4 +128,39 @@ test("shared file import migrates legacy designs and enforces the same size and 
     const recipe = {...createVehicleRecipe(PRESETS[0].parameters),generatorRevision:999};
     await expect(readVehicleRecipeFile({...file,text:async () => JSON.stringify(recipe)})).rejects.toThrow("revision 999");
     expect(vehicleFileStem("../My vehicle / draft")).toBe("My-vehicle-draft");
+});
+
+test.each(["737-800","a340-600","a380","piper"])("batching %s for display preserves surfaces, lamps and heat zones", id => {
+    const preset = PRESETS.find(p => p.id === id);
+    const recipe = createVehicleRecipe({...preset.parameters, overallScale:1.5},preset.name,id);
+    const original = generateVehicle(recipe), display = generateDisplayVehicle(recipe);
+    const measure = root => {
+        const surfaces = {}, bounds = new Box3(), lamps = [];
+        let meshes = 0;
+        root.updateMatrixWorld(true);
+        root.traverse(part => {
+            if (part.isLight) lamps.push(part.name);
+            if (!part.isMesh) return;
+            meshes++;
+            const key = [part.userData.thermal.zone,part.visible,part.material.name].join("/");
+            const count = (part.geometry.index ?? part.geometry.attributes.position).count;
+            surfaces[key] = (surfaces[key] ?? 0) + count;
+            if (part.name === "Fan blade") bounds.expandByObject(part,true);
+        });
+        return {surfaces,bounds,lamps,meshes};
+    };
+    try {
+        const a = measure(original.root), b = measure(display.root);
+        expect(b.surfaces).toEqual(a.surfaces);
+        expect(b.lamps).toEqual(a.lamps);
+        if (!a.bounds.isEmpty()) {
+            expect(b.bounds.max.distanceTo(a.bounds.max)).toBeLessThan(1e-6);
+            expect(b.bounds.min.distanceTo(a.bounds.min)).toBeLessThan(1e-6);
+            expect(a.meshes - b.meshes).toBeGreaterThan(100);
+        }
+        expect(display.recipe).toEqual(original.recipe);
+    } finally {
+        disposeVehicle(original.root);
+        disposeVehicle(display.root);
+    }
 });

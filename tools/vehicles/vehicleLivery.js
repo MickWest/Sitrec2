@@ -23,6 +23,22 @@ function onMesh(mesh,rows,columns,u,v) {
     ids.forEach((id,k)=>{result.addScaledVector(new THREE.Vector3().fromBufferAttribute(mesh.geometry.attributes.position,id),weights[k]);normal.addScaledVector(new THREE.Vector3().fromBufferAttribute(mesh.geometry.attributes.normal,id),weights[k]);});
     return result.addScaledVector(normal.normalize(),0.012).toArray();
 }
+// A detailed wing samples extra stations at the flap and slat joints.
+// Convert physical fractions to the matching cell before projecting paint.
+function interval(grid,value) {
+    let j = 1;
+    while (j < grid.length-1 && grid[j] < value) j++;
+    return j-1 + (value-grid[j-1])/(grid[j]-grid[j-1]);
+}
+
+function wingProjection(model, side, flying) {
+    const wing=model.root.getObjectByName(`Wing ${side}`), grid=model.wingGrids?.[side];
+    if (!grid) return (s,t)=>onMesh(wing,flying ? 40 : 10,40,s,t);
+    const {stations,fractions}=grid, rows=stations.length-1, cols=2*(fractions.length-1);
+    return (s,t)=>onMesh(wing,rows,cols,interval(stations,s)/rows,
+        interval(fractions,(1-Math.cos(2*Math.PI*t))/2)/cols);
+}
+
 export function addVehicleLivery(model,p) {
     if(p.brandLivery!=="sitrec")return;
     const group=new THREE.Group();group.name="SITREC livery";model.root.add(group);
@@ -62,18 +78,19 @@ export function addVehicleLivery(model,p) {
         const cy=bounds?(bounds.min.y+bounds.max.y)/2:area.y,cz=bounds?(bounds.min.z+bounds.max.z)/2:area.z;
         const x=bounds?bounds.max.x+0.012:p.width/2+0.012;
         for(const side of [-1,1]) {
-            word((u,v)=>[side*x,cy+(v-0.5)*height,cz-side*(u-2.7)*height]);
-            globe((u,v)=>[side*x,cy+v*height*0.72,cz+side*(4.4-u*0.72)*height]);
+            const surface=(y,z)=>!bounds && area.sidePoint ? area.sidePoint(side,z,y) : [side*x,y,z];
+            word((u,v)=>surface(cy+(v-.5)*height,cz-side*(u-2.7)*height));
+            globe((u,v)=>surface(cy+v*height*.72,cz+side*(4.4-u*.72)*height));
         }
     } else {
         const wingBrand=p.wings&&(p.bodyStyle==="jet"||p.bodyStyle==="glider"||p.bodyStyle==="flyingwing")&&!(p.windows&&p.windowCount>0);
         if(wingBrand)for(const side of [-1,1]) {
-            const wing=model.root.getObjectByName(`Wing ${side}`),rows=p.wingPlanform==="flying"?40:10,cols=40;
+            const project=wingProjection(model,side,p.wingPlanform==="flying");
             const inner=Math.min(0.55,Math.max(0.30,p.diameter/p.span+0.10)),start=inner+0.12;
             // Upper half of the foil loop. Fit lettering into the outer panel.
             // Both words advance in +X when viewed from above, avoiding reflection.
-            word((u,v)=>onMesh(wing,rows,cols,start+(side<0?5.5-u:u)/5.5*(0.95-start)*Math.min(scale,1),0.12+v*0.12*scale));
-            globe((u,v)=>onMesh(wing,rows,cols,inner+u*0.04*scale,0.25+v*0.055*scale));
+            word((u,v)=>project(start+(side<0?5.5-u:u)/5.5*(0.95-start)*Math.min(scale,1),0.12+v*0.12*scale));
+            globe((u,v)=>project(inner+u*0.04*scale,0.25+v*0.055*scale));
         } else {
             const helicopter=p.rotorLayout!=="none",H=p.diameter*p.bodyHeight/2,h=Math.min(H*(helicopter?0.28:0.42),p.length/24)*scale;
             const center=helicopter?0.38:0.30,level=helicopter?-0.50:-0.04;

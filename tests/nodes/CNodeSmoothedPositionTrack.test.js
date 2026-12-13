@@ -32,8 +32,7 @@ function sparseClockFixture(mode = "pts", matchingSource = true, baked = true) {
     const video = new CNodeArray({id: "video", array: [0]});
     // A dropped frame at frame 2; absolute transport origin is deliberately nonzero.
     video.videoData = {framePTSus: [120000000, 120050000, 120150000, 120200000]};
-    const smooth = new CNodeSmoothedPositionTrack({id: "smooth", source: raw, method: "spline"});
-    smooth.addInput("dataTrack", data);
+    const smooth = new CNodeSmoothedPositionTrack({id: "smooth", source: raw, method: "spline", dataTrack:data});
     return {smooth, data};
 }
 
@@ -113,4 +112,95 @@ test("all traverse output consumers agree, and a saved exact snapshot bypasses f
     selector.choice = "raw";
     output.recalculate();
     expect(output.p(30).distanceTo(raw.p(30))).toBeGreaterThan(1);
+});
+
+test.each(["catmull","spline","timed"])("%s playback and export reach the final sample even with a partial last interval", method => {
+    const raw = new CNodeArray({id:"original", array: Array.from({length:100}, (_, f) => ({
+        position: new Vector3(6000000+f*2, f*3, -f), time: f,
+    }))});
+    const smooth = new CNodeSmoothedPositionTrack({id:"smooth", source:raw, method, window:0,
+        intervals:10, tension:.5, copyData:true});
+    for (const f of [0,1,10,17,40,80,90,98,99]) {
+        expect(smooth.p(f).distanceTo(raw.p(f))).toBeLessThan(1e-7);
+        expect(smooth.array[f].position).toEqual(smooth.p(f));
+        expect(smooth.v(f).time).toBe(f);
+    }
+});
+
+test("timed interpolation reproduces acceleration at uneven record times with dropped video frames", () => {
+    const {smooth, data} = sparseClockFixture();
+    smooth.method = "timed";
+    data.getRecordPTSms = i => [0,50,200][i];
+    data.array[1].position.x = 1;
+    data.array[2].position.x = 16;
+    [0,1,9,16].forEach((x,f) => expect(smooth.p(f).x).toBeCloseTo(x,10));
+});
+
+test("the timed smoother follows a frame-relative track's fixed start on a clock change", () => {
+    const {smooth, data}=sparseClockFixture("uts");
+    smooth.method="timed";
+    smooth.in.source.fixedStartTime=data.getTime(0);
+    data.timeOffset=.05;
+    setSit({frames:101, fps:30, simSpeed:1.5});
+    expect(smooth.p(0).x).toBeCloseTo(7.5,9);
+    setGlobalDateTimeNode({getStartTimeValue:()=>data.getTime(1)+5000});
+    smooth.recalculate();
+    expect(smooth.p(0).x).toBeCloseTo(7.5,9);
+    expect(smooth.p(1).x).toBeCloseTo(12.5,9);
+});
+
+test("duplicate timestamps are discarded without changing or propagating bad rows", () => {
+    const {smooth,data}=sparseClockFixture();
+    smooth.method="timed";
+    data.getRecordPTSms=i=>[0,0,200][i];
+    expect(smooth.p(2).x).toBeCloseTo(15,9);
+    expect(data.array[1].position.x).toBe(10);
+});
+
+test.each(["none", "moving", "movingPolyEdge", "savgol", "timed", "spline"])(
+    "%s reads both position and frame data at the adjusted track time", method => {
+        const raw = source();
+        raw.array.forEach(({position}, f) => {
+            position.set(6000000 + 12 * f, 3 * f, -f);
+            raw.array[f].time = f;
+        });
+        const sample = raw.getValue.bind(raw);
+        let shift = 2.5;
+        raw.getTimeOffsetFrames = () => shift;
+        raw.getValue = f => sample(f + raw.getTimeOffsetFrames());
+        const smooth = new CNodeSmoothedPositionTrack({id:"smooth", source:raw, method,
+            window:9, intervals:10, copyData:true});
+        for (shift of [2.5, -2, 0]) {
+            smooth.recalculate();
+            for (const f of [24, 40, 67]) {
+                expect(smooth.p(f).distanceTo(raw.p(f))).toBeLessThan(1e-6);
+                expect(smooth.v(f).time).toBe(raw.v(f).time);
+            }
+        }
+    });
+
+test.each(["pts", "uts"])("optional jitter reduction uses seconds on the %s clock and survives restoration", mode => {
+    const {smooth, data} = sparseClockFixture(mode);
+    data.array = [0,13,17,33,40].map(x=>({position:new Vector3(x,0,0)}));
+    data.misb = data.array.map(()=>[]);
+    data.getTime = i => Date.UTC(2026,0,1) + i*100;
+    nodeMan.get("video").videoData.framePTSus = Array.from({length:13},(_,i)=>75000000+100000*i/3);
+    smooth.method = "timed";
+    expect(smooth.p(3).x).toBeCloseTo(13);
+    smooth.jitterSeconds = 1;
+    smooth.recalculate();
+    const filtered = smooth.p(3).x, saved = JSON.parse(JSON.stringify(smooth.modSerialize()));
+    // Quadratic motion is preserved, so the asymmetric noise can leave
+    // a small curvature. Require the first error to fall by at least 80%.
+    expect(Math.abs(filtered - 10)).toBeLessThan(.6);
+    expect(parseFloat(smooth.jitterShift)).toBeGreaterThan(2);
+    expect(smooth.p(0).x).toBe(0);
+    expect(smooth.p(12).x).toBeCloseTo(40);
+    smooth.jitterSeconds = 0;
+    smooth.recalculate();
+    expect(smooth.p(3).x).toBeCloseTo(13);
+    smooth.modDeserialize(saved);
+    expect(smooth.jitterSeconds).toBe(1);
+    expect(smooth.p(3).x).toBeCloseTo(filtered,9);
+    expect(data.array[1].position.x).toBe(13);
 });

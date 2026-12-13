@@ -1,3 +1,5 @@
+import {canRepresentTrack, isTrackMarker} from "./TrackObjectVisibility";
+
 // TrackObjectLinks.js
 //
 // Which object is on which track, and what each track is used for: worked out in ONE place,
@@ -462,11 +464,10 @@ function windSourceInfo(trackOb) {
     return {text, tooltip: t(`links.windSource.${trackOb.isKite ? "kiteTooltip" : "balloonTooltip"}`)};
 }
 
-// The traverse object is not drawn while another object is on the same track
-// (CCustomManager.preRenderUpdate): two objects would be at one place. Says which.
+// A track object takes priority over the camera and traverse markers.
 function notDrawnInfo(objectNode, objects) {
-    if (!["traverseObject", "targetObject"].includes(objectNode.id) || !objectNode.rootTrack) return null;
-    const other = objects.find(node => node !== objectNode && node.rootTrack === objectNode.rootTrack);
+    if (!isTrackMarker(objectNode) || !objectNode.rootTrack) return null;
+    const other = objects.find(node => !isTrackMarker(node) && node.rootTrack === objectNode.rootTrack && canRepresentTrack(node));
     return other ? {text: t("links.notDrawn.text", {name: objectName(other)}), tooltip: t("links.notDrawn.tooltip")} : null;
 }
 

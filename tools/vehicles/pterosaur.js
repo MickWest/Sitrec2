@@ -1,3 +1,4 @@
+import {segments} from "./detail.js";
 import {Bone, BufferGeometry, Color, DataTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, MathUtils, Skeleton, SkinnedMesh, SRGBColorSpace, Uint16BufferAttribute, Vector3} from "three";
 
 const {lerp, smoothstep} = MathUtils;
@@ -154,7 +155,8 @@ export function pterosaurWing(p, tint, shoulder, leg, surface, wingTint) {
         V(lerp(ankle.x, wrist.x, .52), shoulder.y * .33, lerp(ankle.z, wrist.z - chord * .79, .85)),
         V(wrist.x, wrist.y, wrist.z - chord * .79),
         ...digits.slice(1).map((point, i) => point.clone().add(V(0, 0, -chord * [.57, .35, .15, .007][i])))];
-    const rows = [...new Set([...Array.from({length: 29}, (_, i) => i / 28), arm, arm * .37])].sort((a, b) => a - b);
+    const divisions = segments(p,28);
+    const rows = [...new Set([...Array.from({length: divisions + 1}, (_, i) => i / divisions), arm, arm * .37])].sort((a, b) => a - b);
     // More samples near the wing finger resolve its round leading edge.
     const aftSections = [0, .025, .062, .12, .20, .32, .46, .61, .74, .85, .94, 1];
     const foreSections = [0, .27, .62], cols = foreSections.length + aftSections.length;

@@ -6,6 +6,7 @@ import {DRONE_GROUPS, BALLOON_GROUPS, isMultirotor, isBalloon} from "./aerialPar
 import {KITE_GROUPS, isKite} from "./kiteParameters.js";
 import {BIRD_GROUPS, isBird} from "./birdParameters.js";
 import {groundKind, groundShapeGroup, isGroundObject} from "./groundParameters.js";
+import {hasMeshQuality} from "./detail.js";
 export {isGroundObject} from "./groundParameters.js";
 export {isMultirotor, isBalloon} from "./aerialParameters.js";
 export {isKite} from "./kiteParameters.js";
@@ -19,11 +20,13 @@ const color = (key, label, value) => ({key, label, value, type: "color"});
 // applies it to the finished model, so a part with a fixed size in metres (a door, a wheel) is
 // scaled too. `log` gives the field a slider that moves by ratio, with 1 in the middle, because
 // the range is four powers of ten.
+const scale = {...number("overallScale", "Overall scale · ×", 0.01, 100, 0.01, 1), log: true};
 export const SCALE_GROUP = {name: "Scale", open: true,
-    note: "Multiplies every dimension of the object: 0.1 makes a 1:10 scale model. The numbers below stay the full-size dimensions.",
-    fields: [{...number("overallScale", "Overall scale · ×", 0.01, 100, 0.01, 1), log: true}]};
+    note: "0.1 makes a 1:10 model. Mesh quality sets polygon density for the preview, scene and GLB.",
+    fields: [scale, number("meshQuality", "Mesh quality · 1–5", 1, 5, 1, 3)]};
 export const ROAD_GROUPS = [
     {name: "Body & cabin", open: true, fields: [
+        choice("roadShape", "Body style", {angular:"Straight-sided",sculpted:"Rounded panels"}, "angular"),
         number("length", "Body length · m", 0.01, 18, 0.01, 4.65), number("width", "Body width · m", 0.01, 3.4, 0.01, 1.82),
         number("height", "Height · m", 0.01, 4.5, 0.01, 1.46), number("clearance", "Ground clearance · m", 0.01, 0.8, 0.01, 0.17),
         number("beltLevel", "Belt line · % height", 35, 70, 1, 54), number("cabFront", "Cabin starts · % from front", 3, 45, 1, 30),
@@ -53,11 +56,16 @@ export const ROAD_GROUPS = [
 ];
 export const isRoad = p => p.vehicleType === "car" || p.vehicleType === "truck";
 export const vehicleKind = p => isGroundObject(p) || isRoad(p) || p.vehicleType === "drone" || isBalloon(p) || isKite(p) || isBird(p) ? p.vehicleType : p.rotorLayout !== "none" && p.rotorLayout ? "helicopter" : "aircraft";
-const groundThermal = {name: "Thermal", fields: VEHICLE_THERMAL_GROUP.fields
-    .filter(field => ["thermalAmbientK", "thermalEmissivity"].includes(field.key))
-    .map(field => field.key === "thermalAmbientK" ? {...field, value: 293} : field)};
+const groundThermal = {name: "Thermal", note: "Estimated surface properties. Solar warming is the rise on a sunlit roof. Other materials warm by a fraction of this amount.", fields: [
+    ...VEHICLE_THERMAL_GROUP.fields
+        .filter(field => ["thermalAmbientK", "thermalEmissivity"].includes(field.key))
+        .map(field => field.key === "thermalAmbientK" ? {...field, value: 293} : {...field, label:"Surface emissivity at reference paint"}),
+    number("thermalSolarK","Solar warming · K",0,40,.5,3),
+]};
+const heatedGround = {...groundThermal,fields:[...groundThermal.fields,number("thermalPower","Interior / flue heating",0,1,.01,.3)]};
 export function parameterGroups(p) {
-    if (isGroundObject(p)) return [SCALE_GROUP, groundShapeGroup(p), groundThermal];
+    if (isGroundObject(p)) return [hasMeshQuality(p) ? SCALE_GROUP : {...SCALE_GROUP, fields:[scale], note:"0.1 makes a 1:10 model."}, groundShapeGroup(p),
+        ["officeBlock","house","garage","chimney"].includes(p.groundKind) ? heatedGround : groundThermal];
     // Kites have their own LED controls; neither kites nor birds carry lettering.
     if(isKite(p))return [SCALE_GROUP,...KITE_GROUPS,VEHICLE_THERMAL_GROUP];
     if(isBird(p))return [SCALE_GROUP,...BIRD_GROUPS,VEHICLE_THERMAL_GROUP];
@@ -71,7 +79,7 @@ function lightParameters(input) {
     const result={};
     for(const f of [...SCALE_GROUP.fields,...LIGHT_GROUP.fields,...BRAND_GROUP.fields,...VEHICLE_THERMAL_GROUP.fields]) {
         const v=input[f.key] ?? vehicleThermalDefaults(input)[f.key];
-        if(f.type==="number")result[f.key]=Number.isFinite(v)?Math.max(f.min,Math.min(f.max,v)):f.value;
+        if(f.type==="number")result[f.key]=Number.isFinite(v)?Math.max(f.min,Math.min(f.max,f.step === 1 ? Math.round(v) : v)):f.value;
         else if(f.type==="select")result[f.key]=Object.hasOwn(f.options,v)?v:f.value;
         else if(f.type==="color")result[f.key]=typeof v==="string"&&/^#[0-9a-f]{6}$/i.test(v)?v:f.value;
         else result[f.key]=typeof v==="boolean"?v:f.value;
@@ -90,11 +98,30 @@ function normalizeFields(input, groups, p) {
 }
 export function normalizeParameters(input = {}) {
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Vehicle parameters must be an object.");
-    if (isGroundObject(input)) return normalizeFields(input, parameterGroups(input), {
-        vehicleType: "ground", groundKind: groundKind(input), thermalProfile: "unpowered", thermalPower: 0, thermalMach: 0,
-    });
+    if (isGroundObject(input)) {
+        const p = normalizeFields(input,parameterGroups(input),{
+            vehicleType:"ground",groundKind:groundKind(input),thermalProfile:"unpowered",thermalPower:0,thermalMach:0,
+        });
+        if (p.storeys !== undefined) {
+            // A previous design or the scene's roof handle supplies total
+            // eaves height. Preserve even an unusual historic floor spacing.
+            if (Number.isFinite(input.height) && (!Number.isFinite(input.storeyHeight) ||
+                Math.abs(input.height - input.storeyHeight*p.storeys)<1e-7 && input.height<=300))
+                p.storeyHeight = Math.max(.5,Math.min(300,input.height))/p.storeys;
+            p.height = p.storeys*p.storeyHeight;
+        }
+        return p;
+    }
     const drone=isMultirotor(input),balloon=isBalloon(input),kite=isKite(input),bird=isBird(input);
-    if (!isRoad(input) && !drone && !balloon && !kite && !bird) return {...normalizeAircraft(input), vehicleType: input.vehicleType==="drone"?"drone":"aircraft", ...(input.vehicleType==="drone"?{droneStyle:"fixedwing"}:{}), ...lightParameters(input)};
+    if (!isRoad(input) && !drone && !balloon && !kite && !bird) {
+        const aircraft = normalizeAircraft(input);
+        // Aircraft normalization retains geometry fields only. Apply light
+        // defaults here so an edited recipe always wins over its family.
+        const beaconLights = aircraft.bodyStyle !== "pusher" && !["archer","warrior","diamond","cirrus"].includes(aircraft.cabinStyle);
+        const landingLayout = aircraft.bodyStyle === "pusher" ? "gear" : "auto";
+        return {...aircraft, vehicleType: input.vehicleType==="drone"?"drone":"aircraft",
+            ...(input.vehicleType==="drone"?{droneStyle:"fixedwing"}:{}), ...lightParameters({landingLayout,beaconLights,...input})};
+    }
     const defaults=balloon||kite||bird?{positionLights:false,landingLights:false,beaconLights:false,strobeLights:false}:drone?{landingLights:false,beaconLights:false,strobeLights:false}:{};
     const p = {vehicleType: input.vehicleType, ...(drone?{droneStyle:"multirotor"}:{}), ...lightParameters({...defaults,...input})};
     normalizeFields(input, drone?DRONE_GROUPS:balloon?BALLOON_GROUPS:kite?KITE_GROUPS:bird?BIRD_GROUPS:ROAD_GROUPS, p);
@@ -107,7 +134,14 @@ export function normalizeParameters(input = {}) {
         // Guard rims need more separation than an unguarded rotor disc.
         const clearance=p.rotorGuards?1.14:1.03;
         const minSpan=p.rotorDiameter*clearance/(p.rotorCount===4?1:Math.sin(Math.PI/p.rotorCount));
-        p.armSpan=Math.max(p.armSpan,p.width,minSpan);p.armLength=Math.max(p.armLength,p.length*.85,minSpan);
+        if (p.droneBody === "hybrid") {
+            const spacing = p.rotorCount===8 ? .29 : 1/(p.rotorCount/2-1);
+            p.armSpan = Math.max(p.armSpan,p.width,p.rotorDiameter*clearance/spacing);
+            p.armLength = Math.max(p.armLength,p.length*.85,p.rotorDiameter*clearance);
+        } else {
+            p.armSpan = Math.max(p.armSpan,p.width,minSpan);
+            p.armLength = Math.max(p.armLength,p.length*.85,minSpan);
+        }
         p.armRise=Math.max(p.armRise,-p.height*.20);
         p.armThickness=Math.min(p.armThickness,p.rotorDiameter*.2);
     }

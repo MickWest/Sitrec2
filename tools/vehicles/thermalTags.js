@@ -35,25 +35,54 @@ export function vehicleThermalDefaults(p) {
         thermalAmbientK: ground || rotor || unpowered ? 293 : prop ? 288 : turbine ? 265 : 220, thermalEmissivity: electric ? .9 : .85};
 }
 
+// Use actual generator part names. Paint colors alone say little about IR
+// emissivity, and a polished rim and a road tire share the same wheel.
+function groundSurface(name,kind) {
+    if (name === "Lit windows") return "lit_glass";
+    if (/windows|insulator strings|insulator sheds|glass insulators|porcelain/i.test(name)) return "glass";
+    if (/lens/i.test(name)) return "lamp_lens";
+    if (name === "Roof") return "roof";
+    if (name === "Foliage") return "foliage";
+    if (name === "Flue lining" || name === "Chimney") return "flue";
+    if (/stone|concrete|mortar|brick|plinth|coping|foundation|stack|columns|basin|shell/i.test(name)) return "masonry";
+    if (/wood|timber|bark|frond/i.test(name) || kind === "woodFence") return "timber";
+    if (kind === "chainLink" || kind === "railing" || /steel|galvanized|wire|plate|bracket|clamp|insulator pins/i.test(name))
+        return "weathered_metal";
+    if (kind === "house" || kind === "garage" || kind === "officeBlock") return "siding";
+    return "painted_skin";
+}
+
 export function tagThermalMesh(mesh, p) {
     if (mesh.userData.thermal) return mesh;
     const name = mesh.name;
     let zone = "painted_skin";
-    if (/glazing|window|windscreen|windshield|canopy|camera lens|sensor glazing/i.test(name) && !/surround|frame|mask/i.test(name)) zone = "glass";
+    if (/glazing|window|windscreen|windshield|canopy|camera lens|sensor glazing/i.test(name) && !/surround|frame|mask|sill|seal/i.test(name)) zone = "glass";
     if (/^(Nacelle|Engine fairing|Rotor nacelle)/.test(name)) zone = p.engineType === "prop" ? "piston_cowl" : "nacelle_skin";
     if (/^(Integrated exhaust|Exhaust rim|Vectoring exhaust$|Nozzle shoulder)/.test(name)) zone = "jet_nozzle";
     if (/^(Exhaust$|Exhaust opening|Vectoring exhaust opening)/.test(name)) zone = p.engineType === "jet" ? "jet_cavity" : "painted_skin";
     if (/Transmission housing|Rotor mast|Upper rotor mast/.test(name)) zone = "helicopter_gearbox";
     if (name === "Rotor hub" && p.vehicleType !== "drone") zone = "rotor_hub";
-    if (/^Motor /.test(name)) zone = "electric_motor";
-    if (/^(Rotor arm|Cooling vent|Cinema boom)/.test(name)) zone = "speed_controller";
-    if (/^(Battery cover|Battery strap)/.test(name)) zone = "battery";
+    if (/^Motor \d|^Winch motor|^Motor hub/.test(name)) zone = "electric_motor";
+    if (/^(Cooling vent|ESC|Electronics|Gimbal housing|Camera body)/.test(name)) zone = "speed_controller";
+    if (/^(Battery cover|Battery pack)/.test(name)) zone = "battery";
+    if (/^Payload|^Cargo band|^Parcel label|^Basket wall|^Suspension line|^Tether/.test(name)) zone = "fabric";
+    if (/^Rotor arm|^Propeller blade|^Propeller guard|^Cinema boom|^Motor stay|^Rotor blade/.test(name)) zone = "composite";
+    if (/gear.* (hub|leg|axle|sleeve|brace)$|^Intake rim|^Fan hub|^Landing gear strut|^Alloy|^Wheel spoke|^Hub cap|^Axle/.test(name)) zone = "weathered_metal";
+    if (/^Tire|^Tyre|wheel well|tire$/i.test(name)) zone = "rubber";
     if (/envelope|Balloon neck|Airship tail fin/i.test(name)) zone =
         ["foil", "star", "heart"].includes(p.balloonShape) ? "metallized_envelope" :
         ["lantern", "boxlantern", "pagoda"].includes(p.balloonShape) ? "lantern_envelope" :
-        ["hotair", "solar"].includes(p.balloonShape) ? "hotair_envelope" : "latex_envelope";
+        ["hotair", "solar"].includes(p.balloonShape) ? "hotair_envelope" : p.balloonShape === "blimp" ? "fabric" : "latex_envelope";
     if (name === "Lantern flame / burner") zone = "lantern_flame";
-    if (name === "Tire" && ["car", "truck"].includes(p.vehicleType)) zone = "road_tire";
+    if (["car", "truck"].includes(p.vehicleType)) {
+        if (name === "Tire") zone = "road_tire";
+        if (name === "Wheel recess") zone = "road_brake";
+        if (name === "Chassis floor" && p.thermalProfile === "electric") zone = "battery";
+    }
+    if (/lens$|headlamp|tail lamp|indicator/i.test(name) && name !== "Camera lens") zone = "lamp_lens";
+    if (p.vehicleType === "bird") zone = name === "Bill, eyes and feet" ? "bird_exposed_skin" : "bird_feathers";
+    if (p.vehicleType === "kite" && zone !== "lamp_lens") zone = /spar|rod|frame/i.test(name) ? "composite" : "fabric";
+    if (p.vehicleType === "ground") zone = groundSurface(name,p.groundKind);
     mesh.userData.thermal = {zone};
     return mesh;
 }

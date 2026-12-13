@@ -17,7 +17,7 @@ export function buildVehicle(input) {
 
 function buildModel(input) {
     const p = normalizeParameters(input), ground = isGroundObject(p), plain = ground || isKite(p) || isBird(p);
-    const styled = p.brandLivery === "sitrec" && !plain ? {...p,bodyColor:"#f1f5f7",wingColor:"#e3eaed",cargoColor:"#f1f5f7",trimColor:p.brandColor,accentColor:p.brandColor,engineColor:p.brandColor,livery:"tail",sideStripe:false,...(isBalloon(p)?{balloonPattern:"solid"}:{})} : p;
+    const styled = p.brandLivery === "sitrec" && !plain ? {...p,bodyColor:"#f1f5f7",wingColor:"#e3eaed",wingLowerColor:"#d8dfe2",cargoColor:"#f1f5f7",trimColor:p.brandColor,accentColor:p.brandColor,engineColor:p.brandColor,livery:"tail",sideStripe:false,...(isBalloon(p)?{balloonPattern:"solid"}:{})} : p;
     const model = ground ? buildGroundObject(p) : isKite(p)?buildKite(p):isBird(p)?buildBird(p):isMultirotor(p)?buildMultirotor(styled):isBalloon(p)?buildBalloon(styled):isRoad(p) ? buildRoadVehicle(styled) : buildAircraft(styled);
     model.root.userData.parameters = p;
     model.root.userData.generator = "Sitrec Vehicle Designer";
@@ -48,7 +48,10 @@ function buildModel(input) {
         for (const key of ["area", "wingArea"]) if (Number.isFinite(model.stats[key])) model.stats[key] *= scale * scale;
     }
     model.root.updateMatrixWorld(true);
-    model.bounds = visibleVehicleBounds(model.root); model.stats.size = model.bounds.getSize(new Vector3());
+    model.bounds = visibleVehicleBounds(model.root);
+    // Lamp lenses, lettering and payloads can extend beyond the original rotor sweep.
+    model.sweepBounds?.union(model.bounds);
+    model.stats.size = (isMultirotor(p) ? model.sweepBounds : model.bounds).getSize(new Vector3());
     model.stats.triangles = 0;
     model.root.traverse(o => {if (o.isMesh && !o.userData.thermalOnly) model.stats.triangles += (o.geometry.index?.count ?? o.geometry.attributes.position.count)/3;});
     return model;

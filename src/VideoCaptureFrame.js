@@ -1,0 +1,57 @@
+import {GlobalDateTimeNode, Globals, incrementMainLoopCount, NodeMan, setRenderOne, Sit} from "./Globals";
+import {GlobalScene, LocalFrame} from "./LocalFrame";
+import {par} from "./par";
+import {waitForClipFrame} from "./VideoTiming";
+
+// Only rendered exports own the scene. Recording the window still relies
+// on the live animation loop. Always release in finally, including Abort.
+export function beginVideoCapture() {
+    if (Globals.capturingVideo || Globals.scriptedVideoRendering || par.playbackLocked) {
+        throw new Error("Another render or analysis is controlling playback.");
+    }
+    const {frame, time, paused} = par;
+    Globals.capturingVideo = true;
+    par.paused = true;
+    return () => {
+        Globals.capturingVideo = false;
+        // A render-only tick may be the first live tick. Its cached frame
+        // predates the export, and the nodes still hold the last output pose.
+        Globals.lastNodeUpdateFrame = undefined;
+        par.frame = frame;
+        par.time = time;
+        par.paused = paused;
+        setRenderOne(true);
+    };
+}
+
+// Advance once for all views. Settle passes may intentionally repeat a
+// source frame. The source frame can also move backwards or skip forward.
+export async function prepareCaptureFrame(frame) {
+    incrementMainLoopCount();
+    par.frame = frame;
+    par.time = frame / Sit.fps;
+    GlobalDateTimeNode.update(frame);
+    if (Sit.azSlider) {
+        const {Frame2Az, Frame2El} = await import("./JetUtils");
+        const {UpdatePRFromEA} = await import("./JetStuff");
+        par.az = Frame2Az(frame);
+        par.el = Frame2El(frame);
+        UpdatePRFromEA();
+    }
+    for (const {data: node} of Object.values(NodeMan.list)) {
+        if (node.isController && !node.allowUpdate) continue;
+        node.update?.(frame);
+        if (node.videoData) await waitForClipFrame(node, frame);
+    }
+    GlobalScene.updateMatrixWorld(true);
+    LocalFrame?.updateMatrixWorld(true);
+}
+
+export function drawCaptureView(view, frame) {
+    if (view.prepareCameraForFrame) {
+        view.prepareCameraForFrame(frame);
+        NodeMan.preRenderAll(view);
+    }
+    view.renderCanvas(frame);
+    for (const node of NodeMan.getPostRenderNodes()) node.postRender(view);
+}

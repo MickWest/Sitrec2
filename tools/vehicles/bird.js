@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import {segments} from "./detail.js";
 import {poseVehicleSpinners} from "./motion.js";
 import {pterosaurProfile, pterosaurFace, pterosaurLegs, pterosaurWing, pterosaurMaterial, bindWingMembrane} from "./pterosaur.js";
 import {visibleVehicleBounds} from "./thermalTags.js";
@@ -14,7 +15,7 @@ const UP = new THREE.Vector3(0, 1, 0), DOWN = new THREE.Vector3(0, -1, 0);
 const COLORS = ["bodyColor", "bellyColor", "headColor", "neckColor", "headMarkColor", "wingColor", "underwingColor",
     "markColor", "tailColor", "tailBandColor", "billColor", "legColor", "eyeColor"];
 const BILL_TILT = {pointed: 4, hooked: 10, flat: 6, pouch: 20, jaws: 2};       // degrees below the body axis
-const AROUND = 16, CHORD_CELLS = 6, ARM_ROWS = 6, HAND_ROWS = 8, FINGERS = 6, FINGER_START = 0.6;
+const FINGERS = 6, FINGER_START = 0.6;
 
 // A smooth curve through [position, value] keys that does not go past them.
 function curve(keys) {
@@ -119,7 +120,7 @@ function surface() {
 // edge over the top to the leading edge, and back under. colorAt(row, top, x)
 // gets the row of a cell, its side, and its place on the chord (0 = leading edge).
 // `cells` is the number of cells across the chord on each side.
-function wingSurface(out, stations, colorAt, cells = CHORD_CELLS) {
+function wingSurface(out, stations, colorAt, cells) {
     const place = column => Math.pow(Math.abs(column - cells) / cells, 1.25);
     const points = stations.map(({le, chord, thickness, camber, lift = 0}) => {
         const row = [], length = chord.length();
@@ -133,6 +134,8 @@ function wingSurface(out, stations, colorAt, cells = CHORD_CELLS) {
 }
 
 export function buildBird(p) {
+    const AROUND = segments(p,16), ARM_ROWS = segments(p,6,1), HAND_ROWS = segments(p,8,1);
+    const chordCells = segments(p,6,1);
     const root = new THREE.Group(); root.name = "Procedural bird";
     const L = p.length, folded = p.neckPose === "folded", jaws = p.billShape === "jaws", membrane = p.wingTip === "membrane";
     const tint = Object.fromEntries(COLORS.map(key => [key, new THREE.Color(p[key])]));
@@ -191,7 +194,7 @@ export function buildBird(p) {
     const channel = index => curve(keys.map(key => [key[0], key[index]]));
     const [centerY, halfWidth, topRadius, bottomRadius, partAt] = [1, 2, 3, 4, 5].map(channel);
 
-    const body = surface();
+    const body = surface(), exposed = surface();
     const distances = [];
     const neckRings = jaws ? 13 : clamp(Math.round(neckLength / headLength * 5), 2, 12);
     const headRings = jaws ? 16 : 9;
@@ -282,13 +285,13 @@ export function buildBird(p) {
                     .add(new THREE.Vector3(Math.cos(angle) * width * billWidth, 0, 0));
             }));
         }
-        body.grid(billRings, () => tint.billColor,
+        exposed.grid(billRings, () => tint.billColor,
             {wrap: true, center: billBase.clone().addScaledVector(billAxis, billLength * 0.4)});
 
         // ---- Eyes ----
         const eyeD = headLength * 0.34, eyeSize = headLength * 0.085;
         for (const side of [1, -1])
-            body.ball(new THREE.Vector3(side * halfWidth(eyeD) * 0.93, centerY(eyeD) + topRadius(eyeD) * 0.2, zAt(eyeD)),
+            exposed.ball(new THREE.Vector3(side * halfWidth(eyeD) * 0.93, centerY(eyeD) + topRadius(eyeD) * 0.2, zAt(eyeD)),
                 new THREE.Vector3(eyeSize * 0.6, eyeSize, eyeSize), tint.eyeColor, 4, 6);
     }
 
@@ -320,8 +323,8 @@ export function buildBird(p) {
         for (const side of [1, -1]) {
             const hip = new THREE.Vector3(side * R * 0.3, centerY(hipD) - bottomRadius(hipD) * 0.55, zAt(hipD));
             const ankle = new THREE.Vector3(side * R * 0.14, tailY - R * 0.22, zAt(tipD - footLength));
-            body.rod(hip, ankle, Math.max(L * 0.0055, 0.0015), tint.legColor);
-            body.ball(new THREE.Vector3(ankle.x, ankle.y, ankle.z - footLength * 0.45),
+            exposed.rod(hip, ankle, Math.max(L * 0.0055, 0.0015), tint.legColor);
+            exposed.ball(new THREE.Vector3(ankle.x, ankle.y, ankle.z - footLength * 0.45),
                 new THREE.Vector3(footLength * 0.16, footLength * 0.07, footLength * 0.55), tint.legColor, 4, 6);
         }
     }
@@ -361,7 +364,7 @@ export function buildBird(p) {
             armStations.push(station(outward * armLength, 0, chord, outward * arm, lerp(0.075, 0.05, outward)));
         }
         for (let row = 0; row < ARM_ROWS; row++) wingArea += (armStations[row].chord.length() + armStations[row + 1].chord.length()) / 2 * armLength / ARM_ROWS;
-        wingSurface(armSurface, [flat(armStations[0]), ...armStations, flat(armStations[ARM_ROWS])], rowTint([armStations[0], ...armStations, armStations[ARM_ROWS]]));
+        wingSurface(armSurface, [flat(armStations[0]), ...armStations, flat(armStations[ARM_ROWS])], rowTint([armStations[0], ...armStations, armStations[ARM_ROWS]]),chordCells);
 
         const handSurface = surface(), handStations = [];
         const handEnd = fingered ? FINGER_START : 1;
@@ -375,7 +378,7 @@ export function buildBird(p) {
         for (let row = 0; row < HAND_ROWS; row++)
             wingArea += (handStations[row].chord.length() + handStations[row + 1].chord.length()) / 2 * (handStations[row + 1].le.x - handStations[row].le.x);
         wingSurface(handSurface, [flat(handStations[0]), ...handStations, flat(handStations[HAND_ROWS])],
-            rowTint([handStations[0], ...handStations, handStations[HAND_ROWS]]));
+            rowTint([handStations[0], ...handStations, handStations[HAND_ROWS]]),chordCells);
         if (fingered) {
             // The outer flight feathers are separate, and they fan out from the end of the outer wing.
             const end = handStations[HAND_ROWS], endChord = end.chord.length(), longest = handLength * (1 - FINGER_START);
@@ -423,6 +426,7 @@ export function buildBird(p) {
     root.add(frame);
     const mesh = (name, geometry, parent, material = plumage) => {const part = new THREE.Mesh(geometry, material); part.name = name; parent.add(part); return part;};
     mesh("Bird body", body.geometry(), frame, jaws ? pterosaurMaterial(plumage) : plumage);
+    if (!jaws) mesh("Bill, eyes and feet", exposed.geometry(), frame);
     const membraneMaterial = membrane ? pterosaurMaterial(plumage, true) : null;
     const {armGeometry,handGeometry} = wingShape;
     for (const side of [1, -1]) {

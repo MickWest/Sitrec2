@@ -1,1 +1,1 @@
-export {generateVehicle} from "../../tools/vehicles/generator.js";
+export {generateVehicle, generateDisplayVehicle} from "../../tools/vehicles/generator.js";

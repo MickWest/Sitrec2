@@ -64,14 +64,18 @@ describe("Vehicle Designer", () => {
         expect(harrier.root.getObjectByName("Integrated exhaust 1")).toBeUndefined();
         disposeVehicle(harrier.root);
     });
-    test("wing lettering reads in the same direction on both sides", () => {
-        const m=buildVehicle({...PRESETS.find(p=>p.id==="mil-j20").parameters,brandLivery:"sitrec"});
+    test.each([false,true])("wing lettering follows both wing grids with panel finish %s", wingPanels => {
+        const m=buildVehicle({...PRESETS.find(p=>p.id==="mil-j20").parameters,wingPanels,brandLivery:"sitrec"});
         const markings=m.root.getObjectByName("SITREC livery").children;
         // Each word has eleven strokes followed by six globe strokes.
         for(const offset of [0,17]) {
             const first=new Box3().setFromObject(markings[offset]).getCenter(new Vector3());
             const last=new Box3().setFromObject(markings[offset+10]).getCenter(new Vector3());
             expect(last.x).toBeGreaterThan(first.x);
+            const sign=offset ? 1 : -1;
+            const span=m.root.userData.parameters.span;
+            expect(sign*first.x).toBeGreaterThan(span*.18);
+            expect(sign*last.x).toBeGreaterThan(span*.18);
         }
         disposeVehicle(m.root);
     });
