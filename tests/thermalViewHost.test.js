@@ -1,9 +1,12 @@
 /** @jest-environment jsdom */
 // The Sitrec look-view host, including transitions between preview and physical rendering.
-import {PerspectiveCamera, Scene, Vector3} from "three";
-import {createThermalViewAdapter, thermalMachWarning} from "../src/rendering/ThermalViewAdapter";
+import {BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3} from "three";
+import {createThermalViewAdapter, thermalGeometry, thermalMachWarning} from "../src/rendering/ThermalViewAdapter";
 import {ThermalScrubRenderer} from "../src/rendering/ThermalScrubRenderer";
 import {Globals, NodeMan, Sit} from "../src/Globals";
+import {psfSpectrum} from "../tools/thermal/sensorMath.js";
+import {thermalSeaDistance} from "../tools/thermal/atmosphere.js";
+import {integrateTurbulence} from "../tools/thermal/turbulence.js";
 
 jest.mock("../src/Globals", () => ({Globals: {equatorRadius: 6371000, polarRadius: 6371000},
     GlobalDateTimeNode: {dateNow: new Date("2014-11-11T16:55:00Z")},
@@ -42,6 +45,69 @@ test("look host passes physical target range each frame without saving it into s
         expect(render.mock.calls[1][0].psfRangeM).toBe(130000);
         expect(view.cameraNode.thermalSensor.psfRangeM).toBeUndefined();
     } finally {adapter.dispose();}
+});
+
+// A low camera points at the beach. The center ray hits the sea at 137 m,
+// but the top of the detector still sees an aircraft 240 m away. A separate
+// track supplies the much longer nominal range for the point spread function.
+function beachView(run) {
+    const camera = new PerspectiveCamera(30, 1.1, .1, 500000);
+    const h = 16.84, pitch = -7.07 * Math.PI / 180;
+    camera.position.set(Globals.equatorRadius + h, 0, 0);
+    camera.up.set(1, 0, 0);
+    camera.lookAt(camera.position.clone().add(new Vector3(Math.sin(pitch), Math.cos(pitch), 0)));
+    camera.updateMatrixWorld(true);
+    const target = camera.position.clone().add(new Vector3(2900, -163000, 0));
+    const aircraft = new Mesh(new BoxGeometry(6, 30, 28), new MeshBasicMaterial());
+    aircraft.position.copy(camera.position).add(new Vector3(11, 240, 0));
+    aircraft.updateMatrixWorld(true);
+    NodeMan.get.mockImplementation(id => id === "targetTrackSwitchSmooth" ? {p: () => target} : null);
+    NodeMan.iterate.mockImplementation(fn => fn("aircraft", {isThermalObject: true, object: aircraft}));
+    const view = {camera, cameraNode: {}, renderer: {}, renderMode: "physicalThermal"};
+    const adapter = createThermalViewAdapter(view);
+    const render = jest.spyOn(adapter.pipeline, "render").mockImplementation(() => {});
+    try {
+        adapter.render(new Scene(), 0);
+        run({...render.mock.calls[0][0], pipeline: adapter.pipeline, aircraft, surface: thermalSeaDistance(h, Math.sin(pitch))});
+    } finally {
+        aircraft.geometry.dispose(); aircraft.material.dispose(); adapter.dispose();
+        NodeMan.iterate.mockImplementation(() => {});
+    }
+}
+
+test("a distant track cannot push the optical path through the sea when looking down", () => {
+    beachView(({settings, psfRangeM, surface}) => {
+        expect(psfSpectrum(settings).rangeM).toBeCloseTo(surface, 5);
+        expect(psfRangeM).toBe(settings.psfRangeM);
+        expect(window.lookThermal.geometry.rangeM).toBeGreaterThan(163000);
+    });
+});
+
+test("a track below the horizon limits turbulence along its own path, independently of the optical axis", () => {
+    const camera = new PerspectiveCamera();
+    camera.position.set(Globals.equatorRadius + 17, 0, 0);
+    camera.lookAt(camera.position.clone().add(new Vector3(1, 1, 0)));
+    const target = camera.position.clone().add(new Vector3(-1000, 100000, 0));
+    const {path, rangeM, psfRangeM} = thermalGeometry(camera, target);
+    expect(psfRangeM).toBe(rangeM);
+    expect(path.slantRangeM).toBeLessThan(rangeM);
+    expect(integrateTurbulence(path).geometry.targetAltitudeM).toBeCloseTo(0, 5);
+});
+
+test("a nearer sea on the center ray does not exclude the aircraft above it", () => {
+    beachView(({settings, camera, radianceAdapter, pipeline, aircraft, surface}) => {
+        pipeline.analysis = true;
+        pipeline.radianceAdapter = radianceAdapter;
+        pipeline.resources = {surfaces: new Map(), textures: new Set(), targets: new Map(), materials: new Map()};
+        pipeline._prepareAtmosphere({...settings, seaMode: "smooth"});
+        expect(pipeline.background.surfaceDistanceM).toBeCloseTo(surface, 5);
+        expect(() => pipeline._coverageTiles([aircraft], camera, settings)).not.toThrow();
+        expect(pipeline.coverageBounds.get(aircraft)).toHaveLength(4);
+        expect(pipeline.rangeLUT.maxRangeM).toBe(settings.atmosphereMaxRangeM);
+        // The user's explicit atmosphere limit must still apply.
+        pipeline._prepareAtmosphere({...settings, seaMode: "smooth", atmosphereMaxRangeM: 200});
+        expect(() => pipeline._coverageTiles([aircraft], camera, settings)).toThrow(/range table/);
+    });
 });
 
 test("a timeline drag follows the bound camera and cannot replace a captured frame", () => {

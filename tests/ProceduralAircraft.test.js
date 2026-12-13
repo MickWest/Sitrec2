@@ -8,7 +8,7 @@ describe("Procedural aircraft", () => {
         expect(PRESETS.filter(p => p.category.startsWith("Boeing"))).toHaveLength(23);
         expect(PRESETS.filter(p => p.category.startsWith("Airbus"))).toHaveLength(17);
         for (const preset of PRESETS.filter(p => p.reference && !p.military)) {
-            expect(new URL(preset.reference.source).hostname).toMatch(/^(www\.boeing\.com|www\.aircraft\.airbus\.com|cessna\.txtav\.com|www\.piper\.com|beechcraft\.txtav\.com|www\.bonanza\.org|cirrusaircraft\.com|aviataircraft\.com|www\.schempp-hirth\.com|www\.diamondaircraft\.com|www\.camarilloairport\.com|clemsonflyingclub\.org)$/);
+            expect(new URL(preset.reference.source).hostname).toMatch(/^(www\.boeing\.com|www\.aircraft\.airbus\.com|cessna\.txtav\.com|www\.piper\.com|beechcraft\.txtav\.com|www\.bonanza\.org|cirrusaircraft\.com|aviataircraft\.com|www\.schempp-hirth\.com|www\.diamondaircraft\.com|www\.camarilloairport\.com|clemsonflyingclub\.org|www\.heritageconcorde\.com)$/);
             expect(preset.reference.description.length).toBeGreaterThan(15);
         }
     });

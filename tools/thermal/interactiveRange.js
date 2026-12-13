@@ -1,4 +1,4 @@
-import {createRangeLUT, evaluatePhotonPath, RANGE_PATH_TOLERANCE_K, RANGE_TRANSMISSION_TOLERANCE} from "./atmosphere.js";
+import {createRangeLUT, evaluatePhotonPath, foregroundPath, RANGE_PATH_TOLERANCE_K, RANGE_TRANSMISSION_TOLERANCE} from "./atmosphere.js";
 import {PHOTON_SCALE, radianceDerivative} from "./radiometry.js";
 
 const fields = ["transmission","pathRadiance"];
@@ -37,7 +37,7 @@ function supportedTable(poses,options) {
 // samples individually, then interpolate the smoother far field on the same
 // quadratic range coordinate as the shader. Check the result on the live ray.
 function gradedRangeTable(options) {
-    const {size=128, maxRangeM, atmosphere, band, sensorAltitudeM, elevationRad, rayGeometry}=options;
+    const {size=128, maxRangeM, atmosphere, band, elevationRad}=options;
     if (size !== 128 || Math.abs(elevationRad) > .02) return null;
     const knots=[], samples=[];
     for(let i=0;i<size;i++) {
@@ -45,7 +45,7 @@ function gradedRangeTable(options) {
         if(i%stride && i!==size-1) continue;
         const slantRangeM=maxRangeM*(i/(size-1))**2;
         const segments=slantRangeM<16000 ? 12 : slantRangeM<52000 ? 24 : slantRangeM<90000 ? 48 : 72;
-        const ray=rayGeometry?.rangePath(elevationRad,slantRangeM) ?? {slantRangeM,elevationRad,sensorAltitudeM};
+        const ray=foregroundPath(options,slantRangeM);
         knots.push(i);
         samples.push(evaluatePhotonPath(ray,atmosphere,{band,segments}));
     }
@@ -77,12 +77,12 @@ function gradedRangeTable(options) {
 export function interactiveRangeTable(options, history = {}) {
     const {band,atmosphere,elevationRad,size=128,maxRangeM,rayGeometry,sensorAltitudeM}=options;
     if(options.workerAtmosphere?.sounding || atmosphere.options.profile) return createRangeLUT(options);
-    const id=JSON.stringify([band,size,maxRangeM,rayGeometry?.domainKey??rayGeometry?.key]);
+    const id=JSON.stringify([band,size,maxRangeM,rayGeometry?.domainKey??rayGeometry?.key,options.extendForegroundRange]);
     if(history.id!==id || history.atmosphere!==atmosphere) Object.assign(history,{id,atmosphere,poses:[]});
     const checks=[];
     for(let j=1;j<=8;j++) {
         const i=Math.round(j*(size-1)/8),slantRangeM=maxRangeM*(i/(size-1))**2;
-        const ray=rayGeometry?.rangePath(elevationRad,slantRangeM) ?? {sensorAltitudeM,elevationRad,slantRangeM};
+        const ray=foregroundPath(options,slantRangeM);
         checks.push([i,evaluatePhotonPath(ray,atmosphere,{band,segments:96})]);
     }
     const scale=radianceDerivative(300,band).photon;

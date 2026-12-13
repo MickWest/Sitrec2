@@ -63,6 +63,7 @@
     {"host": "www.easa.europa.eu", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference link, with no automatic request or referrer", "mayReceive": ["none"]},
     {"host": "www.ecns.cn", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference; no automatic request and no referrer", "mayReceive": ["none"]},
     {"host": "www.ga-asi.com", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference; no automatic request and no referrer", "mayReceive": ["none"]},
+    {"host": "www.heritageconcorde.com", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference; no automatic request and no referrer", "mayReceive": ["none"]},
     {"host": "www.lockheedmartin.com", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference; no automatic request and no referrer", "mayReceive": ["none"]},
     {"host": "www.mod.gov.cn", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference; no automatic request and no referrer", "mayReceive": ["none"]},
     {"host": "www.nhindustries.com", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference; no automatic request and no referrer", "mayReceive": ["none"]},

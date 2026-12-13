@@ -1,4 +1,5 @@
 import {SENSOR_PRESETS, SCATTER_PRESETS, presetValues} from "./sensorPresets.js";
+import {atmosphericBands} from "./atmosphere.js";
 import {opticalSampling, electronsPerRadiance, integrationTime, ADC_MAX} from "./sensorMath.js";
 
 // One menu and serialization contract. Numeric arguments use the unit field below;
@@ -72,7 +73,7 @@ const definitions = [
     number("objectTemperatureK", "scene", "K", 500, 0, 3000, 1, "Object temperature", "Suggested temperature for authoring generic surface tags. Untagged meshes use ambient."),
     number("emissivity", "scene", "1", 0.85, 0, 1, 0.01, "Object emissivity", "Suggested emissivity for authoring tags; the remaining opaque fraction reflects the environment."),
     choice("environmentSource", "scene", "manual", {manual: "Manual temperature", skyGround: "Sky and ground"}, "Reflected environment source",
-        "Manual: every surface reflects one temperature. Sky and ground: each surface reflects the clear sky above and the ground below, weighted by the way it faces, calculated at its own altitude."),
+        "Choose a uniform temperature or a diffuse mix of sky and ground at each surface’s altitude. The Sky/ground reflection control in Object Designer can direct part of the reflection according to the viewing angle."),
     number("environmentTemperatureK", "scene", "K", 240, 0, 1500, 1, "Reflected environment", "Cosine-weighted hemispheric incident radiance expressed as blackbody temperature."),
     number("solarScale", "scene", "1", 0, 0, 1, 0.01, "Solar transmission", "Estimated direct solar transmission (0–1). Sun direction follows scene date, time and location. Adds diffuse reflected sunlight to opaque surfaces; does not heat them or scatter sunlight in clouds. Zero disables this contribution."),
     number("sunDirectionX", "scene", "1", 0, -1, 1, 0.01, "Sun direction X", "World direction toward the sun, normalized with Y and Z."),
@@ -84,8 +85,8 @@ const definitions = [
     number("atmosphereMaxRangeM", "scene", "m", 200000, 1, 500000, 100, "Atmosphere range", "Maximum lookup range. Geometry beyond this range is rejected."),
     number("visibilityM", "scene", "m", 23000, 100, 200000, 100, "Visibility", "Estimated visible meteorological range used for the aerosol profile."),
     number("waterVaporDensityKgM3", "scene", "kg/m³", 0.01, 0, 0.03, 0.0001, "Surface water vapor", "Estimated surface density with a 2000 m scale height; capped at saturation."),
-    number("bandMinUm", "optics", "um", 3, 3, 4.99, 0.01, "Band lower limit", "Flat photon response begins here; atmosphere supports 3–5 um."),
-    number("bandMaxUm", "optics", "um", 5, 3.01, 5, 0.01, "Band upper limit", "Flat photon response ends here; must exceed the lower limit."),
+    number("bandMinUm", "optics", "um", 3, 3, 11.99, 0.01, "Band lower limit", "Flat photon response begins here. Select a preset to change between the 3–5 and 8–12 µm windows."),
+    number("bandMaxUm", "optics", "um", 5, 3.01, 12, 0.01, "Band upper limit", "Flat photon response ends here. Both limits must be in the same atmospheric window."),
     number("apertureM", "optics", "m", 0.150, 0.0001, 2, 0.001, "Aperture diameter", "Entrance pupil diameter for diffraction and photon collection."),
     choice("focalStep", "optics", "675", {free: "Free optical field", ...Object.fromEntries(Object.keys(SENSOR_PRESETS.MX15.focalSteps).map(key => [key, `${key} mm`]))}, "Focal step", "Preset optical lens step, pupil policy and displayed detector window. Free uses Optical field control; presets without steps always use Free. An edit of Focal length, Vertical field of view, Aperture diameter or Optical field control selects Free."),
     choice("pupilPolicy", "optics", "holdFNumber", {holdFNumber: "Hold f-number (estimated)", keepPupil: "Keep pupil (estimated)"}, "Stepped pupil policy", "Hold f-number scales the reference pupil with focal length; Keep pupil retains its diameter. Neither policy is measured."),
@@ -149,7 +150,8 @@ const definitions = [
     // Calculated MX-15 initial endpoint: (7e6 * (1-256/16383)) / 8363835.07150155.
     // normalizeSettings derives it again from the selected exposure and detector.
     number("radiometricHigh", "processing", "1e20 photon/s/m²/sr", 0.8238587041668244, 0.001, 1e6, 0.01, "Radiometric high", "Upper photon-radiance endpoint. By default it is the signal headroom of the well and the ADC at the selected exposure, and it follows the exposure; an edited value is held. Detector clipping still applies."),
-    choice("polarity", "display", "whiteHot", {whiteHot: "White hot", blackHot: "Black hot"}, "Polarity", "Black hot is the exact 255-code inverse of white hot, including the response curve."),
+    choice("polarity", "display", "whiteHot", {whiteHot: "White hot", blackHot: "Black hot"}, "Polarity", "Black hot inverts the response curve. White-hot output gain and offset can reproduce a recording with different levels in each polarity."),
+    number("videoBlurPx", "display", "pixel", 0, 0, 4, .01, "Video blur", "Gaussian sigma in native pixels after clipping and polarity, before zoom. Models the video output and recording. Zero leaves the display codes unchanged."),
     number("responseGamma", "display", "1", 1, 0.1, 5, 0.01, "Response gamma", "White-hot response = clamped drive^(1/gamma); invert after quantization."),
     choice("displayCurve", "display", "linear", {linear: "Linear", measured: "Measured preset curve"}, "Display curve", "Fixed lookup response after the count window and gamma, before quantization and polarity. Use gamma 1 for the measured law; MX-15 U depth uncertainty ±20%."),
     // Estimated gain-control range; offset range spans the full 8-bit code scale.
@@ -163,6 +165,9 @@ const definitions = [
 ];
 export const THERMAL_PARAMETERS = Object.freeze(definitions.map(definition => {
     const provenance = SENSOR_PRESETS.MX15.parameters[definition.key];
+    const presetMetadata = Object.fromEntries(Object.entries(SENSOR_PRESETS)
+        .filter(([,preset]) => preset.parameters[definition.key])
+        .map(([name,preset]) => [name,preset.parameters[definition.key]]));
     // Numeric choices keep numeric serialized values.
     const options = definition.key === "supersample" ? definition.options.map(option => ({...option, value: Number(option.value)})) : definition.options;
     const derived = ["sensorAltitudeM", "pathElevationDeg", "frameRateHz"].includes(definition.key);
@@ -170,8 +175,8 @@ export const THERMAL_PARAMETERS = Object.freeze(definitions.map(definition => {
         labelKey: `thermal.parameters.${definition.key}.label`, tooltipKey: `thermal.parameters.${definition.key}.tooltip`,
         ...(options ? {options} : {}),
         ...(environmentSources[definition.key] ? {status: "estimated", source: environmentSources[definition.key]} : {}),
-        ...(provenance ? {default: provenance.value, status: provenance.status, source: provenance.source,
-            presetMetadata: Object.fromEntries(Object.entries(SENSOR_PRESETS).map(([name, preset]) => [name, preset.parameters[definition.key]]))} : {})});
+        ...(provenance ? {default: provenance.value, status: provenance.status, source: provenance.source} : {}),
+        ...(Object.keys(presetMetadata).length ? {presetMetadata} : {})});
 }));
 
 /** Fresh settings object, values in THERMAL_PARAMETERS units, including saved provenance. */
@@ -189,13 +194,20 @@ export function normalizeSettings(input = {}) {
     const name = input.sensorPreset ?? "MX15";
     const preset = presetValues(name);
     const result = {};
+    // The host can fit a temporary free lens to a wide perspective view.
+    // Retain it across pipeline normalization without changing the limits for
+    // authored optics, recorded lenses or the standalone sensor controls.
+    if (input.fitView === true && input.focalStep === "free" && input.fieldMode === "focalLength")
+        result.fitView = true;
     for (const parameter of THERMAL_PARAMETERS) {
         const legacy = ["systemBlurHorizontalRmsUrad", "systemBlurVerticalRmsUrad"].includes(parameter.key) ? legacyBlur : undefined;
         const candidate = input[parameter.key] !== undefined ? input[parameter.key] : legacy ?? preset[parameter.key] ?? parameter.default;
         let resolved = candidate;
         if (parameter.type === "number") {
             if (typeof candidate !== "number" || !Number.isFinite(candidate)) throw new RangeError(`${parameter.key} must be finite`);
-            resolved = Math.min(parameter.max, Math.max(parameter.min, candidate));
+            const min = result.fitView && (parameter.key === "focalLengthM" || parameter.key === "apertureM")
+                ? 1e-6 : parameter.min;
+            resolved = Math.min(parameter.max, Math.max(min, candidate));
             if (parameter.step === 1 && ["detectorWidth", "detectorHeight", "pictureWidth", "pictureHeight", "opticsRadiusPx", "noiseSeed"].includes(parameter.key)) resolved = Math.round(resolved);
         } else if (parameter.type === "boolean") {
             if (typeof candidate !== "boolean") throw new TypeError(`${parameter.key} must be boolean`);
@@ -223,6 +235,7 @@ export function normalizeSettings(input = {}) {
     if (selected && selectionChanged) Object.assign(result, selected);
     else if (selected && Object.keys(selected).some(key => result[key] !== selected[key])) result.scatterPreset = "custom";
     if (result.bandMaxUm <= result.bandMinUm) throw new RangeError("Band upper limit must exceed lower limit");
+    atmosphericBands({minUm: result.bandMinUm, maxUm: result.bandMaxUm});
     if (result.highPercentile <= result.lowPercentile) throw new RangeError("Upper percentile must exceed lower percentile");
     const sensor = SENSOR_PRESETS[name];
     const priorStep = input.presetMetadata?.focalStep;
@@ -260,7 +273,8 @@ export function normalizeSettings(input = {}) {
     const halfHeightM = result.detectorHeight * result.pixelPitchM / 2;
     const focalDefinition = THERMAL_PARAMETERS.find(parameter => parameter.key === "focalLengthM");
     const fieldDefinition = THERMAL_PARAMETERS.find(parameter => parameter.key === "verticalFovDeg");
-    const focalMin = Math.max(focalDefinition.min, halfHeightM / Math.tan(fieldDefinition.max * Math.PI / 360));
+    const focalMin = result.fitView ? 1e-6 :
+        Math.max(focalDefinition.min, halfHeightM / Math.tan(fieldDefinition.max * Math.PI / 360));
     const focalMax = Math.min(focalDefinition.max, halfHeightM / Math.tan(fieldDefinition.min * Math.PI / 360));
     const requestedFocal = result.fieldMode === "fieldOfView"
         ? halfHeightM / Math.tan(result.verticalFovDeg * Math.PI / 360) : result.focalLengthM;

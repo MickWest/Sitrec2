@@ -1292,7 +1292,6 @@ export function resolveSignatures(recipe = {}, ambientK = 293, mach, power) {
         zones.glass = {...airframe, emissivity: zonesById.glass.emissivity_3_5.default,
             source: "Recovery temperature; estimated opaque glazing without cabin heating"};
     }
-    const referenceRecovery = profile ? recoveryTemperature(profile.ambient_temperature_K, profile.mach) : ambient;
     const parameters = recipe.parameters;
     const profileZones = [...(PROFILE_ZONES[profileName] ?? [])];
     // An electric car still has running gear, and a piston helicopter still
@@ -1304,11 +1303,15 @@ export function resolveSignatures(recipe = {}, ambientK = 293, mach, power) {
     for (const id of profileZones) {
         const zone = zonesById[id];
         const referenceK = zone.temperature_K.default;
-        // The exponent and unit convection ratio are estimated wall interpolation.
-        // Reference power gives the table temperature; zero power gives recovery.
+        // A shared jet casing uses the same reference as the airliner casing.
+        // Subtracting the dry jet's hotter reference skin from that material's
+        // default inverted the sign of the heating as power increased.
+        const reference = id === "nacelle_skin" && profileName === "fighter"
+            ? PROFILE_DEFAULTS.high_bypass_turbofan : profile;
         const separateFlow = id.startsWith("turbofan_");
-        const referencePower = separateFlow ? TURBOFAN_CLIMB_REFERENCE.powerFraction : profile.power_fraction;
-        const zoneRecovery = separateFlow ? recoveryTemperature(TURBOFAN_CLIMB_REFERENCE.ambientK, TURBOFAN_CLIMB_REFERENCE.mach) : referenceRecovery;
+        const referencePower = separateFlow ? TURBOFAN_CLIMB_REFERENCE.powerFraction : reference.power_fraction;
+        const zoneRecovery = separateFlow ? recoveryTemperature(TURBOFAN_CLIMB_REFERENCE.ambientK, TURBOFAN_CLIMB_REFERENCE.mach)
+            : recoveryTemperature(reference.ambient_temperature_K, reference.mach);
         const zonePower = zone.power_input === "canopy" ? canopyPowerFraction : powerFraction;
         const ratio = referencePower > 0 ? zonePower / referencePower : 0;
         // A flame proxy keeps its temperature; its effective emissivity (radiant intensity) is proportional to power.

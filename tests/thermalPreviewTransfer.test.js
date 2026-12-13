@@ -1,4 +1,4 @@
-import {createAtmosphere, createRangeLUT, createThermalRayGeometry} from "../tools/thermal/atmosphere";
+import {createAtmosphere, createRangeLUT, createThermalRayGeometry, foregroundPath, solvePath} from "../tools/thermal/atmosphere";
 import {interactiveRangeTable} from "../tools/thermal/interactiveRange";
 import {interactiveSeaDepth} from "../tools/thermal/interactiveDepth";
 import {PHOTON_SCALE, radianceDerivative} from "../tools/thermal/radiometry";
@@ -8,10 +8,27 @@ const geometry = (h,r=6371000) => Object.assign(createThermalRayGeometry({
     sensorAltitudeM:h,earthRadiusM:r,lift:d=>.13*d*d/(2*r),key:[h,r].join(",")
 }),{domainKey:"constant curvature"});
 
+test.each([false, true])("foreground paths stay above sea level past a near sea hit with refraction %s", refracted => {
+    const sensorAltitudeM = 17, elevationRad = -.12;
+    const rayGeometry = refracted ? geometry(sensorAltitudeM) : null;
+    const options = {sensorAltitudeM, elevationRad, rayGeometry, extendForegroundRange: true};
+    const near = foregroundPath(options, 75);
+    expect(near.elevationRad).toBe(rayGeometry?.rangePath(elevationRad, 75).elevationRad ?? elevationRad);
+    expect(solvePath(near).targetAltitudeM).toBeGreaterThan(0);
+    for (const distance of [240, 16000, 163000]) {
+        const path = solvePath(foregroundPath(options, distance));
+        expect(path.slantRangeM).toBe(distance);
+        expect(path.minimumAltitudeM).toBeCloseTo(0, 5);
+        expect(path.occluded).toBe(false);
+    }
+});
+
 test("moving near-horizon rays preserve the range transfer at every native lookup knot", () => {
     const atmosphere=createAtmosphere();
-    for (const [sensorAltitudeM,elevationRad,maxRangeM] of [[21,-.0023,30000],[70,.001,50000],[1800,.02,90000]]) {
-        const options={sensorAltitudeM,elevationRad,maxRangeM,band,atmosphere,rayGeometry:geometry(sensorAltitudeM)};
+    for (const [sensorAltitudeM,elevationRad,maxRangeM,extendForegroundRange] of [
+        [21,-.0023,30000], [70,.001,50000], [1800,.02,90000], [17,-.015,200000,true],
+    ]) {
+        const options={sensorAltitudeM,elevationRad,maxRangeM,band,atmosphere,rayGeometry:geometry(sensorAltitudeM),extendForegroundRange};
         const original=createRangeLUT(options), preview=interactiveRangeTable(options);
         let transmission=0, path=0;
         for(let i=0;i<original.size;i++) {

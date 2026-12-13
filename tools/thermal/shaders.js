@@ -35,7 +35,7 @@ export const radianceVertex = `
 
 export const radianceFragment = `
     #include <logdepthbuf_pars_fragment>
-    uniform sampler2D rangeTexture; // RG: thermal+environment, reflected normal-incidence sun; scaled photon radiance
+    uniform sampler2D rangeTexture; // RGBA: thermal+diffuse, sunlight, directional ground and sky; scaled photon radiance
     uniform float rangeMaxM; // m, quadratic table endpoint
     uniform int rangeSamples; // texel count, unitless
     uniform vec3 sunViewDirection; // normalized camera-space direction toward sun
@@ -61,10 +61,17 @@ export const radianceFragment = `
         #else
             int row = 0;
         #endif
-        vec2 source = mix(texelFetch(rangeTexture, ivec2(lower, row), 0).rg,
-            texelFetch(rangeTexture, ivec2(lower + 1, row), 0).rg, position - float(lower));
+        vec4 source = mix(texelFetch(rangeTexture, ivec2(lower, row), 0),
+            texelFetch(rangeTexture, ivec2(lower + 1, row), 0), position - float(lower));
         vec3 normal = normalize(vViewNormal) * (gl_FrontFacing ? 1.0 : -1.0);
         float radiance = source.r + source.g * max(0.0, dot(normal, sunViewDirection));
+        #ifdef SKY_GROUND_REFLECTION
+            // Two hemisphere averages, with a soft horizon for painted surfaces. The reflected ray,
+            // normal and local up share camera space, so the horizon follows camera pitch and roll.
+            vec3 incident = isOrthographic ? vec3(0.0, 0.0, -1.0) : normalize(vViewPosition);
+            float skyWeight = smoothstep(-0.2, 0.2, dot(reflect(incident, normal), upView));
+            radiance += mix(source.b, source.a, skyWeight);
+        #endif
         if (environmentRow > 0 && row == 0) {
             // Sky and ground: the outer face reflects the environment for its orientation (linear in the normal's up sine).
             float x = (clamp(dot(normal, upView), -1.0, 1.0) + 1.0) * 2.0;
@@ -134,7 +141,11 @@ export const terrainRadianceFragment = `
         #include <logdepthbuf_fragment>
         vec3 color = terrainColor;
         #ifdef USE_MAP
-            color *= texture(terrainMap, vMapUv).rgb;
+            vec4 texel = texture(terrainMap, vMapUv);
+            #ifdef TERRAIN_SRGB
+                texel = sRGBTransferEOTF(texel);
+            #endif
+            color *= texel.rgb;
         #endif
         #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
             color *= vColor.rgb;
@@ -1001,12 +1012,13 @@ export const processingGainStateFragment = gainDriveLookup + `
     void main() { result=vec4(gainDrive(ivec2(gl_FragCoord.xy)),0.0,0.0,1.0); }
 `;
 export const localMeanFragment = `
-    uniform sampler2D tInput; // R: normalized drive
+    uniform sampler2D tInput; // R: normalized drive or 8-bit video codes
     uniform sampler2D tWeights; // R: unit-sum Gaussian, dimensionless
     uniform ivec2 imageSize; // native pixels
     uniform int radius; // native pixels, support radius
     uniform int axis; // 0 horizontal, 1 vertical
-    out vec4 result; // R: local mean normalized drive
+    uniform bool roundCodes; // only at the end of the video filter
+    out vec4 result; // R: local mean in the input units
     void main() {
         ivec2 pixel = ivec2(gl_FragCoord.xy);
         float mean = 0.0;
@@ -1016,7 +1028,7 @@ export const localMeanFragment = `
             ivec2 neighbor = clamp(pixel + (axis == 0 ? ivec2(offset, 0) : ivec2(0, offset)), ivec2(0), imageSize - 1);
             mean += texelFetch(tInput, neighbor, 0).r * texelFetch(tWeights, ivec2(sampleIndex, 0), 0).r;
         }
-        result = vec4(mean, 0.0, 0.0, 1.0);
+        result = vec4(roundCodes ? floor(mean + 0.5) : mean, 0.0, 0.0, 1.0);
     }
 `;
 export const displayFragment = `

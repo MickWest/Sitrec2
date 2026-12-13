@@ -237,6 +237,16 @@ Procedural strobes and moving parts use simulation-frame time, so scrubbing and
 frame exports repeat the same pose. Light edits in the object's Lights folder
 survive design edits and freezing.
 
+## Concorde
+
+The production preset measures 62.10 m from the probe to the tail, spans
+25.56 m and stands 11.40 m high with the gear extended. The **Landing gear extended** control
+lowers the nose by 5° for takeoff and extends the twin nose wheels and two
+four-wheel main bogies. The paired ducts have four separate thermal outlets.
+Older saved designs retain their original shapes. Select Concorde again to
+start from the revised preset. See the [reference review](ReferenceReview.md)
+for drawings and limitations.
+
 ## Boeing and Airbus presets
 
 There are 40 airliner presets plus 19 regional, propeller, light and special

@@ -54,6 +54,49 @@ test("sky and ground gives a reflecting surface five environment rows of r L(mu)
     } finally {pipeline.dispose();}
 });
 
+test.each(["manual", "skyGround"])("directional reflection replaces its share of the %s environment before sensor transfer", environmentSource => {
+    const pipeline = new ThermalPipeline({extensions: {has: () => true}}, {analysis: false, synchronous: false});
+    pipeline.resources = {targets: new Map(), materials: new Map(), surfaces: new Map(), textures: new Set()};
+    const size = 3, bands = size * 12;
+    pipeline.rangeLUT = {size, maxRangeM: 2000, transmission: Float32Array.from({length: bands}, (_, i) => 1 - i / bands),
+        pathRadiance: new Float32Array(bands).fill(.012)};
+    const settings = normalizeSettings({environmentSource, environmentTemperatureK: 277, solarScale: 0});
+    const rows = ENVIRONMENT_NORMAL_SINES.map((_, k) => new Float64Array(12).fill((6 - k) * 1e19));
+    pipeline._environmentTable = () => ({rows, key: "test"});
+    const original = new MeshBasicMaterial();
+    const surface = (skyGroundReflection, extra = {}, options = settings) => pipeline._surface(
+        {temperatureK: 290, emissivity: .8, environmentAltitudeM: 200, skyGroundReflection, ...extra},
+        original, options, new Vector3(0, 0, 1));
+    try {
+        const plain = surface(0), mixed = surface(.6), mirror = surface(1);
+        const table = pass => pass.uniforms.rangeTexture.value.image.data;
+        expect(plain.defines.SKY_GROUND_REFLECTION).toBeUndefined();
+        expect(mixed.defines.SKY_GROUND_REFLECTION).toBe(1);
+        expect(mirror.uniforms.environmentRow.value).toBe(0);
+        expect(surface(.6)).toBe(mixed);
+        for (const [channel, row] of [[2, rows[0]], [3, rows[4]]]) {
+            const expected = sourceRangeLUT(pipeline.rangeLUT, row.map(value => .2 * value), 0);
+            for (let s = 0; s < size; s++) {
+                const offset = s * 4;
+                expect(table(mirror)[offset + channel]).toBeCloseTo(expected[s], 5);
+                expect(table(mixed)[offset + channel]).toBeCloseTo(.6 * expected[s], 5);
+                expect(table(mixed)[offset]).toBeCloseTo(.4 * table(plain)[offset] + .6 * table(mirror)[offset], 5);
+                if (environmentSource === "skyGround") {
+                    const index = offset + size * 4;
+                    expect(table(mixed)[index]).toBeCloseTo(.4 * table(plain)[index], 5);
+                }
+            }
+        }
+        if (environmentSource === "manual") {
+            const warmer = {...settings, environmentTemperatureK: 303};
+            expect(table(surface(.6, {}, warmer))[0]).toBeGreaterThan(table(mixed)[0]);
+            expect(table(surface(1, {}, warmer))[0]).toBe(table(mirror)[0]);
+        }
+        for (const attributes of [{emissivity:1}, {volume:true,transmittance:.2}, {transmittance:.1}])
+            expect(surface(1, attributes).defines.SKY_GROUND_REFLECTION).toBeUndefined();
+    } finally {original.dispose(); pipeline.dispose();}
+});
+
 test("the environment table is cached across camera motion: its key is the atmosphere profile, not the frame geometry", () => {
     const pipeline = new ThermalPipeline({}, {analysis: false, synchronous: false});
     pipeline.atmosphere = createAtmosphere({});

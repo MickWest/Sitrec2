@@ -154,6 +154,11 @@ export function withThermalScene(objects, draw, values = new Map(), index = 0) {
     return root && node.proceduralModel ? withThermalVehicle({root, recipe: node.proceduralModel.recipe}, next, values.get(node)) : next();
 }
 
+// Day/night tiles bind unlit imagery as a shader uniform, including on the per-view clones.
+function terrainImage(material) {
+    return material.userData?.isTerrainDayNight ? material.uniforms?.map?.value : undefined;
+}
+
 // groundClasses: the resolved material classes [{id, offsetK, emissivity}] for Ground temperature source = Material classes.
 // groundMask: {texture, rect} of mapped road, building and path coverage (Web Mercator square), or null.
 // groundAltitudeM: one terrain height (m above sea level) for the classes' air temperature in this frame, or undefined.
@@ -208,6 +213,9 @@ export function createThermalSceneAdapter(objects, groundRoots, camera, refracti
         materialKey: "terrestrialProjection",
         geometryMode: "terrestrialProjection",
         geometryKey,
+        // The Look view can include objects above a much nearer patch of sea.
+        // The depth pass resolves visibility separately for each detector ray.
+        extendForegroundRange: true,
         rayGeometry(settings) {
             if (!context) return null;
             if (rayGeometry?.sensorAltitudeM !== settings.sensorAltitudeM) rayGeometry = atAltitude(settings.sensorAltitudeM);
@@ -222,6 +230,7 @@ export function createThermalSceneAdapter(objects, groundRoots, camera, refracti
         allowRangeClamping: mesh => ["ground", "sea"].includes(thermalParticipation(mesh, roots)?.kind),
         // Ground and sea are extended backgrounds, never sub-pixel targets, so coverage refinement skips them.
         isSurface: mesh => ["ground", "sea"].includes(thermalParticipation(mesh, roots)?.kind),
+        terrainImage,
         prepareMaterial(material) {
             installTerrestrialRefractionOnMaterial(material);
             const prepare = material.onBeforeCompile;
@@ -233,6 +242,9 @@ export function createThermalSceneAdapter(objects, groundRoots, camera, refracti
         },
         projectPoint,
         isSea: mesh => thermalParticipation(mesh, roots)?.kind === "sea",
+        // An instance setting also applies to inherited vehicle tags and meshes with the ambient fallback.
+        skyGroundReflection: objects.some(node => node.thermal?.skyGroundReflection > 0) ?
+            mesh => thermalParticipation(mesh, roots)?.node?.thermal?.skyGroundReflection ?? 0 : undefined,
         // With material classes, surfaces reflect a ground at the classes' mean offset from the profile's sea-level
         // air temperature and their mean emissivity (estimated), not the uniform ground setting.
         environmentGround: atmosphere => groundClasses?.length ? {
@@ -454,7 +466,7 @@ export function createThermalReuseKey({budgetMs = 2} = {}) {
                         // Terrain color and material classes both read the imagery (createThermalSceneAdapter's
                         // attributes): a tile's texture arrives by a material swap or a map update.
                         if (terrainImagery(binding)) {
-                            const map = material.map;
+                            const map = terrainImage(material) ?? material.map;
                             if (map?.isVideoTexture) throw fail("animated terrain texture");
                             if (map?.matrixAutoUpdate) map.updateMatrix();
                             state.push(identity(material), material.color?.toArray(), material.vertexColors, identity(map), map?.version,

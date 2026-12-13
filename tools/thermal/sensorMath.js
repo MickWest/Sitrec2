@@ -1,5 +1,5 @@
 import {PHOTON_SCALE, inBandRadiance, radianceDerivative} from "./radiometry.js";
-import {BANDS, createAtmosphere, evaluatePath} from "./atmosphere.js";
+import {atmosphericBands, createAtmosphere, evaluatePath} from "./atmosphere.js";
 import {turbulenceMTF} from "./turbulence.js";
 import {SENSOR_PRESETS} from "./sensorPresets.js";
 import {FFT2D, fftshift} from "../psf/fft.js";
@@ -717,7 +717,13 @@ export function processCounts(counts, width, height, settings, previous = null, 
     if (parameters.lut && !parameters.lut.constant) drive = Float32Array.from(counts,
         value => parameters.lut.values[Math.round(clamp(value, 0, ADC_MAX))]);
     drive = localEnhancement(drive, width, height, settings.localAmount, settings.localRadiusPx);
-    return {codes: displayCodes(drive, settings), drive, ...parameters};
+    const codes = displayCodes(drive, settings);
+    // Video bandwidth softens even a saturated edge. It cannot change counts or the gain window.
+    if (settings.videoBlurPx > 0) {
+        const video = localMean(codes, width, height, settings.videoBlurPx);
+        for (let i = 0; i < codes.length; i++) codes[i] = Math.round(video[i]);
+    }
+    return {codes, drive, ...parameters};
 }
 
 // Calculated allocation limits: fine FFT <=4096 per side (2048 when it fits),
@@ -875,7 +881,7 @@ export function psfSpectrum(settings, atmosphere = null) {
     const bins = Array.from({length: 7}, (_, index) => {
         const minUm = band.minUm + index * (band.maxUm - band.minUm) / 7;
         const maxUm = band.minUm + (index + 1) * (band.maxUm - band.minUm) / 7;
-        const photons = path ? BANDS.reduce((total, subband, channel) => {
+        const photons = path ? atmosphericBands(band).reduce((total, subband, channel) => {
             const lo = Math.max(minUm, subband.minM * 1e6), hi = Math.min(maxUm, subband.maxM * 1e6);
             return total + (hi > lo ? inBandRadiance(settings.psfTemperatureK, {minUm: lo, maxUm: hi}).photon * path.transmission[channel] : 0);
         }, 0) : inBandRadiance(settings.psfTemperatureK, {minUm, maxUm}).photon;

@@ -55,6 +55,17 @@ test("explicit zone temperature/emissivity overrides estimated equilibrium", () 
     const result=resolveSignatures({thermal:{profile:"piston",zones:{piston_stack:{temperatureK:650,emissivity:0.7}}}},280,0.1,0);
     expect(result.resolveZone("piston_stack")).toMatchObject({temperatureK:650,emissivity:0.7});
 });
+test("increasing power never cools a powered vehicle surface", () => {
+    const profiles = ["high_bypass_turbofan", "fighter", "turboprop", "turboshaft", "piston", "electric", "road_combustion"];
+    for (const profile of profiles) {
+        const [off, part, full] = [0, .5, 1].map(power =>
+            resolveSignatures({thermal: {profile}}, 288, 0, power).zones);
+        for (const id of Object.keys(off)) {
+            const samples = [off[id], part[id], full[id]].map(zone => zone.temperatureK);
+            expect({profile, id, samples}).toEqual({profile, id, samples: [...samples].sort((a, b) => a - b)});
+        }
+    }
+});
 test("unknown zones use the resolved airframe and report fallback", () => {
     const result=resolveSignatures({presetId:"a340-600"},220,0.82,0.65);
     expect(result.resolveZone("missing_zone")).toMatchObject({temperatureK:result.airframe.temperatureK,emissivity:0.85,fallback:true});

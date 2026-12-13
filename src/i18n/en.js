@@ -12,13 +12,13 @@ const en = {
     thermal: {
         "title": "Physical thermal",
         "mode": "Render mode",
-        "titleTooltip": "A physical simulation of a mid-wave infrared (MWIR) thermal sensor for the Look View. Render mode turns it on.\nThe groups below set the environment, optics, detector, signal processing and display. The tooltip of each value ends with its status (Estimated, Published, Calculated or Measured) and source.\nOpening this folder loads the sensor code.",
-        "modeTooltip": "Visible: the normal Look View render.\nPhysical MWIR thermal: the Look View shows a simulated infrared sensor image, calculated from surface temperatures, emissivity and the atmosphere. The Look View's rendering effects do not apply to it.\nA frame that per-frame camera data marks as visible light (EO) shows the visible render.\nNot available for a fisheye, panorama or orthographic camera, in a VR headset, or with flat earth.",
+        "titleTooltip": "A physical simulation of a mid-wave or long-wave infrared sensor for the Look View. Render mode turns it on.\nThe groups below set the environment, optics, detector, signal processing and display. The tooltip of each value ends with its status (Estimated, Published, Calculated or Measured) and source.\nOpening this folder loads the sensor code.",
+        "modeTooltip": "Visible: the normal Look View render.\nPhysical thermal: the Look View shows a simulated infrared sensor image, calculated from surface temperatures, emissivity and the atmosphere. The Look View's rendering effects do not apply to it.\nA frame that per-frame camera data marks as visible light (EO) shows the visible render.\nNot available for a fisheye, panorama or orthographic camera, in a VR headset, or with flat earth.",
         "visible": "Visible",
         "scrubPreview": "Simplified infrared preview",
         "fastPreview": "Fast physical IR preview",
         "fastPreviewTooltip": "Accelerate interactive infrared rendering. Turn off for reference optics and subpixel sampling. Dragging the timeline uses a simplified scene. Releasing it restores the sensor image. Synchronous captures use reference quality.",
-        "physicalThermal": "Physical MWIR thermal",
+        "physicalThermal": "Physical thermal",
         "loading": "Loading thermal sensor…",
         "unavailable": "Physical thermal unavailable for this projection or view.",
         "failed": "Physical thermal unavailable: {{message}}",
@@ -85,10 +85,10 @@ const en = {
             "title": "Lens source",
             "view": "Follow camera field (estimated)",
             "sensor": "Selected thermal lens",
-            "tooltip": "Follow camera field (estimated): without recorded infrared camera data, the sensor uses the preset lens step closest to the camera's field of view before display zoom. This estimates the step; it does not measure it. Presets without lens steps keep their optics.\nSelected thermal lens: the optics stay as set in Optics.\nRecorded infrared camera data takes priority over both.",
+            "tooltip": "Follow camera field (estimated) keeps the Look view filled as you zoom. Sitrec estimates the closest preset lens step and widens the field if needed to cover the pane.\nSelected thermal lens keeps the optics you set. A wider Look view can show black borders.\nRecorded infrared camera data takes priority over both.",
             "readOnly": "Estimated from the camera field. Select Lens source = Selected thermal lens to edit the optics.",
-            "estimate": "Lens: {{focal}} mm estimated from the {{field}}° camera field before display zoom; no recorded lens data.",
-            "invalid": "The estimated {{focal}} mm step does not work with the selected pupil policy ({{message}}); the selected thermal lens is kept."
+            "estimate": "Estimated lens of {{focal}} mm for the {{field}}° camera field. No lens data was recorded.",
+            "invalid": "The estimated {{focal}} mm lens does not work with these settings ({{message}}). Sitrec kept the selected thermal lens."
         },
         "nyquistNotMet": "Optical sampling {{factor}}× is below the Nyquist factor {{required}}× at f/{{fNumber}}; fine diffraction detail is undersampled.",
         "vehicleReadout": "{{id}} · {{altitudeM}} m · air {{airTemperatureK}} K ({{airSource}}) · Mach {{mach}} ({{machSource}}) · speed {{speedMps}} m/s ({{speedSource}}) · power {{power}} ({{powerSource}})",
@@ -195,10 +195,12 @@ const en = {
         },
         "object": {
             "title": "Thermal surface",
-            "titleTooltip": "The temperature and emissivity of this object's surfaces in the physical thermal image (Effects > Physical thermal > Render mode = Physical MWIR thermal).\nFor a vehicle model (Object Designer…), opening this folder adds Vehicle thermal state and Zone overrides.",
+            "titleTooltip": "The temperature and emissivity of this object's surfaces in the physical thermal image (Effects > Physical thermal > Render mode = Physical thermal).\nFor a vehicle model (Object Designer…), opening this folder adds Vehicle thermal state and Zone overrides.",
             "modeTooltip": "Inherit vehicle zones / ambient: each surface keeps the thermal data of the model, such as the heat zones of a vehicle model with any Zone overrides. Surfaces without thermal data use Ambient fallback temperature (Effects > Physical thermal > Environment).\nUniform surface: every surface of this object uses Temperature and Emissivity below.",
             "uniformTemperatureKTooltip": "Temperature of every surface of this object, in K (kelvin; °C + 273.15). Used only with Render mode = Uniform surface.",
-            "uniformEmissivityTooltip": "MWIR emissivity of every surface of this object, 0 to 1. 1 is a perfect emitter; a surface below 1 also reflects its surroundings, by the fraction 1 − emissivity. Used only with Render mode = Uniform surface.",
+            "skyGroundReflection": "Sky/ground reflection",
+            "skyGroundReflectionTooltip": "Fraction of the reflected infrared light that follows the mirror direction on opaque surfaces. At 0 the object uses the scene’s reflected environment. At 1 it reflects the sky or ground according to the viewing angle and surface normal. Emissivity controls how much light can reflect. At emissivity 1 this setting has no effect.",
+            "uniformEmissivityTooltip": "Infrared emissivity of every surface of this object, 0 to 1. 1 is a perfect emitter; a surface below 1 also reflects its surroundings, by the fraction 1 − emissivity. Used only with Render mode = Uniform surface.",
             "vehicleStateTooltip": "The air temperature, Mach number and engine power that set the heat zones of this vehicle model. A sky lantern also has Canopy heating.\nEach value comes from the scene, or from an override for this object only.",
             "stateTooltips": {
                 "airTemperatureK": "Air temperature at this object, in K. The skin temperature and the engine zone temperatures start from it.",
@@ -212,7 +214,7 @@ const en = {
             "zoneTooltip": "Override the surface values of this heat zone for this object. Inherit zone removes the override.",
             "zoneTooltips": {
                 "temperatureK": "Temperature of this zone's surfaces, in K. An edit overrides the calculated value.",
-                "emissivity": "MWIR emissivity of this zone, 0 to 1. For a gas volume, such as a flame, it sets the radiant intensity, and the transmittance is 1 − emissivity.",
+                "emissivity": "Infrared emissivity of this zone, 0 to 1. For a gas volume, such as a flame, it sets the radiant intensity, and the transmittance is 1 − emissivity.",
                 "transmittance": "Fraction of the radiation from behind that passes through this thin layer, such as a lantern canopy, 0 to 1. It cannot exceed 1 − emissivity; the control shows the effective value."
             },
             "resetTooltip": "Remove the overrides of this zone. The zone uses the calculated values again.",
@@ -291,7 +293,8 @@ const en = {
                 "options": {
                     "MX15": "MX-15 class (stepped optics)",
                     "ATFLIR": "ATFLIR (conditional narrow)",
-                    "OMAHA": "USS Omaha candidate (SAFIRE III)"
+                    "OMAHA": "USS Omaha candidate (SAFIRE III)",
+                    "AGEMA1000": "AGEMA 1000 class · 8–12 µm (estimated)"
                 }
             },
             "ambientTemperatureK": {
@@ -372,7 +375,7 @@ const en = {
             },
             "environmentSource": {
                 "label": "Reflected environment source",
-                "tooltip": "Manual: every surface reflects one temperature. Sky and ground: each surface reflects the clear sky above and the ground below, weighted by the way it faces, calculated at its own altitude.",
+                "tooltip": "Choose a uniform temperature or a diffuse mix of sky and ground at each surface’s altitude. The Sky/ground reflection control in Object Designer can direct part of the reflection according to the viewing angle.",
                 "options": {
                     "manual": "Manual temperature",
                     "skyGround": "Sky and ground"
@@ -424,11 +427,11 @@ const en = {
             },
             "bandMinUm": {
                 "label": "Band lower limit",
-                "tooltip": "Flat photon response begins here; atmosphere supports 3–5 um."
+                "tooltip": "Flat photon response begins here. Select a preset to change between the 3–5 and 8–12 µm windows."
             },
             "bandMaxUm": {
                 "label": "Band upper limit",
-                "tooltip": "Flat photon response ends here; must exceed the lower limit."
+                "tooltip": "Flat photon response ends here. Both limits must be in the same atmospheric window."
             },
             "apertureM": {
                 "label": "Aperture diameter",
@@ -688,11 +691,15 @@ const en = {
             },
             "polarity": {
                 "label": "Polarity",
-                "tooltip": "Black hot is the exact 255-code inverse of white hot, including the response curve.",
+                "tooltip": "Black hot inverts the response curve. White-hot output gain and offset can reproduce a recording with different levels in each polarity.",
                 "options": {
                     "whiteHot": "White hot",
                     "blackHot": "Black hot"
                 }
+            },
+            "videoBlurPx": {
+                "label": "Video blur",
+                "tooltip": "Gaussian sigma in native pixels after clipping and polarity, before zoom. Models the video output and recording. Zero leaves the display codes unchanged."
             },
             "displayCurve": {
                 "label": "Display curve",

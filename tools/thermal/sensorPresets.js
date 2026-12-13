@@ -132,7 +132,43 @@ const common = {
     scatterShoulderRad: estimated(40e-6, "rad", "Conditional image-plane shoulder"),
     scatterCutoffRad: estimated(0.02, "rad", "Estimated accepted angular support; finite power-law normalization from a published study"),
 };
+// Narrow objective. An equivalent square-sample image after scanning and
+// video conversion, with a pupil and pitch chosen to specify an f/3.7 lens.
+// This is not a focal-plane array specification for the scanner.
+const scannerSource = "AGEMA Thermovision 1000, SGC Report 110, Appendix 3 Sweden 2; Glasgow thesis 75223 §16.2";
+const scannerRaster = "Estimated square samples representing a digitized 5° × 3.3° scanned image";
+const scannerResponse = "Estimated from digitized narrow-field airport footage, including video processing";
+const scannerFocalM = 640 * 20e-6 / (2 * Math.tan(2.5 * Math.PI / 180));
 export const SENSOR_PRESETS = Object.freeze({
+    AGEMA1000: Object.freeze({label: "AGEMA 1000 class · 8–12 µm (estimated)", parameters: Object.freeze({...common,
+        bandMinUm: published(8, "um", scannerSource),
+        bandMaxUm: published(12, "um", scannerSource),
+        detectorWidth: estimated(640, "pixel", scannerRaster),
+        detectorHeight: estimated(424, "pixel", scannerRaster),
+        pictureWidth: estimated(640, "pixel", scannerRaster),
+        pictureHeight: estimated(424, "pixel", scannerRaster),
+        pixelPitchM: estimated(20e-6, "m", "Equivalent sample pitch for the scanner model"),
+        verticalFovDeg: calculated(360 / Math.PI * Math.atan(424 * 10e-6 / scannerFocalM), "degree",
+            "5° narrow horizontal field, 640 × 424 square samples, consistent with 3.3° vertical"),
+        focalLengthM: calculated(scannerFocalM, "m", "Equivalent focal length for 5° across 640 × 20 µm samples"),
+        apertureM: estimated(.04, "m", "Conditional f/3.7 equivalent optics"),
+        frameRateHz: calculated(25, "Hz", "PAL frames per second, two fields per frame"),
+        systemBlurHorizontalRmsUrad: estimated(105, "urad RMS", `${scannerResponse}, horizontal spread remaining before video blur`),
+        systemBlurVerticalRmsUrad: estimated(86, "urad RMS", `${scannerResponse}, vertical spread remaining before video blur`),
+        videoBlurPx: estimated(1.08, "pixel", `${scannerResponse}, edge spread at saturated highlights`),
+        diffusionSigmaPx: estimated(.4, "native pixel", "Effective reconstruction blur after analog video sampling"),
+        shadingK: estimated(.1, "K", "Weak residual optical shading across the narrow field"),
+        fixedPatternFraction: estimated(.0001, "1", "Small residual offset for scanned video"),
+        polarity: estimated("blackHot", "1", "Black-hot presentation, reversible"),
+        polarityAffineGain: estimated(1.01, "1", `${scannerResponse}, white-hot slope across two polarity changes`),
+        polarityAffineOffset: estimated(-23, "code", `${scannerResponse}, white-hot pedestal across two polarity changes`),
+        gainMode: estimated("automatic", "1", "Robust central window for scenes with a few saturated highlights"),
+        agcTimeConstantS: estimated(.2, "s", "Approximate level adaptation time for scanned video"),
+        lowPercentile: estimated(.18, "1", `${scannerResponse}, cold-tail exclusion`),
+        highPercentile: estimated(.91, "1", `${scannerResponse}, hot-tail exclusion`),
+        minimumWindowCounts: estimated(1010, "count", `${scannerResponse}, equivalent detector gain limit`),
+        responseGamma: estimated(.73, "1", `${scannerResponse}, approximate power law`),
+    })}),
     MX15: Object.freeze({label: "MX-15 class (stepped optics)", displayCurveLUT: IB6830_DISPLAY_CURVE, focalSteps: mxSteps, pupilReferenceFocalM: mxSteps["675"].focalLengthM.value, parameters: Object.freeze({...common,
         focalStep: published("675", "1", mxManual),
         systemBlurHorizontalRmsUrad: mxHorizontalBlur,

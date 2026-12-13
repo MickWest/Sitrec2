@@ -96,6 +96,8 @@ export function setupObjectThermalMenu(node, update = () => {markSitchDirty(); s
         .name(t("thermal.object.temperatureK")).tooltip(t("thermal.object.uniformTemperatureKTooltip")).listen().onChange(update);
     folder.add(node.thermal, "emissivity", 0, 1, 0.01)
         .name(t("thermal.object.emissivity")).tooltip(t("thermal.object.uniformEmissivityTooltip")).listen().onChange(update);
+    folder.add(node.thermal, "skyGroundReflection", 0, 1, 0.01)
+        .name(t("thermal.object.skyGroundReflection")).tooltip(t("thermal.object.skyGroundReflectionTooltip")).listen().onChange(update);
     // Zone controls use the same resolved vehicle signature, loaded on demand.
     folder.onOpenClose(changed => {
         if (changed !== folder || folder._closed || !node.proceduralModel || node._thermalZonesLoading) return;
@@ -111,6 +113,7 @@ export function objectThermalState(value = {}) {
     // Estimated authoring default: ambient reference in thermalSchema.js.
     return {mode: value?.mode === "uniform" ? "uniform" : "inherit",
         temperatureK: value?.temperatureK ?? 293, emissivity: value?.emissivity ?? 1,
+        skyGroundReflection: Number.isFinite(value?.skyGroundReflection) ? Math.max(0, Math.min(1, value.skyGroundReflection)) : 0,
         // Null means from scene, including saves made before instance controls.
         airTemperatureK: Number.isFinite(value?.airTemperatureK) ? value.airTemperatureK : null,
         mach: Number.isFinite(value?.mach) ? value.mach : null,

@@ -261,6 +261,31 @@ test.each(["automatic","plateau"])("unfiltered preview %s gain uses the full zoo
     } finally {pipeline.dispose();}
 });
 
+test.each([0,.5])("video blur follows the display transfer with local enhancement %s", localAmount => {
+    const {pipeline, inputs} = coordinatorFixture({automatic:true});
+    pipeline.gpuGain = true;
+    pipeline._scatter = jest.fn();
+    pipeline.fastPhysicalPreview = true;
+    pipeline.synchronous = false;
+    const settings = normalizeSettings({...inputs.settings, localAmount, localRadiusPx: 2, videoBlurPx: 1.08});
+    try {
+        pipeline.render({...inputs, settings});
+        const display = pipeline.resources.targets.get("display");
+        const passes = pipeline._pass.mock.calls;
+        const i = passes.findIndex(([name]) => name === (localAmount ? "display" : "processAndDisplay"));
+        expect(i).toBeGreaterThanOrEqual(0);
+        expect(passes[i+1][2]).toMatchObject({axis: 0, roundCodes: false, radius: 5});
+        expect(passes[i+1][2].tInput).toBe(display.texture);
+        expect(passes[i+2][2]).toMatchObject({axis: 1, roundCodes: true, radius: 5});
+        expect(passes[i+2][2].tInput).toBe(passes[i+1][3].texture);
+        expect(passes[i+2][3]).toBe(display);
+        expect(passes[i+3][0]).toBe("enlarge");
+        if (localAmount) expect(passes[i-1][2].tWeights).not.toBe(passes[i+1][2].tWeights);
+        for (const [, , uniforms, target] of passes.filter(([name]) => name === "localMean"))
+            expect(uniforms.tInput).not.toBe(target.texture);
+    } finally { pipeline.dispose(); }
+});
+
 test("fused preview keeps the original full-detector gain source and restores separate display when local contrast is active",()=>{
     const {pipeline,inputs}=coordinatorFixture({automatic:true});
     pipeline.gpuGain=true;pipeline._scatter=jest.fn();

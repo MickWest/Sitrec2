@@ -130,5 +130,19 @@ export const PRESETS = [
     preset("fighter", "F-16-style · swept-wing jet", "Special configurations", fighter),
     preset("twinfin", "Twin-fin jet", "Special configurations", {...fighter, length: 18, span: 13.5, rootChord: 6, tailStyle: "twin", engineCount: 2, engineDiameter: 1.25, engineSpacing: 17}),
     preset("delta", "Delta-wing canard jet", "Special configurations", {...fighter, length: 15.3, span: 10.9, rootChord: 8, taper: 0.07, sweep: 56, wingPosition: 46, tailStyle: "none", canards: true, canardSpan: 5.5, finHeight: 2.8}),
-    preset("concorde", "Concorde-style · supersonic delta", "Special configurations", {...fighter, length: 61.7, diameter: 2.9, noseLength: 30, span: 25.6, rootChord: 24, taper: 0.08, sweep: 62, wingPosition: 47, tailStyle: "none", finHeight: 6.5, finChord: 8, engineMount: "paired", intakeStyle: "none", engineCount: 4, engineDiameter: 1.6, engineLength: 6, windowCount: 48, cockpitStyle: "airliner4", cockpitPosition: 75, cockpitLength: 13, cockpitWidth: 86, bodyColor: "#f1f4f8", wingColor: "#e1e7ed", livery: "stripe", accentColor: "#234a87"}),
+    // Production dimensions. Stations and contours estimated from the three-view
+    // in the French accident investigation report F-BTSC, Appendix 1.
+    general("concorde", "Concorde · supersonic delta", {}, 62.10, 25.56, 11.4,
+        "https://www.heritageconcorde.com/airframe-dimensions",
+        "Production Concorde with an ogival delta, four Olympus engines, a drooping nose and paired main bogies.",
+        {category:"Special configurations",bodyStyle:"jet",diameter:2.87,bodyHeight:3.32/2.87,noseLength:27,
+            noseProfile:"concorde",tailLength:26,cockpitStyle:"airliner4",cockpitPosition:54,cockpitLength:11,
+            cockpitHeight:1.17,cockpitWidth:92,cockpitPillar:6,wingPlanform:"ogival",rootChord:27.66,taper:.06,
+            wingPosition:45.1,wingHeight:-.43,sweep:63,thickness:3.4,dihedral:-1.5,twist:-1.8,winglet:0,
+            tailStyle:"none",tailPosition:79.2,finHeight:5.2,finChord:10.59,finSweep:50,engineType:"jet",
+            engineMount:"ducts",engineCount:4,engineDiameter:1.55,engineSpacing:42.25,engineDrop:.55,
+            engineLength:12.4,engineOffset:.25,engineColor:"#d6dae1",bodyColor:"#f5f6f7",wingColor:"#eef0f2",
+            livery:"british",windows:true,windowCount:55,windowStart:24,windowEnd:72.8,windowWidth:.13,
+            windowHeight:.18,windowLevel:.34,doors:false,gear:true,gearStyle:"bogie",gearHeight:2.7431,
+            gearTrack:7.72,gearWheelbase:18.19}),
 ];

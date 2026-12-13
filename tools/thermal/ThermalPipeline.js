@@ -8,7 +8,7 @@ import * as spatial from "./spatialDetectorOptics.js";
 import {detectorOpticalPlan, foldDetectorSpectrum, phaseRows, phaseColumns, phaseProjectionWeights, farOutputWindow, farKernelWindow, phasePeakError} from "./detectorOptics.js";
 import {AddEquation, BackSide, CustomBlending, FrontSide, OneFactor, OneMinusSrcAlphaFactor, Box3, BufferGeometry, Color, DataTexture, Float32BufferAttribute, FloatType, GLSL3, Matrix4, Mesh, NearestFilter, NoBlending, NoColorSpace, OrthographicCamera, PlaneGeometry, Points, RGBAFormat, RedFormat, RGFormat, Raycaster, Scene, ShaderMaterial, Sphere, Vector2, Vector3, Vector4, WebGLRenderTarget, } from "three";
 import {apparentTemperature, grayBodyRadiance, inBandRadiance, PHOTON_SCALE, solarIrradiance, radianceDerivative} from "./radiometry.js";
-import {BANDS, clearSky, createAtmosphere, createRangeLUT, seaBackground, evaluatePhotonPath,
+import {atmosphericBands, clearSky, createAtmosphere, createRangeLUT, seaBackground, evaluatePhotonPath,
     skyElevationRange, skyViewGeometry, sourceRangeLUT, createSkyElevationLUT, reflectedEnvironmentTable} from "./atmosphere.js";
 import {atmosphereFromSounding} from "./sounding.js";
 import {resolveSignatures} from "./signatures.js";
@@ -980,12 +980,17 @@ export class ThermalPipeline {
                         "Smooth comparison sea at surface air temperature."} : {})});
             this.backgroundKey = backgroundKey;
         }
-        // A surface background limits foreground transfer to the first intersection.
-        const maxRangeM = Math.min(settings.atmosphereMaxRangeM, this.background.surfaceDistanceM ?? Infinity);
+        // A scene with per-pixel sea depth can retain farther objects above the
+        // center ray's sea hit. Keep the strict first-hit limit for other hosts.
+        const extendForegroundRange = this.radianceAdapter?.extendForegroundRange === true &&
+            (surface || settings.skySource === "manual" && geometry.elevationRad < 0);
+        const surfaceLimited = !extendForegroundRange && Number.isFinite(this.background.surfaceDistanceM);
+        const maxRangeM = surfaceLimited ? Math.min(settings.atmosphereMaxRangeM, this.background.surfaceDistanceM) :
+            settings.atmosphereMaxRangeM;
         const synchronous = this.analysis || this.synchronous;
         // Publishing a worker domain must update a stationary view as well as a moving one. The pose can be
         // unchanged when the first domain finishes after the user seeks to a different frame.
-        const key = JSON.stringify([synchronous, this.profileKey, geometry, band, maxRangeM, this.rayGeometry?.key,
+        const key = JSON.stringify([synchronous, this.profileKey, geometry, band, maxRangeM, extendForegroundRange, this.rayGeometry?.key,
             synchronous ? null : this.rangeCache.builds ?? 0]);
         if (this.atmosphereKey === key) {
             if (this.rangeReport) this.rangeReport.pending = !!this.rangeCache.pending;
@@ -1001,7 +1006,7 @@ export class ThermalPipeline {
             initialHalfElevationRad: Math.abs(geometry.elevationRad) > .04 ? .016 : .0005, initialHalfAltitudeM: levelCamera ? .025 : 32,
             workerAtmosphere: {sounding, options: {...options, surfaceWaterVaporDensityKgM3: settings.waterVaporDensityKgM3,
                 surfaceTemperatureK: settings.surfaceTemperatureK}},
-            surfaceLimited: Number.isFinite(this.background.surfaceDistanceM), rangeLimitM: settings.atmosphereMaxRangeM};
+            extendForegroundRange, surfaceLimited, rangeLimitM: settings.atmosphereMaxRangeM};
         const cachedRange = !vacuum && !synchronous ? this.rangeCache.request(rangeOptions, this.atmosphere) : null;
         const rangeLUT = vacuum ? {size: 2, maxRangeM,
             transmission: new Float32Array(24).fill(1), pathRadiance: new Float32Array(24)} :
@@ -1031,7 +1036,8 @@ export class ThermalPipeline {
         this.atmosphereKey = key;
     }
 
-    // Per-sample surface source radiance (red) and reflected sunlight (green) along the current range table.
+    // Per-sample surface source radiance (red), reflected sunlight (green) and optional directional
+    // ground and sky reflections (blue and alpha). Only the red channel includes path radiance.
     // Row 0: the surface; row 1 (thin shells only): the inner face, chosen in the shader for back faces.
     // Then (sky and ground) five rows of reflected environment by normal elevation, transferred without path radiance.
     _surfaceTextureData(spectrum, innerSpectrum = null) {
@@ -1067,13 +1073,18 @@ export class ThermalPipeline {
         return {rows, key};
     }
 
-    _surfaceRangeData({emission, reflectedSun, transmittance = 0}) {
+    _surfaceRangeData({emission, reflectedSun, transmittance = 0, directionalRows}) {
         const thermal = sourceRangeLUT(this.rangeLUT, emission, 1 - transmittance);
+        const directional = directionalRows?.map(bands => sourceRangeLUT(this.rangeLUT, bands, 0));
         const rgba = new Float32Array(this.rangeLUT.size * 4);
         for (let sample = 0; sample < this.rangeLUT.size; sample++) {
             rgba[sample * 4] = thermal[sample];
             for (let band = 0; band < 12; band++) rgba[sample * 4 + 1] +=
                 reflectedSun[band] / PHOTON_SCALE * this.rangeLUT.transmission[sample * 12 + band];
+            if (directional) {
+                rgba[sample * 4 + 2] = directional[0][sample];
+                rgba[sample * 4 + 3] = directional[1][sample];
+            }
         }
         return rgba;
     }
@@ -1132,8 +1143,11 @@ export class ThermalPipeline {
     }
 
     _terrainSurface(attributes, original, settings, sunDirection, mesh) {
-        const map = original.map && mesh?.geometry.attributes[original.map.channel ? `uv${original.map.channel}` : "uv"]
-            ? original.map : null;
+        const imagery = this.radianceAdapter?.terrainImage?.(original);
+        const texture = imagery ?? original.map;
+        const map = texture && mesh?.geometry.attributes[texture.channel ? `uv${texture.channel}` : "uv"] ? texture : null;
+        // The day/night shader reads raw sRGB bytes. Standard materials let Three.js decode their maps.
+        const rawSRGB = !!map && imagery?.colorSpace === NoColorSpace;
         const vertexColors = !!(original.vertexColors && mesh?.geometry.attributes.color);
         // No source color: retain the uniform fallback, rather than inventing a
         // cool temperature from the default white Three.js material.
@@ -1143,7 +1157,7 @@ export class ThermalPipeline {
         const mask = classes ? attributes.terrainMask ?? null : null, building = classes && !!attributes.buildingSurfaces;
         const table = classes ? this._terrainClassTable(attributes, settings) : this._terrainTable(attributes, settings);
         // One class material per table: meshes that share an imagery material can lie at different altitudes.
-        const key = JSON.stringify(["terrain-color", original.uuid, !!map, map?.channel, vertexColors, original.side,
+        const key = JSON.stringify(["terrain-color", original.uuid, !!map, map?.channel, rawSRGB, vertexColors, original.side,
             ...(classes ? ["classes", table.key, !!mask, building] : [attributes.temperatureK, settings.groundTemperatureSpanK,
                 attributes.emissivity, settings.environmentTemperatureK, settings.solarScale]), this.radianceAdapter?.materialKey]);
         let surface = this.resources.surfaces.get(key);
@@ -1155,6 +1169,7 @@ export class ThermalPipeline {
                 groundMask: mask?.texture ?? null, groundMaskRect: new Vector4(...(mask?.rect ?? [0, 0, 1, 1])),
                 upView: new Vector3(0, 1, 0), ellipsoid: new Vector2(6378137, 0.00669437999014)}, shaders.terrainRadianceVertex);
             pass.map = map; pass.vertexColors = vertexColors;
+            if (rawSRGB) pass.defines.TERRAIN_SRGB = "";
             if (classes) pass.defines = {...pass.defines, MATERIAL_CLASSES: ""};
             if (mask) pass.defines = {...pass.defines, GROUND_MASK: ""};
             if (building) pass.defines = {...pass.defines, BUILDING_SURFACES: ""};
@@ -1310,13 +1325,15 @@ export class ThermalPipeline {
         // Sky and ground: the outer face's reflection comes from per-orientation rows (environmentRows, by normal
         // elevation, added in the shader), and the interior and diffuse terms use the vertical-wall value.
         const rows = !volume ? attributes.environmentRows ?? null : null;
+        // An opaque surface can direct some of its existing reflectance toward the mirror ray.
+        const directionality = attributes.directionalRows ? attributes.skyGroundReflection : 0;
         // environmentBands: one reflected environment for the whole surface (a level ground class reflects the sky
         // hemisphere above it), in place of the manual temperature.
         const bands = !rows && !volume ? attributes.environmentBands ?? null : null;
         const cacheable = interactive && attributes.solar === undefined && attributes.cosIncidence === undefined &&
             Number.isFinite(attributes.temperatureK) && Number.isFinite(attributes.emissivity) && Number.isFinite(transmittance);
         const key = cacheable ? JSON.stringify([attributes.temperatureK, attributes.emissivity, transmittance, imageTransmittance, interior, volume,
-            rows || bands ? attributes.environmentKey : settings.environmentTemperatureK, settings.solarScale, settings.bandMinUm, settings.bandMaxUm]) : null;
+            attributes.environmentKey ?? settings.environmentTemperatureK, settings.solarScale, settings.bandMinUm, settings.bandMaxUm]) : null;
         const cache = cacheable ? (this.resources.surfaceSpectra ??= new Map()) : null;
         let spectrum = cache?.get(key);
         if (!spectrum) {
@@ -1327,7 +1344,7 @@ export class ThermalPipeline {
                 this.resources.surfaceIllumination = illumination;
             }
             const emission = new Float64Array(12), reflectedSun = new Float64Array(12);
-            BANDS.forEach((band, index) => {
+            atmosphericBands({minUm: settings.bandMinUm, maxUm: settings.bandMaxUm}).forEach((band, index) => {
                 const minUm = Math.max(settings.bandMinUm, band.minM * 1e6);
                 const maxUm = Math.min(settings.bandMaxUm, band.maxM * 1e6);
                 if (maxUm <= minUm) return;
@@ -1341,7 +1358,8 @@ export class ThermalPipeline {
                 const own = interior && opening > 0 ? inBandRadiance(attributes.temperatureK, response) : null;
                 const reflected = own ? {energy: (attributes.emissivity * own.energy + transmittance * environment.energy) / opening,
                     photon: (attributes.emissivity * own.photon + transmittance * environment.photon) / opening} :
-                    rows ? {energy: 0, photon: 0} : environment;
+                    rows ? {energy: 0, photon: 0} : directionality ?
+                        {energy: environment.energy * (1 - directionality), photon: environment.photon * (1 - directionality)} : environment;
                 const gray = grayBodyRadiance({...attributes, environment: volume ? {energy: 0, photon: 0} : reflected}, response);
                 // The interior average radiance seen by the outer face's other side, or the outside environment.
                 const insideAverage = scattered > 0 && !interior ? (attributes.emissivity * inBandRadiance(attributes.temperatureK, response).photon +
@@ -1353,8 +1371,10 @@ export class ThermalPipeline {
             });
             // The outer face reflects r of each orientation's environment.
             const reflectance = Math.max(0, 1 - attributes.emissivity - transmittance);
-            const environmentRows = rows && !interior && reflectance > 0 ? rows.map(row => row.map(value => reflectance * value)) : null;
-            spectrum = {emission, reflectedSun, transmittance: imageTransmittance, environmentRows};
+            const environmentRows = rows && !interior && reflectance > 0 && directionality < 1 ?
+                rows.map(row => row.map(value => reflectance * (1 - directionality) * value)) : null;
+            const directionalRows = attributes.directionalRows?.map(row => row.map(value => reflectance * directionality * value));
+            spectrum = {emission, reflectedSun, transmittance: imageTransmittance, environmentRows, directionalRows};
             cache?.set(key, spectrum);
         }
         spectrum.used = true;
@@ -1387,7 +1407,7 @@ export class ThermalPipeline {
         if (!bands) {
             if (cache.size > 64) cache.clear();
             bands = new Float64Array(12);
-            BANDS.forEach((band, index) => {
+            atmosphericBands({minUm: settings.bandMinUm, maxUm: settings.bandMaxUm}).forEach((band, index) => {
                 const minUm = Math.max(settings.bandMinUm, band.minM * 1e6), maxUm = Math.min(settings.bandMaxUm, band.maxM * 1e6);
                 if (maxUm > minUm) bands[index] = attributes.emissivity * inBandRadiance(attributes.temperatureK, {minUm, maxUm}).photon * area;
             });
@@ -1420,6 +1440,7 @@ export class ThermalPipeline {
         // alpha = 1 - t), after the opaque surfaces and without writing depth. Three.js draws a transparent double-
         // sided material back faces first, so a convex shell composites in order around an opaque inner part.
         // Without float blending the layer is drawn opaque (reflectance 1 - e); _radiance reports that.
+        const reflection = (attributes.transmittance ?? 0) === 0 ? attributes.skyGroundReflection ?? 0 : 0;
         if ((attributes.transmittance ?? 0) > 0 && !this._floatBlend()) attributes = {...attributes, transmittance: 0};
         const transmittance = attributes.transmittance ?? 0;
         const imageTransmittance = Math.min(transmittance, attributes.directTransmittance ?? transmittance);
@@ -1430,7 +1451,10 @@ export class ThermalPipeline {
         if (attributes.environmentAltitudeM !== undefined && !attributes.volume &&
             (Math.max(0, 1 - attributes.emissivity - transmittance) > 0 || transmittance > 0)) {
             const table = this._environmentTable(attributes.environmentAltitudeM, settings);
-            attributes = {...attributes, environmentRows: table.rows, environmentKey: table.key};
+            const diffuseSky = settings.environmentSource === "skyGround";
+            attributes = {...attributes, environmentRows: diffuseSky ? table.rows : null,
+                directionalRows: reflection > 0 ? [table.rows[0], table.rows.at(-1)] : null,
+                environmentKey: JSON.stringify([table.key, reflection, diffuseSky ? null : settings.environmentTemperatureK])};
         }
         const key = JSON.stringify([attributes.temperatureK, attributes.emissivity, transmittance, imageTransmittance, diffuser,
             !!attributes.volume, original.side, original.visible, attributes.environmentKey ?? settings.environmentTemperatureK,
@@ -1448,6 +1472,7 @@ export class ThermalPipeline {
                 sunViewDirection: sunDirection, transmittance: imageTransmittance, innerRow: innerSpectrum ? 1 : 0,
                 diffuser: new Vector4(...diffuser), glowSource: new Vector4(0, 0, 0, 0),
                 environmentRow: spectrum.environmentRows ? (innerSpectrum ? 2 : 1) : 0, upView: new Vector3(0, 1, 0)}, shaders.radianceVertex);
+            if (spectrum.directionalRows) pass.defines.SKY_GROUND_REFLECTION = 1;
             pass.side = original.side;
             pass.visible = original.visible;
             pass.depthTest = true;
@@ -1851,10 +1876,12 @@ export class ThermalPipeline {
                 // otherwise), in 25 m steps.
                 const altitudeM = () => Math.max(0, Math.round((this.radianceAdapter?.surfaceAltitudeM?.(object) ??
                     settings.sensorAltitudeM) / 25) * 25);
+                const reflection = this.radianceAdapter?.skyGroundReflection?.(object) ?? 0;
                 const surfaceAttributes = attributes.terrainColor && attributes.terrainClasses?.length ?
                     {...attributes, terrainAltitudeM: attributes.terrainAltitudeM ?? altitudeM()} :
-                    settings.environmentSource === "skyGround" && !attributes.sea && !attributes.terrainColor &&
-                    !this.radianceAdapter?.isSurface?.(object) ? {...attributes, environmentAltitudeM: altitudeM()} : attributes;
+                    (settings.environmentSource === "skyGround" || reflection > 0) && !attributes.sea && !attributes.terrainColor &&
+                    !this.radianceAdapter?.isSurface?.(object) ?
+                        {...attributes, environmentAltitudeM: altitudeM(), skyGroundReflection: reflection} : attributes;
                 const replacements = originals.map(original => this._surface(surfaceAttributes, original, settings, sun, object));
                 // Three.js splits each material group of a transparent double-sided mesh into its own back and front
                 // pass, which would draw a near wall of one group before a far wall of the next. One shared layer
@@ -2198,20 +2225,8 @@ export class ThermalPipeline {
                     usePlateau: !!parameters.lut && !parameters.lut.constant}, drive));
             let mean = drive;
             if (settings.localAmount !== 0 && settings.localRadiusPx > 0) {
-                if (this.localRadius !== settings.localRadiusPx) {
-                    this._removeTexture(this.localWeights);
-                    const kernel = gaussianKernel(settings.localRadiusPx, Math.ceil(4 * settings.localRadiusPx), true);
-                    this.localWeights = this._ownTexture(scalarTexture(kernel.data));
-                    this.localRadius = settings.localRadiusPx;
-                }
-                const horizontal = this._target("localHorizontal", width, height);
                 mean = this._target("localVertical", width, height);
-                const uniforms = {imageSize: [width, height], tWeights: this.localWeights,
-                    radius: Math.ceil(4 * settings.localRadiusPx)};
-                this._stage("localContrast", () => {
-                    this._pass("localMean", shaders.localMeanFragment, {...uniforms, tInput: drive.texture, axis: 0}, horizontal);
-                    this._pass("localMean", shaders.localMeanFragment, {...uniforms, tInput: horizontal.texture, axis: 1}, mean);
-                });
+                this._stage("localContrast", () => this._filterNative(drive, mean, settings.localRadiusPx));
             }
             const curveKey = `${settings.sensorPreset}:${settings.displayCurve}`;
             if (this.displayCurveKey !== curveKey) {
@@ -2228,6 +2243,8 @@ export class ThermalPipeline {
             this._stage("display", () => this.deferredDisplayDrive ?
                 this._pass("processAndDisplay", shaders.processAndDisplayFragment, {...displayUniforms, ...gpuDrive}, display) :
                 this._pass("display", shaders.displayFragment, displayUniforms, display));
+            if (settings.videoBlurPx > 0)
+                this._stage("videoBlur", () => this._filterNative(display, display, settings.videoBlurPx, true));
             this._present(settings, presentation, target);
             this.temporalState = {frame, key: historyKey, target: filtered, base: temporalBase, sceneKey: this.renderSceneKey};
             this.window = parameters.window; this.gainKey = gainKey; this.lastFrame = {frame, integrationTimeS,
@@ -2274,6 +2291,25 @@ export class ThermalPipeline {
                 targetBytes: [...this.resources.targets.values()].reduce((total, t) => total + t.width * t.height *
                     ((t.texture.format === RGBAFormat ? 16 : t.texture.format === RGFormat ? 8 : 4) + (t.depthBuffer ? 4 : 0)), 0)};
         }
+    }
+
+    // Both filters operate at detector resolution. Keep separate kernels when both are active.
+    // The horizontal pass reads the whole input before the vertical pass can overwrite it.
+    _filterNative(input, output, sigma, roundCodes = false) {
+        const {width, height} = input;
+        const radius = Math.ceil(4 * sigma);
+        const slot = roundCodes ? "videoKernel" : "localKernel";
+        if (this[slot]?.sigma !== sigma) {
+            this._removeTexture(this[slot]?.texture);
+            const kernel = gaussianKernel(sigma, radius, true);
+            this[slot] = {sigma, texture: this._ownTexture(scalarTexture(kernel.data))};
+        }
+        const horizontal = this._target("localHorizontal", width, height);
+        const uniforms = {imageSize: [width, height], tWeights: this[slot].texture, radius};
+        this._pass("localMean", shaders.localMeanFragment,
+            {...uniforms, tInput: input.texture, axis: 0, roundCodes: false}, horizontal);
+        this._pass("localMean", shaders.localMeanFragment,
+            {...uniforms, tInput: horizontal.texture, axis: 1, roundCodes}, output);
     }
 
     _present(settings, presentation, target) {

@@ -39,7 +39,7 @@ intakes, nozzle sections and equipment remain simplified throughout the catalog.
 | H-6K | Wing-root engine arrangement replaces rear fighter exhausts; retains a solid radar nose. [Public H-6K reference](https://eng.mod.gov.cn/xb/Home/Focus/4901926.html). |
 | J-7 | Separate horizontal tailplanes replace an inherited tailless delta configuration. |
 | General F-16-style example | Integrated exhaust and chin intake replace the rear-pod defaults. [Manufacturer family reference](https://www.lockheedmartin.com/en-us/products/f-16.html). |
-| Concorde-style example | Small framed cockpit and paired engines replace generic canopy/separate-pod defaults. Ogival wing curvature, visor and droop mechanism remain simplified. [Heritage Concorde restoration and engineering reference](https://www.heritageconcorde.com/airframe-structure). |
+| Concorde | Production dimensions, ogival wing stations, one fin, paired inlet ducts, four outlets and two main bogies. Gear down selects a 5° nose droop. The visor, duct contours and wheel details remain approximate. [Airframe dimensions](https://www.heritageconcorde.com/airframe-dimensions), [main gear](https://www.heritageconcorde.com/mainlandinggear), [nose gear](https://www.heritageconcorde.com/nose-landing-gear-steering), [three-view drawing, appendix 1](https://www.baaa-acro.com/sites/default/files/2021-02/F-BTSC.pdf#page=188). |
 
 ## Measurements against the bundled GLBs
 

@@ -29,6 +29,28 @@ test("worker domain tables meet the existing exact foreground-transfer limits", 
     cache.dispose();
 }, 30000);
 
+test("the range worker keeps distant samples for a view across a nearby sea surface", async () => {
+    const worker = {postMessage: jest.fn(), terminate: jest.fn()};
+    const cache = new RangeTableCache(() => {}, {createWorker: () => worker});
+    const atmosphere = createAtmosphere();
+    const options = {maxRangeM: 20000, size: 12, sensorAltitudeM: 17, elevationRad: -.12,
+        extendForegroundRange: true, initialHalfAltitudeM: .025, initialHalfElevationRad: .0005,
+        band: {minUm: 3, maxUm: 5}, workerAtmosphere: {options: {}}};
+    try {
+        expect(cache.request(options, atmosphere)).toBeNull();
+        await cache.workerPromise;
+        const [message] = worker.postMessage.mock.calls[0];
+        const domain = await buildRangeDomain(message);
+        worker.onmessage({data: {serial: message.serial, domain}});
+        const table = cache.request(options, atmosphere);
+        const exact = createRangeLUT({...options, atmosphere});
+        expect(table.maxRangeM).toBe(options.maxRangeM);
+        expect(table.transmission).toHaveLength(exact.transmission.length);
+        expect(table.transmission.every((value, i) => Math.abs(value - exact.transmission[i]) < .0001)).toBe(true);
+        expect(cache.request({...options, extendForegroundRange: false}, atmosphere)).toBeNull();
+    } finally {cache.dispose();}
+}, 30000);
+
 test("obsolete worker results cannot replace a new atmospheric profile, and disposal ignores late messages", async () => {
     const worker={postMessage:jest.fn(),terminate:jest.fn()},ready=jest.fn();
     const cache=new RangeTableCache(ready,{createWorker:()=>worker}),atmosphere=createAtmosphere();

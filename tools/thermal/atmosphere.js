@@ -1,7 +1,7 @@
 import {H, C, PHOTON_SCALE, apparentTemperature, inBandRadiance, radianceDerivative} from "./radiometry.js";
 
 /**
- * Dependency-free, reduced MWIR radiative-transfer model.
+ * Dependency-free, reduced mid-wave and long-wave radiative transfer.
  * All distances are m, temperatures K, pressures Pa, angles rad. Radiance is
  * integrated over each band, W m^-2 sr^-1 by default. Photon mode uses
  * photons s^-1 m^-2 sr^-1. Neither convention is per micrometer or irradiance.
@@ -64,6 +64,28 @@ export const BANDS = Object.freeze(DEFINITIONS.map(([lo, hi, id, co2, h2o, trace
     Object.freeze({id, minM: lo * 1e-6, maxM: hi * 1e-6,
         co2PerM: co2 / 1000, waterPerM: 3 * h2o / 1000, tracePerM: trace / 1000})));
 const N = BANDS.length;
+// Equivalent optical depths from the 10 mm water and 1 km CO2 columns
+// in Minkina & Klecha (2016), tables 1–2, doi:10.5194/jsss-5-17-2016.
+// Interpolate optical depth at the centres of twelve equal subbands.
+// These are broadband losses. Do not apply the mid-wave line ranks or
+// continuum on top of them. Both windows use the same GPU table layout.
+const longWaveBands = Object.freeze(Array.from({length: N}, (_, i) => {
+    const lo = 8 + i / 3, hi = 8 + (i + 1) / 3;
+    const index = lo + hi - 16, j = Math.floor(index);
+    const extinction = samples => -((1 - (index-j))*Math.log(samples[j]) +
+        (index-j)*Math.log(samples[j+1])) / 1000;
+    return Object.freeze({id: `lw-${i}`, minM: lo * 1e-6, maxM: hi * 1e-6,
+        waterPerM: extinction([.603,.750,.848,.873,.883,.886,.883,.868,.878]),
+        co2PerM: extinction([1,1,1,.967,.999,.999,.999,.996,.999]), tracePerM: 0});
+}));
+
+export function atmosphericBands({minUm, maxUm}) {
+    if (minUm < maxUm) {
+        if (minUm >= 3 && maxUm <= 5) return BANDS;
+        if (minUm >= 8 && maxUm <= 12) return longWaveBands;
+    }
+    throw new RangeError("Atmospheric band must lie within 3–5 or 8–12 µm");
+}
 const KW = [0.55, 0.30, 0.15];
 const KC = [0.25, 1, 8], KH = [0.10, 1, 20];
 export const CHANNEL_WEIGHTS = Object.freeze(KW.flatMap(co2Weight => KW.map(waterWeight => co2Weight * waterWeight)));
@@ -110,7 +132,7 @@ function pathSourceBands(temperatureK, quantity, band) {
 export function blackbodyBands(temperatureK, {quantity = "energy", band = {minUm: 3, maxUm: 5}} = {}) {
     if (quantity !== "energy" && quantity !== "photon") throw new RangeError("Unknown radiance quantity");
     number("temperatureK", temperatureK, 0, 10000);
-    return Float64Array.from(BANDS, spectralBand => {
+    return Float64Array.from(atmosphericBands(band), spectralBand => {
         if (!temperatureK) return 0;
         const lowerM = Math.max(band.minUm * 1e-6, spectralBand.minM);
         const upperM = Math.min(band.maxUm * 1e-6, spectralBand.maxM);
@@ -312,6 +334,7 @@ function layerEdges(path, atmosphere, segments) {
  * radiance and applies to aerosol incident radiance too; band endpoints are um.
  */
 export function evaluatePath(input, atmosphere = createAtmosphere(), {segments = 32, quantity = "energy", band = {minUm: 3, maxUm: 5}, exactSource = false} = {}) {
+    const bands = atmosphericBands(band), longWave = bands === longWaveBands;
     if (!["energy", "photon"].includes(quantity)) throw new RangeError("Unknown radiance quantity");
     number("segments", segments, 1, 4096);
     if (!Number.isInteger(segments)) throw new RangeError("segments must be an integer");
@@ -333,28 +356,31 @@ export function evaluatePath(input, atmosphere = createAtmosphere(), {segments =
         // intensities. The exponent is an explicit phenomenological assumption.
         const broadening = Math.sqrt(p) * (T0 / T) ** 0.7;
         const co2Scale = density * broadening * optionsResolved.co2MoleFraction / 420e-6 * optionsResolved.co2Scale * air.active;
-        const waterScale = air.waterVaporDensityKgM3 / 0.010 * broadening * optionsResolved.waterLineScale * air.active;
+        const waterScale = air.waterVaporDensityKgM3 / 0.010 * (longWave ? 1 : broadening) * optionsResolved.waterLineScale * air.active;
         const molecules = air.waterVaporDensityKgM3 / MW * NA;
         const waterContinuum = molecules * (3e-28 * (T0 / T) ** 4 * e + 3e-30 * Math.max(0, p - e));
         const B = exactSource ? blackbodyBands(T, {quantity, band}) : pathSourceBands(T, quantity, band);
         const J = optionsResolved.aerosolSingleScatteringAlbedo ? spectrum("aerosolIncidentRadiance", typeof optionsResolved.aerosolIncidentRadiance === "function" ? optionsResolved.aerosolIncidentRadiance(altitudeM) : optionsResolved.aerosolIncidentRadiance) : null;
         for (let bandIndex = 0; bandIndex < N; bandIndex++) {
-            const spectralBand = BANDS[bandIndex], lambda = (spectralBand.minM + spectralBand.maxM) / 2;
-            const kc = spectralBand.co2PerM * co2Scale, kh = spectralBand.waterPerM * waterScale;
+            const spectralBand = bands[bandIndex], lambda = (spectralBand.minM + spectralBand.maxM) / 2;
+            const kc = spectralBand.co2PerM * co2Scale;
+            const kh = spectralBand.waterPerM * waterScale;
             const kt = spectralBand.tracePerM * density * broadening * optionsResolved.traceGasScale * air.active;
             const nitrogenContinuum = 4.5e-5 * Math.exp(-(((1 / (lambda * 100) - 2330) / 85) ** 2)) * (0.781 * p * 273.15 / T) ** 2;
-            const kcont = (waterContinuum + nitrogenContinuum) * optionsResolved.continuumScale * air.active;
+            const kcont = longWave ? 0 : (waterContinuum + nitrogenContinuum) * optionsResolved.continuumScale * air.active;
             const ka = air.aerosolPerM * (lambda / 4e-6) ** -optionsResolved.aerosolSpectralPower;
             opticalDepthComponents.co2[bandIndex] += kc * ds;
             opticalDepthComponents.waterLines[bandIndex] += kh * ds;
             opticalDepthComponents.trace[bandIndex] += kt * ds;
             opticalDepthComponents.continuum[bandIndex] += kcont * ds;
             opticalDepthComponents.aerosol[bandIndex] += ka * ds;
-            for (let ci = 0; ci < 3; ci++) for (let wi = 0; wi < 3; wi++) {
+            const ranks = longWave ? 1 : 3;
+            for (let ci = 0; ci < ranks; ci++) for (let wi = 0; wi < ranks; wi++) {
                 const ch = bandIndex * NC + ci * 3 + wi;
                 // Once floating-point transmission is zero, every later contribution is exactly zero too.
                 if (transmissionChannels[ch] === 0) continue;
-                const absorption = kc * KC[ci] + kh * KH[wi] + kt + kcont + ka * (1 - optionsResolved.aerosolSingleScatteringAlbedo);
+                const lines = longWave ? kc + kh : kc * KC[ci] + kh * KH[wi];
+                const absorption = lines + kt + kcont + ka * (1 - optionsResolved.aerosolSingleScatteringAlbedo);
                 const scatter = ka * optionsResolved.aerosolSingleScatteringAlbedo;
                 const extinction = absorption + scatter;
                 if (!extinction) continue;
@@ -365,9 +391,20 @@ export function evaluatePath(input, atmosphere = createAtmosphere(), {segments =
             }
         }
     }
+    // Keep the per-channel boundary for specular reflections and cloud paths.
+    if (longWave) for (let ch = 0; ch < N*NC; ch += NC) {
+        transmissionChannels.fill(transmissionChannels[ch], ch+1, ch+NC);
+        pathRadianceChannels.fill(pathRadianceChannels[ch], ch+1, ch+NC);
+    }
     const transmission = collapse(transmissionChannels), pathRadiance = collapse(pathRadianceChannels);
+    // A narrowed filter can cut the first and last bins. Weight only the part inside the passband.
+    let area = 0;
+    for (let i = 0; i < N; i++) {
+        const width = Math.min(band.maxUm * 1e-6, bands[i].maxM) - Math.max(band.minUm * 1e-6, bands[i].minM);
+        if (width > 0) area += transmission[i] * width;
+    }
     return {geometry, quantity, band: {...band}, transmission, pathRadiance, transmissionChannels, pathRadianceChannels,
-        flatTransmission: sum(transmission.map((x, index) => x * (BANDS[index].maxM - BANDS[index].minM))) / 2e-6,
+        flatTransmission: area / ((band.maxUm - band.minUm) * 1e-6),
         pathRadianceWm2Sr: quantity === "energy" ? sum(pathRadiance) : undefined,
         pathRadiancePhotons: quantity === "photon" ? sum(pathRadiance) : undefined, opticalDepthComponents, layerCount: Math.max(0, edges.length - 1)};
 }
@@ -645,6 +682,18 @@ export function evaluatePhotonPath(geometry, atmosphere, options = {}) {
     return evaluatePath(geometry, atmosphere, {...options, quantity: "photon"});
 }
 
+// A wide field can see past the sea at its center. The single foreground table
+// still uses the center ray where possible. For farther samples, use the lowest
+// unobstructed chord of that length (a sea endpoint, then a tangent). This is an
+// approximation for transfer only. The depth pass uses each pixel's own ray.
+export function foregroundPath({sensorAltitudeM, elevationRad, rayGeometry, extendForegroundRange}, slantRangeM) {
+    const path = rayGeometry?.rangePath(elevationRad, slantRangeM) ?? {sensorAltitudeM, elevationRad, slantRangeM};
+    if (!extendForegroundRange || !slantRangeM) return path;
+    const minimum = cloudMinimumElevation(sensorAltitudeM, slantRangeM, path.earthRadiusM);
+    if (path.elevationRad >= minimum) return path;
+    return {sensorAltitudeM, elevationRad: minimum, slantRangeM, earthRadiusM: path.earthRadiusM};
+}
+
 /** Range table for a narrow field with a fixed launch elevation (rad) and altitude (m).
  * With rayGeometry, each range resolves the physical endpoint of that displayed
  * direction; the range coordinate remains the physical chord length in m.
@@ -653,16 +702,15 @@ export function evaluatePhotonPath(geometry, atmosphere, options = {}) {
  * scaled by 1e20. No midpoint-wavelength conversion of energy radiance is used.
  */
 export function* createRangeLUTSteps({maxRangeM, size = 128, sensorAltitudeM = 1500,
-    elevationRad = 0, band = {minUm: 3, maxUm: 5}, atmosphere = createAtmosphere(), segments = 96, rayGeometry}) {
+    elevationRad = 0, band = {minUm: 3, maxUm: 5}, atmosphere = createAtmosphere(), segments = 96, rayGeometry, extendForegroundRange}) {
     number("maxRangeM", maxRangeM);
     if (!Number.isInteger(size) || size < 2) throw new RangeError("Range table needs at least two samples");
-    if (!(band.minUm >= 3 && band.maxUm <= 5 && band.maxUm > band.minUm))
-        throw new RangeError("Atmospheric band must lie within 3–5 um");
+    atmosphericBands(band);
     const transmission = new Float32Array(size * N), pathRadiance = new Float32Array(size * N);
+    const geometry = {sensorAltitudeM, elevationRad, rayGeometry, extendForegroundRange};
     for (let sample = 0; sample < size; sample++) {
         const slantRangeM = maxRangeM * (sample / (size - 1)) ** 2;
-        const path = evaluatePhotonPath(rayGeometry?.rangePath(elevationRad, slantRangeM) ??
-            {sensorAltitudeM, elevationRad, slantRangeM}, atmosphere, {band, segments});
+        const path = evaluatePhotonPath(foregroundPath(geometry, slantRangeM), atmosphere, {band, segments});
         for (let bandIndex = 0; bandIndex < N; bandIndex++) {
             transmission[sample * N + bandIndex] = path.transmission[bandIndex];
             pathRadiance[sample * N + bandIndex] = path.pathRadiance[bandIndex] / PHOTON_SCALE;
@@ -1889,7 +1937,9 @@ function blend(tables, x, y) {
 export class RangeTableCache {
     constructor(onReady = () => {}, {createWorker} = {}) {this.onReady = onReady; this.createWorker = createWorker; this.workerSerial = 0;}
     request(options, atmosphere) {
-        const key = JSON.stringify([options.surfaceLimited ? ["surface", options.rangeLimitM] : options.maxRangeM, options.size, options.band,
+        const extent = options.extendForegroundRange ? ["extended", options.maxRangeM] :
+            options.surfaceLimited ? ["surface", options.rangeLimitM] : options.maxRangeM;
+        const key = JSON.stringify([extent, options.size, options.band,
             options.rayGeometry?.domainKey ?? options.rayGeometry?.key, options.segments]);
         if (this.error) {
             if (this.errorKey === key && this.errorAtmosphere === atmosphere) throw this.error;
@@ -1970,7 +2020,7 @@ export class RangeTableCache {
             return createRangeLUTSteps({...options, maxRangeM, atmosphere, elevationRad: elevation, sensorAltitudeM: altitude, rayGeometry});
         };
         for (let attempt = 0; attempt < 16; attempt++, de /= 2, dh /= 2) {
-            if (!options.surfaceLimited && HEIGHTS.some(y => {
+            if (!options.surfaceLimited && !options.extendForegroundRange && HEIGHTS.some(y => {
                 const altitude = h+y*dh, rayGeometry = options.rayGeometry?.atAltitude?.(altitude) ?? options.rayGeometry;
                 return [e-de, e+de].some(elevation => (rayGeometry ? rayGeometry.sea(elevation)?.distanceM ?? Infinity :
                     thermalSeaDistance(altitude, Math.sin(elevation))) < options.maxRangeM-1e-5);

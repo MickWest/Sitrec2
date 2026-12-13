@@ -2,7 +2,7 @@ import {createHash} from "crypto";
 import {Box3, PerspectiveCamera, Quaternion, Raycaster, Vector3} from "three";
 import {PRESETS} from "../tools/vehicles/vehicleParameters.js";
 import {createVehicleRecipe, readVehicleRecipe} from "../tools/vehicles/recipe.js";
-import {generateVehicle} from "../tools/vehicles/generator.js";
+import {generateDisplayVehicle, generateVehicle} from "../tools/vehicles/generator.js";
 import {disposeVehicle} from "../tools/vehicles/vehicle.js";
 import {VEHICLE_THERMAL_GROUP, vehicleThermalDefaults} from "../tools/vehicles/thermalTags.js";
 import {configureSensorCamera, detectorPixelAt, detectorStatistics, normalizeSensorView,
@@ -15,6 +15,31 @@ function recipe(id, changes = {}) {
     return createVehicleRecipe({...preset.parameters, ...changes}, preset.name, id);
 }
 function meshes(root) {const result = []; root.traverse(mesh => {if (mesh.isMesh) result.push(mesh);}); return result;}
+
+test.each([["Designer", generateVehicle], ["Look view", generateDisplayVehicle]])(
+    "%s uses the same warm casing material on both jet designs", (_, generate) => {
+        const values = {airTemperatureK: 288, mach: 0, power: .65};
+        const temperatures = [];
+        for (const [id, count] of [["757-200", 2], ["mil-b1b", 4]]) {
+            const model = generate(recipe(id));
+            try {
+                withThermalVehicle(model, signature => {
+                    const casings = [];
+                    model.root.traverseVisible(part => {
+                        if (part.isMesh && part.userData.thermal.zone === "nacelle_skin")
+                            casings.push(part.userData.thermal);
+                    });
+                    expect(casings).toHaveLength(count);
+                    for (const casing of casings) {
+                        expect(casing.fallback).toBe(false);
+                        expect(casing.temperatureK).toBeGreaterThan(signature.airframe.temperatureK);
+                        temperatures.push(casing.temperatureK);
+                    }
+                }, values);
+            } finally {disposeVehicle(model.root);}
+        }
+        expect(new Set(temperatures).size).toBe(1);
+    });
 
 test("A340-600 has four aft-facing separate-flow outlets at recipe positions", () => {
     const model = generateVehicle(recipe("a340-600", {thermalAmbientK: 239.40, thermalPower: .90})), p = model.recipe.parameters;

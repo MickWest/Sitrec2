@@ -182,6 +182,19 @@ test("explicit participation grants objects and terrain, independent of mesh nam
     expect(adapter.attributes(mesh,{...native(),groundTemperatureSpanK:0})).toEqual({temperatureK:288.15,emissivity:1});
 });
 
+test("sky and ground reflection belongs to the selected object, including untagged surfaces", () => {
+    const first = {model:new Mesh(),thermal:objectThermalState({skyGroundReflection:.84})};
+    const second = {model:new Mesh(),thermal:objectThermalState()};
+    const skin = new Mesh(), ground = new Mesh();
+    first.model.add(skin);
+    const adapter = createThermalSceneAdapter([first,second],[ground],cameraFor(native()),{enabled:false});
+    expect(adapter.skyGroundReflection(skin)).toBe(.84);
+    expect(adapter.skyGroundReflection(second.model)).toBe(0);
+    expect(adapter.skyGroundReflection(ground)).toBe(0);
+    expect(objectThermalState({skyGroundReflection:NaN}).skyGroundReflection).toBe(0);
+    expect(objectThermalState({skyGroundReflection:2}).skyGroundReflection).toBe(1);
+});
+
 test("procedural zone resolution is the Designer path; uniform and partial zone overrides restore", () => {
     const preset = PRESETS.find(p => p.id === "a340-600");
     const model = generateVehicle(createVehicleRecipe(preset.parameters,preset.name,preset.id));
@@ -262,7 +275,7 @@ test("object mods retain thermal overrides through rebuild and old mods restore 
     const node=Object.assign(new ObjectNode(),{common:{},geometryParams:{},materialParams:{},thermal:objectThermalState(),
         flock:{isDefault:()=>true,deserialize(){},setEnabled(){}},rebuild:jest.fn(),rebuildBoundingBox(){},recalculate(){},show(){},syncForceAboveSurfaceGUI(){}});
     const binding=node.thermal;
-    node.modDeserialize({thermal:{mode:"uniform",temperatureK:502,emissivity:.8,airTemperatureK:275,mach:.4,power:.8,canopyPower:.25,zones:{jet_cavity:{temperatureK:760}}}});
+    node.modDeserialize({thermal:{mode:"uniform",temperatureK:502,emissivity:.8,skyGroundReflection:.85,airTemperatureK:275,mach:.4,power:.8,canopyPower:.25,zones:{jet_cavity:{temperatureK:760}}}});
     expect(node.thermal).toBe(binding);expect(node.rebuild).toHaveBeenCalled();
     const saved=node.modSerialize();expect(saved.objectDesign.thermal).toMatchObject({temperatureK:502,airTemperatureK:275,mach:.4,power:.8,canopyPower:.25,zones:{jet_cavity:{temperatureK:760}}});
     saved.objectDesign.thermal.zones.jet_cavity.temperatureK=800;expect(node.thermal.zones.jet_cavity.temperatureK).toBe(760);
@@ -271,7 +284,9 @@ test("object mods retain thermal overrides through rebuild and old mods restore 
         flock:{isDefault:()=>true,deserialize(){},setEnabled(){}},rebuild:jest.fn(),rebuildBoundingBox(){},recalculate(){},show(){},syncForceAboveSurfaceGUI(){}});
     reloaded.modDeserialize(JSON.parse(JSON.stringify(node.modSerialize())));expect(reloaded.thermal).toEqual(node.thermal);
     expect(reloaded.thermal.canopyPower).toBe(.25);
+    expect(reloaded.thermal.skyGroundReflection).toBe(.85);
     node.modDeserialize({});expect(node.thermal).toEqual(objectThermalState());
+    expect(node.thermal.skyGroundReflection).toBe(0);
     expect(node.thermal).toMatchObject({airTemperatureK:null,mach:null,power:null,canopyPower:null});
     node.modDeserialize({thermal:{mode:"inherit",temperatureK:293}});
     expect(node.thermal).toMatchObject({airTemperatureK:null,mach:null,power:null,canopyPower:null});
@@ -420,11 +435,11 @@ test("object Thermal surface controls show values restored in place by a load, c
     try {
         setupObjectThermalMenu(node);
         const controls=gui.controllersRecursive();
-        expect(controls.map(c=>c.property)).toEqual(["mode","temperatureK","emissivity"]);
+        expect(controls.map(c=>c.property)).toEqual(["mode","temperatureK","emissivity","skyGroundReflection"]);
         // CNode3DObject.modDeserialize assigns into the same object; listening controls pick that up.
-        Object.assign(node.thermal,objectThermalState({mode:"uniform",temperatureK:500,emissivity:.7}));
+        Object.assign(node.thermal,objectThermalState({mode:"uniform",temperatureK:500,emissivity:.7,skyGroundReflection:.82}));
         for (const control of controls) {expect(control._listening).toBe(true);control.updateDisplay();}
-        expect(controls.map(c=>c.getValue())).toEqual(["uniform",500,.7]);
+        expect(controls.map(c=>c.getValue())).toEqual(["uniform",500,.7,.82]);
     } finally {gui.destroy();}
 });
 
@@ -539,6 +554,35 @@ test("backward and forward field changes select the estimated optical step witho
         report: {focalLengthMm: 27, reason: expect.stringMatching(/numerical aperture/)}});
 });
 
+test("automatic optics cover every corner through Look zoom, pan and changes of aspect", () => {
+    const saved = native(), original = JSON.stringify(saved);
+    for (const [fov, aspect, zoom = 1, panX = 0, panY = 0, compress = 1] of [
+        [37.4296, .96], [30, 1.1], [30, 16/9], [20, 2], [8, .8], [4, 1.25],
+        [.8, 1.25], [.55, 1.25], [.4, 1.8], [.1, 1.25], [20, 1.5, .6, .3, -.2, 1.4],
+        [80, 1.1], [120, 16/9], [170, 1.25], [4, 1.25, 1.5], [37.4296, .96],
+    ]) {
+        const camera = new PerspectiveCamera(fov, aspect);
+        camera.zoom = zoom; camera.updateProjectionMatrix();
+        const p = camera.projectionMatrix.elements;
+        p[8] = panX; p[9] = panY; p[5] /= compress;
+        const result = thermalSettingsForViewField(saved, fov, camera);
+        const settings = normalizeSettings(result.settings);
+        const {scale, offset} = thermalFieldMapping(camera, settings);
+        const window = settings.detectorWindow;
+        expect(scale[0] + 2 * Math.abs(offset[0])).toBeLessThanOrEqual(window.width / settings.detectorWidth + 1e-10);
+        expect(scale[1] + 2 * Math.abs(offset[1])).toBeLessThanOrEqual(window.height / settings.detectorHeight + 1e-10);
+        // A point in the scene must land at the same screen coordinates as in the ordinary camera.
+        const point = new Vector3(.01, .012, -10);
+        const visible = point.clone().project(camera), detector = point.clone().project(cameraFor(settings));
+        expect((detector.x - 2 * offset[0]) / scale[0]).toBeCloseTo(visible.x, 9);
+        expect((detector.y - 2 * offset[1]) / scale[1]).toBeCloseTo(visible.y, 9);
+        expect(settings.detectorHeight).toBe(saved.detectorHeight);
+        expect(settings.detectorWidth).toBe(saved.detectorWidth);
+        expect(settings.focalLengthM / settings.apertureM).toBeCloseTo(saved.focalLengthM / saved.apertureM, 9);
+    }
+    expect(JSON.stringify(saved)).toBe(original);
+});
+
 test("lens source survives sensor saves and the camera round trip", () => {
     const camera = {thermalSensor: {lensSource: "sensor"}}, sit = {};
     saveThermalSettings(native(), camera, sit);
@@ -617,7 +661,7 @@ test("the look draw applies camera data per frame, reports it, locks the driven 
         expect(plain.focalStep).toBe("675"); expect(readout()).not.toContain("Camera data");
         for (const key of driven) expect(controller(key)._disabled).toBe(true);
         expect(controller("polarity")._disabled).toBe(false);
-        expect(readout()).toContain("675 mm estimated");
+        expect(readout()).toContain("Estimated lens of 675 mm");
         // The new lens step's optics are not ready: the image keeps the previous lens's kernels and says so.
         row=cameraRow(1012,{polarity:"whiteHot"}); optics={outsideValidatedDomain:true,quality:"retained",messageCode:"retained"};
         adapter.render(new Scene(),40);

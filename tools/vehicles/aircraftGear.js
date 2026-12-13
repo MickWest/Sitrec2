@@ -7,6 +7,10 @@ import {segments} from "./detail.js";
 const inch = .0254;
 const nose737 = {radius:13.5*inch, width:7.75*inch, separation:.41};
 export const pairedGear = {
+    // Concorde, production. Nose station includes the .53 m probe. Tire
+    // sizes from Heritage Concorde, main and nose landing gear articles.
+    bogie: {offset:19.23, nose:{radius:15.5*inch, width:10.75*inch, separation:.43},
+        main:{radius:23.5*inch, width:15.75*inch, separation:.72, axleSpacing:1.42}},
     classicPair: {offset:4.01, nose:nose737, main:{radius:20*inch, width:14.5*inch, separation:.77}},
     ngPair: {offset:4.09, nose:nose737, main:{radius:22.25*inch, width:16.5*inch, separation:.86}},
     airbusPair: {offset:5.07, nose:{radius:.38, width:.225, separation:.5},
@@ -34,7 +38,7 @@ export function addPairedGear(p, mesh, rod, metal, paint, dark, mainZ, noseZ) {
     const ground = -halfHeight - p.gearHeight - gear.main.radius;
     const halfTrack = p.gearTrack / 2 || p.span * .085;
     function leg(name, x, z, isNose) {
-        const {radius, width, separation} = isNose ? gear.nose : gear.main;
+        const {radius, width, separation, axleSpacing} = isNose ? gear.nose : gear.main;
         const y = ground + radius;
         const rootY = isNose ? -halfHeight*.69 :
             halfHeight*p.wingHeight + Math.tan(p.dihedral*Math.PI/180)*Math.abs(x);
@@ -45,14 +49,23 @@ export function addPairedGear(p, mesh, rod, metal, paint, dark, mainZ, noseZ) {
         rod(`${name} sleeve`,top,sleeve,radius*.236,paint);
         rod(`${name} brace`,isNose ? [0,rootY,z-1.18] : [x*.56,rootY-.16,z-.13],
             sleeve,radius*.085,metal);
-        rod(`${name} axle`,[x-separation/2,y,z],[x+separation/2,y,z],radius*.21,metal);
-        for (const side of [-1,1]) {
-            const wheelX = x + side*separation/2;
-            const label = isNose ? (side === 1 ? "left" : "right") : (Math.sign(x) === side ? "outer" : "inner");
-            buildWheel(p, mesh, `${name} ${label}`,wheelX,y,z,radius,width,dark,metal);
+        if (axleSpacing) rod(`${name} beam`,[x,y,z-axleSpacing/2],[x,y,z+axleSpacing/2],radius*.24,metal);
+        for (const dz of axleSpacing ? [-axleSpacing/2,axleSpacing/2] : [0]) {
+            const row = dz ? name + (dz > 0 ? " front" : " rear") : name;
+            rod(`${row} axle`,[x-separation/2,y,z+dz],[x+separation/2,y,z+dz],radius*.21,metal);
+            for (const side of [-1,1]) {
+                const wheelX = x + side*separation/2;
+                const label = isNose ? (side === 1 ? "left" : "right") : (Math.sign(x) === side ? "outer" : "inner");
+                buildWheel(p, mesh, `${row} ${label}`,wheelX,y,z+dz,radius,width,dark,metal);
+            }
         }
     }
     leg("Port main gear", halfTrack,mainZ,false);
     leg("Starboard main gear",-halfTrack,mainZ,false);
     leg("Nose gear",0,noseZ,true);
+    if (p.gearStyle === "bogie") {
+        const z = -.312*p.length, y = -1.27*halfHeight;
+        rod("Tail bumper leg",[0,-.45*halfHeight,z+.23],[0,y,z],.073,metal);
+        for (const side of [-1,1]) buildWheel(p,mesh,"Tail bumper "+side,side*.096,y,z,.22,.14,dark,metal);
+    }
 }

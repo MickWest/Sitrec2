@@ -2,6 +2,7 @@ import {cameraNode} from "../CameraContext";
 import {Vector3} from "three";
 import {bindControllerUndo} from "../ControllerUndo";
 import {ThermalPipeline} from "../../tools/thermal/ThermalPipeline.js";
+import {thermalSeaDistance} from "../../tools/thermal/atmosphere.js";
 import {normalizeSettings, settingsForPreset, THERMAL_PARAMETERS} from "../../tools/thermal/thermalSchema.js";
 import {SENSOR_PRESETS} from "../../tools/thermal/sensorPresets.js";
 import {integrateTurbulence} from "../../tools/thermal/turbulence.js";
@@ -84,10 +85,8 @@ export function thermalSettingsForCameraState(settings, state, {useFreeFocal = f
     }
 }
 
-// Without recorded lens data, infer the closest preset step from the unzoomed
-// camera field. This is an estimate, not an optical measurement. Presentation
-// zoom, pan, aspect and compression must not select a different physical lens.
-export function thermalSettingsForViewField(settings, verticalFovDeg) {
+// Estimate the closest preset step from the base field, independently of display zoom.
+function estimatedLensStep(settings, verticalFovDeg) {
     const steps = SENSOR_PRESETS[settings.sensorPreset]?.focalSteps;
     if (!steps || !(verticalFovDeg > 0 && verticalFovDeg < 180))
         return {settings, report: null};
@@ -102,6 +101,34 @@ export function thermalSettingsForViewField(settings, verticalFovDeg) {
     } catch (error) {
         if (!(error instanceof RangeError)) throw error;
         return {settings, report: {focalLengthMm: Number(step), verticalFovDeg, reason: error.message}};
+    }
+}
+
+// A field-following camera has to see the whole Look pane. Keep a matching
+// preset when its active window covers the view. Otherwise use a free lens
+// at the same f-number, leaving the detector grid and the projection intact.
+export function thermalSettingsForViewField(settings, verticalFovDeg, camera) {
+    const estimate = estimatedLensStep(settings, verticalFovDeg);
+    if (!camera || estimate.report?.reason) return estimate;
+    const lens = estimate.settings, p = camera.projectionMatrix.elements;
+    // The farthest edge on each axis includes pan, aspect, zoom and compression.
+    // Digital zoom is a later crop and must not alter the optical image.
+    const fx = p[0] * lens.pixelPitchM / (2 * (1 + Math.abs(p[8])));
+    const fy = p[5] * lens.pixelPitchM / (2 * (1 + Math.abs(p[9])));
+    const limit = (width, height) => Math.min(width * fx, height * fy);
+    const window = lens.detectorWindow;
+    if (lens.focalLengthM <= limit(window.width, window.height) * (1 + 1e-12)) return estimate;
+
+    const focalLengthM = Math.min(lens.focalLengthM, limit(lens.detectorWidth, lens.detectorHeight));
+    const apertureM = lens.pupilPolicy === "keepPupil" ? lens.apertureM :
+        focalLengthM * lens.apertureM / lens.focalLengthM;
+    const report = {focalLengthMm: millimeters(focalLengthM), verticalFovDeg, reason: null, fitted: true};
+    try {
+        return {settings: normalizeSettings({...lens, focalStep: "free", fieldMode: "focalLength",
+            focalLengthM, apertureM, fitView: true}), report};
+    } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        return {settings, report: {...report, reason: error.message}};
     }
 }
 
@@ -232,9 +259,13 @@ export function thermalGeometry(camera, target, geoidHeight = meanSeaLevelOffset
     const pathElevationDeg = Math.asin(Math.max(-1, Math.min(1, -skyUp.z))) * 180 / Math.PI;
     const relative = target?.clone().sub(position);
     const rangeM = relative?.length();
-    return {position, skyUp, sensorAltitudeM, pathElevationDeg, rangeM,
-        path: rangeM > 0 ? {sensorAltitudeM, slantRangeM: rangeM,
-            elevationRad: Math.asin(Math.max(-1, Math.min(1, relative.dot(up) / rangeM)))} : null};
+    // The optical spectrum follows the center ray. Turbulence follows the selected
+    // track, which can be far outside the view. Stop each straight path at sea level.
+    const visibleRange = sine => Math.min(rangeM ?? 0, thermalSeaDistance(sensorAltitudeM, sine));
+    const targetSine = rangeM > 0 ? Math.max(-1, Math.min(1, relative.dot(up) / rangeM)) : 0;
+    return {position, skyUp, sensorAltitudeM, pathElevationDeg, rangeM, psfRangeM: visibleRange(-skyUp.z),
+        path: rangeM > 0 ? {sensorAltitudeM, slantRangeM: visibleRange(targetSine),
+            elevationRad: Math.asin(targetSine)} : null};
 }
 
 // reuseBudgetMs: the CPU time a paused frame's reuse key may take (see below).
@@ -355,7 +386,7 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
         const current = thermalSettingsForCameraState(thermalSettings(view.cameraNode, Sit),
             cameraState?.stateAt(frame) ?? null, {useFreeFocal: cameraState?.useFreeFocal === true});
         const currentLens = !current.report && lensSource() === "view" ?
-            thermalSettingsForViewField(current.settings, baseVerticalFovDeg) : null;
+            thermalSettingsForViewField(current.settings, baseVerticalFovDeg, view.camera) : null;
         let configured = currentLens?.settings ?? current.settings;
         // The physical pipeline owns calibrated frames, readbacks and exports. A drag only
         // changes what is drawn to the canvas, never its gain history, caches or lastFrame.
@@ -392,7 +423,7 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
             configured.turbulenceR0M = Number.isFinite(turbulence.r0ReferenceM) ? turbulence.r0ReferenceM : 0;
         }
         configured = normalizeSettings({...configured, sensorAltitudeM: geometry.sensorAltitudeM,
-            pathElevationDeg: geometry.pathElevationDeg, frameRateHz: Sit.fps, psfRangeM: geometry.rangeM ?? 0,
+            pathElevationDeg: geometry.pathElevationDeg, frameRateHz: Sit.fps, psfRangeM: geometry.psfRangeM,
             sunDirectionX: solar.direction.x, sunDirectionY: solar.direction.y, sunDirectionZ: solar.direction.z});
         // Show the exposure actually used, rather than the dormant saved manual exposure.
         if (configured.exposureMode === "wellFill") configured.integrationTimeS = integrationTime(configured);
@@ -460,7 +491,7 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
         // a screenshot or a pending comparison reads the image right after this render, so it always gets its frame.
         const inputs = {
             scene, camera, settings: configured, frame: Math.max(0, Math.floor(frame)), skyUp: geometry.skyUp,
-            sounding, radianceAdapter, presentation: mapping, psfRangeM: geometry.rangeM ?? 0, holdFrame: !par.paused,
+            sounding, radianceAdapter, presentation: mapping, psfRangeM: geometry.psfRangeM, holdFrame: !par.paused,
             pace: Globals.inMainViewRender === true && !comparisonPipeline,
             // Two frames in flight while playing, once no readback waits behind the other frame (GPU gain statistics,
             // or a gain mode without statistics). Paused, a seek renders as soon as the GPU is free.

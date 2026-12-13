@@ -234,6 +234,12 @@ export function thermalControlReason(key, settings) {
 }
 
 export function createThermalControls(mount, getSettings, set, {translate = null, readOnly = () => false, hidden = () => false} = {}) {
+    // Switching presets changes both ends together. Limit individual edits
+    // to the current atmospheric window and keep a positive bandwidth.
+    function spectralLimits(key, s) {
+        if (key === "bandMinUm") return [s.bandMinUm >= 8 ? 8 : 3, s.bandMaxUm - .01];
+        if (key === "bandMaxUm") return [s.bandMinUm + .01, s.bandMinUm >= 8 ? 12 : 5];
+    }
     const reasonFor = (parameter, settings) => readOnly(parameter) || (() => {
         const reason = thermalControlReason(parameter.key, settings);
         return reason ? (translate ? translate(`thermal.controlReasons.${reason}`) : CONTROL_REASONS[reason]) : false;
@@ -261,6 +267,11 @@ export function createThermalControls(mount, getSettings, set, {translate = null
         return {refresh() {
             const settings = getSettings();
             for (const {control, parameter} of fields) {
+                const limits = spectralLimits(parameter.key, settings);
+                if (limits) {
+                    control.min?.(limits[0]);
+                    control.max?.(limits[1]);
+                }
                 const metadata = settings.presetMetadata?.[parameter.key], reason = reasonFor(parameter, settings);
                 control.disable(!!reason);
                 control.tooltip(`${translate(parameter.tooltipKey)}\n${translate(`thermal.status.${metadata?.status ?? parameter.status ?? "estimated"}`)}${metadata?.source ? ` · ${metadata.source}` : ""}${typeof reason === "string" ? `\n${reason}` : ""}`);
@@ -297,6 +308,8 @@ export function createThermalControls(mount, getSettings, set, {translate = null
     return {refresh() {
         const settings = getSettings();
         for (const [key, {input, provenance, parameter}] of fields) {
+            const limits = spectralLimits(key, settings);
+            if (limits) [input.min, input.max] = limits;
             if (parameter.type === "boolean") input.checked = settings[key]; else input.value = settings[key];
             const metadata = settings.presetMetadata[key];
             const reason = reasonFor(parameter, settings);

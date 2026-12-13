@@ -75,6 +75,10 @@ test.each([
     ["terrain material color", f => {f.ground.material.color.setRGB(.2,.3,.4);}],
     ["terrain vertex color mode", f => {f.ground.material.vertexColors = true;}],
     ["terrain texture arrival", f => {f.ground.material.map = new DataTexture(new Uint8Array([80,90,100,255]),1,1);}],
+    ["day/night tile imagery arrival", f => {
+        f.ground.material.userData.isTerrainDayNight = true;
+        f.ground.material.uniforms = {map: {value: new DataTexture(new Uint8Array([80,90,100,255]),1,1)}};
+    }],
     ["sea detail", f => {f.sea.geometry.attributes.position.needsUpdate = true;}],
     ["building matrix", f => {f.building.position.y++;}],
     ["inside tile arrival", f => {f.inputs.groundRoots[0].add(f.mesh());}],

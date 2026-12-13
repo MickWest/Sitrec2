@@ -2,7 +2,7 @@
 // Increment the generator revision when a geometry change alters saved designs.
 export const VEHICLE_GENERATOR = "sitrec-vehicle";
 export const SHIP_GENERATOR_REVISION = 11;
-export const VEHICLE_GENERATOR_REVISION = SHIP_GENERATOR_REVISION;
+export const VEHICLE_GENERATOR_REVISION = 12;
 export function vehicleFileStem(name, maxLength = 80) {
     return String(name || "vehicle").replace(/[^a-z0-9_-]+/gi,"-").replace(/^-|-$/g,"").slice(0,maxLength) || "vehicle";
 }

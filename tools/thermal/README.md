@@ -100,12 +100,28 @@ Tag separate surfaces when they have different thermal properties.
 Unknown zones return the airframe with a fallback explanation. Missing data returns
 an ambient blackbody with a diagnostic. Zone defaults, emissivities, and power laws
 are **estimates**. The steady wall law uses recovery temperature and a power exponent
-of 0.7; it is not an engine deck or a transient cooling calculation. Gas and internal
+of 0.7. Jet housings share the airliner casing material and its reference conditions.
+This keeps the estimated heat contribution positive for the same material on
+different airframes. The model omits transient cooling. Gas and internal
 state rows retain null surface emissivity. They require spectral volume/state models
 and are not rendered as opaque hot surfaces.
 
-The environment term is `(1-emissivity) × incident hemispheric radiance`. Optional direct
-sunlight uses the diluted 5772 K continuum, Lambertian reflection, surface incidence,
+For opaque surfaces the reflected fraction is `1 − emissivity`. In **Object Designer →
+Thermal surface**, **Sky/ground reflection** sets how much of that fraction follows
+the mirror direction. At zero, the default for new and older objects, all reflection
+uses the scene's manual temperature or its diffuse sky and ground estimate. At one,
+the reflected camera ray selects the sky or ground from the two hemispheric averages
+at the object's altitude. The shader blends across the horizon over a range of
+±0.2 in the vertical component of that ray. A curved fuselage can therefore show a
+cool sky reflection above a warmer ground reflection even at a uniform skin temperature.
+
+The renderer transfers both spectra through the atmosphere in the selected band
+and stores them in the two spare channels of the surface range texture. The path
+adds its own radiance once. There is no extra scene capture. This approximation
+omits local objects and clouds in reflections. It leaves emission, gas volumes,
+transmissive layers and reflected sunlight unchanged.
+
+Optional direct sunlight uses the diluted 5772 K continuum, Lambertian reflection, surface incidence,
 and the explicit solar transmission setting. Terrain/vehicle shadowing of direct sun
 is not modeled. `skySource` defaults to `atmosphere`: `clearSky` supplies the background
 at each ray's elevation and `sensorAltitudeM`, through the same standard or sounding
@@ -151,8 +167,8 @@ and sea values at a duplicated horizon coordinate prevent interpolation across t
 boundary. Their limiting evaluations are **1e-8 rad** inside each branch, a calculated
 roundoff guard. In `seaMode: "smooth"` this is the **estimated** comparison surface at
 `surfaceTemperatureK`, with single-facet Fresnel reflection. `"statistical"` uses
-independent `seaSkinTemperatureK` and the directional rough-water model below. The foreground range table
-ends at the center ray's first surface intersection if it is nearer than the requested maximum.
+independent `seaSkinTemperatureK` and the directional rough-water model below. By default, the foreground
+range table ends at the center ray's first surface intersection if it is nearer than the requested maximum.
 An intersection at the sensor gives zero-length transfer. The generic pipeline rejects
 mesh bounds beyond this **actual table endpoint**, including the zero-length case,
 instead of silently applying the final sample to farther geometry. A host's explicit
@@ -161,6 +177,15 @@ receive that exception. `background` reports the
 surface distance and the assumption. Disabling atmospheric transfer sets its density
 scale to zero for both the range table and automatic sky; unobstructed space is then
 dark, while the sea still emits. Manual sky is independent of that switch.
+
+Sitrec's Look view sets `extendForegroundRange` on the scene adapter. A camera
+pointed down can still see a more distant object above the center of the image.
+The foreground table therefore covers the configured atmosphere range. It uses
+the center ray where possible. For a sample that would pass through Earth, it
+approximates transfer along the lowest clear straight path of the same length.
+That path ends at sea level for short distances and grazes the horizon for
+longer ones. Each pixel keeps its own sea depth for visibility. The configured
+atmosphere range still limits object meshes.
 
 ## Cloud radiance and statistical sea
 
@@ -507,12 +532,19 @@ A heated canopy zone (`power_input: "canopy"`, the sky lantern envelope) takes `
 it is supplied (`thermal.canopyPower` on a Sitrec object), else the burn power; the flame proxy always
 follows the burn power.
 
-The native detector and optical field never follow pane zoom or export size.
+The **Follow camera field** option keeps the Look view filled as you zoom. Without
+recorded infrared camera data, Sitrec estimates the closest lens step from the
+base camera field. If the active detector window cannot cover the pane, a
+temporary free lens covers the farthest edges of the prepared camera projection.
+This accounts for aspect, pan and vertical compression. The normal pupil policy
+keeps the f-number constant. The preview and the physical draw share this fit.
+It leaves the saved optics, pixel count and camera framing unchanged.
+
+**Selected thermal lens** and recorded infrared camera data keep their own optics.
 For detector height H, pitch p and focal length f, native vertical field is
 `2 atan(H p / (2 f))`. The prepared camera projection maps output coordinates back
-to this fixed native detector. A narrower view crops it; a wider view shows its
-native field at the camera's scale with black outside its support. Aspect, video
-pan and vertical compression affect this presentation mapping only. The schema's
+to this fixed native detector. A narrower view crops it. With fixed optics, a
+wider view shows black outside the available detector window. The schema's
 additional digital zoom multiplies the camera-derived crop. The readout reports
 native horizontal/vertical field and effective vertical digital zoom. Displayed
 region gain uses the actual native sample centers inside that possibly shifted,
@@ -524,8 +556,9 @@ mean sea level: ellipsoid height minus the EGM96 geoid height, because Sitrec pl
 terrain and track altitudes relative to sea level. Where the geoid is 38.5 m below the
 ellipsoid, a camera 21 m above the sea has an ellipsoid height of −17.5 m; that value
 alone would put the camera below the thermal sea. With `turbulenceMode:
-"geometry"` (the Sitrec default), `integrateTurbulence` receives the physical
-camera-to-selected-target range and elevation. Its calculated Fried coherence
+"geometry"` (the Sitrec default), `integrateTurbulence` follows the ray to the
+selected target up to the target or the first sea intersection, whichever is
+nearer. Its calculated Fried coherence
 diameter at **4 um** feeds `turbulenceR0M`; the Hufnagel–Valley profile remains an
 estimate, with provenance in `turbulence.js`. `manual` uses the saved override,
 including zero to disable turbulence. Jitter and diffusion remain the existing
@@ -638,8 +671,10 @@ spectrum; a positive range weights it by transmission through the selected atmos
 at the sensor altitude and center-ray elevation. Each PSF bin is intersected with all
 atmospheric subbands before integrating source photons, preserving their absorption
 structure. Path emission is excluded from these source weights. A host can supply
-`render({..., psfRangeM: rangeM})` per frame without changing saved settings; a supplied
-sounding is used for both the PSF and scene transfer. Range, profile, geometry and band
+`render({..., psfRangeM: rangeM})` per frame without changing saved settings.
+Sitrec limits this distance to the first sea intersection along the optical axis
+when the selected target is farther away. A supplied sounding is used for both
+the PSF and scene transfer. Range, profile, geometry and band
 changes invalidate the optical-spectrum cache. The reported mean is the weighted mean
 of the seven bin centers, not a higher-resolution spectral centroid.
 
@@ -1023,6 +1058,12 @@ lighter or darker ring around a clipped source.
 
 The order is count window (or plateau drive), local enhancement, clipping to **0–1**,
 optional input gamma, fixed `displayCurve`, **8-bit quantization**, then polarity.
+The optional **Video blur** setting filters those display codes before enlargement.
+It models the limited bandwidth of the output and recording. Unlike optical blur,
+it softens even an edge clipped to black or white without changing detector counts,
+temporal history or the gain window. The CPU and GPU use a separable Gaussian with
+sigma `videoBlurPx` in native pixels, four-sigma support and clamped edges. The
+result rounds back to integer codes after both passes. Zero skips the filter.
 `displayCurve: "linear"` is the generic identity; MX-15 carries and selects a measured
 lookup table (LUT). Keep `responseGamma: 1` to reproduce the measured law. Gamma remains
 an independent input remapping; a power law alone cannot produce this U-shaped gain.
@@ -1043,7 +1084,8 @@ linearly between Float32 nodes on both CPU and GPU. The supplied table's termina
 **−1 black-hot code** is clipped to **0** to stay within the display range; interior
 nodes are unchanged. The published interface does not depend on external data files.
 
-`polarityAffine: {gain: 1, offset: 0}` is the default for every preset. Given the
+`polarityAffine: {gain: 1, offset: 0}` is the default except for the estimated
+AGEMA video response described below. Given the
 quantized warm-increasing code q, black-hot is exactly `255-q` and white-hot is
 `round(clamp(gain*q+offset, 0, 255))`. Thus default polarity inversion remains exact,
 including rounding ties. The affine is available as `polarityAffineGain` and
@@ -1098,7 +1140,37 @@ With the **0.675 m** readout (a published first-person IB6830 integration accoun
 physical array. The nominal **3–5 um** band is **published** in a manufacturer data sheet;
 installation attribution and flat response remain estimated. An earlier published
 operations manual instead states **3.4–5.2 um** for the MX-15i variant.
-The preset retains the later nominal band; the atmospheric model supports only 3–5 um.
+The preset retains the later nominal band.
+
+### Long-wave scanned video
+
+**AGEMA 1000 class** models an 8–12 µm scanner with a nominal narrow field of
+5° × 3.3° and a 25 fps video output. The reference specifications come from
+SGC Report 110, appendix 3, Sweden 2, and University of Glasgow thesis 75223,
+section 16.2. The 640 × 424 samples, 20 µm pitch, pupil, residual blur and
+electronics describe an equivalent digital image. Actual recordings can have
+different borders, aspect ratios, transfer curves and levels. Fit the field to
+the active image and check both polarities before comparing display values.
+
+The estimated response includes the video chain. Narrow-field airport footage
+suggests a robust gain window between the 18th and 91st percentiles with a
+minimum width of 1,010 equivalent counts. The display raises normalized drive
+to the power 1/0.73. Two polarity changes give an approximate white-hot code
+of 1.01 × (255 − black-hot code) − 23, rounded and clipped to 8 bits. For
+exact inversion set white-hot gain to 1 and offset to 0. The model divides
+the fitted blur between the sensor (105 and 86 µrad RMS before clipping)
+and the video (1.08 pixels RMS after clipping). Edges in the recording
+constrain the combined blur more closely than the split. These values
+can vary between recordings.
+
+The model supports bands contained in **3–5 µm** or **8–12 µm**. Each uses
+twelve subbands for surface emission, reflection, path radiance and optical
+weighting. The long-wave approximation interpolates optical depths from the
+water and carbon dioxide columns in Minkina and Klecha (2016), tables 1–2,
+doi:10.5194/jsss-5-17-2016. The long-wave coefficients already include
+broadband losses. The mid-wave line weights and continuum apply only to the
+mid-wave window. Exact scanner response, gas composition and surface emissivity
+as a function of wavelength remain uncertain.
 
 ### Stepped optics and display mapping
 

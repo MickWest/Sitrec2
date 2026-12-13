@@ -1,4 +1,4 @@
-import {BoxGeometry, Color, DataTexture, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3, Vector4} from "three";
+import {BoxGeometry, Color, DataTexture, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, ShaderMaterial, SRGBColorSpace, Vector3, Vector4} from "three";
 import {ThermalPipeline} from "../tools/thermal/ThermalPipeline.js";
 import {normalizeSettings} from "../tools/thermal/thermalSchema.js";
 import {inBandRadiance, PHOTON_SCALE} from "../tools/thermal/radiometry.js";
@@ -50,6 +50,24 @@ test("terrain tiles share their temperature/range table while retaining map chan
         const data=a.uniforms.rangeTexture.value.image.data;
         for(let row=0;row<a.uniforms.temperatureSamples.value;row++)expect(data[row*8]).toBe(data[0]);
     } finally {f.pipeline.dispose();mesh.geometry.dispose();original.dispose();other.dispose();firstMap.dispose();other.map.dispose();}
+});
+
+test("host terrain shader imagery uses its unlit pixels and decodes sRGB once", () => {
+    const f = fixture(), texture = new DataTexture(new Uint8Array([80, 90, 100, 255]), 1, 1);
+    const material = new ShaderMaterial({uniforms: {map: {value: texture}}});
+    const mesh = new Mesh(new BoxGeometry(), material);
+    f.pipeline.radianceAdapter = {terrainImage: source => source.uniforms.map.value};
+    try {
+        const draw = () => f.pipeline._surface(f.attributes, material, f.settings, new Vector3(), mesh);
+        const raw = draw();
+        expect(raw.uniforms.terrainMap?.value).toBe(texture);
+        expect(raw.defines.TERRAIN_SRGB).toBeDefined();
+        texture.colorSpace = SRGBColorSpace;
+        expect(draw().defines.TERRAIN_SRGB).toBeUndefined();
+        material.uniforms.map.value = null;
+        expect(draw().uniforms.terrainMap).toBeUndefined();
+        expect(material.map).toBeUndefined();
+    } finally {f.pipeline.dispose(); mesh.geometry.dispose(); material.dispose(); texture.dispose();}
 });
 
 test("uncolored ground keeps its uniform temperature and never borrows an object or sea color",()=>{
