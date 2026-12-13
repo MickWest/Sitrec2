@@ -1520,6 +1520,7 @@ ${trackPlacemark}    </Document>
         if (this.modelOrGeometry !== this.lastModelOrGeometry) {
             this.lastModelOrGeometry = this.modelOrGeometry;
             newType = true;
+            scheduleTrackObjectLinksRefresh();
         }
 
         this.updateControlVisibility();
@@ -2751,6 +2752,7 @@ ${trackPlacemark}    </Document>
         this.destroyLights();
 
         this.model = modelAsset.scene;
+        this.installedModel = this.currentModel;
         // glTF sanitizes node names. Stable lamp roles keep saved light controls
         // attached to the same light when a procedural vehicle is frozen.
         this.model.traverse(child => {

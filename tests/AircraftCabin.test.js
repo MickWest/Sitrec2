@@ -1,4 +1,6 @@
 import {Group, PerspectiveCamera, Raycaster, Scene, Vector3} from "three";
+import {jest} from "@jest/globals";
+import {buildAircraft, disposeAircraft} from "../tools/vehicles/aircraft.js";
 import {cabinLayout, cabinPosition} from "../tools/vehicles/cabinLayout.js";
 import {createAircraftCabin, showCabinExterior} from "../tools/vehicles/aircraftCabin.js";
 import {PRESETS} from "../tools/vehicles/vehicleParameters.js";
@@ -29,7 +31,26 @@ test("the 737 Classic layout gives the left seat at row 12 a reproducible track 
     expect(cabinPosition(layoutFor("cessna",{windows:false}),"passenger","1A")).toBeNull();
 });
 
-test.each([["737-300","12A"],["737-300","12C"],["737-300","8F"],["piper","1B"],["737-300","Right"],["cessna","Left"],["cessna-152","Right"],["piper-warrior","1A"],["da40-ng","1B"]])(
+test.each(["777-200er","777-200lr","777-300er","777-9","737-800","a350-900"])(
+    "%s keeps both aft window viewpoints inside the actual tapered fuselage", id=>{
+        const model=buildAircraft(PRESETS.find(p=>p.id===id).parameters);
+        const body=model.root.getObjectByName("Fuselage");
+        const {seats}=layoutFor(id);
+        const last=seats.filter(s=>s.row===seats.at(-1).row);
+        for (const seat of [last[0],last.at(-1)]) {
+            const sign=Math.sign(seat.x);
+            const ray=new Raycaster(new Vector3(sign*10,seat.y,seat.z),new Vector3(-sign,0,0));
+            const skin=ray.intersectObject(body)[0].point;
+            expect(sign*(skin.x-seat.x)).toBeGreaterThan(.1);
+        }
+        // Keep each bank together and the aisle open.
+        expect(last[0].x-last[1].x).toBeCloseTo(seats[0].x-seats[1].x,6);
+        for (let i=1;i<last.length;i++) expect(last[i-1].x-last[i].x).toBeGreaterThan(.4);
+        disposeAircraft(model.root);
+    }
+);
+
+test.each([["737-300","12A"],["737-300","12C"],["737-300","8F"],["777-300er","50A"],["777-9","53K"],["piper","1B"],["737-300","Right"],["cessna","Left"],["cessna-152","Right"],["piper-warrior","1A"],["da40-ng","1B"]])(
     "%s %s looks through a real opening with removable film",(id,code)=>{
         const layout=layoutFor(id),mode=/^\d/.test(code) ? "passenger" : "cockpit";
         const eye=cabinPosition(layout,mode,code);

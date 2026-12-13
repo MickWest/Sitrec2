@@ -2,8 +2,7 @@ import {trackMotion} from "./TrackMotion";
 import {getTrackPositionBasis} from "./CameraPositionOffset";
 import {getLocalUpVector} from "./SphericalMath";
 
-// Bundled exteriors which have matching procedural cabins. File models
-// without a matching seat map can still use a manually selected interior.
+// Bundled exteriors with a matching cabin layout.
 const stockCabins = new Map([
     ["data/models/PA28.glb", "piper"],
     ["data/models/B737Max8.glb", "737-max-8"],
@@ -23,7 +22,8 @@ export function isAircraftTrackModel(node) {
 // The camera switch can carry a raw spline while its aircraft rides the
 // smoothed version. Follow the aircraft's actual Position input. A detached
 // object or a bare path must leave the camera's own filter active.
-export function aircraftCarrier(cameraTrack, manager) {
+export function trackObjectForCamera(cameraTrack, manager) {
+    if (!cameraTrack) return;
     const selector = cameraTrack?.inputs?.source;
     const selected = selector?.inputs?.[selector.choice] ?? cameraTrack;
     let result;
@@ -36,15 +36,25 @@ export function aircraftCarrier(cameraTrack, manager) {
         const source = position?.getObject?.() ?? position;
         if (source !== entry.smoothedTrackNode && source !== entry.trackNode && source !== selected) return;
         if (!source) return;
-        result = {source, animation: object.vehicleAnimation, tilt: controls.find(c => c.tiltType)};
-        // A height on the runway can be the wheels' altitude. Match the
-        // exterior's lift at its centre before moving to the seat. A marker
-        // or an object fitted to a sightline is not a vertical reference.
-        if (isAircraftTrackModel(object) && object.forceAboveSurface !== false && !object.forceAboveSurfaceAlongLOS) {
-            result.groundClearance = object.cachedCenterToLowestPoint ?? 0.30;
-        }
+        result = object;
     });
-    return result ?? {source: cameraTrack};
+    return result;
+}
+
+export function aircraftCarrier(cameraTrack, manager, aircraft) {
+    const object = aircraft ?? trackObjectForCamera(cameraTrack, manager);
+    if (!object) return {source: cameraTrack};
+    const controls = Object.values(object.inputs ?? {}).filter(c => c?.enabled !== false);
+    const position = controls.find(c => c.inputs?.sourceTrack)?.inputs.sourceTrack;
+    const source = position?.getObject?.() ?? position ?? cameraTrack;
+    const result = {source, animation: object.vehicleAnimation, tilt: controls.find(c => c.tiltType)};
+    // A height on the runway can be the wheels' altitude. Match the
+    // exterior's lift at its centre before moving to the seat. A marker
+    // or an object fitted to a sightline is not a vertical reference.
+    if (isAircraftTrackModel(object) && object.forceAboveSurface !== false && !object.forceAboveSurfaceAlongLOS) {
+        result.groundClearance = object.cachedCenterToLowestPoint ?? 0.30;
+    }
+    return result;
 }
 
 export function aircraftBasis(track, frame, position, fps, tilt) {
