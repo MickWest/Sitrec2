@@ -17,7 +17,7 @@ const en = {
         "visible": "Visible",
         "scrubPreview": "Simplified infrared preview",
         "fastPreview": "Fast physical IR preview",
-        "fastPreviewTooltip": "Speed up infrared playback at the selected detector resolution. Playback reuses water reflections and interpolates nearby camera heights. Pause to recompute the background at the current pose. Turn off for reference optics and subpixel sampling. Dragging the timeline uses a simplified scene. Synchronous captures use reference quality.",
+        "fastPreviewTooltip": "Speed up infrared playback and viewport video export at the selected detector resolution. Reuse water reflections and interpolate nearby camera heights. Pause to recompute the background at the current pose. Turn off for reference optics and subpixel sampling. Dragging the timeline uses a simplified scene. Synchronous captures use reference quality.",
         "physicalThermal": "Physical thermal",
         "loading": "Loading thermal sensor…",
         "unavailable": "Physical thermal unavailable for this projection or view.",
@@ -1179,7 +1179,7 @@ const en = {
         },
         renderViewport: {
             label: "Render Viewport Video",
-            tooltip: "Render the whole viewport (all the visible views, as on screen) to a video file, from the In frame to the Out frame.",
+            tooltip: "Render all visible views to a video file, from the In frame to the Out frame. Each physical thermal view uses its Fast physical IR preview setting and draws every output frame.",
         },
         renderFullscreen: {
             label: "Render Fullscreen Video",

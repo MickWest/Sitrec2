@@ -4,6 +4,7 @@ import {BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3}
 import {createThermalViewAdapter, thermalGeometry, thermalMachWarning} from "../src/rendering/ThermalViewAdapter";
 import {ThermalScrubRenderer} from "../src/rendering/ThermalScrubRenderer";
 import {Globals, NodeMan, Sit} from "../src/Globals";
+import {par} from "../src/par";
 import {psfSpectrum} from "../tools/thermal/sensorMath.js";
 import {thermalSeaDistance} from "../tools/thermal/atmosphere.js";
 import {integrateTurbulence} from "../tools/thermal/turbulence.js";
@@ -156,6 +157,52 @@ test("a timeline drag follows the bound camera and cannot replace a captured fra
         Globals.inMainViewRender = previous;
         draw.mockRestore();
         context.mockRestore();
+        adapter.dispose();
+    }
+});
+
+test("viewport movies use each pane's playback setting without scrubbing, pacing or holding the image", () => {
+    const camera = new PerspectiveCamera(2, 1, 1, 500000);
+    camera.position.set(Globals.equatorRadius + 1000, 0, 0);
+    camera.lookAt(Globals.equatorRadius + 1000, 125000, 0);
+    camera.updateMatrixWorld(true);
+    NodeMan.get.mockImplementation(id => id === "FrameSlider" ? {scrubbing: true} : null);
+    NodeMan.iterate.mockImplementation(() => {});
+    const view = {camera, cameraNode: {thermalSensor: {turbulenceMode: "manual"}}, renderer: {},
+        fastPhysicalPreview: true, renderMode: "physicalThermal"};
+    const adapter = createThermalViewAdapter(view, {reuseBudgetMs: Infinity});
+    const physical = jest.spyOn(adapter.pipeline, "render").mockImplementation(() => {});
+    const previous = Globals.viewportVideoDraw, paused = par.paused, live = Globals.inMainViewRender;
+    const scene = new Scene();
+    try {
+        par.paused = true;
+        Globals.viewportVideoDraw = {view, mayRepeat: false};
+        Globals.inMainViewRender = true;
+        expect(adapter.prepareCameraPreview()).toBe(false);
+        adapter.render(scene, 7);
+        expect(physical.mock.calls[0][0]).toMatchObject({frame: 7, viewportVideo: true, pace: false,
+            holdFrame: false, reuseKey: null});
+        expect(adapter.pipeline.fastPhysicalPreview).toBe(true);
+
+        Globals.inMainViewRender = false;
+        Globals.viewportVideoDraw.mayRepeat = true;
+        adapter.render(scene, 8);
+        expect(physical.mock.calls[1][0].reuseKey).toMatch(/\|preview$/);
+
+        view.fastPhysicalPreview = false;
+        adapter.render(scene, 9);
+        expect(adapter.pipeline.fastPhysicalPreview).toBe(false);
+        expect(physical.mock.calls[2][0].reuseKey).toMatch(/\|reference$/);
+
+        view.fastPhysicalPreview = true;
+        Globals.viewportVideoDraw = {view: {}};
+        adapter.render(scene, 10);
+        expect(physical.mock.calls[3][0].viewportVideo).toBe(false);
+        expect(adapter.pipeline.fastPhysicalPreview).toBe(false);
+    } finally {
+        par.paused = paused;
+        Globals.viewportVideoDraw = previous;
+        Globals.inMainViewRender = live;
         adapter.dispose();
     }
 });

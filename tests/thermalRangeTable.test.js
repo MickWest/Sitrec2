@@ -35,6 +35,32 @@ test("non-vacuum range samples preserve photon scale and distinct band pairing",
     }
 });
 
+test("one near vertex rules out sea occlusion while distant meshes still need the complete test", () => {
+    const pipeline = new ThermalPipeline({capabilities: {logarithmicDepthBuffer: true}}, {analysis: false, synchronous: false});
+    const settings = sensorSettings({sensorAltitudeM: 200, atmosphereMaxRangeM: 200000});
+    const camera = new PerspectiveCamera(10, 1, 1, 200000);
+    camera.updateMatrixWorld();
+    const mesh = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial());
+    const projectPoint = jest.fn();
+    Object.assign(pipeline, {thermalSeaEnabled: true, fastPhysicalPreview: true,
+        skyView: {up: [0, 1, 0]}, radianceAdapter: {projectPoint}});
+    try {
+        const tiles = distance => {
+            mesh.position.set(0, -distance * .02, -distance);
+            mesh.updateMatrixWorld();
+            projectPoint.mockClear();
+            return pipeline._coverageTiles([mesh], camera, settings);
+        };
+        expect(tiles(2000).length).toBeGreaterThan(0);
+        expect(projectPoint).toHaveBeenCalledTimes(8 + 1); // box corners and the first vertex
+        expect(tiles(60000)).toEqual([]);
+        expect(pipeline.coverageReport.seaOccludedInstances).toBe(1);
+        expect(projectPoint).toHaveBeenCalledTimes(8 + mesh.geometry.attributes.position.count);
+    } finally {
+        mesh.geometry.dispose(); mesh.material.dispose(); pipeline.dispose();
+    }
+});
+
 test.each([[20, -.3, 15000], [1382, -1.3, 125000], [0, -.05, 5000]])(
     "sea-limited range rejects farther geometry at altitude %s m", (altitude, elevation, distance) => {
         const pipeline = cpuPipeline(), settings = sensorSettings({sensorAltitudeM: altitude, pathElevationDeg: elevation});

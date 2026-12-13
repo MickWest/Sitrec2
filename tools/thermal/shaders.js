@@ -1197,8 +1197,9 @@ const thermalSeaGeometry = `
     uniform float sensorAltitudeM;
     uniform vec3 skyUp;
     uniform bool mappedSea;
-    uniform sampler2D tSeaGeometry; // sqrt(horizon-elevation), apparent range m
+    uniform sampler2D tSeaGeometry; // sqrt(horizon-elevation), apparent range m, optional search bounds
     uniform int seaGeometrySamples;
+    uniform float seaSearchScale;
     uniform float apparentHorizon; // rad, maximum of the projected sea surface
     float seaDistance(vec3 ray) {
         if (mappedSea) {
@@ -1206,6 +1207,12 @@ const thermalSeaGeometry = `
             if (e>apparentHorizon) return 1e30;
             float q=sqrt(max(0.0,apparentHorizon-e));
             int lo=0, hi=seaGeometrySamples-1;
+            if (seaSearchScale>0.0) {
+                int bin=int(min(q*seaSearchScale,float(hi)));
+                ivec2 bounds=ivec2(texelFetch(tSeaGeometry,ivec2(bin,0),0).ba);
+                lo=bounds.x;
+                hi=bounds.y;
+            }
             for (int i=0; i<12; i++) {
                 if (hi-lo<=1) break;
                 int mid=(lo+hi)/2;

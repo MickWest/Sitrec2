@@ -195,7 +195,7 @@ export function createThermalSceneAdapter(objects, groundRoots, camera, refracti
         return Object.assign(createThermalRayGeometry({sensorAltitudeM: altitude,
             earthRadiusM: context.R, key: JSON.stringify([geometryDomainKey, altitude, context.R]),
             lift: (d, z) => liftCameraRelative(local, point.set(d, z, 0), point).y - z}),
-        {domainKey: geometryDomainKey, atAltitude,
+        {domainKey: geometryDomainKey, atAltitude, nonnegativeLift: !context.rayTable && context.k >= 0,
             workerSpec: {sensorAltitudeM: altitude, earthRadiusM: context.R, k: context.k,
                 maxBendRad: context.maxBendRad, scaleHeightM: context.scaleHeightM, maxLiftM: context.maxLiftM,
                 domainKey: geometryDomainKey}});

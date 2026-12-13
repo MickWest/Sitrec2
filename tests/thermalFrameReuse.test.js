@@ -164,6 +164,43 @@ function pacingContext() {
     return gl;
 }
 
+test("a viewport movie renders every requested frame with playback quality even when the live GPU fence is busy", () => {
+    const {pipeline, inputs, clear, renderer} = fixture(), gl = pacingContext();
+    renderer.getContext = () => gl;
+    pipeline.fastPhysicalPreview = true;
+    const playing = {...inputs, pace: true, holdFrame: true};
+    try {
+        pipeline.render(playing);
+        for (const frame of [10, 11, 11, 9]) {
+            clear();
+            pipeline.render({...playing, frame, viewportVideo: true});
+            expect(pipeline._radiance).toHaveBeenCalledTimes(1);
+            expect(pipeline.lastFrame).toMatchObject({frame, reused: false, paced: false});
+            expect(pipeline.playbackPreview).toBe(true);
+        }
+        expect(gl.getSyncParameter).not.toHaveBeenCalled();
+        expect(gl.fenceSync).toHaveBeenCalledTimes(1);
+        // A still capture of the last video frame must recompute the background.
+        clear();
+        pipeline.render({...inputs, frame: 9});
+        expect(pipeline._radiance).toHaveBeenCalledTimes(1);
+        expect(pipeline.playbackPreview).toBe(false);
+    } finally {pipeline.dispose();}
+});
+
+test.each(["reference", "synchronous", "analysis"])("a viewport draw keeps %s rendering at reference quality", mode => {
+    const {pipeline, inputs, clear} = fixture();
+    pipeline.fastPhysicalPreview = mode !== "reference";
+    if (mode !== "reference") pipeline[mode] = true;
+    try {
+        pipeline.render(inputs);
+        clear();
+        pipeline.render({...inputs, viewportVideo: true});
+        expect(pipeline._radiance).toHaveBeenCalledTimes(1);
+        expect(pipeline.playbackPreview).toBe(false);
+    } finally {pipeline.dispose();}
+});
+
 test("a live render starts after the previous frame completes on the GPU; draws meanwhile show the last image", () => {
     // A live host asks for frames faster than the GPU completes them (about 200 ms of GPU time each, measured); queued
     // frames would make every synchronous WebGL call wait behind the queue.

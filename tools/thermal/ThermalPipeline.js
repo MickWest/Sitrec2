@@ -1,5 +1,5 @@
 import {interactiveRangeTable} from "./interactiveRange.js";
-import {interactiveSeaDepth, projectedSeaDepth} from "./interactiveDepth.js";
+import {indexSeaDepth, interactiveSeaDepth, projectedSeaDepth} from "./interactiveDepth.js";
 import {uniformSkySampling,compactSkySampling} from "./skySampling.js";
 import {terrainScreenBounds} from "./terrainBounds.js";
 import {terrainSeaInterior} from "./terrainSeaInterior.js";
@@ -276,6 +276,9 @@ function behindSea(mesh, toCamera, camera, adapter, cutoff) {
         adapter?.projectPoint?.(point,camera);
         const height = point.dot(cutoff.up);
         if (height >= 0 || -point.z <= 0) return false;
+        // Occlusion requires every vertex to be farther than the maximum
+        // sea depth. One nearer vertex rules it out for the entire mesh.
+        if (i === 0 && cutoff.depth(-point.z) <= cutoff.maxSeaDepth) return false;
         maxUp = Math.max(maxUp,height);
         maxRange = Math.max(maxRange,point.length());
         minDepthM = Math.min(minDepthM,-point.z);
@@ -1032,9 +1035,10 @@ export class ThermalPipeline {
         // range texture do not depend on the table.
         for (const surface of this.resources.surfaces.values()) {
             if (!surface.spectrum || !surface.texture) continue;
-            const data = this._surfaceTextureData(surface.spectrum, surface.innerSpectrum);
-            if (surface.texture.image?.data?.length === data.length) {
-                surface.texture.image.data.set(data); surface.texture.needsUpdate = true;
+            const previous = surface.texture.image?.data;
+            const data = this._surfaceTextureData(surface.spectrum, surface.innerSpectrum, previous);
+            if (data === previous) {
+                surface.texture.needsUpdate = true;
             } else {
                 this._removeTexture(surface.texture);
                 surface.texture = this._ownTexture(dataTexture(data, this.rangeLUT.size, data.length / (this.rangeLUT.size * 4)));
@@ -1053,16 +1057,15 @@ export class ThermalPipeline {
     // ground and sky reflections (blue and alpha). Only the red channel includes path radiance.
     // Row 0: the surface; row 1 (thin shells only): the inner face, chosen in the shader for back faces.
     // Then (sky and ground) five rows of reflected environment by normal elevation, transferred without path radiance.
-    _surfaceTextureData(spectrum, innerSpectrum = null) {
-        const rows = [this._surfaceRangeData(spectrum), ...(innerSpectrum ? [this._surfaceRangeData(innerSpectrum)] : []),
-            ...(spectrum.environmentRows ?? []).map(bands => {
-                const thermal = sourceRangeLUT(this.rangeLUT, bands, 0), rgba = new Float32Array(this.rangeLUT.size * 4);
-                thermal.forEach((value, sample) => { rgba[sample * 4] = value; });
-                return rgba;
-            })];
-        if (rows.length === 1) return rows[0];
-        const data = new Float32Array(rows[0].length * rows.length);
-        rows.forEach((row, index) => data.set(row, index * row.length));
+    _surfaceTextureData(spectrum, innerSpectrum = null, previous = null) {
+        const rowSize = this.rangeLUT.size * 4, firstEnvironment = innerSpectrum ? 2 : 1;
+        const length = (firstEnvironment + (spectrum.environmentRows?.length ?? 0)) * rowSize;
+        const data = previous?.length === length ? previous.fill(0) : new Float32Array(length);
+        this._surfaceRangeData(spectrum, data, 0);
+        if (innerSpectrum) this._surfaceRangeData(innerSpectrum, data, rowSize);
+        spectrum.environmentRows?.forEach((bands, row) => {
+            sourceRangeLUT(this.rangeLUT, bands, 0, data, (row + firstEnvironment) * rowSize, 4);
+        });
         return data;
     }
 
@@ -1086,27 +1089,27 @@ export class ThermalPipeline {
         return {rows, key};
     }
 
-    _surfaceRangeData({emission, reflectedSun, transmittance = 0, directionalRows}) {
-        const thermal = sourceRangeLUT(this.rangeLUT, emission, 1 - transmittance);
-        const directional = directionalRows?.map(bands => sourceRangeLUT(this.rangeLUT, bands, 0));
-        const rgba = new Float32Array(this.rangeLUT.size * 4);
-        for (let sample = 0; sample < this.rangeLUT.size; sample++) {
-            rgba[sample * 4] = thermal[sample];
-            for (let band = 0; band < 12; band++) rgba[sample * 4 + 1] +=
-                reflectedSun[band] / PHOTON_SCALE * this.rangeLUT.transmission[sample * 12 + band];
-            if (directional) {
-                rgba[sample * 4 + 2] = directional[0][sample];
-                rgba[sample * 4 + 3] = directional[1][sample];
-            }
+    // Fill one zeroed RGBA row, without an intermediate array for each channel.
+    _surfaceRangeData({emission, reflectedSun, transmittance = 0, directionalRows}, data, offset) {
+        sourceRangeLUT(this.rangeLUT, emission, 1 - transmittance, data, offset, 4);
+        if (directionalRows) {
+            sourceRangeLUT(this.rangeLUT, directionalRows[0], 0, data, offset + 2, 4);
+            sourceRangeLUT(this.rangeLUT, directionalRows[1], 0, data, offset + 3, 4);
         }
-        return rgba;
+        if (!reflectedSun.some(value => value !== 0)) return;
+        for (let sample = 0; sample < this.rangeLUT.size; sample++) {
+            for (let band = 0; band < 12; band++) data[offset + sample * 4 + 1] +=
+                reflectedSun[band] / PHOTON_SCALE * this.rangeLUT.transmission[sample * 12 + band];
+        }
     }
 
     _updateTerrainTable(table) {
-        const data = new Float32Array(this.rangeLUT.size * table.spectra.length * 4);
-        table.spectra.forEach((spectrum, row) => data.set(this._surfaceRangeData(spectrum), row * this.rangeLUT.size * 4));
-        if (table.texture?.image.data.length === data.length) {
-            table.texture.image.data.set(data); table.texture.needsUpdate = true;
+        const previous = table.texture?.image.data, rowSize = this.rangeLUT.size * 4;
+        const length = rowSize * table.spectra.length;
+        const data = previous?.length === length ? previous.fill(0) : new Float32Array(length);
+        table.spectra.forEach((spectrum, row) => this._surfaceRangeData(spectrum, data, row * rowSize));
+        if (data === previous) {
+            table.texture.needsUpdate = true;
         } else {
             this._removeTexture(table.texture);
             table.texture = this._ownTexture(dataTexture(data, this.rangeLUT.size, table.spectra.length));
@@ -1226,12 +1229,16 @@ export class ThermalPipeline {
         const range = skyElevationRange(view);
         const horizonRad = this.rayGeometry?.horizonRad ?? -Math.acos(6371000 / (6371000 + settings.sensorAltitudeM));
         const quickDepth = this.fastPhysicalPreview && !this.analysis && !this.synchronous;
-        const depthKey = JSON.stringify([this.rayGeometry?.key, range.minRad, !!quickDepth, this.playbackPreview]);
+        // A fixed observer can pan or tilt through the same depth table. Cover
+        // a little extra dip during playback so a downward tilt also benefits.
+        const minimum = Math.min(range.minRad, horizonRad);
+        const depthMinimum = this.playbackPreview && minimum < horizonRad ?
+            Math.max(-Math.PI / 2, Math.floor(minimum / .05) * .05) : minimum;
+        const depthKey = JSON.stringify([this.rayGeometry?.key, depthMinimum, !!quickDepth, this.playbackPreview]);
         if (this.rayGeometry && depthKey !== this.seaDepthKey) {
-            const minimum = Math.min(range.minRad, horizonRad);
             let table;
             if (this.playbackPreview) {
-                table = projectedSeaDepth(this.rayGeometry, minimum);
+                table = indexSeaDepth(projectedSeaDepth(this.rayGeometry, depthMinimum));
             } else if (quickDepth) {
                 const match = interactiveSeaDepth(this.rayGeometry, minimum, this.interactiveDepthDomain);
                 table = match.table;
@@ -1261,7 +1268,7 @@ export class ThermalPipeline {
                         // The camera can move out of a worker's altitude domain before it finishes.
                         // Reuse the water spectrum instead, and integrate this frame's outgoing rays.
                         table = createSeaSkyTable(view, this.seaWind, settings, this.atmosphere, sea.playback, this.rayGeometry,
-                            {initialSamples: 9, maxPaddingRad: .012, altitudeReuse: "linear"});
+                            {initialSamples: 9, maxPaddingRad: .012, azimuthMarginRad: .075, altitudeReuse: "linear"});
                     } else if (quickDepth) {
                         // A paused preview needs a full table for just one pose. Do not
                         // start a large moving-camera worker domain it will never use.
@@ -1592,6 +1599,7 @@ export class ThermalPipeline {
     _seaGeometryUniforms() {
         return {mappedSea: !!this.rayGeometry, tSeaGeometry: this.seaDepthTexture ?? this.emptyTexture,
             seaGeometrySamples: this.seaDepthTable?.sampleCount ?? 2,
+            seaSearchScale: this.seaDepthTable?.searchScale ?? 0,
             apparentHorizon: this.rayGeometry?.horizonRad ?? 0};
     }
 
@@ -2105,6 +2113,7 @@ export class ThermalPipeline {
      * target is an output render target, null for the canvas; frame is an integer index.
      * reuseKey is an opaque string covering all image inputs; null disables reuse.
      * holdFrame: true during playback; a draw inside a frame that already rendered shows that frame's image.
+     * viewportVideo: draw each output frame using the view's playback quality, without GPU pacing or holding.
      * pace: true only when the host draws again on its next animation frame (GPU pacing, see below). A caller that
      * reads the image after this call (export, screenshot, comparison) leaves it false and always gets its frame.
      * framesInFlight: paced frames allowed on the GPU at once (1 unless no synchronous readback remains, see _gpuGain).
@@ -2113,7 +2122,7 @@ export class ThermalPipeline {
      */
     render({scene, camera, settings: input = {}, sounding = null, skyUp = null, target = null, frame = 0,
         radianceAdapter = null, presentation = null, psfRangeM = undefined, reuseKey = null, holdFrame = false, pace = false,
-        framesInFlight = 1}) {
+        framesInFlight = 1, viewportVideo = false}) {
         const renderStart = performance.now();
         if (this.disposed) throw new Error("ThermalPipeline has been disposed");
         if (!scene || !camera) throw new TypeError("ThermalPipeline requires a scene and camera");
@@ -2125,13 +2134,15 @@ export class ThermalPipeline {
         // frame, measured live), so submitted frames queued up and each synchronous WebGL call waited behind the
         // queue. A paced render therefore starts only after the previous one has completed on the GPU. Until then a
         // draw shows the last image, and the host is asked for a render when the fence signals.
-        if (pace === true) this.framesInFlight = framesInFlight;
-        const paced = pace === true && !this.analysis && !this.synchronous && this.hasFrame && this._gpuBusy();
-        const playbackPreview = this.fastPhysicalPreview === true && pace === true && holdFrame === true && !this.analysis && !this.synchronous;
-        const hold = paced || holdFrame === true && (!this.playbackPreview || playbackPreview) && !this.analysis && !this.synchronous && this.hasFrame &&
+        const live = !viewportVideo && !this.analysis && !this.synchronous;
+        if (live && pace === true) this.framesInFlight = framesInFlight;
+        const paced = live && pace === true && this.hasFrame && this._gpuBusy();
+        const playbackPreview = this.fastPhysicalPreview === true && !this.analysis && !this.synchronous &&
+            (viewportVideo || (pace === true && holdFrame === true));
+        const hold = paced || live && holdFrame === true && (!this.playbackPreview || playbackPreview) && this.hasFrame &&
             this.lastFrame?.frame === frame;
         const reuseState = this._reuseState(frame), completed = this.completedReuse;
-        const reuse = hold || !this.playbackPreview && typeof reuseKey === "string" && completed?.key === reuseKey &&
+        const reuse = hold || live && !this.playbackPreview && typeof reuseKey === "string" && completed?.key === reuseKey &&
             completed.frame === this.lastFrame && this.lastFrame.frame === frame &&
             reuseState && completed.state && reuseState.every((value, i) => value === completed.state[i]);
         const settings = reuse ? this.settings : normalizeSettings(psfRangeM === undefined ? input : {...input, psfRangeM});
@@ -2306,7 +2317,9 @@ export class ThermalPipeline {
                         fftWidth: this.nearPlan.fftWidth, fftHeight: this.nearPlan.fftHeight} : null}};
             this.settings = settings; this.hasFrame = true;
             this.lastFrame.reused = false; this.lastFrame.paced = false;
-            this._fenceFrame();
+            // The movie encoder consumes each canvas immediately. An unpaced
+            // export never polls playback fences and would accumulate one per frame.
+            if (!viewportVideo) this._fenceFrame();
             this.completedReuse = {key: typeof reuseKey === "string" ? reuseKey : null,
                 frame: this.lastFrame, state: this._reuseState(frame)};
         } finally {
@@ -2716,7 +2729,7 @@ export class ThermalCloudPass {
         this.pipeline = pipeline; this.cache = new Map();
         this.material = new ShaderMaterial({glslVersion: GLSL3, vertexShader: shaders.cloudVertex, fragmentShader: shaders.cloudFragment,
             uniforms: Object.fromEntries(["center", "apparentCenter", "size", "skyUp", "sensorAltitudeM", "maskTexture", "radianceTexture", "behindTexture", "tableSize", "opticalDepth", "semantics", "shaderComposite",
-                "mappedSea", "tSeaGeometry", "seaGeometrySamples", "apparentHorizon"].map(k => [k, {value: null}])),
+                "mappedSea", "tSeaGeometry", "seaGeometrySamples", "seaSearchScale", "apparentHorizon"].map(k => [k, {value: null}])),
             depthTest: true, depthWrite: false, toneMapped: false, transparent: true,
             blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor});
         this.mesh = new Mesh(new PlaneGeometry(1, 1), this.material); this.mesh.frustumCulled = false;
@@ -2796,7 +2809,7 @@ export class ThermalCloudPass {
             }
             const values = {center: sheet.center, apparentCenter: sheet.apparentCenter ?? sheet.center, size: sheet.size, maskTexture: sheet.mask,
                 skyUp: p.skyView.up, sensorAltitudeM: this.sensorAltitudeM,
-                mappedSea: false, tSeaGeometry: p.emptyTexture ?? sheet.table.texture, seaGeometrySamples: 2, apparentHorizon: 0,
+                mappedSea: false, tSeaGeometry: p.emptyTexture ?? sheet.table.texture, seaGeometrySamples: 2, seaSearchScale: 0, apparentHorizon: 0,
                 ...p._seaGeometryUniforms?.(),
                 radianceTexture: sheet.table.texture, behindTexture: behind?.texture ?? p.emptyTexture,
                 tableSize: sheet.table.table.size, opticalDepth: sheet.opticalDepth,

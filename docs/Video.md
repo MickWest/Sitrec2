@@ -44,6 +44,13 @@ the length of the gap. When audio is included, the next recording starts with it
 For a side-by-side of video and simulation, use **Render Viewport Video** and set up the
 layout first with the view presets (`Alt`+`1` to `Alt`+`8`).
 
+**Render Viewport Video** and **Render Fullscreen Video** use each thermal view's
+**Fast physical IR preview** setting. Views with **Use Look 1 display settings**
+checked follow Look 1. Leave fast preview on for playback quality at the selected
+detector resolution. Turn it off for reference optics and subpixel sampling.
+The exporter draws every requested frame, so a busy scene can take longer than live
+playback. **Wait for background loading** also waits for the thermal image to settle.
+
 The renders do not include every mark on screen. Viewport renders and a single-view render of the
 video view include the Video Readout, annotations, the Motion Analysis overlay, enabled
 [celestial overlays](Celestial.md) and, while **Enable Point Track** is on, the Point Track cursor

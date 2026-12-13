@@ -18,7 +18,7 @@ export function workerRayGeometry(spec) {
             return z + saturated - z;
         };
         return Object.assign(createThermalRayGeometry({sensorAltitudeM, earthRadiusM: R, lift,
-            key: JSON.stringify([domainKey, sensorAltitudeM, R])}), {domainKey, atAltitude});
+            key: JSON.stringify([domainKey, sensorAltitudeM, R])}), {domainKey, atAltitude, nonnegativeLift: k >= 0});
     };
     return atAltitude(spec.sensorAltitudeM);
 }

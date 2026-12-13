@@ -1337,7 +1337,7 @@ export class VideoExportManager {
             await exporter.initialize();
 
             const visible3DViewIds = [];
-            const renderCompositeFrame = async (frame) => {
+            const renderCompositeFrame = async (frame, mayRepeat = true) => {
                 if (singleCapture) {
                     await singleCapture.render(frame);
                     return;
@@ -1407,7 +1407,8 @@ export class VideoExportManager {
                 };
 
                 for (const view of nonOverlays) {
-                    drawCaptureView(view, frame);
+                    // Fades and widening can animate the overlays on a still scene.
+                    drawCaptureView(view, frame, {viewportVideo: !fading && !plan.prepareFrame, mayRepeat});
                     if (view.renderer) {
                         view.renderer.getContext().finish();
                     }
@@ -1503,7 +1504,11 @@ export class VideoExportManager {
                 // settle re-render of the same output frame reuses the same alpha.
                 if (fading) setOverlayAlpha(plan.alphaAt(i));
                 await plan.prepareFrame?.(i);
-                await renderCompositeFrame(frame);
+                // A normal advancing movie needs no paused-scene snapshot. Keep
+                // it for warm-up, settling and plans that repeat a source frame.
+                const mayRepeat = i === 0 || this.waitForBackgroundLoading || plan.gaps?.length > 0 ||
+                    plan.totalSourceFrames === 1;
+                await renderCompositeFrame(frame, mayRepeat);
                 if (this.waitForBackgroundLoading) {
                     // Wait for async loading and 3D tile visibility churn to settle before encoding the frame.
                     await waitForExportFrameSettled({

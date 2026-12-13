@@ -354,6 +354,20 @@ test("validated turbulence intervals match independent unsampled strengths and s
     }
 });
 
+test("a small aperture covers a moving camera's turbulence range in one validated domain", () => {
+    const atmosphere = createAtmosphere();
+    const start = compact({focalLengthM: .054, apertureM: .012, turbulenceR0M: .42, psfRangeM: 2000});
+    const domain = buildOpticalDomain(start, 32, 24, psfSpectrum(start, atmosphere));
+    for (const turbulenceR0M of [.41, .56, .83]) {
+        const current = {...start, turbulenceR0M, psfRangeM: 1200};
+        const actual = sampleOpticalDomain(domain, current, psfSpectrum(current, atmosphere));
+        expect(actual).not.toBeNull();
+        expect(actual.interpolationErrorL1).toBeLessThanOrEqual(OPTICS_L1_TOLERANCE / 4);
+        expect(opticalKernelError(actual, opticalKernels(current, 32, 24, atmosphere)))
+            .toBeLessThanOrEqual(actual.interpolationErrorL1 + 2e-6);
+    }
+});
+
 test("IB6830 interactive interpolation preserves both full native lens-step kernels", () => {
     // Estimated path fixtures: range/altitude/coherence diameter in m; elevation in degrees.
     // Compare the unchanged full finite calculation at independent interpolation points.

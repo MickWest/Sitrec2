@@ -28,6 +28,17 @@ const settings = {detectorWidth: 640, detectorHeight: 480, verticalFovDeg: .8, p
 const geometry = (sensorAltitudeM, k = .17) => workerRayGeometry({sensorAltitudeM, earthRadiusM: 6382892,
     k, scaleHeightM: 8500, maxBendRad: .00989, maxLiftM: 25500, domainKey: String(k)});
 
+test("a pan uses the extra validated azimuth interval only while the whole view fits", () => {
+    const atmosphere = createAtmosphere(), view = skyViewGeometry(settings), ray = geometry(200);
+    const sea = createStatisticalSea(settings, atmosphere, {segments: 24, count: 24, bins: 65});
+    const make = axisAzimuth => createSeaSkyTable(view, [1, 0, 0], {...settings, sensorAltitudeM: 200},
+        atmosphere, sea.playback, ray, {initialSamples: 9, azimuthMarginRad: .075, axisAzimuth});
+    const base = make(0);
+    expect(base.azimuthInterpolation.toleranceMet).toBe(true);
+    expect(make(.07)).toBe(base);
+    expect(make(.08)).not.toBe(base);
+});
+
 test("linear height interpolation follows a refracted horizon and keeps both sides separate", () => {
     const atmosphere = createAtmosphere();
     const view = skyViewGeometry(settings), wind = [1, 0, 0];

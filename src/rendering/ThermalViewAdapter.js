@@ -367,7 +367,8 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
         // Why the last paused frame could not be reused (null when a key was built).
         get reuseKeyNullReason() {return reuseKey.lastNullReason;}};
     const detachDebug = typeof window === "undefined" ? () => {} : attachThermalDebug(window, debug, "lookThermal");
-    const interactive = () => Globals.inMainViewRender && !pipeline.synchronous && !comparisonPipeline;
+    const interactive = () => Globals.inMainViewRender && Globals.viewportVideoDraw?.view !== view &&
+        !pipeline.synchronous && !comparisonPipeline;
     const timelineDrag = () => NodeMan.get("FrameSlider", false)?.scrubbing === true;
     const wantsScrub = () => interactive() && timelineDrag();
     const wantsPreview = () => interactive() && (cameraInteraction.active || timelineDrag());
@@ -489,20 +490,25 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
         // While playing, further draws inside a frame that already rendered show that frame's image (holdFrame).
         // GPU pacing (pace) applies only to the main loop's draws, which repeat on the next animation frame. An export,
         // a screenshot or a pending comparison reads the image right after this render, so it always gets its frame.
+        // A viewport movie uses the selected playback optics and background,
+        // but must draw the requested frame even when the GPU is busy.
+        const viewportVideo = Globals.viewportVideoDraw?.view === view && !comparisonPipeline;
         const inputs = {
             scene, camera, settings: configured, frame: Math.max(0, Math.floor(frame)), skyUp: geometry.skyUp,
-            sounding, radianceAdapter, presentation: mapping, psfRangeM: geometry.psfRangeM, holdFrame: !par.paused,
-            pace: Globals.inMainViewRender === true && !comparisonPipeline,
+            sounding, radianceAdapter, presentation: mapping, psfRangeM: geometry.psfRangeM, viewportVideo,
+            holdFrame: !viewportVideo && !par.paused,
+            pace: Globals.inMainViewRender === true && !viewportVideo && !comparisonPipeline,
             // Two frames in flight while playing, once no readback waits behind the other frame (GPU gain statistics,
             // or a gain mode without statistics). Paused, a seek renders as soon as the GPU is free.
             framesInFlight: !par.paused && (pipeline.gpuGain || !["automatic", "plateau"].includes(configured.gainMode)) ? 2 : 1,
         };
         withThermalRefraction(camera, options, () => withThermalScene(objects, () => {
-            // Resolve vehicle tags and visibility before recording the exact inputs. Only a paused view can reuse a
-            // frame (during playback the frame changes, and draws inside one frame are held), so only then is a key built.
-            inputs.reuseKey = par.paused ? reuseKey({...inputs, ...groundInputs, viewCamera: view.camera, objects, groundRoots, clouds,
+            const fast = view.fastPhysicalPreview === true && (inputs.pace || viewportVideo) && !pipeline.synchronous;
+            // Capture pauses the playhead. Only a repeat draw needs a scene
+            // key to preserve the temporal filter and settle gain on that frame.
+            const needKey = par.paused && (!viewportVideo || !fast || Globals.viewportVideoDraw.mayRepeat);
+            inputs.reuseKey = needKey ? reuseKey({...inputs, ...groundInputs, viewCamera: view.camera, objects, groundRoots, clouds,
                 atmosphereKey, refractionOptions: options}) : null;
-            const fast = view.fastPhysicalPreview === true && inputs.pace && !pipeline.synchronous;
             if (fast !== pipeline.fastPhysicalPreview) inputs.holdFrame = false;
             pipeline.fastPhysicalPreview = fast;
             if (inputs.reuseKey != null) inputs.reuseKey += fast ? "|preview" : "|reference";

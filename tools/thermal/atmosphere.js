@@ -709,6 +709,14 @@ export function evaluatePhotonPath(geometry, atmosphere, options = {}) {
 // unobstructed chord of that length (a sea endpoint, then a tangent). This is an
 // approximation for transfer only. The depth pass uses each pixel's own ray.
 export function foregroundPath({sensorAltitudeM, elevationRad, rayGeometry, extendForegroundRange}, slantRangeM) {
+    // A positive lift can only put the physical ray below its apparent
+    // elevation. If even the apparent ray is below the lowest visible chord,
+    // its inverse projection would be discarded at this range.
+    if (extendForegroundRange && slantRangeM > 0 && rayGeometry?.nonnegativeLift) {
+        const earthRadiusM = rayGeometry.earthRadiusM;
+        const minimum = cloudMinimumElevation(sensorAltitudeM, slantRangeM, earthRadiusM);
+        if (elevationRad < minimum) return {sensorAltitudeM, elevationRad: minimum, slantRangeM, earthRadiusM};
+    }
     const path = rayGeometry?.rangePath(elevationRad, slantRangeM) ?? {sensorAltitudeM, elevationRad, slantRangeM};
     if (!extendForegroundRange || !slantRangeM) return path;
     const minimum = cloudMinimumElevation(sensorAltitudeM, slantRangeM, path.earthRadiusM);
@@ -751,19 +759,31 @@ export function createRangeLUT(options) {
 /** Sensor radiance of a source seen at each table range. sourceBands: 12 physical photon radiances; output:
  * scaled photon radiance by range. The shader linearly interpolates these samples at
  * sqrt(rangeM/maxRangeM)*(size-1). A thin layer that transmits t of what lies behind it passes
- * pathWeight = 1 - t: the renderer adds t times the radiance already behind it, which carries its own path. */
-export function sourceRangeLUT(rangeLUT, sourceBands, pathWeight = 1) {
+ * pathWeight = 1 - t: the renderer adds t times the radiance already behind it, which carries its own path.
+ * An optional destination, offset and stride let the renderer write one texture channel in place. */
+export function sourceRangeLUT(rangeLUT, sourceBands, pathWeight = 1, result = new Float32Array(rangeLUT.size),
+    offset = 0, stride = 1) {
     spectrum("sourceBands", sourceBands);
-    const scaled = new Float64Array(N), result = new Float32Array(rangeLUT.size);
+    const scaled = new Float64Array(N);
     for (let i = 0; i < N; i++) scaled[i] = sourceBands[i] / PHOTON_SCALE;
-    for (let sample = 0; sample < result.length; sample++) {
+    // Reflections can account for seven rows per material. The surface
+    // already contributes the path radiance for all of them.
+    if (pathWeight === 0) {
+        for (let sample = 0; sample < rangeLUT.size; sample++) {
+            let radiance = 0;
+            for (let b = 0; b < N; b++) radiance += scaled[b] * rangeLUT.transmission[sample * N + b];
+            result[offset + sample * stride] = radiance;
+        }
+        return result;
+    }
+    for (let sample = 0; sample < rangeLUT.size; sample++) {
         let radiance = 0;
         for (let bandIndex = 0; bandIndex < N; bandIndex++) {
             const index = sample * N + bandIndex;
             radiance += scaled[bandIndex] * rangeLUT.transmission[index]
                 + pathWeight * rangeLUT.pathRadiance[index];
         }
-        result[sample] = radiance;
+        result[offset + sample * stride] = radiance;
     }
     return result;
 }
@@ -1365,7 +1385,7 @@ function samplePlaybackHeight(table, height, atmosphere, sea, band) {
 }
 
 export function createSeaSkyTable(view, wind, settings, atmosphere, sea, rayGeometry,
-    {paddingRad = 0, maxPaddingRad = Infinity, azimuthPaddingRad = 0, elevationRange, axisAzimuth: workAzimuth, azimuthOrder = 1, initialSamples = 65, toleranceK = .002,
+    {paddingRad = 0, maxPaddingRad = Infinity, azimuthPaddingRad = 0, azimuthMarginRad = 0, elevationRange, axisAzimuth: workAzimuth, azimuthOrder = 1, initialSamples = 65, toleranceK = .002,
         azimuthSamples = azimuthOrder === 3 ? 5 : 3, altitudeReuse = "shift"} = {}) {
     const band = {minUm: settings.bandMinUm, maxUm: settings.bandMaxUm}, requested = elevationRange ?? skyElevationRange(view);
     const axis = skyRayDirection(0, 0, view), axisAzimuth = workAzimuth ?? seaRayAzimuth(axis, view.up, wind);
@@ -1399,7 +1419,9 @@ export function createSeaSkyTable(view, wind, settings, atmosphere, sea, rayGeom
     const padding = Math.min(maxPaddingRad, Math.max(.002, halfCone / 4, paddingRad));
     const range = {...requested, minRad: Math.max(-Math.PI / 2, requested.minRad - padding),
         maxRad: Math.min(Math.PI / 2, requested.maxRad + padding)};
-    const azimuthWidth = Math.min(Math.PI, halfAzimuth + Math.max(padding,azimuthPaddingRad));
+    // Extra room for a panning camera. Validate the whole interval, but
+    // only the requested field has to fit in it on subsequent frames.
+    const azimuthWidth = Math.min(Math.PI, halfAzimuth + Math.max(padding, azimuthPaddingRad, azimuthMarginRad));
     const minAzimuth = axisAzimuth - azimuthWidth, maxAzimuth = axisAzimuth + azimuthWidth;
     const cache = new Map(), skyRadiances = new Map();
     const row = azimuth => {

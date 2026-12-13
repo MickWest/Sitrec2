@@ -47,11 +47,19 @@ export async function prepareCaptureFrame(frame) {
     LocalFrame?.updateMatrixWorld(true);
 }
 
-export function drawCaptureView(view, frame) {
+export function drawCaptureView(view, frame, {viewportVideo = false, mayRepeat = false} = {}) {
     if (view.prepareCameraForFrame) {
         view.prepareCameraForFrame(frame);
         NodeMan.preRenderAll(view);
     }
-    view.renderCanvas(frame);
+    // Only a composite movie follows each pane's playback quality. Scope it
+    // to this draw so nested captures, previews and other views stay separate.
+    const previous = Globals.viewportVideoDraw;
+    Globals.viewportVideoDraw = viewportVideo ? {view, mayRepeat} : null;
+    try {
+        view.renderCanvas(frame);
+    } finally {
+        Globals.viewportVideoDraw = previous;
+    }
     for (const node of NodeMan.getPostRenderNodes()) node.postRender(view);
 }

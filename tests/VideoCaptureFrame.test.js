@@ -4,7 +4,7 @@ import {GlobalDateTimeNode, Globals, NodeMan, setGlobalDateTimeNode, setNodeMan,
 import {par, resetPar} from "../src/par";
 import {CNodeManager} from "../src/nodes/CNodeManager";
 import {VideoExportManager} from "../src/VideoExporter";
-import {beginVideoCapture} from "../src/VideoCaptureFrame";
+import {beginVideoCapture, drawCaptureView} from "../src/VideoCaptureFrame";
 import {updateLockTrack} from "../src/updateLockTrack";
 
 // Exercise the real frame plan and both compositors without a GPU or codecs.
@@ -84,8 +84,18 @@ test.each([null, "mainView"])("capture %s follows the aircraft on every draw wit
     }});
     par.pingPong = true;
     manager.videoExportLoops = 2;
+    view.renderCanvas.mockImplementation(() => {
+        if (viewId === null) {
+            expect(Globals.viewportVideoDraw?.view).toBe(view);
+            // Three warm-up draws and the first encoded frame share the same pose.
+            expect(Globals.viewportVideoDraw.mayRepeat).toBe(rendered.length <= 4);
+        } else {
+            expect(Globals.viewportVideoDraw).toBeNull();
+        }
+    });
     mockAddFrame.mockImplementation((canvas, frame) => {
         expect(Globals.capturingVideo).toBe(true);
+        expect(Globals.viewportVideoDraw).toBeNull();
         expect(par.paused).toBe(true);
         expect(view.renderCanvas).toHaveBeenLastCalledWith(frame);
     });
@@ -101,6 +111,18 @@ test.each([null, "mainView"])("capture %s follows the aircraft on every draw wit
     expect(mockDispose).toHaveBeenCalledTimes(1);
 });
 
+test("a nested capture or a failed pane cannot leak viewport movie settings to another draw", () => {
+    const nested = {renderCanvas: () => expect(Globals.viewportVideoDraw).toBeNull()};
+    const outer = {renderCanvas() {
+        expect(Globals.viewportVideoDraw.view).toBe(outer);
+        drawCaptureView(nested, 1);
+        expect(Globals.viewportVideoDraw.view).toBe(outer);
+        throw new Error("render stopped");
+    }};
+    expect(() => drawCaptureView(outer, 1, {viewportVideo: true})).toThrow("render stopped");
+    expect(Globals.viewportVideoDraw).toBeNull();
+});
+
 test.each(["abort", "error"])("%s restores playback and releases the encoder", async reason => {
     mockAddFrame.mockImplementationOnce(() => {
         if (reason === "error") throw new Error("encoder stopped");
@@ -112,6 +134,7 @@ test.each(["abort", "error"])("%s restores playback and releases the encoder", a
     expect(mockAddFrame).toHaveBeenCalledTimes(1);
     expect(mockDispose).toHaveBeenCalledTimes(1);
     expect(Globals.capturingVideo).toBe(false);
+    expect(Globals.viewportVideoDraw).toBeNull();
     expect(par).toMatchObject({frame:2.5, time:2.5/30, paused:false});
     expect(document.getElementById("exportProgress")).toBeNull();
 });

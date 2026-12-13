@@ -788,13 +788,18 @@ export function scatterPlan(settings, width = settings.detectorWidth * settings.
 export function coarsenKernel(kernel, factor) {
     const radius = Math.ceil(Math.max(kernel.width, kernel.height) / (2 * factor));
     const width = 2 * radius + 1, data = new Float64Array(width * width);
-    for (let y = 0; y < kernel.height; y++) for (let x = 0; x < kernel.width; x++) {
-        const px = (x - Math.floor(kernel.width / 2)) / factor + radius;
-        const py = (y - Math.floor(kernel.height / 2)) / factor + radius;
-        const ix = Math.floor(px), iy = Math.floor(py), fx = px - ix, fy = py - iy;
-        for (let dy = 0; dy <= 1; dy++) for (let dx = 0; dx <= 1; dx++) {
-            const weight = (dx ? fx : 1 - fx) * (dy ? fy : 1 - fy);
-            if (weight) data[(iy + dy) * width + ix + dx] += kernel.data[y * kernel.width + x] * weight;
+    const cx = Math.floor(kernel.width / 2), cy = Math.floor(kernel.height / 2);
+    for (let y = 0; y < kernel.height; y++) {
+        const py = (y - cy) / factor + radius, iy = Math.floor(py), fy = py - iy;
+        for (let x = 0; x < kernel.width; x++) {
+            const px = (x - cx) / factor + radius, ix = Math.floor(px), fx = px - ix;
+            const i = iy * width + ix, value = kernel.data[y * kernel.width + x];
+            data[i] += value * ((1 - fx) * (1 - fy));
+            if (fx) data[i + 1] += value * (fx * (1 - fy));
+            if (fy) {
+                data[i + width] += value * ((1 - fx) * fy);
+                if (fx) data[i + width + 1] += value * (fx * fy);
+            }
         }
     }
     return {width, height: width, data: Float32Array.from(data)};
@@ -1152,9 +1157,16 @@ export function buildOpticalDomain(settings, width, height, spectrum, onAnchor =
         const basis = at(q);
         onAnchor({key, anchor: q, intervals: [{low: q, high: q, a: basis, b: basis, errorL1: 0}], builds: 1});
     }
-    // Estimated work-domain width in q; validation, never this width, decides reuse.
-    const span = Math.max(.4, q / 5), low = Math.max(q / 16, q - span), high = q + span;
     if (!q) return {key: opticalStructureKey(settings, width, height), intervals: [{low: 0, high: 0, a: at(0), b: at(0), errorL1: 0}], builds: 1};
+    // A short lens can cover a large change of turbulence with one build.
+    // Estimate the change in the MTF exponent per unit q at the diffraction
+    // cutoff for the shortest wavelength. Try up to .02 in that exponent.
+    // The same independent probes below subdivide or reject a poor fit.
+    const wavelength = settings.bandMinUm * 1e-6;
+    const sensitivity = settings.opticsEnabled ?
+        -Math.log(turbulenceMTF(settings.apertureM / wavelength, wavelength, 1)) : Infinity;
+    const span = Math.max(.4, q / 5, Math.min(4, .02 / sensitivity));
+    const low = Math.max(q / 16, q - span), high = q + span;
     const intervals = [];
     const validate = (low, high, depth = 0) => {
         const bases = [0, 1/3, 2/3, 1].map(t => at(low+t*(high-low)));
@@ -1203,11 +1215,22 @@ export function sampleOpticalDomain(domain, settings, spectrum) {
     data.fill(0);
     for (let i = 0; i < spectrum.bins.length; i++) {
         const w = spectrum.bins[i].weight, c = interval.coefficients?.[i];
-        if (c) for (let p=0; p<data.length; p++) data[p] += w*(c[0][p]+fraction*(c[1][p]+fraction*(c[2][p]+fraction*c[3][p])));
-        else for (let p=0; p<data.length; p++) data[p] += w*interval.a.bands[i].data[p];
+        if (c) {
+            const [c0, c1, c2, c3] = c;
+            for (let p = 0; p < length; p++) {
+                data[p] += w * (c0[p] + fraction * (c1[p] + fraction * (c2[p] + fraction * c3[p])));
+            }
+        } else {
+            const band = interval.a.bands[i].data;
+            for (let p = 0; p < length; p++) data[p] += w * band[p];
+        }
     }
-    for (let p = 0; p < data.length; p++) data[p] = Math.max(0, data[p]);
-    const total = sum(data), basis = interval.a;
+    const basis = interval.a;
+    let total = 0;
+    for (let p = 0; p < length; p++) {
+        data[p] = Math.max(0, data[p]);
+        total += data[p];
+    }
     if (!(total > 0)) throw new Error("Kernel must have positive integral");
     const output = domain.output?.length === length ? domain.output : (domain.output = new Float32Array(length));
     for (let p = 0; p < length; p++) output[p] = data[p]/total;

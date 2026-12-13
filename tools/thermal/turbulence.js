@@ -31,6 +31,24 @@ export function scaleR0(r0M, wavelengthM, referenceWavelengthM = TURBULENCE_MODE
     return r0M * (wavelengthM / referenceWavelengthM) ** (6 / 5);
 }
 
+// All moving cameras use the same normalized sample positions. Keep the
+// two powers of position for the default grid. Only the angular weight
+// needs a distance scale, s^(5/3) = (s/L)^(5/3) L^(5/3).
+const defaultSegments = 20000;
+let positionWeights;
+function defaultPositionWeights() {
+    if (!positionWeights) {
+        const spherical = new Float64Array(defaultSegments + 1), angular = new Float64Array(defaultSegments + 1);
+        for (let i = 0; i <= defaultSegments; i++) {
+            const fraction = i / defaultSegments;
+            spherical[i] = (1 - fraction) ** (5 / 3);
+            angular[i] = fraction ** (5 / 3);
+        }
+        positionWeights = {spherical, angular};
+    }
+    return positionWeights;
+}
+
 /** Integrate along a spherical, unrefracted ray from receiver s=0 to source s=L.
  * geometry uses solvePath SI units. A caller can supply cn2(h,s) [m^(-2/3)]
  * for layers or alternative profiles; HV parameters are otherwise passed through.
@@ -40,12 +58,14 @@ export function scaleR0(r0M, wavelengthM, referenceWavelengthM = TURBULENCE_MODE
  * published sensor-modeling library.
  */
 export function integrateTurbulence(geometry, {wavelengthM = TURBULENCE_MODEL.referenceWavelengthM,
-    referenceWavelengthM = TURBULENCE_MODEL.referenceWavelengthM, segments = 20000,
+    referenceWavelengthM = TURBULENCE_MODEL.referenceWavelengthM, segments = defaultSegments,
     cn2 = null, ...profile} = {}) {
     scaleR0(1, wavelengthM, referenceWavelengthM);
     if (!Number.isInteger(segments) || segments < 2) throw new RangeError("At least two turbulence intervals required");
     const path = solvePath(geometry), length = path.slantRangeM;
     if (path.occluded) throw new RangeError("Turbulence path crosses the surface");
+    const weights = segments === defaultSegments ? defaultPositionWeights() : null;
+    const angularScale = weights ? length ** (5 / 3) : 1;
     let planeIntegral = 0, sphericalIntegral = 0, angularIntegral = 0;
     for (let i = 0; i <= segments; i++) {
         const fraction = i / segments, distanceM = fraction * length;
@@ -56,8 +76,8 @@ export function integrateTurbulence(geometry, {wavelengthM = TURBULENCE_MODEL.re
         if (!Number.isFinite(value) || value < 0) throw new RangeError("Cn² must be finite and nonnegative");
         const weight = value * length / segments * (i === 0 || i === segments ? 0.5 : 1);
         planeIntegral += weight;
-        sphericalIntegral += weight * (1 - fraction) ** (5 / 3);
-        angularIntegral += weight * distanceM ** (5 / 3);
+        sphericalIntegral += weight * (weights ? weights.spherical[i] : (1 - fraction) ** (5 / 3));
+        angularIntegral += weight * (weights ? weights.angular[i] * angularScale : distanceM ** (5 / 3));
     }
     const k2 = (2 * Math.PI / wavelengthM) ** 2;
     const r0M = (0.423 * k2 * sphericalIntegral) ** (-3 / 5);

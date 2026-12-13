@@ -16,13 +16,20 @@ function checkTable(table, checks, scale) {
     });
 }
 
-function supportedTable(poses,options) {
+function supportedTable(poses, options, playback) {
     const e = options.elevationRad, h = options.sensorAltitudeM, r = options.rayGeometry?.earthRadiusM ?? 0;
-    const p = poses.filter(v => Math.abs(v.h-h)<.005 && Math.abs(v.r-r)<10 && Math.abs(v.e-e)<.00035)
+    // For upward views without a sea intersection, try nearby heights and
+    // a wider range of elevations. The eight checks on the current ray
+    // below still decide whether to accept the result.
+    const upward = playback && e >= 0 && !options.extendForegroundRange && !options.surfaceLimited;
+    const dh = upward ? Math.max(.005, Math.min(.8, .005*h)) : .005;
+    const de = upward ? .004 : .00035;
+    const p = poses.filter(v => Math.abs(v.h-h)<dh && Math.abs(v.r-r)<10 && Math.abs(v.e-e)<de && (!upward || v.e>=0))
         .sort((a,b)=>Math.abs(a.e-e)-Math.abs(b.e-e)).slice(0,3).sort((a,b)=>a.e-b.e);
     if(p.length<3) return null;
     const span=p[2].e-p[0].e;
-    if(e<p[0].e-span/2 || e>p[2].e+span/2 || Math.min(p[1].e-p[0].e,p[2].e-p[1].e)<span/16) return null;
+    const margin = upward ? span : span/2;
+    if(e<p[0].e-margin || e>p[2].e+margin || Math.min(p[1].e-p[0].e,p[2].e-p[1].e)<span/16) return null;
     const weights=p.map((v,i)=>p.reduce((k,u,j)=>i===j ? k : k*(e-u.e)/(v.e-u.e),1));
     const table={...p[0].table};
     for(const field of fields) {
@@ -156,7 +163,7 @@ export function interactiveRangeTable(options, history = {}, playback = false) {
         checks.push([i,evaluatePhotonPath(ray,atmosphere,{band,segments:96})]);
     }
     const scale=radianceDerivative(300,band).photon;
-    const interpolated=supportedTable(history.poses,options);
+    const interpolated=supportedTable(history.poses,options,playback);
     if(interpolated && checkTable(interpolated,checks,scale)) return interpolated;
     // A short quadrature is often sufficient on a smooth, shallow path.
     const candidate=gradedRangeTable(options);

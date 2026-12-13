@@ -158,6 +158,34 @@ test.each([{analysis: false, synchronous: false}, {analysis: true}, {analysis: f
         } finally {f.dispose();}
     });
 
+test("a range update rewrites all channels and reflection rows in the same texture buffer", () => {
+    const f = fixture();
+    try {
+        const source = n => Float64Array.from({length: 12}, (_, i) => PHOTON_SCALE * (n + i / 10));
+        const spectrum = {emission: source(1), reflectedSun: source(2), transmittance: .12,
+            directionalRows: [source(3), source(4)], environmentRows: [5, 6, 7, 8, 9].map(source)};
+        const inside = {emission: source(10), reflectedSun: new Float64Array(12)};
+        const data = f.pipeline._surfaceTextureData(spectrum, inside);
+        f.setRange(7);
+        data.fill(NaN);
+        const updated = f.pipeline._surfaceTextureData(spectrum, inside, data);
+        expect(updated).toBe(data);
+        const lut = f.pipeline.rangeLUT, expected = new Float32Array(7 * lut.size * 4);
+        const put = (bands, pathWeight, row, channel) => {
+            sourceRangeLUT(lut, bands, pathWeight).forEach((v, i) => {expected[(row * lut.size + i) * 4 + channel] = v;});
+        };
+        put(spectrum.emission, .88, 0, 0);
+        put(inside.emission, 1, 1, 0);
+        spectrum.directionalRows.forEach((bands, i) => put(bands, 0, 0, 2 + i));
+        spectrum.environmentRows.forEach((bands, i) => put(bands, 0, i + 2, 0));
+        for (let i = 0; i < lut.size; i++) for (let b = 0; b < 12; b++) {
+            expected[i * 4 + 1] += spectrum.reflectedSun[b] / PHOTON_SCALE * lut.transmission[i * 12 + b];
+        }
+        expect(Buffer.from(data.buffer).equals(Buffer.from(expected.buffer))).toBe(true);
+        expect(f.pipeline._surfaceTextureData(inside, null, data)).toHaveLength(4 * lut.size);
+    } finally {f.dispose();}
+});
+
 test("materials and source spectra expire with their last mesh and shader settings", () => {
     const f = fixture();
     try {

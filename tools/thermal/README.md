@@ -1320,7 +1320,9 @@ against independent finite responses at each interval's quarter points and
 midpoint. An estimated factor-two validation margin is included. Interpolation
 uses at most one quarter of the estimated `1e-4` kernel L1 reuse allowance.
 Clamping and normalization are included in that comparison. Kernel support,
-wavelength integration and the atmospheric model are unchanged.
+wavelength integration and the atmospheric model are unchanged. Small apertures
+can use a wider trial interval when turbulence has little effect at the
+diffraction cutoff. Every interval must pass the same independent checks.
 
 The calculated consequence of a kernel L1 bound is an absolute image error no
 greater than that bound times maximum absolute input contrast. Absolute modulation
@@ -1388,7 +1390,9 @@ checks reported by the background table. The diagnostic
 `background.sea.interpolatedSource` identifies frames that use the grid.
 
 The moving view starts with nine elevation samples and refines at the usual
-angular tolerance. It can interpolate a change of camera height over at most
+angular tolerance. The azimuth check includes an extra 0.075 radians on
+each side for panning. The whole image must fit within the checked interval.
+The renderer can interpolate a change of camera height over at most
 1% of altitude or 2 m, whichever is smaller. Both ends use physical ray
 transfer. At each angular knot, the midpoint must match direct integration to
 0.001 K with a factor of two margin. The angular coordinate follows the
@@ -1403,12 +1407,22 @@ the lowest visible chord at each range, independent of camera tilt. The
 renderer checks the limit at every sample on the current ray. It interpolates
 only the limited samples over ±2% of altitude, capped at ±4 m. Each sample
 must pass the foreground transmission and radiance checks at the midpoint
-with a factor of two margin. Other samples use direct transfer.
+with a factor of two margin. Other samples use direct transfer. With
+nonnegative lift, a ray already below the lowest chord stays below it after
+inverse projection, so that sample can use the chord directly.
 
-These playback changes apply only to paced live frames. A pause rebuilds
-the background without the playback grid or
-linear height interpolation. Captures, comparisons and analysis retain their
-usual rendering paths. Timeline drags still use the separate scrub preview.
+For upward views without a surface limit, the playback renderer tries
+nearby upward rays within 0.004 radians and 0.5% of the observer height
+(minimum 5 mm, maximum 0.8 m). It tests the result against direct transfer
+at eight ranges on the current ray before use.
+
+Viewport and fullscreen movies use each pane's **Fast physical IR preview**
+setting. The exporter uses the same calculations as playback and draws each
+requested frame, even when the GPU is busy. On repeated draws for background
+loading, the scene key keeps the temporal filter on the same step.
+A pause rebuilds the background without the playback grid or linear height
+interpolation. Single-view captures, stills, comparisons and analysis retain
+their usual rendering paths. Timeline drags use the separate scrub preview.
 
 Live views compute automatic and plateau gain on the GPU when float blending is
 available (`EXT_float_blend`), from each frame's own counts, as analysis renders do,

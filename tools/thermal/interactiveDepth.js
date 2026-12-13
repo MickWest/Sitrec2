@@ -1,5 +1,26 @@
 import {createThermalDepthTable} from "./atmosphere.js";
 
+// Index the existing depth knots by equal intervals of q. The two unused
+// texture channels hold inclusive search bounds, so the shader still finds
+// the exact same pair of knots, including both sides of a depth step.
+export function indexSeaDepth(table) {
+    const {data, sampleCount: n} = table, last = n - 1;
+    const scale = Math.fround(n / data[4 * last]);
+    if (n < 16 || !(scale > 0 && Number.isFinite(scale))) return table;
+    // One highp float multiplication selects the bin. Cover roundoff on
+    // either edge as well as q outside the table in the two end bins.
+    const pad = 2 ** -22 * n;
+    let lo = 0, hi = 1;
+    for (let bin = 0; bin < n; bin++) {
+        while (lo + 1 < last && data[4 * (lo + 1)] * scale < bin - pad) lo++;
+        while (hi < last && data[4 * hi] * scale <= bin + 1 + pad) hi++;
+        data[4 * bin + 2] = lo;
+        data[4 * bin + 3] = hi;
+    }
+    table.searchScale = scale;
+    return table;
+}
+
 // The apparent sea is already available as a function of horizontal distance.
 // Build the inverse lookup by walking that curve from the limb towards us.
 // Only the near endpoint needs a root solve. Subdivision checks the same

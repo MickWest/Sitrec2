@@ -1,7 +1,7 @@
 import {cloudMinimumElevation, createAtmosphere, createRangeLUT, createThermalRayGeometry, foregroundPath,
     RANGE_PATH_TOLERANCE_K, RANGE_TRANSMISSION_TOLERANCE, solvePath} from "../tools/thermal/atmosphere";
 import {interactiveRangeTable} from "../tools/thermal/interactiveRange";
-import {interactiveSeaDepth, projectedSeaDepth} from "../tools/thermal/interactiveDepth";
+import {indexSeaDepth, interactiveSeaDepth, projectedSeaDepth} from "../tools/thermal/interactiveDepth";
 import {workerRayGeometry} from "../tools/thermal/atmosphereWorker";
 import {PHOTON_SCALE, radianceDerivative} from "../tools/thermal/radiometry";
 
@@ -9,6 +9,45 @@ const band = {minUm:3, maxUm:5};
 const geometry = (h,r=6371000) => Object.assign(createThermalRayGeometry({
     sensorAltitudeM:h,earthRadiusM:r,lift:d=>.13*d*d/(2*r),key:[h,r].join(",")
 }),{domainKey:"constant curvature"});
+
+test("a lifted ray already below the lowest chord skips only redundant inverse projections", () => {
+    const ray = workerRayGeometry({sensorAltitudeM: 180, earthRadiusM: 6382892, k: .1755, scaleHeightM: 8500,
+        maxBendRad: .00989, maxLiftM: 25500, domainKey: "camera"});
+    const rangePath = jest.fn(ray.rangePath);
+    const options = {sensorAltitudeM: 180, elevationRad: -.12, extendForegroundRange: true,
+        rayGeometry: {...ray, rangePath}};
+    const direct = {...options, rayGeometry: {...ray, nonnegativeLift: false}};
+    for (const d of [0, 400, 1400, 1600, 10000, 100000, 200000]) {
+        expect(foregroundPath(options, d)).toEqual(foregroundPath(direct, d));
+    }
+    expect(rangePath).toHaveBeenCalledTimes(3);
+});
+
+test.each([band, {minUm: 8, maxUm: 12}])("a rising view stays within the transfer limits at all ranges in $minUm µm", band => {
+    const history = {}, atmosphere = createAtmosphere({surfaceTemperatureK: 286.6,
+        surfaceWaterVaporDensityKgM3: .0065, visibilityM: 35000});
+    const scale = PHOTON_SCALE / radianceDerivative(300, band).photon;
+    let transmission = 0, path = 0, reused = 0;
+    for (let frame = 0; frame < 8; frame++) {
+        const sensorAltitudeM = 177 + frame * .02, elevationRad = .021 + frame * .00025;
+        const rayGeometry = workerRayGeometry({sensorAltitudeM, earthRadiusM: 6382892, k: .1755, scaleHeightM: 8500,
+            maxBendRad: .00989, maxLiftM: 25500, domainKey: "camera"});
+        const options = {sensorAltitudeM, elevationRad, band, atmosphere, rayGeometry, maxRangeM: 200000};
+        const exact = createRangeLUT(options), preview = interactiveRangeTable(options, history, true);
+        if (history.poses[0].table !== preview) reused++;
+        for (let i = 0; i < exact.size; i++) {
+            let error = 0;
+            for (let j = i * 12; j < (i + 1) * 12; j++) {
+                transmission = Math.max(transmission, Math.abs(preview.transmission[j] - exact.transmission[j]));
+                error += Math.abs(preview.pathRadiance[j] - exact.pathRadiance[j]);
+            }
+            path = Math.max(path, error * scale);
+        }
+    }
+    expect(reused).toBeGreaterThan(0);
+    expect(transmission).toBeLessThan(RANGE_TRANSMISSION_TOLERANCE);
+    expect(path).toBeLessThan(RANGE_PATH_TOLERANCE_K);
+});
 
 test.each([false, true])("foreground paths stay above sea level past a near sea hit with refraction %s", refracted => {
     const sensorAltitudeM = 17, elevationRad = -.12;
@@ -123,6 +162,36 @@ test.each([17, 171.2, 224, 1500])("playback depth follows the current refracted 
         worst = Math.max(worst, error / (.03 + 4e-6 * actual));
     }
     expect(worst).toBeLessThan(1);
+});
+
+test.each([[139, -.02], [180, -.32]])("the GPU depth index preserves the exact interval at %s m", (sensorAltitudeM, minimum) => {
+    const ray = workerRayGeometry({sensorAltitudeM, earthRadiusM: 6382892, k: .1755, scaleHeightM: 8500,
+        maxBendRad: .00989, maxLiftM: 25500, domainKey: "moving"});
+    const {data, sampleCount: n, searchScale} = indexSeaDepth(projectedSeaDepth(ray, minimum));
+    expect(searchScale).toBeGreaterThan(0);
+    function search(q, lo, hi) {
+        while (hi - lo > 1) {
+            const mid = (lo + hi) >> 1;
+            if (data[mid * 4] <= q) lo = mid;
+            else hi = mid;
+        }
+        return lo;
+    }
+    const point = new Float32Array(1), bits = new Uint32Array(point.buffer);
+    let failures = 0, span = 0;
+    for (let i = 0; i < n; i++) {
+        // At and immediately to either side of every depth knot and index boundary.
+        for (const boundary of [data[i * 4], i / searchScale]) for (const side of [-1, 0, 1]) {
+            point[0] = boundary;
+            if (bits[0] || side > 0) bits[0] += side;
+            const q = point[0], offset = Math.min(n - 1, Math.floor(Math.fround(q * searchScale))) * 4;
+            const lo = data[offset + 2], hi = data[offset + 3];
+            span += hi - lo;
+            if (hi <= lo || search(q, lo, hi) !== search(q, 0, n - 1)) failures++;
+        }
+    }
+    expect(failures).toBe(0);
+    expect(span / (n * 6)).toBeLessThan(8);
 });
 
 test("the fallback resolves a discontinuous first hit at the refraction density switch", () => {
