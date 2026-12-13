@@ -2101,6 +2101,7 @@ export const serializeMethods = {
         for (const entry of Object.values(NodeMan.list)) {
             const node = entry.data;
             if (!node?.isCamera || typeof node.applyControllers !== "function") continue;
+            node.aircraft?.syncTrack(true);
             node.applyControllers(par.frame);
             if (node.camera) {
                 node.camera.updateMatrix();

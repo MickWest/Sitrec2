@@ -2,6 +2,13 @@ import {BufferGeometry, Color, DataTexture, DoubleSide, Float32BufferAttribute, 
     MeshBasicMaterial, RingGeometry, LinearFilter, LinearMipMapLinearFilter, RGBAFormat, SRGBColorSpace} from "three";
 import {withSRGBInputs} from "./designColors.js";
 
+// Frozen glTF node names use underscores in place of spaces.
+export function cabinExteriorPart(name) {
+    const part = name.replaceAll("_"," ");
+    return /^(Wing|Upper wing|Lower wing|Blended winglet|Raked tip|Flap track|Engine |Contra propeller|Propeller|Spinner|Canard|Navigation lens)/i.test(part)
+        && !/heated section|remaining skin/.test(part);
+}
+
 // Only the window view substitutes the interior for the exterior skin. Keep
 // the actual wings, engines, struts and propellers in their model positions.
 // Restoration must also preserve hidden IR parts and the designer's light state.
@@ -10,8 +17,7 @@ export function showCabinExterior(root, cabin) {
     const hide = part => {
         if (!part.visible) return;
         if (part.name === "Overall scale") return part.children.forEach(hide);
-        if (/^(Wing|Upper wing|Lower wing|Blended winglet|Raked tip|Flap track|Engine |Contra propeller|Propeller|Spinner|Canard|Navigation lens)/i.test(part.name)
-            && !/heated section|remaining skin/.test(part.name)) return;
+        if (cabinExteriorPart(part.name)) return;
         hidden.push(part);
         part.visible=false;
     };

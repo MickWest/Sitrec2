@@ -1,17 +1,13 @@
 import {propellerLevel} from "./lightAircraft.js";
 import {usesCanopy} from "./aircraftSchema.js";
+import {airlinerTail} from "./aircraftSections.js";
+import {hasCockpit, hasPassengerSeats} from "./cabinSupport.js";
+
+export {hasCockpit, hasPassengerSeats};
 
 // Local design coordinates are +X left, +Y up, +Z toward the nose. Sitrec
 // position offsets are X right, Y up, Z forward, measured from the path.
 const clamp = (value,lo,hi) => Math.min(hi,Math.max(lo,value));
-
-export function hasCockpit(p) {
-    return p?.vehicleType === "aircraft" && p.cockpit && p.bodyStyle !== "pusher" && p.rotorLayout === "none";
-}
-
-export function hasPassengerSeats(p) {
-    return hasCockpit(p) && p.cabinStyle !== "twoSeat" && p.windows && p.windowCount > 0 && p.windowEnd > p.windowStart;
-}
 
 // Reference layouts give a repeatable sight line. Airlines can reconfigure
 // a cabin. The exterior window stations follow the edited geometry exactly.
@@ -78,6 +74,8 @@ export function cabinLayout(p, presetId) {
             const targetPitch = columns>=7 ? 1.05 : columns===2 ? 1.18 : .89;
             const rows = Math.min(count,Math.max(1,Math.round(run/targetPitch)+1));
             pitch = rows>1 ? run/(rows-1) : spacing;
+            const tailStart = 1 - p.tailLength/100;
+            const tail = p.bodyStyle === "transport" ? airlinerTail(p) : null;
             for (let row=1; row<=rows; row++) {
                 let index=0, x=(usable-seatWidth)/2;
                 const station = windows[0]-(row-1)*pitch;
@@ -85,9 +83,21 @@ export function cabinLayout(p, presetId) {
                 // Allow the row to move slightly to avoid sightlines
                 // blocked by the next row of seat backs.
                 const rowZ = clamp(station,target-.28,target+.28);
-                for (const bank of banks) {
+                // In the tapered aft rows, move each outer bank in as a
+                // unit. Preserve the seat widths and keep the middle bank
+                // on the centreline. Leave room for the viewer's head.
+                const u = .5-rowZ/length;
+                let inset = 0;
+                if (tail && u>tailStart) {
+                    const section = tail((u-tailStart)/(1-tailStart));
+                    const level = (p.windowLevel-section.center)/section.height;
+                    const halfWidth = r*section.width*Math.sqrt(Math.max(0,1-level*level));
+                    inset = clamp(x+.14-halfWidth,0,aisle/(banks.length===2 ? 2 : 1));
+                }
+                for (const [i,bank] of banks.entries()) {
+                    const shift = i===0 ? -inset : i===banks.length-1 ? inset : 0;
                     for (let seat=0;seat<bank;seat++,x-=seatWidth)
-                        add(row,letters[index++],x,rowZ);
+                        add(row,letters[index++],x+shift,rowZ);
                     x-=aisle;
                 }
             }

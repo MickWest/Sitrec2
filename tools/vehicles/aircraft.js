@@ -1,6 +1,7 @@
 import {visibleVehicleBounds, tagThermalMesh, thermalPartition, addThermalOutlet, addSeparateFlowThermalOutlet} from "./thermalTags.js";
 import * as THREE from "three";
 import {normalizeParameters, usesCanopy, usesAirlinerWindscreen} from "./aircraftSchema.js";
+import {airlinerTail, sectionAt} from "./aircraftSections.js";
 import {skyhawkCowl, lowWingCowl, diamondCowl, highWingCabin, aftSections, cabinWindow, mainGearStation, propellerLevel, wraparoundPane} from "./lightAircraft.js";
 import {addPairedGear, buildWheel, pairedGear} from "./aircraftGear.js";
 import {cutGlazing} from "./glazing.js";
@@ -116,18 +117,13 @@ export function buildAircraft(input) {
         [0.40, 0.745, 0.75, -0.20], [0.58, 0.85, 0.90, -0.10],
         [0.77, 0.957, 0.98, -0.03], [1, 1, 1, 0],
     ];
-    // Stations from the 737 three-views and bundled MAX mesh. The belly
-    // starts rising ahead of the tailplane while the crown stays almost level.
+    // Stations from the 737 three-views and bundled MAX mesh.
     const narrowNose = [
         [0,.004,.005,-.235],[.018,.155,.14,-.233],[.06,.265,.247,-.235],
         [.15,.39,.36,-.222],[.27,.526,.484,-.204],[.35,.60,.548,-.195],
         [.49,.724,.719,-.136],[.63,.834,.853,-.077],[.81,.937,.964,-.027],[1,1,1,0],
     ];
-    const narrowTail = [
-        [0,1,1,0],[.17,1,.964,.036],[.30,.965,.886,.103],[.47,.814,.746,.233],
-        [.65,.58,.576,.354],[.84,.352,.365,.493],[.94,.236,.224,.572],
-        [1,Math.max(.002,p.tailRadius/100),Math.max(.002,p.tailRadius/100),.65],
-    ];
+    const tailSection = airlinerTail(p);
     // Loft the broad raised forebody into the narrower, almost constant-section
     // cabinless fuselage. The last station is the end of the spinner.
     const raisedNose = [
@@ -142,12 +138,6 @@ export function buildAircraft(input) {
     const twinSections = [[0,.002,.002,-.31],[.12,.39,.32,-.29],[.38,.76,.56,-.24],
         [.61,.89,.68,-.21],[.8,.97,.91,-.06],[.94,1,1,0],[1,1,1,0]];
     const cowl = !pistonNose ? twinSections : highWing ? skyhawkCowl : diamond ? diamondCowl : shapedCabin ? lowWingCowl : pistonSections;
-    function sectionAt(table, t) {
-        t = THREE.MathUtils.clamp(t,0,1);
-        const i = Math.max(1, table.findIndex(row => row[0] >= t));
-        const a = table[i - 1], b = table[i], f = (t - a[0]) / (b[0] - a[0]);
-        return {width: mix(a[1], b[1], f), height: mix(a[2], b[2], f), center: mix(a[3], b[3], f)};
-    }
     // u is the station along the body: 0 at the nose, 1 at the tail. A part with a fixed size in
     // metres (a door, lettering) or with an offset (an engine, the gear) can ask for a station
     // beyond an end of a short body. Such a station is that end: the curves below have no value there.
@@ -175,11 +165,11 @@ export function buildAircraft(input) {
             return sectionAt(pusherTail, Math.max(0, (u - tail) / (1 - tail)));
         }
         if (narrowBody && u < nose) return sectionAt(narrowNose,u/nose);
-        if (narrowBody && u > tail) return sectionAt(narrowTail,(u-tail)/(1-tail));
+        if ((narrowBody || p.bodyStyle === "transport") && u > tail) return tailSection((u-tail)/(1-tail));
         if (airlinerNose && u < nose) return sectionAt(noseSections, u / nose);
         let factor = 1;
         if (u < nose) factor = Math.pow(Math.sin(u / nose * Math.PI / 2), p.bodyStyle === "jet" ? 1.2 : 0.65);
-        if (u > tail) factor = mix(p.tailRadius / 100, 1, Math.pow(Math.cos((u - tail) / (1 - tail) * Math.PI / 2), 1.15));
+        if (u > tail) factor = tailSection((u - tail) / (1 - tail)).width;
         if (p.bodyStyle === "glider") factor *= mix(1, 0.38, Math.min(1, Math.max(0, (u - 0.35) * 4)));
         if (p.bodyStyle === "helicopter") factor *= mix(1, 0.13, THREE.MathUtils.smoothstep(u, 0.40, 0.73));
         factor = Math.max(0.002, factor);
@@ -1186,7 +1176,9 @@ export function buildAircraft(input) {
     const bounds = visibleVehicleBounds(root);
     const size = bounds.getSize(new THREE.Vector3());
     const wingBounds = new THREE.Box3();
-    root.children.filter(object => /^(Wing |Winglet |Blended winglet |Lower winglet |Raked tip )/.test(object.name)).forEach(object => wingBounds.expandByObject(object));
+    for (const object of root.children) {
+        if (/^(Wing |Winglet |Blended winglet |Lower winglet |Raked tip )/.test(object.name)) wingBounds.expandByObject(object);
+    }
     const wingspan = wingBounds.getSize(new THREE.Vector3()).x;
     let triangles = 0;
     root.traverse(object => { if (object.isMesh && !object.userData.thermalOnly) triangles += (object.geometry.index?.count ?? object.geometry.attributes.position.count) / 3; });
@@ -1220,9 +1212,9 @@ export function disposeAircraft(root) {
         if (object.geometry) geometries.add(object.geometry);
         for (const mat of Array.isArray(object.material) ? object.material : [object.material]) if (mat) materials.add(mat);
     });
-    geometries.forEach(geometry => geometry.dispose());
+    for (const geometry of geometries) geometry.dispose();
     const textures=new Set();
     materials.forEach(material => {for(const value of Object.values(material))if(value?.isTexture)textures.add(value);material.dispose();});
-    textures.forEach(texture => texture.dispose());
+    for (const texture of textures) texture.dispose();
     root.removeFromParent();
 }

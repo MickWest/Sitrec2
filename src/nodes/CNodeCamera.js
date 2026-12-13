@@ -186,6 +186,7 @@ export class CNodeCamera extends CNode3D {
     }
 
     modSerialize() {
+        if (this.aircraftView && !this.isCameraSample) this.aircraft?.syncTrack();
         return {
             ...super.modSerialize(),
             ...this.captureCameraPose(),
@@ -677,7 +678,7 @@ export class CNodeCamera extends CNode3D {
 
     offsetPosition(position, track, frame) {
         if (this.aircraftView) {
-            const {source, tilt, animation, groundClearance} = aircraftCarrier(track, TrackManager);
+            const {source, tilt, animation, groundClearance} = aircraftCarrier(track, TrackManager, this.aircraft?.object);
             this._aircraftAnimation = animation;
             const origin = source === track ? position : source.p(frame);
             const basis = aircraftBasis(source, frame, origin, Sit.fps / (Sit.simSpeed || 1), tilt);
@@ -893,6 +894,7 @@ export class CNodeCamera extends CNode3D {
     // so the Camera > FOV (Zoom) controls (and Shift+wheel, see CameraControls'
     // zoomFovBy) stay live and let you frame what you have flown to.
     applyControllers(f, depth = 0) {
+        if (this.aircraftView && !this.isCameraSample) this.aircraft?.syncTrack();
         // Only a controller applied on this pass may say that the camera is aimed off its
         // geometric line of sight (lookAtDrawnPosition sets it again). A rotation left by
         // an earlier controller would turn the readers of the line of sight wrongly.

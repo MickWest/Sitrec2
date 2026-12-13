@@ -19,18 +19,35 @@ Camera 1 looks over the wing from 19A. [Set up both views](#two-cameras-on-one-f
    select the aircraft's track or **Flight Sim**. **Manual** keeps the camera
    in one place so you can inspect the interior.
 3. Expand **Advanced** near the bottom of **Camera**, then **Camera Tweaks →
-   Camera Position Offset**. Set **Aircraft view** to **Cockpit view** or
-   **Passenger view**. The **Aircraft**, **Seat** and **Window cleanliness (%)**
-   controls appear.
-4. Check **Aircraft**. If the track already has a compatible aircraft, Sitrec
-   starts with that design. Choose **Current design** to return to it after
-   trying another preset. You can also pick an aircraft on a bare track.
-   This choice leaves the exterior model in the Main view unchanged.
+   Camera Position Offset**. If the flight has a model, **Track aircraft**
+   shows its name. All cameras on the flight use that model. To change it,
+   open the flight's object under **Objects** and [choose a model](CustomModels.md).
+4. Set **Aircraft view** to **Cockpit view** or **Passenger view** and choose
+   a **Seat**. Sitrec offers only the views the model supports. **Cockpit only**
+   means there are no passenger seats. **No interior** leaves **Manual offset**
+   available. If the position has no model, you can choose **Aircraft** here.
+
+![Two Camera Position Offset panels. On the left, Track aircraft shows the Southwest 737-800 and Seat is set to 18C. On the right, the Aircraft menu offers a choice of models.](docimages/aircraft-views-track.png)
+
+*On the left, the track supplies the 737-800. You can change seats, but the
+aircraft name is read-only. On the right, a camera with a **Manual** position
+has its own aircraft menu. The same rule applies to cockpit and passenger views.*
+
+For the examples below, use **737-300 · Classic** on the track object or
+choose it in **Aircraft** on a bare track. The seat positions and window
+spacing use the plane's dimensions. On airliners the outer seats can move
+inward where the fuselage narrows near the tail. The wings and engines you see
+through the windows come from the track model.
+
+The cabin uses flat panels with window openings. Sitrec hides the outer skin
+for this camera, and hides the panels in exterior views. Some panel corners
+extend beyond the curved skin. Use the seat view to compare sight lines and
+framing. The panels are too approximate for measuring cabin clearances.
 
 ## Try a pilot seat
 
-Set **Aircraft view** to **Cockpit view**, **Aircraft** to **737-300 · Classic**
-and **Seat** to **Left**. Press play and watch the terrain through the windshield. Switch to
+Set **Aircraft view** to **Cockpit view** and **Seat** to **Left**.
+Press play and watch the terrain through the windshield. Switch to
 **Right** to see how the windshield posts move across the scene. Some aircraft
 offer a single **Center** position.
 
@@ -41,8 +58,8 @@ The gauges on the instrument panel stay fixed during flight.
 
 ## Try passenger seat 12A
 
-Set **Aircraft view** to **Passenger view**, **Aircraft** to **737-300 · Classic**
-and **Seat** to **12A**. Sitrec aims slightly forward through the left window,
+Set **Aircraft view** to **Passenger view** and **Seat** to **12A**.
+Sitrec aims slightly forward through the left window,
 tilted down 10° with a 63° vertical field of view. Change to **12C** to see
 the same window from the aisle, or **13F** to look out on the right.
 
@@ -54,7 +71,7 @@ compare the window frame and wing position as well as the seat number.*
 
 ## Adjust the view
 
-**Choose the seat before fine-tuning.** Changing the seat or aircraft resets the
+**Choose the seat before fine-tuning.** Selecting a seat resets the
 offsets, aim and field of view. To recover the starting view, choose another
 seat and then switch back.
 
@@ -68,8 +85,9 @@ seat and then switch back.
 
 ![The Camera Position Offset panel shows Passenger view, Diamond DA40 NG, seat 1A and window cleanliness 0. Spots on the window are visible against the sky and wing.](docimages/aircraft-views-offsets.jpg)
 
-*At 0% the window marks are strongest. The offsets here are in feet. Check
-the units on your controls before entering a value.*
+*At 0% the window marks are strongest. This camera has no model on its path,
+so it has an Aircraft picker. The offsets here are in feet. Check the units
+on your controls before entering a value.*
 
 The offsets measure from the aircraft's position on the path. For example,
 12A in the full-size 737-300 starts at about **X −1.43 m, Y +0.47 m, Z +1.40 m**.
@@ -89,7 +107,8 @@ close to the camera.
 2. Click **Camera → Add Camera**. The new camera starts at the current viewpoint
    with **Position** set to **Manual**. With **Camera 2** selected, choose
    **the same flight track** under **Location → Position**.
-3. Set **Aircraft view** to **Cockpit view** and choose the same aircraft.
+3. Set **Aircraft view** to **Cockpit view**. Both cameras now use the same
+   **Track aircraft**. Choose the pilot seat for Camera 2.
 4. Choose **View → Look Views → Add Look View**. Set **Look 1** to **Camera 1**
    and **Look 2** to **Camera 2**. Use **Tile Main and Looks** if the panes overlap.
 
@@ -102,6 +121,11 @@ On the right, change **Position** from **Manual** to the flight track.
 If both panes change seats together, check that each shows a different camera.
 If one view stays still during playback, check that camera's **Position**.
 Save the sitch after changing it so the camera follows the flight when you reopen it.
+
+Changing the track model updates both views. Sitrec keeps each seat number when
+it can. If the new layout lacks that seat, check the first available seat that
+Sitrec selects. If the new model lacks the entire view, the camera returns to
+**Manual offset** and continues along its path.
 
 Both seats follow the linked aircraft's motion, including banking when enabled.
 If the view shakes, adjust [smoothing on the track](Tracks.md#smoothing-and-interpolation)
@@ -118,16 +142,19 @@ only. The 172S also offers rear seats **1A** and **1B**.
 
 Choose a seat, drag to aim and scroll to zoom. **Fit** restores the seat's
 starting view. The **XYZ** readout here always uses meters.
-**Use in Look View** copies the design, seat, aim, zoom and window setting to
-the selected camera. It keeps the camera's current track and leaves the scene
-object unchanged. The standalone [Custom Object Designer](CustomModels.md#procedural-custom-objects)
+**Use in Look View** copies the seat, aim, zoom and window setting to the
+selected camera. It keeps the camera's current track. If you see **Different
+track model**, open the track's aircraft in **Objects**. Use **Apply to object**
+there to change the design for all its cameras. On a path without a model,
+**Use in Look View** also supplies the design. The standalone [Custom Object Designer](CustomModels.md#procedural-custom-objects)
 can preview seats. Only the designer inside Sitrec has **Use in Look View**.
 
 ## Save or leave the seat
 
 [Save the sitch](SavingAndLoading.md) while seated to keep each camera's
-design, seat, offsets, aim, zoom and window setting. An exported GLB contains
-only the exterior.
+seat, offsets, aim, zoom and window setting. The track object stores the
+shared design. Opening an older sitch with conflicting designs uses the
+track model. An exported GLB contains only the exterior.
 
 To leave the cabin, set **Aircraft view → Manual offset**. This restores
 the offsets, heading and zoom you had before entering. The camera continues

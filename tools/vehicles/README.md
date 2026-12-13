@@ -123,9 +123,12 @@ The other layouts use window stations, seat pitch and cabin width. Actual airlin
 arrangements vary. Interior panels, trim and instruments are illustrative.
 
 Inside Sitrec, select the Look camera and set **Camera → Location → Position** to
-the flight track first. **Use in Look View** copies the seat, design, direction,
-vertical field of view and window cleanliness. It keeps the camera's current
-position source. With **Position** set to **Manual**, the view stays in one place.
+the flight track first. **Use in Look View** copies the seat, direction,
+vertical field of view and window cleanliness. All cameras on the flight use
+its track model. If the preview differs, apply your changes to the aircraft
+on the track first. Only a camera without a model on its path can take a
+design directly from the preview. With **Position** set to **Manual**, the
+view stays in one place.
 
 You can also pick a seat under **Camera → Advanced → Camera Tweaks → Camera
 Position Offset → Aircraft view**. **Manual offset** restores the previous

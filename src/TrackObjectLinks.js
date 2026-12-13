@@ -256,8 +256,9 @@ function isMenuObject(node) {
 function gatherWorld() {
     const tracks = [];
     TrackManager?.iterate?.((id, trackOb) => tracks.push(trackOb));
-    const builtInTracks = [], objects = [];
+    const builtInTracks = [], objects = [], cameras = [];
     NodeMan.iterate((id, node) => {
+        if (node.isCamera && node.aircraft) cameras.push(node);
         if (node.ownsGuiFolder && node.guiFolder) builtInTracks.push(node);
         else if (isMenuObject(node)) objects.push(node);
     });
@@ -283,7 +284,7 @@ function gatherWorld() {
         ? [windField.source, windField.sourceSeparate ? windField.sourceLocal : undefined].filter(Boolean)
         : [];
 
-    return {tracks, builtInTracks, objects, selectors, windSources};
+    return {tracks, builtInTracks, objects, selectors, windSources, cameras};
 }
 
 // --- the rows -------------------------------------------------------------------------------
@@ -553,6 +554,7 @@ function refreshBuiltInFolder(displayNode, entry) {
 export function refreshTrackObjectLinks() {
     if (Globals.disposing || !NodeMan || !guiMenus.contents) return;
     const world = gatherWorld();
+    for (const camera of world.cameras) camera.aircraft.syncTrack();
     const links = describeLinks(world);
     for (const [objectNode, entry] of links.objects) refreshObjectFolder(objectNode, entry, world);
     for (const [trackOb, entry] of links.tracks) refreshTrackFolder(trackOb, entry);

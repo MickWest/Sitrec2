@@ -430,6 +430,7 @@ function rebuild() {
     $("geometryStats").textContent = `${Math.round(model.stats.triangles).toLocaleString()} triangles · metres`;
     lastBuildMs = performance.now() - start;
     if (!cabin.refresh(model,params,activePreset,currentView,previousSeat)) selectView("perspective");
+    options.onDesignChange?.(model.recipe);
     status(`Live preview · ${lastBuildMs.toFixed(0)} ms update`);
     modelDirty = false; renderDirty = true;
 }
@@ -457,7 +458,8 @@ function selectView(view) {
     });
     $("autoRotate").checked = false; controls.autoRotate = false; fit();
 }
-root.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => selectView(button.dataset.view),events));
+for (const button of root.querySelectorAll("[data-view]"))
+    button.addEventListener("click", () => selectView(button.dataset.view),events);
 $("fitView").addEventListener("click", fit);
 root.addEventListener("keydown", event => {
     if (event.key.toLowerCase() === "f" && !event.ctrlKey && !event.metaKey && !["INPUT", "SELECT", "TEXTAREA"].includes(event.target.tagName)) {event.preventDefault(); fit();}

@@ -368,7 +368,7 @@ Open **Camera → Advanced → Camera Tweaks → Camera Position Offset**.
 | Control | What it does |
 |---|---|
 | **Aircraft view** | **Cockpit view** looks ahead. **Passenger view** aims through a side window. **Manual offset** leaves the cabin and restores the previous offsets, heading and zoom. |
-| **Aircraft** | Choose a reference interior or **Current design** when a compatible model is available. |
+| **Track aircraft** | Shows the model shared by all cameras on this track. Change the model under **Objects**. Only cameras without a model on their path have an **Aircraft** picker. |
 | **Seat** | Sets the eye position, aim and field of view. Try **737-300 · Classic** and **12A** for a view over the left wing. |
 | **Offset X, Y, Z** | Move the eye right, up or forward as you increase the value. Choose the seat first, since changing seats resets all three. |
 | **Window cleanliness (%)** | Starts at 95. Lower it to add dust and wipe marks. At 100 the glass is clear. |
