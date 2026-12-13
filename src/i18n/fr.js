@@ -249,8 +249,11 @@ const fr = {
             tooltip: "Inclure la piste audio de la vidéo source si disponible",
         },
         waitForLoading: {
-            label: "Attendre le chargement en arrière-plan",
-            tooltip: "Quand activé, le rendu attend les chargements de terrain/bâtiments/arrière-plan avant chaque image",
+            label: "Chargement en arrière-plan",
+            off: "Sans attente",
+            balanced: "Équilibré",
+            full: "Tout attendre",
+            tooltip: "Sans attente utilise les tuiles déjà chargées. Le mode équilibré laisse chaque vue se remplir et charge les petits détails en arrière-plan. Tout attendre attend le terrain et les tuiles 3D à chaque image. Les deux modes avec attente vérifient aussi la vidéo et les images thermiques.",
         },
         exportFrame: {
             label: "Exporter l'image vidéo",

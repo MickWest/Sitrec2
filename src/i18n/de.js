@@ -249,8 +249,11 @@ const de = {
             tooltip: "Audiospur aus dem Quellvideo einschließen, falls verfügbar",
         },
         waitForLoading: {
-            label: "Auf Hintergrundladung warten",
-            tooltip: "Wenn aktiviert, wartet das Rendering auf das Laden von Gelände/Gebäuden/Hintergründen, bevor jeder Frame erfasst wird",
+            label: "Hintergrundladen",
+            off: "Nicht warten",
+            balanced: "Ausgewogen",
+            full: "Auf alles warten",
+            tooltip: "Nicht warten verwendet die bereits geladenen Kacheln. Ausgewogen lädt jede Ansicht, während kleinere Details noch nachgeladen werden. Auf alles warten lädt Gelände und 3D-Kacheln vor jedem Bild vollständig. Beide Wartemodi prüfen auch Video- und Wärmebilder.",
         },
         exportFrame: {
             label: "Video-Frame exportieren",

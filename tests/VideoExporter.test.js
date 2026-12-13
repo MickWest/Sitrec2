@@ -17,6 +17,17 @@ import {downloadRenderedImage} from "../src/ImageExporter";
 describe('per-view render dialog', () => {
     afterEach(() => jest.restoreAllMocks());
 
+    test('the original background switch selects full settling and starts off', () => {
+        const manager = new VideoExportManager();
+        expect(manager.backgroundLoadingMode).toBe('off');
+        manager.waitForBackgroundLoading = true;
+        expect(manager.backgroundLoadingMode).toBe('full');
+        manager.backgroundLoadingMode = 'balanced';
+        expect(manager.waitForBackgroundLoading).toBe(true);
+        manager.waitForBackgroundLoading = false;
+        expect(manager.backgroundLoadingMode).toBe('off');
+    });
+
     test('uses the clicked view and the shared export options without changing the selected view', async () => {
         const manager = new VideoExportManager();
         manager.videoExportView = 'lookView';
@@ -32,6 +43,7 @@ describe('per-view render dialog', () => {
         expect(ViewMan.get).toHaveBeenCalledWith('mainView', false);
         expect(manager.promptExportSettings).toHaveBeenCalledWith(expect.stringContaining('mainView'), {viewId: 'mainView', allowImage: true});
         expect(view.exportVideo).toHaveBeenCalledWith('mp4-h264', true, true, {
+            backgroundLoadingMode: 'full',
             loops: 3, uniqueFramesOnly: true, uniqueFrameMeanAbsDiffThreshold: 1, videoFilter,
         });
         expect(manager.videoExportView).toBe('lookView');

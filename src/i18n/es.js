@@ -249,8 +249,11 @@ const es = {
             tooltip: "Incluir la pista de audio del vídeo fuente si está disponible",
         },
         waitForLoading: {
-            label: "Esperar carga en segundo plano",
-            tooltip: "Cuando está activado, el renderizado espera a que se carguen terreno/edificios/fondo antes de capturar cada fotograma",
+            label: "Carga en segundo plano",
+            off: "Sin espera",
+            balanced: "Equilibrada",
+            full: "Esperar todo",
+            tooltip: "Sin espera usa las teselas ya cargadas. Equilibrada da tiempo a cada vista para cargar la escena y deja los detalles menores en segundo plano. Esperar todo espera a que se carguen el terreno y las teselas 3D en cada fotograma. Ambos modos de espera también comprueban el vídeo y las imágenes térmicas.",
         },
         exportFrame: {
             label: "Exportar fotograma de vídeo",

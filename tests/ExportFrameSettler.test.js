@@ -1,8 +1,8 @@
 jest.mock("../src/Globals", () => ({Globals: {pendingActions: 0}, NodeMan: {list: {}}}));
 jest.mock("../src/AsyncOperationRegistry", () => ({asyncOperationRegistry: {getCount: () => 0}}));
 
-import {NodeMan} from "../src/Globals";
-import {waitForExportFrameSettled} from "../src/ExportFrameSettler";
+import {Globals, NodeMan} from "../src/Globals";
+import {createVideoFrameSettler, waitForExportFrameSettled} from "../src/ExportFrameSettler";
 
 describe("export background loading", () => {
     let originalRAF;
@@ -48,5 +48,121 @@ describe("export background loading", () => {
         }});
         expect(result.timedOut).toBe(false);
         expect(renders).toBe(6);
+    });
+});
+
+describe("movie tile waits", () => {
+    const originalRAF = global.requestAnimationFrame;
+    let now, progress, renderFrame;
+    beforeEach(() => {
+        now = 0;
+        jest.spyOn(performance, "now").mockImplementation(() => now);
+        global.requestAnimationFrame = callback => callback(now += 16);
+        Globals.capturingVideo = true;
+        NodeMan.list = {};
+        progress = {shouldStop: () => false, setStatus: jest.fn()};
+        renderFrame = jest.fn();
+    });
+    afterEach(() => {
+        jest.restoreAllMocks();
+        global.requestAnimationFrame = originalRAF;
+        Globals.capturingVideo = false;
+    });
+
+    function addTiles(backlog) {
+        const tiles = {
+            id: "tiles",
+            advanceExportTiles: jest.fn(() => ({pending: true, backlog, changed: false})),
+            getPendingLoadState: (_, {allowTileStreaming}) => ({hasPending: !allowTileStreaming}),
+        };
+        NodeMan.list.tiles = {data: tiles};
+        return tiles;
+    }
+
+    test("balanced ignores a small backlog and signals when a ground update is needed", async () => {
+        const tiles = addTiles(0.01);
+        const settle = createVideoFrameSettler("balanced", progress);
+        expect(await settle.prepareTiles(1, ["zoom"])).toBe(false);
+        await settle.wait({frame: 1, viewIds: ["zoom"], renderFrame});
+        expect(tiles.advanceExportTiles).toHaveBeenCalledWith(["zoom"], false, 1);
+        expect(renderFrame).not.toHaveBeenCalled();
+        tiles.advanceExportTiles.mockReturnValue({backlog: 0.01, pending: true, changed: true});
+        expect(await settle.prepareTiles(2, ["zoom"])).toBe(true);
+        expect(now).toBe(0);
+    });
+
+    test("a large backlog gets more time without redrawing every pane on each tick", async () => {
+        const tiles = addTiles(0.12);
+        const settle = createVideoFrameSettler("balanced", progress);
+        expect(await settle.prepareTiles(1)).toBe(true);
+        await settle.wait({frame: 1, renderFrame});
+        const detailTime = now;
+        expect(detailTime).toBeGreaterThan(0);
+        expect(detailTime).toBeLessThan(150);
+        tiles.advanceExportTiles.mockImplementation(() => ({
+            pending: true, backlog: now < 900 ? 2 : 0.01, changed: true,
+        }));
+        expect(await settle.prepareTiles(2)).toBe(true);
+        await settle.wait({frame: 2, renderFrame});
+        expect(now).toBeGreaterThanOrEqual(900);
+        expect(now).toBeLessThan(950);
+        expect(progress.setStatus).toHaveBeenCalled();
+        expect(renderFrame).not.toHaveBeenCalled();
+    });
+
+    test("a stalled tile service only gets one long wait until it recovers", async () => {
+        const tiles = addTiles(1);
+        const settle = createVideoFrameSettler("balanced", progress);
+        await settle.prepareTiles(1);
+        const firstWait = now;
+        expect(firstWait).toBeGreaterThan(1000);
+        expect(firstWait).toBeLessThan(10000);
+        await settle.prepareTiles(2);
+        expect(now - firstWait).toBeLessThan(150);
+        tiles.advanceExportTiles.mockReturnValueOnce({pending: false, backlog: 0});
+        await settle.prepareTiles(3);
+        const recovered = now;
+        await settle.prepareTiles(4);
+        expect(now - recovered).toBe(firstWait);
+    });
+
+    test("balanced does not waive the thermal or terrain checks", async () => {
+        addTiles(0.01);
+        const map = {_tileEpoch: 1, forEachTile() {}};
+        NodeMan.list.map = {data: {maps: {base: {map}}}};
+        let ready = false;
+        NodeMan.list.look = {data: {id: "look", getPendingLoadState: () => ({hasPending: !ready})}};
+        renderFrame.mockImplementation(() => {
+            if (now >= 100) ready = true;
+            if (now < 160) map._tileEpoch++;
+        });
+        const settle = createVideoFrameSettler("balanced", progress);
+        await settle.wait({frame: 1, renderFrame});
+        expect(ready).toBe(true);
+        expect(now).toBeGreaterThan(160);
+        renderFrame.mockClear();
+        await settle.wait({frame: 2, renderFrame});
+        expect(renderFrame).not.toHaveBeenCalled();
+    });
+
+    test("the full wait drains even a small queue and checks the final presentation", async () => {
+        const tiles = addTiles(0.01);
+        tiles.advanceExportTiles.mockImplementation(() => ({pending: now < 400, backlog: 0.01, changed: true}));
+        tiles.getPendingLoadState = () => ({hasPending: now < 400});
+        const settle = createVideoFrameSettler("full", progress);
+        await settle.prepareTiles(1, ["main"]);
+        const result = await settle.wait({frame: 1, viewIds: ["main"], renderFrame});
+        expect(tiles.advanceExportTiles).toHaveBeenCalledWith(["main"], true, 1);
+        expect(now).toBeGreaterThan(400);
+        expect(renderFrame.mock.calls.length).toBeLessThan(6);
+        expect(result.timedOut).toBe(false);
+    });
+
+    test("Abort during a non-tile wait ends before the next render", async () => {
+        NodeMan.list.look = {data: {getPendingLoadState: () => ({hasPending: true})}};
+        progress.shouldStop = () => now >= 16;
+        const result = await createVideoFrameSettler("full", progress).wait({frame: 4, renderFrame});
+        expect(result.cancelled).toBe(true);
+        expect(renderFrame).not.toHaveBeenCalled();
     });
 });

@@ -7,6 +7,7 @@
 
 import {blockViewEvents} from "../DragResizeUtils";
 import {Globals} from "../Globals";
+import {captureModalKeyboard} from "../ModalKeyboard";
 import {DEFAULT_IMAGE_ENCODING, encodeRenderedImage} from "../ImageExporter";
 import {padVideoFrame} from "../VideoFrameCanvas";
 import {AnalogVideoFilter} from "./AnalogVideoFilter";
@@ -236,10 +237,12 @@ function buildSourceCanvas(getPreviewCanvas, useBars) {
  * @param {string} [options.title]              heading, naming the export about to run
  * @param {function} [options.getPreviewCanvas] returns a canvas holding a representative
  *                                              frame, for the live preview
+ * @param {function} [options.refreshPreview]   refreshes that canvas and returns its
+ *                                              frame number, or undefined if unchanged
  * @param {object} [options.formatOptions]      {displayName: formatId} of usable containers
  * @returns {Promise<object|null>} the settings, or null if the export was cancelled
  */
-export function showVideoFilterDialog({title = "Render Video", getPreviewCanvas = null, formatOptions = null, formatId = null,
+export function showVideoFilterDialog({title = "Render Video", getPreviewCanvas = null, refreshPreview = null, formatOptions = null, formatId = null,
     sceneEffectsIncluded = false, allowImage = false, frame = 0, fps = PREVIEW_FPS} = {}) {
     const settings = loadSavedSettings();
     if (formatId && (!formatOptions || Object.values(formatOptions).includes(formatId))) {
@@ -516,7 +519,7 @@ export function showVideoFilterDialog({title = "Render Video", getPreviewCanvas 
         }
 
         // Render at the export raster. CSS alone scales it to the available space.
-        // A fixed frame has fixed effects: redraw only when settings change.
+        // A fixed frame needs a redraw only for a setting change or new scenery.
         let filter = null;
         let sourceCanvas = buildSourceCanvas(getPreviewCanvas, false);
         let renderedCanvas = null;
@@ -553,8 +556,25 @@ export function showVideoFilterDialog({title = "Render Video", getPreviewCanvas 
             }
             bitmap?.close();
         };
+        let nextRefresh = performance.now() + 750;
         const tick = () => {
-            if (closed || pending || !previewDirty) return pending;
+            if (closed || pending) return pending;
+            if (refreshPreview && !barsInput.checked && performance.now() >= nextRefresh) {
+                nextRefresh = performance.now() + 750;
+                try {
+                    const current = refreshPreview();
+                    if (current !== undefined) {
+                        frame = current;
+                        sourceCanvas = buildSourceCanvas(getPreviewCanvas, false);
+                        changed();
+                    }
+                } catch (error) {
+                    // Keep the last valid sample and the dialog controls.
+                    refreshPreview = null;
+                    console.warn("Could not update video preview", error);
+                }
+            }
+            if (!previewDirty) return;
             previewDirty = false;
             pending = redraw().catch(error => {
                 renderedCanvas = null;
@@ -569,27 +589,14 @@ export function showVideoFilterDialog({title = "Render Video", getPreviewCanvas 
         };
 
         const cleanup = (result) => {
+            if (closed) return;
             closed = true;
             if (timer) clearInterval(timer);
             window.removeEventListener("resize", resize);
-            document.removeEventListener("keydown", onKey);
+            releaseKeyboard();
             if (filter) filter.dispose();
             if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
             resolve(result);
-        };
-
-        const onKey = (e) => {
-            if (e.key === "Escape") { e.preventDefault(); cleanup(null); }
-            // Enter renders, but not while a control has focus: on a range slider the
-            // arrow keys and Enter belong to the control being adjusted, and on a button
-            // Enter should press THAT button rather than quietly starting the export.
-            else if (e.key === "Enter"
-                && document.activeElement?.tagName !== "INPUT"
-                && document.activeElement?.tagName !== "BUTTON"
-                && document.activeElement?.tagName !== "SELECT") {
-                e.preventDefault();
-                accept();
-            }
         };
 
         const accept = async (outputKind = "video") => {
@@ -626,13 +633,14 @@ export function showVideoFilterDialog({title = "Render Video", getPreviewCanvas 
         if (imageButton) imageButton.onclick = () => accept("image");
         cancelButton.onclick = () => cleanup(null);
         overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) cleanup(null); });
-        document.addEventListener("keydown", onKey);
 
         updateFormatDescription();
         updateScreenEnabled();
         document.body.appendChild(overlay);
+        const releaseKeyboard = captureModalKeyboard(dialog, {
+            initialFocus: renderButton, onCancel: () => cleanup(null),
+        });
         tick();
         timer = setInterval(tick, 50);
-        renderButton.focus();
     });
 }

@@ -97,7 +97,7 @@ function hasPendingVideoFrames(frame) {
  * @param {string[]|null} viewIds - Optional view filter (e.g. ['mainView']).
  * @returns {{hasPending: boolean, byNode: Array}}
  */
-function getPending3DTilesState(viewIds = null) {
+function getPending3DTilesState(viewIds = null, allowTileStreaming = false) {
     const summary = {
         hasPending: false,
         byNode: [],
@@ -107,7 +107,7 @@ function getPending3DTilesState(viewIds = null) {
         const node = entry.data;
         if (typeof node.getPendingLoadState !== "function") continue;
 
-        const state = node.getPendingLoadState(viewIds);
+        const state = node.getPendingLoadState(viewIds, {allowTileStreaming});
         if (!state) continue;
 
         if (state.hasPending) {
@@ -129,8 +129,8 @@ function getPending3DTilesState(viewIds = null) {
  * @param {string[]|null} viewIds
  * @returns {Object}
  */
-function getPendingState(frame, viewIds = null) {
-    const pending3DTiles = getPending3DTilesState(viewIds);
+function getPendingState(frame, viewIds = null, allowTileStreaming = false) {
+    const pending3DTiles = getPending3DTilesState(viewIds, allowTileStreaming);
     return {
         pendingActions: Globals.pendingActions,
         pendingAsyncOps: asyncOperationRegistry.getCount(),
@@ -247,6 +247,69 @@ function detect3DTileVisibilityChurn(state, visibilityVersions) {
     return changed;
 }
 
+// Only movie exports own this state. Still images, measurements and
+// scripted renders keep their independent, complete settle checks.
+export function createVideoFrameSettler(mode, progress) {
+    const video = {balanced: mode === "balanced", progress, terrain: new Map(), visibility: new Map()};
+    return {
+        // The compositor has updated the controllers, but has not drawn a
+        // pixel yet. Only the tile traversal needs to run on these ticks.
+        async prepareTiles(frame, viewIds) {
+            video.start = performance.now();
+            return advanceVideoTiles(video, frame, viewIds);
+        },
+        wait: options => waitForExportFrameSettled({...options, video}),
+    };
+}
+
+// A handful of new tiles at the edge of a moving camera can stream in as
+// the video advances. A large change of view needs time to fill the frame.
+// Ratios are pending in-frustum requests per visible tile in the busiest
+// view, not a percentage of pixels. Limit the wait if the service stalls.
+const DETAIL_BACKLOG = 0.10;
+const LARGE_BACKLOG = 0.25;
+const DETAIL_WAIT_MS = 80;
+const COVERAGE_WAIT_MS = 8000;
+const FULL_WAIT_MS = 45000;
+
+async function advanceVideoTiles(video, frame, viewIds) {
+    const nodes = Object.values(NodeMan.list).map(entry => entry.data)
+        .filter(node => typeof node.advanceExportTiles === "function");
+    if (!nodes.length) return false;
+    let changed = false;
+    let limit = video.balanced ? DETAIL_WAIT_MS : FULL_WAIT_MS;
+    let nextStatus = 500;
+    let first = true;
+    while (!video.progress.shouldStop()) {
+        let pending = false, backlog = 0;
+        for (const node of nodes) {
+            const update = node.advanceExportTiles(viewIds, !video.balanced, first ? frame : undefined);
+            changed ||= update.changed;
+            pending ||= update.pending;
+            backlog = Math.max(backlog, update.backlog);
+        }
+        const elapsed = performance.now() - video.start;
+        if (!pending || (video.balanced && backlog <= DETAIL_BACKLOG)) {
+            video.coverageTimedOut = false;
+            break;
+        }
+        if (video.balanced && !video.coverageTimedOut && backlog >= LARGE_BACKLOG) limit = COVERAGE_WAIT_MS;
+        if (elapsed >= limit) {
+            // A stalled request must not spend the entire initial loading
+            // budget again on every frame. Re-arm once this view catches up.
+            if (limit === COVERAGE_WAIT_MS) video.coverageTimedOut = true;
+            break;
+        }
+        if (elapsed >= nextStatus) {
+            video.progress.setStatus(`Loading 3D tiles… ${(elapsed / 1000).toFixed(1)} s`);
+            nextStatus = elapsed + 500;
+        }
+        await nextAnimationFrame();
+        first = false;
+    }
+    return changed || !first;
+}
+
 /**
  * Wait until the current export frame is stable enough to capture.
  *
@@ -269,35 +332,46 @@ export async function waitForExportFrameSettled({
     frame,
     viewIds = null,
     renderFrame = null,
-    maxWaitMs = 45000,
+    maxWaitMs = FULL_WAIT_MS,
     stableChecks = 2,
     postSettleRenders = 1,
     logPrefix = "Video export",
+    video = null,
 } = {}) {
-    const start = performance.now();
+    const start = video?.start ?? performance.now();
     let stableCount = 0;
     let checks = 0;
-    const visibilityVersions = new Map();
-    const terrainEpochs = new Map();
+    const balanced = video?.balanced && Globals.capturingVideo;
+    const visibilityVersions = balanced ? video.visibility : new Map();
+    const terrainEpochs = balanced ? video.terrain : new Map();
+    const stopped = () => video?.progress.shouldStop();
+    const cancelled = () => ({cancelled: true, timedOut: false, elapsedMs: Math.round(performance.now() - start), checks});
 
     while (true) {
-        const state = getPendingState(frame, viewIds);
+        if (stopped()) return cancelled();
+        const state = getPendingState(frame, viewIds, balanced);
         state.pendingTerrainRefinement = detectTerrainRefinement(terrainEpochs);
         // Treat visibility flips themselves as pending work even if queue counts are zero.
         state.pending3DTileChurn = detect3DTileVisibilityChurn(state, visibilityVersions);
         const pending = hasPendingWork(state);
 
         if (!pending) {
+            // In a continuous movie we have the preceding frame's terrain
+            // epochs. No change and no pending work needs no further draw.
+            if (balanced && checks === 0) {
+                return {timedOut: false, elapsedMs: Math.round(performance.now() - start), checks, state};
+            }
             stableCount++;
             if (stableCount >= stableChecks) {
                 let postSettleComplete = true;
                 for (let i = 0; i < postSettleRenders; i++) {
                     await nextAnimationFrame();
+                    if (stopped()) return cancelled();
                     if (renderFrame) {
                         await renderFrame();
                     }
 
-                    const postState = getPendingState(frame, viewIds);
+                    const postState = getPendingState(frame, viewIds, balanced);
                     postState.pendingTerrainRefinement = detectTerrainRefinement(terrainEpochs);
                     // Re-check churn after each post-settle render to ensure no new tile swaps occurred.
                     postState.pending3DTileChurn = detect3DTileVisibilityChurn(postState, visibilityVersions);
@@ -333,6 +407,7 @@ export async function waitForExportFrameSettled({
         }
 
         await nextAnimationFrame();
+        if (stopped()) return cancelled();
         // Render during waiting so tile traversal/fades can continue toward a stable state.
         if (renderFrame) {
             await renderFrame();

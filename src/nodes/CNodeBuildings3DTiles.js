@@ -16,7 +16,7 @@ import {Globals, markShadowCastersDirty, NodeMan, setRenderOne, Sit} from "../Gl
 import {GlobalScene} from "../LocalFrame";
 import {DoubleSide, Group, Matrix4, Raycaster, Sphere, Vector2, Vector3} from "three";
 import * as LAYER from "../LayerMasks";
-import {DEFAULT_LRU_CACHE, LRUCache, TilesRenderer} from "3d-tiles-renderer";
+import {DEFAULT_LRU_CACHE, LOADING, LRUCache, TilesRenderer} from "3d-tiles-renderer";
 import {GLTFExtensionsPlugin, LoadRegionPlugin, SphereRegion, TilesFadePlugin} from "3d-tiles-renderer/plugins";
 import {DRACOLoader} from "three/addons/loaders/DRACOLoader.js";
 import {TilesDayNightPlugin} from "../TilesDayNightPlugin";
@@ -1797,6 +1797,52 @@ export class CNodeBuildings3DTiles extends CNode {
         if (settled) EventManager.dispatchEvent("visibleGroundChanged", this);
     }
 
+    // The tile node normally runs before the camera controllers. Traverse
+    // again with the cameras that will draw this frame. While a movie
+    // waits, this can install parsed tiles and request their children without
+    // running the whole scene graph or drawing any of the views.
+    advanceExportTiles(viewIds, finishFades, frame) {
+        const filter = viewIds?.length ? new Set(viewIds.map(id => this.viewOwners?.get(id) ?? id)) : null;
+        let changed = false, pending = false, backlog = 0;
+        for (const [id, pv] of Object.entries(this._perView)) {
+            if (this.viewOwners?.has(id) || (filter && !filter.has(id))) continue;
+            const view = NodeMan.get(id, false);
+            if (!view?.visible || !pv.renderer) continue;
+            // A following camera moves just before drawing. Do that once
+            // before selecting tiles so the frustum is for this frame.
+            if (frame !== undefined) view.prepareCameraForFrame?.(frame);
+            const version = pv.visibilityVersion;
+            const fade = pv.fadePlugin;
+            const duration = fade?.fadeDuration;
+            // A fully settled frame never includes an intermediate fade.
+            // Finish the transition on this tick, preserving live playback.
+            try {
+                if (finishFades && fade) fade.fadeDuration = 0;
+                pv.update(view);
+            } finally {
+                if (finishFades && fade) fade.fadeDuration = duration;
+            }
+            changed ||= version !== pv.visibilityVersion;
+            // The root request precedes the renderer's tile queues.
+            if (pv.renderer.rootLoadingState === LOADING) {
+                pending = true;
+                backlog = Math.max(backlog, 1);
+                continue;
+            }
+            if (!pv._isUpdatePending()) continue;
+            pending = true;
+            // Judge each view separately. A close-up with missing ground
+            // must not be swamped by hundreds of tiles in a wide overview.
+            let loading = 0;
+            for (const tile of pv.renderer.loadingTiles) {
+                if (tile.traversal?.inFrustum !== false) loading++;
+            }
+            // A view of empty sky may still have old offscreen requests.
+            backlog = Math.max(backlog, loading / Math.max(1, pv.renderer.stats.visible));
+        }
+        return {changed, pending, backlog};
+    }
+
     /**
      * Return per-view loading/transition state for export frame settling.
      *
@@ -1807,7 +1853,11 @@ export class CNodeBuildings3DTiles extends CNode {
      * @param {string[]|null} viewIds - Optional view filter.
      * @returns {{hasPending: boolean, perView: Object<string, Object>}}
      */
-    getPendingLoadState(viewIds = null) {
+    getPendingLoadState(viewIds = null, {allowTileStreaming = false} = {}) {
+        const trackGroundPending = this.trackGround?.hasPendingWork() ?? false;
+        // Balanced video can keep refining the image while it advances.
+        // A missing ground height still affects object placement.
+        if (allowTileStreaming) return {hasPending: trackGroundPending, perView: {}, trackGroundPending};
         const filter = viewIds?.length ? new Set(viewIds.map(id => this.viewOwners?.get(id) ?? id)) : null;
         const perView = {};
         let hasPending = false;
@@ -1823,7 +1873,7 @@ export class CNodeBuildings3DTiles extends CNode {
             const queued = stats.queued || 0;
             const downloading = stats.downloading || 0;
             const parsing = stats.parsing || 0;
-            const isLoading = !!renderer.isLoading;
+            const isLoading = !!renderer.isLoading || renderer.rootLoadingState === LOADING;
             const fadingTiles = pv.fadePlugin?.fadingTiles || 0;
             const pending = isLoading || queued > 0 || downloading > 0 || parsing > 0 || fadingTiles > 0;
 
@@ -1839,7 +1889,6 @@ export class CNodeBuildings3DTiles extends CNode {
             };
         }
 
-        const trackGroundPending = this.trackGround?.hasPendingWork() ?? false;
         return {hasPending: hasPending || trackGroundPending, perView, trackGroundPending};
     }
 

@@ -1,6 +1,6 @@
 import {clipRange, GAP_REPLAY_SECONDS, playbackVideoGaps, timedAudio, videoGapLabel, waitForClipFrame} from "./VideoTiming";
 import {MediabunnyExporter} from "./MediabunnyExporter";
-import {waitForExportFrameSettled} from "./ExportFrameSettler";
+import {createVideoFrameSettler, waitForExportFrameSettled} from "./ExportFrameSettler";
 import {showError} from "./showError";
 import {t} from "./i18n";
 // Pure data and pure functions with no imports of their own, so this stays out of
@@ -22,6 +22,7 @@ const MAX_OUTPUT_FPS = 60;
 const DUPLICATE_IDENTICAL_RATIO = 0.93;
 const DUPLICATE_MEAN_ABS_DIFF = 0.15;
 const DEFAULT_UNIQUE_FRAME_MEAN_ABS_DIFF_THRESHOLD = 1.0;
+let exportPromptOpen = false;
 
 export const VideoFormats = {
     'misb-ts-h264': {
@@ -627,10 +628,7 @@ export class VideoExportManager {
         this.uniqueFramesOnly = false;
         this.uniqueFrameMeanAbsDiffThreshold = DEFAULT_UNIQUE_FRAME_MEAN_ABS_DIFF_THRESHOLD;
         this.videoExportLoops = 1;
-        // Export-time quality switch:
-        // false (default) = capture as fast as possible
-        // true            = wait for background terrain/3D tile/video settling per frame
-        this.waitForBackgroundLoading = false;
+        this.backgroundLoadingMode = "off";
         this.videoFormat = null;
         this.renderVideoFolder = null;
 
@@ -645,18 +643,35 @@ export class VideoExportManager {
         this.fadeViewport = false;
     }
 
+    // Scripts that set the original switch still get the full wait.
+    get waitForBackgroundLoading() { return this.backgroundLoadingMode !== "off"; }
+    set waitForBackgroundLoading(wait) { this.backgroundLoadingMode = wait ? "full" : "off"; }
+
+    // A second click while the first preview is being prepared used to stack
+    // identical dialogs. Closing the top one made Cancel appear to do nothing.
+    async promptExportSettings(title, options) {
+        if (exportPromptOpen) return null;
+        exportPromptOpen = true;
+        try {
+            return await this.showExportSettings(title, options);
+        } finally {
+            exportPromptOpen = false;
+        }
+    }
+
     // Every user-facing render opens this first: signal format, the recorded-off-a-screen
     // simulation and the compression settings, over a live preview of a real frame.
     // Returns null when the user cancels, in which case the export must not start.
-    async promptExportSettings(title, {viewId = this.videoExportView, allowImage = false} = {}) {
+    async showExportSettings(title, {viewId = this.videoExportView, allowImage = false} = {}) {
         const {ViewMan} = await import("./CViewManager");
         const {par} = await import("./par");
-        const {Sit, setRenderOne} = await import("./Globals");
+        const {NodeMan, Sit, setRenderOne} = await import("./Globals");
         const {showVideoFilterDialog} = await import("./videoFilters/VideoFilterDialog");
         const {createSingleViewCapture} = await import("./SingleViewCapture");
         const view = ViewMan.get(viewId, false) ?? ViewMan.get("lookView", false);
         if (!view?.canvas?.width) return null;
-        const frame = Math.floor(par.frame), paused = par.paused;
+        const saved = {frame: par.frame, time: par.time, paused: par.paused};
+        const frame = Math.floor(saved.frame);
         par.paused = true;
         let capture;
         try {
@@ -664,15 +679,34 @@ export class VideoExportManager {
                 sourceFps: Sit.fps, playbackSpeed: par.playbackSpeed ?? 1, pingPong: par.pingPong, loops: this.videoExportLoops});
             capture = await createSingleViewCapture(view, {retina: this.retinaExport, fps: plan.fps});
             await capture.render(frame);
-            if (this.waitForBackgroundLoading) {
+            // Movie settings use a sample of the playhead. The first encoded
+            // frame can be somewhere else entirely. A still uses this exact
+            // preview as its output, so keep its requested quality.
+            if (allowImage && this.waitForBackgroundLoading) {
                 await waitForExportFrameSettled({frame, viewIds: view.camera ? [view.id] : [],
                     renderFrame: () => capture.render(frame), logPrefix: "Render preview"});
             }
             const previewCanvas = capture.finish();
+            // A newly opened scene may still show sky where the runway
+            // will be. Let the user edit settings while the tiles arrive.
+            const tiles = !allowImage && view.camera && NodeMan.get("buildings3DTiles", false);
+            const isLoading = () => tiles?.getPendingLoadState?.([view.id])?.hasPending;
+            let loading = isLoading();
+            let previewFrame = frame;
+            const refreshPreview = tiles ? () => {
+                const wasLoading = loading;
+                loading = isLoading();
+                const current = Math.floor(par.frame);
+                if (!wasLoading && !loading && current === previewFrame) return;
+                capture.draw(current);
+                capture.finish();
+                previewFrame = current;
+                return current;
+            } : null;
             const encodingSupport = await checkVideoEncodingSupport();
             const settings = await showVideoFilterDialog({
                 title, formatOptions: getFilteredVideoFormatOptions(encodingSupport), formatId: this.videoFormat,
-                getPreviewCanvas: () => previewCanvas, sceneEffectsIncluded: capture.sceneEffectsIncluded,
+                getPreviewCanvas: () => previewCanvas, refreshPreview, sceneEffectsIncluded: capture.sceneEffectsIncluded,
                 allowImage, frame, fps: plan.fps,
             });
             if (settings?.encoding?.formatId) this.videoFormat = settings.encoding.formatId;
@@ -682,8 +716,13 @@ export class VideoExportManager {
             return null;
         } finally {
             capture?.dispose();
-            par.frame = frame;
-            par.paused = paused;
+            // Opening during scene load can overlap restoration of its
+            // saved playhead. Keep that position if it has since changed.
+            if (par.frame === frame) {
+                par.frame = saved.frame;
+                par.time = saved.time;
+            }
+            par.paused = saved.paused;
             setRenderOne(true);
         }
     }
@@ -704,6 +743,7 @@ export class VideoExportManager {
         }
         if (view.exportVideo) {
             return view.exportVideo(this.videoFormat, this.exportAudio, this.waitForBackgroundLoading, {
+                backgroundLoadingMode: this.backgroundLoadingMode,
                 loops: this.videoExportLoops,
                 uniqueFramesOnly: this.uniqueFramesOnly,
                 uniqueFrameMeanAbsDiffThreshold: this.uniqueFrameMeanAbsDiffThreshold,
@@ -819,7 +859,11 @@ export class VideoExportManager {
             .name(t("videoExport.uniqueFrameThreshold.label"))
             .tooltip(t("videoExport.uniqueFrameThreshold.tooltip"));
 
-        this.renderVideoFolder.add(this, "waitForBackgroundLoading")
+        this.renderVideoFolder.add(this, "backgroundLoadingMode", {
+            [t("videoExport.waitForLoading.off")]: "off",
+            [t("videoExport.waitForLoading.balanced")]: "balanced",
+            [t("videoExport.waitForLoading.full")]: "full",
+        }).listen()
             .name(t("videoExport.waitForLoading.label"))
             .tooltip(t("videoExport.waitForLoading.tooltip"));
 
@@ -935,7 +979,9 @@ export class VideoExportManager {
             if (this.fadeViewport) {
                 await this.exportViewportVideo({ plan, fadeOverlay, includeAudio: false, videoFilter });
             } else {
-                await view.exportVideo(this.videoFormat, false, this.waitForBackgroundLoading, { plan, fadeOverlay, videoFilter });
+                await view.exportVideo(this.videoFormat, false, this.waitForBackgroundLoading, {
+                    plan, fadeOverlay, videoFilter, backgroundLoadingMode: this.backgroundLoadingMode,
+                });
             }
         } finally {
             fadeOverlay.transparency = savedTransparency;
@@ -1259,6 +1305,8 @@ export class VideoExportManager {
 
         const progress = new ExportProgressWidget(plan.progressLabel
             ?? (fading ? 'Exporting viewport fade...' : 'Exporting viewport video...'), plan.totalFrames);
+        const settleFrame = this.waitForBackgroundLoading
+            ? createVideoFrameSettler(this.backgroundLoadingMode, progress) : null;
         let exportResult = null;
 
         const compositeCanvas = document.createElement('canvas');
@@ -1337,12 +1385,13 @@ export class VideoExportManager {
             await exporter.initialize();
 
             const visible3DViewIds = [];
-            const renderCompositeFrame = async (frame, mayRepeat = true) => {
+            const renderCompositeFrame = async (frame, mayRepeat = true, settler = null) => {
                 if (singleCapture) {
-                    await singleCapture.render(frame);
+                    await singleCapture.render(frame, settler);
                     return;
                 }
-                await prepareCaptureFrame(frame);
+                // The warm-up established which cameras contribute to this layout.
+                await prepareCaptureFrame(frame, settler, visible3DViewIds);
 
                 compositeCtx.fillStyle = '#000000';
                 compositeCtx.fillRect(0, 0, width, height);
@@ -1492,7 +1541,7 @@ export class VideoExportManager {
             // up as a first frame at the wrong zoom/aspect that jumped on frame 2.
             if (fading) setOverlayAlpha(plan.alphaAt(0));
             await plan.prepareFrame?.(0);
-            for (let w = 0; w < 3; w++) {
+            for (let w = 0; w < 3 && !progress.shouldStop(); w++) {
                 await renderCompositeFrame(plan.frameAt(0));
             }
 
@@ -1506,30 +1555,32 @@ export class VideoExportManager {
                 await plan.prepareFrame?.(i);
                 // A normal advancing movie needs no paused-scene snapshot. Keep
                 // it for warm-up, settling and plans that repeat a source frame.
-                const mayRepeat = i === 0 || this.waitForBackgroundLoading || plan.gaps?.length > 0 ||
+                const mayRepeat = i === 0 || !!settleFrame || plan.gaps?.length > 0 ||
                     plan.totalSourceFrames === 1;
-                await renderCompositeFrame(frame, mayRepeat);
-                if (this.waitForBackgroundLoading) {
-                    // Wait for async loading and 3D tile visibility churn to settle before encoding the frame.
-                    await waitForExportFrameSettled({
+                await renderCompositeFrame(frame, mayRepeat, settleFrame);
+                if (settleFrame) {
+                    await settleFrame.wait({
                         frame,
-                        viewIds: visible3DViewIds,
+                        viewIds: exportView ? [exportView.id] : visible3DViewIds,
                         renderFrame: () => renderCompositeFrame(frame),
                         logPrefix: "Viewport video export",
                     });
+                    if (progress.shouldStop()) break;
                 }
 
                 finishCompositeFrame();
                 drawVideoGapNotice(compositeCanvas, plan, frame, Sit.fps);
                 await exporter.addFrame(compositeCanvas, frame);
 
-                if (i % 10 === 0) {
+                if (settleFrame || i % 10 === 0) {
                     progress.update(i + 1);
                     await yieldToBrowser();
                 }
             }
 
-            if (progress.shouldSave()) {
+            // Enough can be pressed while the first frame is still loading.
+            // Only finalize if there is a video to save.
+            if (progress.shouldSave() && exporter.getFrameCount() > 0) {
                 const blob = await exporter.finalize(
                     (current, total) => progress.setFinalizeProgress(current, total),
                     (status) => progress.setStatus(status)
@@ -1537,7 +1588,7 @@ export class VideoExportManager {
 
                 const { getExportPrefix } = await import("./utils");
                 const filename = `${getExportPrefix()}_${exportView?.id ?? "viewport"}${getVideoExportSpeedSuffix(plan)}${videoFilterFilenameSuffix(videoFilter)}_${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.${extension}`;
-                exportResult = { filename, size: blob.size, totalFrames: plan.totalFrames };
+                exportResult = { filename, size: blob.size, totalFrames: exporter.getFrameCount() };
                 if (download) {
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
@@ -1776,7 +1827,9 @@ export class VideoExportManager {
                         frame,
                         renderFrame: renderWindowFrame,
                         logPrefix: "Window video export",
+                        video: {progress: {shouldStop: () => stopEarly || abortExport}},
                     });
+                    if (stopEarly || abortExport) break;
                 }
 
                 captureCtx.fillStyle = '#000000';
@@ -1795,7 +1848,7 @@ export class VideoExportManager {
                 }
             }
 
-            if (!abortExport) {
+            if (!abortExport && exporter.getFrameCount() > 0) {
                 document.title = getDocumentTitle('Finalizing video...');
                 const blob = await exporter.finalize(
                     null,

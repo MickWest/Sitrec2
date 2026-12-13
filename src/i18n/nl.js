@@ -249,8 +249,11 @@ const nl = {
             tooltip: "Audiospoor van bronvideo opnemen indien beschikbaar",
         },
         waitForLoading: {
-            label: "Wachten op laden op achtergrond",
-            tooltip: "Indien ingeschakeld, wacht het renderen op het laden van terrein/gebouwen/achtergronden voordat elk frame wordt vastgelegd",
+            label: "Laden op achtergrond",
+            off: "Niet wachten",
+            balanced: "Gebalanceerd",
+            full: "Op alles wachten",
+            tooltip: "Niet wachten gebruikt de al geladen tegels. Gebalanceerd geeft elke weergave tijd om te laden en laadt kleine details op de achtergrond. Op alles wachten wacht bij elk frame op het terrein en de 3D-tegels. Beide wachtstanden controleren ook de video en de warmtebeelden.",
         },
         exportFrame: {
             label: "Videoframe exporteren",

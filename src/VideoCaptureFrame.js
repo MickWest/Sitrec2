@@ -26,7 +26,16 @@ export function beginVideoCapture() {
 
 // Advance once for all views. Settle passes may intentionally repeat a
 // source frame. The source frame can also move backwards or skip forward.
-export async function prepareCaptureFrame(frame) {
+export async function prepareCaptureFrame(frame, settler = null, viewIds = null) {
+    await updateCaptureScene(frame);
+    if (settler && await settler.prepareTiles(frame, viewIds)) {
+        // Refresh ground-dependent objects after tile arrivals. No view
+        // needs drawing until all cameras are ready for this output frame.
+        await updateCaptureScene(frame);
+    }
+}
+
+async function updateCaptureScene(frame) {
     incrementMainLoopCount();
     par.frame = frame;
     par.time = frame / Sit.fps;

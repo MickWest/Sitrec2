@@ -249,8 +249,11 @@ const pt = {
             tooltip: "Incluir faixa de áudio do vídeo de origem, se disponível",
         },
         waitForLoading: {
-            label: "Aguardar carregamento em segundo plano",
-            tooltip: "Quando habilitado, a renderização aguarda o carregamento de terreno/edifícios/plano de fundo antes de capturar cada quadro",
+            label: "Carga em segundo plano",
+            off: "Sem espera",
+            balanced: "Equilibrada",
+            full: "Aguardar tudo",
+            tooltip: "Sem espera usa os blocos já carregados. Equilibrada dá tempo para carregar cada vista e deixa os pequenos detalhes em segundo plano. Aguardar tudo espera o carregamento do terreno e dos blocos 3D a cada quadro. Os dois modos de espera também verificam o vídeo e as imagens térmicas.",
         },
         exportFrame: {
             label: "Exportar Quadro de Vídeo",

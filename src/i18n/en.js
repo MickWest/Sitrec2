@@ -1206,8 +1206,11 @@ const en = {
             tooltip: "Mean grayscale difference at or below this value counts as a duplicate for Unique frames only. Raise for recompressed videos with tiny frame-to-frame shimmer; lower if real subtle motion is being skipped.",
         },
         waitForLoading: {
-            label: "Wait for background loading",
-            tooltip: "When enabled, rendering waits for terrain/building/background loads before capturing each frame",
+            label: "Background loading",
+            off: "No wait",
+            balanced: "Balanced",
+            full: "Wait for all",
+            tooltip: "No wait uses the tiles already loaded. Balanced gives each view time to fill in missing detail and lets small refinements load as the video advances. Wait for all waits for terrain and 3D tiles to settle on every frame. Both wait modes also check video and thermal images.",
         },
         exportFrameJpg: {
             label: "Export Video Frame (JPG)",

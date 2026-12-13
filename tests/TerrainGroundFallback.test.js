@@ -114,3 +114,60 @@ test("failure of a buildings-only layer leaves its underlying map alone", () => 
     expect(ui.terrainNode.reloadMap).not.toHaveBeenCalled();
     expect(showViewMessage).not.toHaveBeenCalled();
 });
+
+describe("movie tile traversal", () => {
+    const Layer = methods("CNodeBuildings3DTiles", ["advanceExportTiles", "getPendingLoadState"], {
+        NodeMan: {get: id => ({id, visible: true})},
+        LOADING: "loading",
+    });
+    function pane(visible, requests) {
+        const loadingTiles = new Set(requests.map(inFrustum => ({traversal: {inFrustum}})));
+        return {
+            renderer: {stats: {visible, parsing: loadingTiles.size}, loadingTiles},
+            visibilityVersion: 1, fadePlugin: {fadeDuration: 250}, update: jest.fn(),
+            _isUpdatePending: () => loadingTiles.size > 0,
+        };
+    }
+
+    test("a busy close-up gets its own budget, ignoring offscreen requests and duplicate cameras", () => {
+        const layer = new Layer();
+        const wide = pane(800, [true]), zoom = pane(10, [true, true, false]);
+        layer._perView = {wide, zoom, other: pane(1, [true])};
+        layer.viewOwners = new Map([["mirror", "zoom"]]);
+        const result = layer.advanceExportTiles(["wide", "mirror", "zoom"], false);
+        expect(result).toMatchObject({pending: true, backlog: 0.2, changed: false});
+        expect(zoom.update).toHaveBeenCalledTimes(1);
+        expect(layer._perView.other.update).not.toHaveBeenCalled();
+        expect(layer.getPendingLoadState(["mirror"]).hasPending).toBe(true);
+        expect(layer.getPendingLoadState(["mirror"], {allowTileStreaming: true}).hasPending).toBe(false);
+        layer.trackGround = {hasPendingWork: () => true};
+        expect(layer.getPendingLoadState(["mirror"], {allowTileStreaming: true}).hasPending).toBe(true);
+    });
+
+    test("an empty view waits for the root but not for offscreen requests", () => {
+        const layer = new Layer();
+        const sky = pane(0, [false]);
+        layer._perView = {sky};
+        expect(layer.advanceExportTiles(["sky"], false).backlog).toBe(0);
+        sky.renderer.loadingTiles.clear();
+        sky.renderer.stats.parsing = 0;
+        sky.renderer.rootLoadingState = "loading";
+        expect(layer.advanceExportTiles(["sky"], false)).toMatchObject({pending: true, backlog: 1});
+        expect(layer.getPendingLoadState(["sky"]).hasPending).toBe(true);
+    });
+
+    test("a full wait finishes transitions and restores the normal fade time even on error", () => {
+        const layer = new Layer();
+        const zoom = pane(1, []);
+        layer._perView = {zoom};
+        zoom.update.mockImplementation(() => {
+            expect(zoom.fadePlugin.fadeDuration).toBe(0);
+            zoom.visibilityVersion++;
+        });
+        expect(layer.advanceExportTiles(["zoom"], true).changed).toBe(true);
+        expect(zoom.fadePlugin.fadeDuration).toBe(250);
+        zoom.update.mockImplementation(() => { throw new Error("traversal"); });
+        expect(() => layer.advanceExportTiles(["zoom"], true)).toThrow("traversal");
+        expect(zoom.fadePlugin.fadeDuration).toBe(250);
+    });
+});

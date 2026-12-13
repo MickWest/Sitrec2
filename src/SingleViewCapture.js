@@ -28,8 +28,13 @@ export async function createSingleViewCapture(view, {fps = Sit.fps, retina = fal
     const {getPointTrackOverlays} = await import("./CObjectTracking");
     const {getMotionAnalysisOverlays} = await import("./CMotionAnalysisUI");
     return {canvas, width, height, sceneEffectsIncluded: !!formatLayer,
-        async render(frame) {
-            await prepareCaptureFrame(frame);
+        async render(frame, settler = null) {
+            await prepareCaptureFrame(frame, settler, [view.id]);
+            this.draw(frame);
+        },
+        // While the settings dialog is open the live loop updates the
+        // terrain. Copy that scene without advancing the playhead again.
+        draw(frame) {
             ViewMan.updateZOrder();
             ViewMan.computeEffectiveVisibility();
             ctx.globalAlpha = 1;

@@ -14,6 +14,10 @@ Standards Board) metadata, and the optional simulations of analog video and of f
 2. In **Video → Video Render & Export**, press **Render Viewport Video**.
 3. The render dialog opens. Leave it as it is and press **Render Video**.
 
+The viewport settings preview shows a sample from the current frame and updates
+as 3D tiles arrive. The loading option takes effect when you press **Render Video**,
+starting at the In frame. **Cancel** or **Escape** returns to the same playhead position.
+
 The browser downloads the video file when the render ends. For a better result, see
 [Getting a good-looking export](#getting-a-good-looking-export).
 
@@ -49,7 +53,7 @@ layout first with the view presets (`Alt`+`1` to `Alt`+`8`).
 checked follow Look 1. Leave fast preview on for playback quality at the selected
 detector resolution. Turn it off for reference optics and subpixel sampling.
 The exporter draws every requested frame, so a busy scene can take longer than live
-playback. **Wait for background loading** also waits for the thermal image to settle.
+playback. Both **Balanced** and **Wait for all** wait for the thermal image to settle.
 
 The renders do not include every mark on screen. Viewport renders and a single-view render of the
 video view include the Video Readout, annotations, the Motion Analysis overlay, enabled
@@ -256,11 +260,19 @@ Metadata describes the camera before image cropping, rotation, and simulated len
 | **Include Audio** | **on** | Carries the source video's audio through — but only when the export would stay in sync with it. Audio is silently dropped if playback speed is not 1×, ping-pong is on, Loops is above 1, *Unique frames only* actually skipped a frame, or the audio has not finished decoding. **Render Fade** never includes audio |
 | **Unique frames only** | off | Scans the In/Out range of the source video first and skips source frames that duplicate the previous one (for example, repeated frames from a frame-rate conversion). The output keeps its frame rate, so the clip becomes shorter. Has no effect without a video |
 | **Unique threshold** | 1.0 | How different a frame has to be to be kept, as mean absolute difference in grey level. Lower keeps more frames |
-| **Wait for background loading** | off | Waits for terrain, 3D tiles and video decoding to settle before capturing each frame. Slower, but stops tiles popping in mid-shot |
+| **Background loading** | No wait | Controls how long the exporter waits for the scene to load before it captures each frame |
 
-**Turn on *Wait for background loading* for anything you are going to publish.** Without it,
-the exporter captures as fast as it can, and terrain or Google 3D tiles that are still
-streaming will appear to pop in during the shot.
+- **No wait** uses the tiles already loaded. Use it for a quick check of timing and layout.
+- **Balanced** gives a new camera angle time to fill in. As the camera moves, smaller
+  3D tile requests can finish in the background. Each camera counts separately, so a
+  fully loaded overview cannot mask missing detail in a close-up. Try this first for
+  a video with several views. Some detail may still change during the shot.
+- **Wait for all** waits for the terrain, 3D tiles and other background work to
+  settle on every frame. Choose it when a change of detail would spoil the shot.
+
+**Render Single View** can save the preview as a still image. In either wait mode,
+it waits for the full image before opening that preview. **Record Browser Window**
+captures the live display and uses the full wait in either wait mode.
 
 ## While it is running
 
@@ -323,7 +335,8 @@ A few things that make more difference than the settings do:
    render captures that layout. Every render also stamps the Sitrec version at the top right and
    the map and data attribution at the bottom right, except *Render Source Video*.
 2. **Set the In/Out range** (`Alt`+`I` and `Alt`+`O`) so you export the part that matters.
-3. **Turn on *Wait for background loading*** so the terrain is fully resolved.
+3. **Choose Background loading**. Start with **Balanced** and use **Wait for all**
+   if you can see tiles changing during the shot.
 4. **Check the frame rate.** At normal speed the output runs at the sitch's own frame rate.
    Speeding playback up past 1× caps the output at 60 fps (dropping frames rather than
    producing an unplayable rate); slowing it down gives you a slow-motion file. Below 1× the output frame rate drops with the

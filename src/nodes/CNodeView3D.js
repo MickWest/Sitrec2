@@ -102,7 +102,7 @@ import {ViewMan} from "../CViewManager";
 import * as LAYER from "../LayerMasks";
 import {globalProfiler} from "../VisualProfiler";
 import {fixXRLayerMasks, renderCelestialScene, renderFullscreenQuadStereo} from "../CXRRenderer";
-import {waitForExportFrameSettled} from "../ExportFrameSettler";
+import {createVideoFrameSettler} from "../ExportFrameSettler";
 import {getVideoFormatExportSettings} from "../videoFilters/VideoFormatLayer";
 import {t} from "../i18n";
 import {mouseMethods} from "./CNodeView3DMouse";
@@ -567,6 +567,8 @@ export class CNodeView3D extends CNodeViewCanvas {
         console.log(`Starting video export (${formatId}): ${plan.totalFrames} output frames from ${plan.totalSourceFrames} source (${startFrame}-${endFrame}) at ${plan.fps} fps${speedInfo}, ${width}x${height}`);
         
         const progress = new ExportProgressWidget('Exporting video...', plan.totalFrames);
+        const settleFrame = waitForBackgroundLoading
+            ? createVideoFrameSettler(options.backgroundLoadingMode ?? "full", progress) : null;
         
         const videoStartDate = GlobalDateTimeNode ? GlobalDateTimeNode.frameToDate(startFrame) : null;
         
@@ -638,33 +640,33 @@ export class CNodeView3D extends CNodeViewCanvas {
                 if (progress.shouldStop()) break;
                 
                 const frame = plan.frameAt(i);
-                const renderSingleViewFrame = async () => {
+                const renderSingleViewFrame = async (settler = null) => {
                     if (fadeOverlay) setOverlayAlpha(plan.alphaAt(i));
-                    await capture.render(frame);
+                    await capture.render(frame, settler);
                 };
 
-                await renderSingleViewFrame();
-                if (waitForBackgroundLoading) {
-                    // Gate frame capture on global async settling + 3D tile transition quiescence.
-                    await waitForExportFrameSettled({
+                await renderSingleViewFrame(settleFrame);
+                if (settleFrame) {
+                    await settleFrame.wait({
                         frame,
                         viewIds: [this.id],
                         renderFrame: renderSingleViewFrame,
                         logPrefix: `${this.id} video export`,
                     });
+                    if (progress.shouldStop()) break;
                 }
                 
                 const canvas = capture.finish();
                 drawVideoGapNotice(canvas, plan, frame, Sit.fps);
                 await exporter.addFrame(canvas, i);
                 
-                if (i % 10 === 0) {
+                if (settleFrame || i % 10 === 0) {
                     progress.update(i + 1);
                     await yieldToBrowser();
                 }
             }
             
-            if (progress.shouldSave()) {
+            if (progress.shouldSave() && exporter.getFrameCount() > 0) {
                 const blob = await exporter.finalize(
                     (current, total) => progress.setFinalizeProgress(current, total),
                     (status) => progress.setStatus(status)

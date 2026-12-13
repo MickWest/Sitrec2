@@ -29,6 +29,7 @@ jest.mock("mediabunny", () => ({Mp4OutputFormat: class {}}));
 jest.mock("../src/MediabunnyExporter", () => ({MediabunnyExporter: class {
     initialize() {}
     addFrame(...args) {return mockAddFrame(...args);}
+    getFrameCount() {return mockAddFrame.mock.calls.length;}
     finalize() {return {size: 1024};}
     dispose() {mockDispose();}
 }}));
@@ -39,7 +40,7 @@ beforeEach(() => {
     resetPar();
     par.frame = 2.5;
     par.time = 2.5 / 30;
-    setSit({fps: 30, aFrame: 1, bFrame: 5, frames: 10});
+    setSit({fps: 30, aFrame: 1, bFrame: 5, frames: 10, lat: 0, lon: 0});
     setGlobalDateTimeNode({frameToDate: () => new Date(0), update: jest.fn()});
     setNodeMan(new CNodeManager());
     Globals.lastNodeUpdateFrame = par.frame;
@@ -146,4 +147,82 @@ test("a competing capture cannot take the playhead from the first", () => {
         expect(Globals.capturingVideo).toBe(true);
     } finally { end(); }
     expect(par.paused).toBe(false);
+});
+
+test.each(["Cancel", "Escape"])("%s closes a repeated viewport request without waiting for tiles", async action => {
+    manager.videoExportView = view.id;
+    manager.waitForBackgroundLoading = true;
+    const pending = jest.fn(() => ({hasPending: false}));
+    NodeMan.add("tiles", {getPendingLoadState: pending});
+    const request = manager.promptExportSettings("Render Viewport Video");
+    await expect(manager.promptExportSettings("Render Viewport Video")).resolves.toBeNull();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(document.querySelectorAll("[data-render-dialog]")).toHaveLength(1);
+    expect(pending).not.toHaveBeenCalled();
+    expect(view.renderCanvas).toHaveBeenCalledTimes(1);
+    const cancel = [...document.querySelectorAll("[data-render-dialog] button")]
+        .find(button => button.textContent === "Cancel");
+    if (action === "Escape") window.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape"}));
+    else cancel.click();
+    await expect(request).resolves.toBeNull();
+    expect(document.querySelector("[data-render-dialog]")).toBeNull();
+    expect(mockAddFrame).not.toHaveBeenCalled();
+    expect(par).toMatchObject({frame: 2.5, time: 2.5 / 30, paused: false});
+});
+
+test("the preview refreshes through the last tile and preserves a newly restored playhead", async () => {
+    jest.useFakeTimers();
+    try {
+        manager.videoExportView = view.id;
+        manager.backgroundLoadingMode = "full";
+        let loading = true;
+        NodeMan.add("buildings3DTiles", {getPendingLoadState: () => ({hasPending: loading})});
+        const request = manager.promptExportSettings("Render Viewport Video");
+        await jest.advanceTimersByTimeAsync(0);
+        expect(view.renderCanvas).toHaveBeenCalledTimes(1);
+        par.frame = 4;
+        par.time = 4 / 30;
+        await jest.advanceTimersByTimeAsync(750);
+        expect(view.renderCanvas).toHaveBeenLastCalledWith(4);
+        loading = false;
+        await jest.advanceTimersByTimeAsync(2000);
+        expect(view.renderCanvas).toHaveBeenCalledTimes(3);
+        expect(document.querySelector("[data-render-dialog]").textContent).toContain("Frame 4");
+        window.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape"}));
+        await expect(request).resolves.toBeNull();
+        expect(par).toMatchObject({frame: 4, time: 4 / 30, paused: false});
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+test.each([0, 2])("Enough during loading keeps only the %i completed frames", async completed => {
+    manager.backgroundLoadingMode = "balanced";
+    NodeMan.add("tiles", {advanceExportTiles() {
+        const stop = mockAddFrame.mock.calls.length === completed;
+        if (stop) document.getElementById("exportEnough").click();
+        return {pending: stop, changed: false, backlog: 1};
+    }});
+    const result = await manager.exportViewportVideo({download: false});
+    if (completed) expect(result.totalFrames).toBe(completed);
+    else expect(result).toBeNull();
+    expect(mockAddFrame).toHaveBeenCalledTimes(completed);
+    expect(mockDispose).toHaveBeenCalledTimes(1);
+    expect(Globals.capturingVideo).toBe(false);
+});
+
+test.each(["full", "balanced"])("Abort interrupts a %s tile wait before the first encode", async mode => {
+    manager.backgroundLoadingMode = mode;
+    const advanceExportTiles = jest.fn(() => {
+        document.getElementById("exportAbort").click();
+        return {pending: true, changed: false, backlog: 1};
+    });
+    NodeMan.add("tiles", {advanceExportTiles});
+    await expect(manager.exportViewportVideo({download: false})).resolves.toBeNull();
+    expect(advanceExportTiles).toHaveBeenCalledTimes(1);
+    expect(mockAddFrame).not.toHaveBeenCalled();
+    expect(mockDispose).toHaveBeenCalledTimes(1);
+    expect(Globals.capturingVideo).toBe(false);
+    expect(document.getElementById("exportProgress")).toBeNull();
+    expect(par).toMatchObject({frame: 2.5, time: 2.5 / 30, paused: false});
 });

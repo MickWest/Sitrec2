@@ -249,8 +249,11 @@ const it = {
             tooltip: "Includi la traccia audio dal video sorgente se disponibile",
         },
         waitForLoading: {
-            label: "Attendi caricamento in background",
-            tooltip: "Quando abilitato, il rendering attende il caricamento di terreno/edifici/sfondo prima di catturare ogni fotogramma",
+            label: "Caricamento in background",
+            off: "Nessuna attesa",
+            balanced: "Bilanciato",
+            full: "Attendi tutto",
+            tooltip: "Nessuna attesa usa le tessere già caricate. Bilanciato dà a ogni vista il tempo di caricarsi e lascia i dettagli minori in background. Attendi tutto aspetta il caricamento del terreno e delle tessere 3D per ogni fotogramma. Entrambe le modalità di attesa controllano anche il video e le immagini termiche.",
         },
         exportFrame: {
             label: "Esporta Fotogramma Video",
