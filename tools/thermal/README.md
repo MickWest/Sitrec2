@@ -1376,6 +1376,40 @@ the `0.005 K` brightness bound rather than asserting bit equality with a differe
 angular approximation. Separate horizon limits and the existing `0.001 K` altitude
 validation are preserved.
 
+With **Fast physical IR preview** enabled, the Look view keeps the selected
+detector resolution, supersampling and optical response during playback.
+For a statistical sea, the water's emitted and reflected spectrum depends on
+the viewing direction at the surface. A lazy grid of 65 incidence cosines and
+32 wind-relative azimuths over a half turn samples that spectrum with the
+configured facet quadrature. Cubic interpolation uses the neighboring 4 × 4
+samples. Nearly singular slope distributions and very steep swell use direct
+quadrature. The estimated grid error is separate from the angular and height
+checks reported by the background table. The diagnostic
+`background.sea.interpolatedSource` identifies frames that use the grid.
+
+The moving view starts with nine elevation samples and refines at the usual
+angular tolerance. It can interpolate a change of camera height over at most
+1% of altitude or 2 m, whichever is smaller. Both ends use physical ray
+transfer. At each angular knot, the midpoint must match direct integration to
+0.001 K with a factor of two margin. The angular coordinate follows the
+current apparent horizon and keeps separate sky and sea limits. For depth,
+projecting the current water surface from the limb inward avoids solving the
+inverse projection at every knot. At a discontinuous first hit the inverse
+fallback resolves the two sides at adjacent floating-point texture coordinates.
+
+While waiting for the foreground worker, a downward view can reuse the
+surface-limited portion of the extended range table. Those paths already use
+the lowest visible chord at each range, independent of camera tilt. The
+renderer checks the limit at every sample on the current ray. It interpolates
+only the limited samples over ±2% of altitude, capped at ±4 m. Each sample
+must pass the foreground transmission and radiance checks at the midpoint
+with a factor of two margin. Other samples use direct transfer.
+
+These playback changes apply only to paced live frames. A pause rebuilds
+the background without the playback grid or
+linear height interpolation. Captures, comparisons and analysis retain their
+usual rendering paths. Timeline drags still use the separate scrub preview.
+
 Live views compute automatic and plateau gain on the GPU when float blending is
 available (`EXT_float_blend`), from each frame's own counts, as analysis renders do,
 and with no readback. Point scatters build the histograms; the percentile values come

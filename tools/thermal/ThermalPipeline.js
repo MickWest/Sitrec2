@@ -1,5 +1,5 @@
 import {interactiveRangeTable} from "./interactiveRange.js";
-import {interactiveSeaDepth} from "./interactiveDepth.js";
+import {interactiveSeaDepth, projectedSeaDepth} from "./interactiveDepth.js";
 import {uniformSkySampling,compactSkySampling} from "./skySampling.js";
 import {terrainScreenBounds} from "./terrainBounds.js";
 import {terrainSeaInterior} from "./terrainSeaInterior.js";
@@ -143,17 +143,29 @@ export function contrastSourceRegion(meshBounds, coverageTiles, cloudBounds, wid
 // Terrain skirts have loose boxes that cross the camera although every actual vertex is below the image.
 // Thermal surface vertices use this same apparent projection; a triangle cannot enter a homogeneous clip plane
 // that excludes all its vertices. Test only ambiguous surface boxes, with a one-pixel guard, and stop early.
-export function projectedSurfaceOutside(position, toCamera, camera, projectPoint, width, height) {
-    let mask = 31;
+export function projectedSurfaceOutside(position, toCamera, camera, projectPoint, width, height, witnesses) {
+    let mask = 31, used = 0;
     const point = new Vector3(), clip = new Vector4();
-    for (let i=0;i<position.count && mask;i++) {
+    const test = i => {
         point.fromBufferAttribute(position,i).applyMatrix4(toCamera);
         projectPoint?.(point);
         clip.set(point.x,point.y,point.z,1).applyMatrix4(camera.projectionMatrix);
         const dx=2*Math.abs(clip.w)/width, dy=2*Math.abs(clip.w)/height;
+        const before = mask;
         mask &= (clip.x < -clip.w-dx ? 1:0) | (clip.x > clip.w+dx ? 2:0) |
             (clip.y < -clip.w-dy ? 4:0) | (clip.y > clip.w+dy ? 8:0) | (clip.w < -1 ? 16:0);
+        if (witnesses && mask !== before) witnesses[used++] = i;
+    };
+    // Up to five vertices can rule out all five rejection planes. Try last
+    // frame's indices first, always projecting the current vertex and pose.
+    // An actual rejection still requires visiting every vertex.
+    if (witnesses) {
+        for (let i = 0; i < witnesses.length && mask; i++) {
+            if (witnesses[i] < position.count) test(witnesses[i]);
+        }
     }
+    for (let i = 0; i < position.count && mask; i++) test(i);
+    if (witnesses) witnesses.length = used;
     return !!mask;
 }
 
@@ -959,7 +971,7 @@ export class ThermalPipeline {
         const surface = sky?.kind === "surface";
         this.seaSettingsKey = JSON.stringify([settings.seaMode, settings.seaWindMps, settings.seaWindDirectionRad,
             settings.seaSkinTemperatureK, settings.seaSwellHeightM, settings.seaSwellPeriodS, settings.seaSwellDirectionRad]);
-        const backgroundKey = JSON.stringify([skyKey, settings.skySource, this.seaSettingsKey, this.seaWind,
+        const backgroundKey = JSON.stringify([skyKey, this.playbackPreview, settings.skySource, this.seaSettingsKey, this.seaWind,
             this.skyView?.up,
             settings.skySource === "manual" ? settings.skyTemperatureK : surface ? settings.surfaceTemperatureK : null]);
         if (backgroundKey !== this.backgroundKey) {
@@ -990,7 +1002,7 @@ export class ThermalPipeline {
         const synchronous = this.analysis || this.synchronous;
         // Publishing a worker domain must update a stationary view as well as a moving one. The pose can be
         // unchanged when the first domain finishes after the user seeks to a different frame.
-        const key = JSON.stringify([synchronous, this.profileKey, geometry, band, maxRangeM, extendForegroundRange, this.rayGeometry?.key,
+        const key = JSON.stringify([synchronous, this.playbackPreview, this.profileKey, geometry, band, maxRangeM, extendForegroundRange, this.rayGeometry?.key,
             synchronous ? null : this.rangeCache.builds ?? 0]);
         if (this.atmosphereKey === key) {
             if (this.rangeReport) this.rangeReport.pending = !!this.rangeCache.pending;
@@ -1010,10 +1022,11 @@ export class ThermalPipeline {
         const cachedRange = !vacuum && !synchronous ? this.rangeCache.request(rangeOptions, this.atmosphere) : null;
         const rangeLUT = vacuum ? {size: 2, maxRangeM,
             transmission: new Float32Array(24).fill(1), pathRadiance: new Float32Array(24)} :
-            cachedRange ?? (this.fastPhysicalPreview && !synchronous ? interactiveRangeTable(rangeOptions,this.rangePreviewHistory ??= {}) : createRangeLUT(rangeOptions));
+            cachedRange ?? (this.fastPhysicalPreview && !synchronous ?
+                interactiveRangeTable(rangeOptions, this.rangePreviewHistory ??= {}, this.playbackPreview) : createRangeLUT(rangeOptions));
         this.rangeLUT = rangeLUT;
         this.rangeReport = cachedRange ? this.rangeCache.report :
-            {status: "calculated", transmissionError: 0, pathErrorK: 0, pending: !!this.rangeCache.pending};
+            {status: "calculated", transmissionError: 0, pathErrorK: 0, ...rangeLUT.validation, pending: !!this.rangeCache.pending};
         // A new range table changes only each surface's small range texture. Keep the materials and recompute those
         // textures from the cached source spectra, with the same arithmetic as a new surface; surfaces without a
         // range texture do not depend on the table.
@@ -1213,11 +1226,13 @@ export class ThermalPipeline {
         const range = skyElevationRange(view);
         const horizonRad = this.rayGeometry?.horizonRad ?? -Math.acos(6371000 / (6371000 + settings.sensorAltitudeM));
         const quickDepth = this.fastPhysicalPreview && !this.analysis && !this.synchronous;
-        const depthKey = JSON.stringify([this.rayGeometry?.key, range.minRad, !!quickDepth]);
+        const depthKey = JSON.stringify([this.rayGeometry?.key, range.minRad, !!quickDepth, this.playbackPreview]);
         if (this.rayGeometry && depthKey !== this.seaDepthKey) {
             const minimum = Math.min(range.minRad, horizonRad);
             let table;
-            if (quickDepth) {
+            if (this.playbackPreview) {
+                table = projectedSeaDepth(this.rayGeometry, minimum);
+            } else if (quickDepth) {
                 const match = interactiveSeaDepth(this.rayGeometry, minimum, this.interactiveDepthDomain);
                 table = match.table;
                 this.interactiveDepthDomain = match.domain;
@@ -1228,20 +1243,35 @@ export class ThermalPipeline {
         const gradient = settings.skySource === "atmosphere" && settings.skyGradient;
         this.skyCacheRebuilt = false;
         const rough = gradient && settings.seaMode === "statistical" && range.minRad < horizonRad;
+        const playbackSea = rough && this.playbackPreview && this.seaSkyCacheEnabled;
         if (gradient) {
             const key = JSON.stringify([this.analysis || this.synchronous, this.profileKey, settings.sensorAltitudeM, range, this.seaSettingsKey, rough ? [this.seaWind, view] : null,
                 settings.surfaceTemperatureK, settings.bandMinUm, settings.bandMaxUm, this.rayGeometry?.key,
-                this.seaSkyCacheEnabled,this.seaSkyCache.builds]);
+                this.seaSkyCacheEnabled, this.seaSkyCache.builds, !!playbackSea]);
             if (key !== this.skyTableKey) {
                 const started = performance.now();
                 const options = {view, sensorAltitudeM: settings.sensorAltitudeM,
                     rayGeometry: this.rayGeometry,
                     temperatureK: settings.surfaceTemperatureK,
                     band: {minUm: settings.bandMinUm, maxUm: settings.bandMaxUm}};
-                const table = rough ? (!this.analysis && !this.synchronous && this.seaSkyCacheEnabled ?
-                    this.seaSkyCache.table(view,this.seaWind,settings,this.atmosphere,this._statisticalSea(settings),this.rayGeometry,this.workerAtmosphere) :
-                    createSeaSkyTable(view, this.seaWind, settings, this.atmosphere, this._statisticalSea(settings), this.rayGeometry)) :
-                    this.analysis || this.synchronous ? createSkyElevationLUT(options, this.atmosphere) : this.skyCache.table(options, this.atmosphere);
+                let table;
+                if (rough) {
+                    const sea = this._statisticalSea(settings);
+                    if (playbackSea) {
+                        // The camera can move out of a worker's altitude domain before it finishes.
+                        // Reuse the water spectrum instead, and integrate this frame's outgoing rays.
+                        table = createSeaSkyTable(view, this.seaWind, settings, this.atmosphere, sea.playback, this.rayGeometry,
+                            {initialSamples: 9, maxPaddingRad: .012, altitudeReuse: "linear"});
+                    } else if (quickDepth) {
+                        // A paused preview needs a full table for just one pose. Do not
+                        // start a large moving-camera worker domain it will never use.
+                        table = createSeaSkyTable(view, this.seaWind, settings, this.atmosphere, sea, this.rayGeometry,
+                            {altitudeReuse: "none"});
+                    } else if (!this.analysis && !this.synchronous && this.seaSkyCacheEnabled) {
+                        table = this.seaSkyCache.table(view, this.seaWind, settings, this.atmosphere, sea, this.rayGeometry, this.workerAtmosphere);
+                    } else table = createSeaSkyTable(view, this.seaWind, settings, this.atmosphere, sea, this.rayGeometry);
+                } else table = this.analysis || this.synchronous ? createSkyElevationLUT(options, this.atmosphere) :
+                    this.skyCache.table(options, this.atmosphere);
                 const data = table.data ?? new Float32Array(table.sampleCount * 4);
                 if (!rough) table.elevations.forEach((value, i) => {
                     data[i * 4] = value; data[i * 4 + 1] = table.photonRadiances[i] / PHOTON_SCALE;
@@ -1260,7 +1290,7 @@ export class ThermalPipeline {
             // or the exact path integral where the table is a rough-sea table.
             const band = {minUm: settings.bandMinUm, maxUm: settings.bandMaxUm};
             const offset = (this.rayGeometry?.horizonRad ?? -Math.acos(6371000 / (6371000 + settings.sensorAltitudeM))) - this.skyTable.horizonRad;
-            const photonRadiance = gradient && rough ? seaTableRadiance(this.skyTable,range.centerRad,
+            const photonRadiance = gradient && rough ? seaTableRadiance(this.skyTable,range.centerRad - offset,
                 seaRayAzimuth([0,0,-1],view.up,this.seaWind)) : gradient ? skyTableRadiance(this.skyTable, range.centerRad - offset) :
                 this.skyRay.exact().radiance.reduce((total, value) => total + value, 0);
             this.background = Object.freeze({...this.background, deferredRadiance: false, photonRadiance,
@@ -1270,6 +1300,7 @@ export class ThermalPipeline {
         this.frameBackground = Object.freeze({...this.background, gradient,
             ...(rough ? {sea: {spectrum: this.statisticalSea.spectrum, hiding: this.statisticalSea.hiding,
                 environment: this.statisticalSea.environment, quadrature: this.statisticalSea.quadrature,
+                interpolatedSource: !!playbackSea && this.statisticalSea.playback.interpolatedSource,
                 altitudeInterpolation: this.skyTable.altitudeDomain ?? null,
                 environmentBuildMs: this.seaEnvironmentRebuilt ? this.seaEnvironmentBuildMs : 0,
                 azimuthRows: this.skyTable.rows.length, azimuthInterpolation: this.skyTable.azimuthInterpolation,
@@ -1283,7 +1314,8 @@ export class ThermalPipeline {
                 altitudeErrorK: this.skyTable.altitudeDomain?.maxErrorK ?? 0,
                 ...(this.skyTable.interpolation.toleranceK ? {
                     maxErrorK: this.skyTable.interpolation.maxErrorK + (this.skyTable.altitudeDomain?.maxErrorK ?? 0), toleranceK: .005} : {}),
-                mode: this.analysis || this.synchronous ? "reference table" : "bounded angular and altitude reuse"},
+                mode: playbackSea ? "playback angular and altitude interpolation" :
+                    this.analysis || this.synchronous ? "reference table" : "bounded angular and altitude reuse"},
                 horizonElevationDeg: horizonRad * 180 / Math.PI} : {})});
     }
 
@@ -1744,9 +1776,9 @@ export class ThermalPipeline {
                 // nor range validation: a far object elsewhere in the scene must not stop the frame. A box that
                 // straddles an edge or the camera plane is kept.
                 if (behind === 8 || [outLeft, outRight, outBelow, outAbove, outFar].includes(8)) continue;
-                if (surface && !mesh.isInstancedMesh &&
-                    projectedSurfaceOutside(position,toCamera,camera,this.radianceAdapter?.projectPoint,
-                        settings.detectorWidth,settings.detectorHeight)) continue;
+                if (surface && !mesh.isInstancedMesh && projectedSurfaceOutside(position, toCamera, camera,
+                    this.radianceAdapter?.projectPoint, settings.detectorWidth, settings.detectorHeight,
+                    entry.witnesses ??= [])) continue;
                 if(surface && crossesNear && !mesh.isInstancedMesh) {
                     this.coverageBounds.set(mesh,projectedSurfaceBounds(mesh.geometry,toCamera,camera,
                         this.radianceAdapter?.projectPoint,settings.detectorWidth,settings.detectorHeight));
@@ -2095,14 +2127,16 @@ export class ThermalPipeline {
         // draw shows the last image, and the host is asked for a render when the fence signals.
         if (pace === true) this.framesInFlight = framesInFlight;
         const paced = pace === true && !this.analysis && !this.synchronous && this.hasFrame && this._gpuBusy();
-        const hold = paced || holdFrame === true && !this.analysis && !this.synchronous && this.hasFrame &&
+        const playbackPreview = this.fastPhysicalPreview === true && pace === true && holdFrame === true && !this.analysis && !this.synchronous;
+        const hold = paced || holdFrame === true && (!this.playbackPreview || playbackPreview) && !this.analysis && !this.synchronous && this.hasFrame &&
             this.lastFrame?.frame === frame;
         const reuseState = this._reuseState(frame), completed = this.completedReuse;
-        const reuse = hold || typeof reuseKey === "string" && completed?.key === reuseKey &&
+        const reuse = hold || !this.playbackPreview && typeof reuseKey === "string" && completed?.key === reuseKey &&
             completed.frame === this.lastFrame && this.lastFrame.frame === frame &&
             reuseState && completed.state && reuseState.every((value, i) => value === completed.state[i]);
         const settings = reuse ? this.settings : normalizeSettings(psfRangeM === undefined ? input : {...input, psfRangeM});
         if (!reuse) {
+            this.playbackPreview = playbackPreview;
             this.completedReuse = null;
             if (this.lastFrame) this.lastFrame.reused = false;
             this.renderSerial++;

@@ -5,6 +5,38 @@ import {processingParameters} from "../tools/thermal/sensorMath.js";
 import {normalizeSettings} from "../tools/thermal/thermalSchema.js";
 import {compactSettings as compact, coordinatorFixture, fakeGl, hostFixture} from "./fixtures/thermalPipelineDoubles.js";
 
+test("a playback image can be held while playing but cannot satisfy a pause or capture of the same frame", () => {
+    const {pipeline, inputs} = coordinatorFixture();
+    pipeline.fastPhysicalPreview = true;
+    const play = {...inputs, holdFrame: true, pace: true, reuseKey: null};
+    try {
+        pipeline.render(play);
+        expect(pipeline.playbackPreview).toBe(true);
+        pipeline.render(play);
+        expect(pipeline.renderSerial).toBe(1);
+        pipeline.render({...inputs, pace: true});
+        expect(pipeline.playbackPreview).toBe(false);
+        expect(pipeline.renderSerial).toBe(2);
+
+        pipeline.render({...play, frame: 11});
+        expect(pipeline.playbackPreview).toBe(true);
+        pipeline.render({...play, frame: 11, pace: false});
+        expect(pipeline.playbackPreview).toBe(false);
+        expect(pipeline.renderSerial).toBe(4);
+        pipeline.fastPhysicalPreview = false;
+        pipeline.render({...play, frame: 12});
+        expect(pipeline.playbackPreview).toBe(false);
+        pipeline.fastPhysicalPreview = true;
+        pipeline.synchronous = true;
+        pipeline.render({...play, frame: 13});
+        expect(pipeline.playbackPreview).toBe(false);
+        pipeline.synchronous = false;
+        pipeline.analysis = true;
+        pipeline.render({...play, frame: 14});
+        expect(pipeline.playbackPreview).toBe(false);
+    } finally {pipeline.dispose();}
+});
+
 test("gain readback polls without waiting, preserves tags and bounds allocation", () => {
     const gl = fakeGl(), reader = new FencedReadback(gl);
     expect(reader.enqueue(2, 1, {serial: 1, key: "first"})).toBe(true);

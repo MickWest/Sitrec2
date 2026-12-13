@@ -1,4 +1,5 @@
 import {H, C, PHOTON_SCALE, apparentTemperature, inBandRadiance, radianceDerivative} from "./radiometry.js";
+import {playbackSeaSource, smoothSeaSpectrum} from "./interactiveSea.js";
 
 /**
  * Dependency-free, reduced mid-wave and long-wave radiative transfer.
@@ -113,20 +114,22 @@ const GW = [0.3478548451374538, 0.6521451548625461, 0.6521451548625461, 0.347854
 // atmospheric temperatures are restricted to 150–350 K. The exact quadrature remains available for verification.
 // This changes neither path segments nor extinction. Maximum per-band relative error is checked in the tests.
 const PATH_SOURCE_STEP_K = .01, pathSources = new Map();
-function pathSourceBands(temperatureK, quantity, band) {
+function pathSourceCache(quantity, band) {
     const key = `${quantity},${band.minUm},${band.maxUm}`;
     let cache = pathSources.get(key);
     if (!cache) {
         if (pathSources.size >= 4) pathSources.delete(pathSources.keys().next().value);
         cache = new Map(); pathSources.set(key, cache);
     }
+    return cache;
+}
+function pathSourceBands(temperatureK, quantity, band, cache, out) {
     const index = Math.floor(temperatureK / PATH_SOURCE_STEP_K), fraction = temperatureK / PATH_SOURCE_STEP_K - index;
-    const knot = i => {
-        if (!cache.has(i)) cache.set(i, blackbodyBands(i * PATH_SOURCE_STEP_K, {quantity, band}));
-        return cache.get(i);
-    };
-    const a = knot(index), b = knot(index + 1);
-    return Float64Array.from(a, (value, i) => value + fraction * (b[i] - value));
+    let a = cache.get(index), b = cache.get(index + 1);
+    if (!a) cache.set(index, a = blackbodyBands(index * PATH_SOURCE_STEP_K, {quantity, band}));
+    if (!b) cache.set(index + 1, b = blackbodyBands((index + 1) * PATH_SOURCE_STEP_K, {quantity, band}));
+    for (let i = 0; i < N; i++) out[i] = a[i] + fraction * (b[i] - a[i]);
+    return out;
 }
 // temperatureK is K; band endpoints um; quantity selects W m^-2 sr^-1 or photons s^-1 m^-2 sr^-1.
 export function blackbodyBands(temperatureK, {quantity = "energy", band = {minUm: 3, maxUm: 5}} = {}) {
@@ -345,6 +348,15 @@ export function evaluatePath(input, atmosphere = createAtmosphere(), {segments =
     const opticalDepthComponents = {co2: zeros(N), waterLines: zeros(N), trace: zeros(N), continuum: zeros(N), aerosol: zeros(N)};
     const edges = layerEdges(geometry, atmosphere, segments);
     const optionsResolved = atmosphere.options;
+    // These factors depend on wavelength, not position along the ray. Keep one
+    // source scratch buffer for the path instead of allocating one per layer.
+    const sources = exactSource ? null : pathSourceCache(quantity, band);
+    const sourceBands = zeros(N), aerosolFactors = zeros(N), nitrogenFactors = zeros(N);
+    for (let i = 0; i < N; i++) {
+        const lambda = (bands[i].minM + bands[i].maxM) / 2;
+        aerosolFactors[i] = (lambda / 4e-6) ** -optionsResolved.aerosolSpectralPower;
+        if (!longWave) nitrogenFactors[i] = 4.5e-5 * Math.exp(-(((1 / (lambda * 100) - 2330) / 85) ** 2));
+    }
     for (let segment = 1; segment < edges.length; segment++) {
         const ds = edges[segment] - edges[segment - 1];
         const altitudeM = geometry.altitudeAt((edges[segment] + edges[segment - 1]) / 2);
@@ -358,17 +370,18 @@ export function evaluatePath(input, atmosphere = createAtmosphere(), {segments =
         const co2Scale = density * broadening * optionsResolved.co2MoleFraction / 420e-6 * optionsResolved.co2Scale * air.active;
         const waterScale = air.waterVaporDensityKgM3 / 0.010 * (longWave ? 1 : broadening) * optionsResolved.waterLineScale * air.active;
         const molecules = air.waterVaporDensityKgM3 / MW * NA;
-        const waterContinuum = molecules * (3e-28 * (T0 / T) ** 4 * e + 3e-30 * Math.max(0, p - e));
-        const B = exactSource ? blackbodyBands(T, {quantity, band}) : pathSourceBands(T, quantity, band);
+        const waterContinuum = longWave ? 0 : molecules * (3e-28 * (T0 / T) ** 4 * e + 3e-30 * Math.max(0, p - e));
+        const nitrogenScale = (0.781 * p * 273.15 / T) ** 2;
+        const B = exactSource ? blackbodyBands(T, {quantity, band}) : pathSourceBands(T, quantity, band, sources, sourceBands);
         const J = optionsResolved.aerosolSingleScatteringAlbedo ? spectrum("aerosolIncidentRadiance", typeof optionsResolved.aerosolIncidentRadiance === "function" ? optionsResolved.aerosolIncidentRadiance(altitudeM) : optionsResolved.aerosolIncidentRadiance) : null;
         for (let bandIndex = 0; bandIndex < N; bandIndex++) {
-            const spectralBand = bands[bandIndex], lambda = (spectralBand.minM + spectralBand.maxM) / 2;
+            const spectralBand = bands[bandIndex];
             const kc = spectralBand.co2PerM * co2Scale;
             const kh = spectralBand.waterPerM * waterScale;
             const kt = spectralBand.tracePerM * density * broadening * optionsResolved.traceGasScale * air.active;
-            const nitrogenContinuum = 4.5e-5 * Math.exp(-(((1 / (lambda * 100) - 2330) / 85) ** 2)) * (0.781 * p * 273.15 / T) ** 2;
+            const nitrogenContinuum = nitrogenFactors[bandIndex] * nitrogenScale;
             const kcont = longWave ? 0 : (waterContinuum + nitrogenContinuum) * optionsResolved.continuumScale * air.active;
-            const ka = air.aerosolPerM * (lambda / 4e-6) ** -optionsResolved.aerosolSpectralPower;
+            const ka = air.aerosolPerM * aerosolFactors[bandIndex];
             opticalDepthComponents.co2[bandIndex] += kc * ds;
             opticalDepthComponents.waterLines[bandIndex] += kh * ds;
             opticalDepthComponents.trace[bandIndex] += kt * ds;
@@ -618,7 +631,16 @@ function* skyElevationLUTSteps({view, elevationRange, toleranceK, relativeTolera
     const range = elevationRange ?? skyElevationRange(view), {minRad, maxRad, centerRad} = range;
     const radius = options.earthRadiusM ?? EARTH_RADIUS_M;
     const horizonRad = (options.rayGeometry?.horizonRad ?? horizonDip(options.sensorAltitudeM, radius))-coordinateOriginRad;
-    const at = e => backgroundAtElevation(e+coordinateOriginRad, options, atmosphere).photonRadiance;
+    const at = e => {
+        const angle = e + coordinateOriginRad;
+        // Every azimuth sees the same atmosphere above the limb. Share those
+        // integrations only among the rows of this single camera view.
+        const cache = e > horizonRad ? options.skyRadiances : null;
+        if (cache?.has(angle)) return cache.get(angle);
+        const value = backgroundAtElevation(angle, options, atmosphere).photonRadiance;
+        cache?.set(angle, value);
+        return value;
+    };
     const nodes = [];
     for (let i = 0; i < initialSamples; i++) {
         const e = minRad + (maxRad - minRad) * i / (initialSamples - 1);
@@ -732,15 +754,18 @@ export function createRangeLUT(options) {
  * pathWeight = 1 - t: the renderer adds t times the radiance already behind it, which carries its own path. */
 export function sourceRangeLUT(rangeLUT, sourceBands, pathWeight = 1) {
     spectrum("sourceBands", sourceBands);
-    return Float32Array.from({length: rangeLUT.size}, (_, sample) => {
+    const scaled = new Float64Array(N), result = new Float32Array(rangeLUT.size);
+    for (let i = 0; i < N; i++) scaled[i] = sourceBands[i] / PHOTON_SCALE;
+    for (let sample = 0; sample < result.length; sample++) {
         let radiance = 0;
         for (let bandIndex = 0; bandIndex < N; bandIndex++) {
             const index = sample * N + bandIndex;
-            radiance += sourceBands[bandIndex] / PHOTON_SCALE * rangeLUT.transmission[index]
+            radiance += scaled[bandIndex] * rangeLUT.transmission[index]
                 + pathWeight * rangeLUT.pathRadiance[index];
         }
-        return radiance;
-    });
+        result[sample] = radiance;
+    }
+    return result;
 }
 
 export function cloudOpacity(mask, opticalDepth = Math.log(100), semantics = "normalizedColumn") {
@@ -1147,13 +1172,36 @@ export function createStatisticalSea(settings, atmosphere, {segments = 96, count
     const B = blackbodyBands(settings.seaSkinTemperatureK, accuracy), skies = [];
     // Local incident radiance is launched at the WATER, not at the camera.
     for (let i = 0; i < bins; i++) skies.push(clearSky({sensorAltitudeM: 0, elevationRad: i / (bins - 1) * Math.PI / 2}, atmosphere, accuracy).radianceChannels);
-    const paths = new Map(), kernels = new Map();
-    return {spectrum, status: "estimated", environment: "clearSkyThermalOnlyDiagnostic",
+    const paths = new Map(), sources = new Map();
+    // The long-wave calculation has one absorption rank per band. Its repeated
+    // channels are identical, including the incoming sky at every elevation.
+    const longWave = atmosphericBands(band) === longWaveBands;
+    const sourceAt = (cosine, azimuthRad) => {
+        const facets = roughSeaFacets(cosine, spectrum.covariance, azimuthRad, {count, bins, quadrature});
+        const channels = new Float64Array(longWave ? N : N * nc);
+        for (let i = 0; i < channels.length; i++) {
+            const ch = longWave ? i * nc : i;
+            let source = (1 - facets.effectiveReflectance) * B[Math.floor(ch / nc)];
+            for (let j = 0; j < bins; j++) source += facets.reflectedWeights[j] * skies[j][ch];
+            channels[i] = source;
+        }
+        return {channels, firstReflectance: facets.firstReflectance, effectiveReflectance: facets.effectiveReflectance};
+    };
+    const cachedSource = (cosine, azimuthRad) => {
+        const key = `${cosine},${azimuthRad}`;
+        if (!sources.has(key)) {
+            if (sources.size >= 4096) sources.delete(sources.keys().next().value);
+            sources.set(key, sourceAt(cosine, azimuthRad));
+        }
+        return sources.get(key);
+    };
+    const metadata = {spectrum, status: "estimated", environment: "clearSkyThermalOnlyDiagnostic",
         quadrature: {count, bins, segments, status: "estimated", toleranceK: .005,
             errorK: null,
             validation: "resolution doubling; separate from angular interpolation"},
-        hiding: "independentSmithBlackCavity", water: SEA_SOURCES.water,
-        evaluate({sensorAltitudeM, elevationRad, azimuthRad = 0, earthRadiusM = EARTH_RADIUS_M, slantRangeM, visibilityResolved}) {
+        hiding: "independentSmithBlackCavity", water: SEA_SOURCES.water};
+    function observe(source) {
+        function evaluate({sensorAltitudeM, elevationRad, azimuthRad = 0, earthRadiusM = EARTH_RADIUS_M, slantRangeM, visibilityResolved}) {
             const key = `${sensorAltitudeM},${elevationRad},${earthRadiusM},${visibilityResolved ? slantRangeM : ""}`;
             let path = paths.get(key);
             if (!path) {
@@ -1163,24 +1211,21 @@ export function createStatisticalSea(settings, atmosphere, {segments = 96, count
                 paths.set(key, path);
             }
             const cosine = clamp(-((earthRadiusM + sensorAltitudeM) * Math.sin(elevationRad) + path.geometry.slantRangeM) / earthRadiusM, 0, 1);
-            const kernelKey = `${cosine},${azimuthRad}`;
-            let facets = kernels.get(kernelKey);
-            if (!facets) {facets = roughSeaFacets(cosine, spectrum.covariance, azimuthRad, {count, bins, quadrature}); kernels.set(kernelKey, facets);}
-            // Estimated bounded working sets; moving cameras cannot accumulate an
-            // unbounded history of atmospheric paths or angular kernels.
             if (paths.size > 4096) paths.delete(paths.keys().next().value);
-            if (kernels.size > 4096) kernels.delete(kernels.keys().next().value);
-            const sourceChannels = new Float64Array(BANDS.length * nc);
-            for (let ch = 0; ch < sourceChannels.length; ch++) {
-                let source = (1 - facets.effectiveReflectance) * B[Math.floor(ch / nc)];
-                for (let i = 0; i < bins; i++) source += facets.reflectedWeights[i] * skies[i][ch];
-                sourceChannels[ch] = source;
-            }
-            const channels = sourceChannels.map((v, i) => v * path.transmissionChannels[i] + path.pathRadianceChannels[i]);
-            const radiance = collapse(channels);
-            return {kind: "sea", radiance, photonRadiance: sum(radiance), path, firstReflectance: facets.firstReflectance,
-                effectiveReflectance: facets.effectiveReflectance, spectrum, hiding: this.hiding};
-        }};
+            const {channels, firstReflectance, effectiveReflectance} = source(cosine, azimuthRad);
+            const observed = path.transmissionChannels.map((t, i) =>
+                channels[longWave ? Math.floor(i / nc) : i] * t + path.pathRadianceChannels[i]);
+            const radiance = collapse(observed);
+            return {kind: "sea", radiance, photonRadiance: sum(radiance), path, firstReflectance,
+                effectiveReflectance, spectrum, hiding: metadata.hiding};
+        }
+        return {...metadata, evaluate};
+    }
+    // Separate identities keep approximate angular tables out of the reference cache.
+    const interpolate = smoothSeaSpectrum(spectrum.covariance);
+    const playback = observe(interpolate ? playbackSeaSource(sourceAt) : cachedSource);
+    playback.interpolatedSource = interpolate;
+    return {...observe(cachedSource), playback};
 }
 
 export function seaRayAzimuth(ray, up, wind) {
@@ -1261,9 +1306,67 @@ function packElevationRows(rows) {
     return {width, data};
 }
 
+// During playback a few centimetres of camera motion can invalidate every
+// angular knot. Work in elevation relative to the apparent horizon so that
+// interpolation in height never crosses the discontinuity at the limb.
+const playbackHeights = new WeakMap();
+function samplePlaybackHeight(table, height, atmosphere, sea, band) {
+    const base = table.sensorAltitudeM, delta = height - base;
+    const span = Math.min(2, base * .01);
+    if (Math.abs(delta) > span || !table.rayGeometry?.atAltitude || table.azimuthOrder !== 1) return null;
+    if (!playbackHeights.has(table)) {
+        const step = Math.sign(delta) * span;
+        const evaluate = sensorAltitudeM => {
+            const rayGeometry = table.rayGeometry.atAltitude(sensorAltitudeM);
+            const shift = rayGeometry.horizonRad - table.horizonRad;
+            const sky = new Map();
+            return table.rows.map((row, r) => {
+                const azimuthRad = table.minAzimuth + r / (table.rows.length - 1) * (table.maxAzimuth - table.minAzimuth);
+                const options = {sensorAltitudeM, band, rayGeometry, seaProvider: g => sea.evaluate({...g, azimuthRad})};
+                return Float64Array.from(row.elevations, (e, i) => {
+                    if (e === table.horizonRad) e += row.elevations[i - 1] === e ? 1e-8 : -1e-8;
+                    if (sky.has(e)) return sky.get(e);
+                    const angle = clamp(e + shift, -Math.PI/2, Math.PI/2);
+                    const value = backgroundAtElevation(angle, options, atmosphere).photonRadiance;
+                    if (e > table.horizonRad) sky.set(e, value);
+                    return value;
+                });
+            });
+        };
+        const end = evaluate(base + step), mid = evaluate(base + step / 2);
+        let absolute = 0, minimum = Infinity;
+        table.rows.forEach((row, r) => row.photonRadiances.forEach((v, i) => {
+            const predicted = (v + end[r][i]) / 2;
+            absolute = Math.max(absolute, Math.abs(mid[r][i] - predicted));
+            if (mid[r][i] || predicted) minimum = Math.min(minimum, mid[r][i], predicted);
+        }));
+        const maxErrorK = absolute === 0 ? 0 : 2 * brightnessErrorBound(absolute, minimum, band, .001);
+        playbackHeights.set(table, maxErrorK <= .001 ? {step, end, maxErrorK} : null);
+    }
+    const domain = playbackHeights.get(table);
+    if (!domain || delta * domain.step < 0) return null;
+    const t = delta / domain.step;
+    let minimum = Infinity, maximum = 0;
+    const rows = table.rows.map((row, r) => {
+        const photonRadiances = Float64Array.from(row.photonRadiances, (v, i) => {
+            const value = v + t * (domain.end[r][i] - v);
+            minimum = Math.min(minimum, value);
+            maximum = Math.max(maximum, value);
+            return value;
+        });
+        return {...row, photonRadiances};
+    });
+    // Keep the original knots. The shader and the center-ray diagnostic both
+    // subtract the exact horizon offset before sampling this table.
+    return {...table, rows, ...packElevationRows(rows), photonRadiances: rows[Math.floor(rows.length/2)].photonRadiances,
+        sensorAltitudeM: height, photonRadianceRange: [minimum, maximum],
+        altitudeDomain: {minM: Math.min(base, base + domain.step), maxM: Math.max(base, base + domain.step),
+            maxErrorK: domain.maxErrorK, toleranceK: .001, status: "validated"}};
+}
+
 export function createSeaSkyTable(view, wind, settings, atmosphere, sea, rayGeometry,
     {paddingRad = 0, maxPaddingRad = Infinity, azimuthPaddingRad = 0, elevationRange, axisAzimuth: workAzimuth, azimuthOrder = 1, initialSamples = 65, toleranceK = .002,
-        azimuthSamples = azimuthOrder === 3 ? 5 : 3} = {}) {
+        azimuthSamples = azimuthOrder === 3 ? 5 : 3, altitudeReuse = "shift"} = {}) {
     const band = {minUm: settings.bandMinUm, maxUm: settings.bandMaxUm}, requested = elevationRange ?? skyElevationRange(view);
     const axis = skyRayDirection(0, 0, view), axisAzimuth = workAzimuth ?? seaRayAzimuth(axis, view.up, wind);
     const halfCone = Math.max(requested.centerRad - requested.minRad, requested.maxRad - requested.centerRad);
@@ -1279,10 +1382,17 @@ export function createSeaSkyTable(view, wind, settings, atmosphere, sea, rayGeom
         if (requested.minRad-shift-paddingRad < cached.minRad || requested.maxRad-shift+paddingRad > cached.maxRad ||
             (cached.maxAzimuth-cached.minAzimuth < 2*Math.PI &&
             Math.abs(azimuthDelta)+halfAzimuth+azimuthPaddingRad > (cached.maxAzimuth-cached.minAzimuth)/2)) continue;
-        if ((!rayGeometry || rayGeometry.atAltitude) && cached.sensorAltitudeM !== settings.sensorAltitudeM && !cached.altitudeDomain &&
+        if (cached.sensorAltitudeM === settings.sensorAltitudeM) return cached;
+        if (altitudeReuse === "none") continue;
+        if (altitudeReuse === "linear") {
+            const table = samplePlaybackHeight(cached, settings.sensorAltitudeM, atmosphere, sea, band);
+            if (table) return table;
+            continue;
+        }
+        if ((!rayGeometry || rayGeometry.atAltitude) && !cached.altitudeDomain &&
             Math.abs(cached.sensorAltitudeM-settings.sensorAltitudeM) <= .05) validateSeaAltitudeDomain(cached,atmosphere,sea,band);
-        if (cached.sensorAltitudeM === settings.sensorAltitudeM || (cached.altitudeDomain &&
-            settings.sensorAltitudeM >= cached.altitudeDomain.minM && settings.sensorAltitudeM <= cached.altitudeDomain.maxM)) return cached;
+        if (cached.altitudeDomain && settings.sensorAltitudeM >= cached.altitudeDomain.minM &&
+            settings.sensorAltitudeM <= cached.altitudeDomain.maxM) return cached;
     }
     // Estimated reuse margin: a quarter of the angular cone, at least 0.002 rad.
     // The entire enlarged domain is checked, so reuse never freezes a pose.
@@ -1291,10 +1401,10 @@ export function createSeaSkyTable(view, wind, settings, atmosphere, sea, rayGeom
         maxRad: Math.min(Math.PI / 2, requested.maxRad + padding)};
     const azimuthWidth = Math.min(Math.PI, halfAzimuth + Math.max(padding,azimuthPaddingRad));
     const minAzimuth = axisAzimuth - azimuthWidth, maxAzimuth = axisAzimuth + azimuthWidth;
-    const cache = new Map();
+    const cache = new Map(), skyRadiances = new Map();
     const row = azimuth => {
         if (!cache.has(azimuth)) cache.set(azimuth, createSkyElevationLUT({view, elevationRange: range, toleranceK, initialSamples, sensorAltitudeM: settings.sensorAltitudeM,
-            temperatureK: settings.seaSkinTemperatureK, band, rayGeometry, seaProvider: g => sea.evaluate({...g, azimuthRad: azimuth})}, atmosphere));
+            temperatureK: settings.seaSkinTemperatureK, band, rayGeometry, skyRadiances, seaProvider: g => sea.evaluate({...g, azimuthRad: azimuth})}, atmosphere));
         return cache.get(azimuth);
     };
     let rows, count = azimuthSamples, maxErrorK;
@@ -1613,7 +1723,8 @@ export function createThermalRayGeometry({sensorAltitudeM, earthRadiusM, lift, k
     };
     const surface = d => [d, -h - d * d / (R + Math.sqrt(Math.max(0, R * R - d * d)))];
     const elevation = p => Math.atan2(p[1], p[0]);
-    const apparentElevation = d => elevation(project(surface(d)));
+    const apparentSurface = d => project(surface(d));
+    const apparentElevation = d => elevation(apparentSurface(d));
     // Calculated maximum of the projected surface, not the lifted geometric
     // tangent: refraction also changes which surface point forms the limb.
     let lo = 0, hi = R;
@@ -1644,7 +1755,7 @@ export function createThermalRayGeometry({sensorAltitudeM, earthRadiusM, lift, k
         while (value < 0) {limit *= 2; value = f(limit);}
         return atDistance(e, solveBracketedDistance(f, limit, f(0), value));
     };
-    return {key, horizonRad, horizonDistanceM, sensorAltitudeM: h, earthRadiusM: R, sea,
+    return {key, horizonRad, horizonDistanceM, sensorAltitudeM: h, earthRadiusM: R, sea, apparentSurface,
         ray(e, topAltitudeM) {
             const hit = sea(e);
             if (hit) return hit;
@@ -1670,20 +1781,33 @@ export function createThermalDepthTable(geometry, minElevationRad) {
         return distances.get(q);
     };
     const nodes = [{q: 0, distance: at(0)}];
-    let maxErrorM = 0;
+    let maxErrorM = 0, depthSteps = 0;
     function interval(a, b, depth) {
+        if (nodes.length >= 4096) throw new Error("Thermal sea depth table did not converge");
         let error = 0;
         for (const t of [.25, .5, .75]) error = Math.max(error,
             Math.abs(at(a.q + t * (b.q - a.q)) - (a.distance + t * (b.distance - a.distance))));
         if (error > .01 + 2e-6 * Math.min(a.distance, b.distance)) {
-            if (depth >= 24 || nodes.length >= 4095) throw new Error("Thermal sea depth table did not converge");
-            const mid = {q: (a.q + b.q) / 2, distance: at((a.q + b.q) / 2)};
+            let q = (a.q + b.q) / 2;
+            if (depth >= 24) {
+                // The switch to integrated ray density can put a step in the
+                // first hit near the limb. Resolve both sides down to adjacent
+                // shader coordinates. No float can sample between them.
+                q = Math.fround(q);
+                if (q <= a.q || q >= b.q) {
+                    depthSteps++;
+                    nodes.push(b);
+                    return;
+                }
+                if (depth >= 40) throw new Error("Thermal sea depth table did not converge");
+            }
+            const mid = {q, distance: at(q)};
             interval(a, mid, depth + 1); interval(mid, b, depth + 1);
         } else {maxErrorM = Math.max(maxErrorM, error); nodes.push(b);}
     }
     interval(nodes[0], {q: maxQ, distance: at(maxQ)}, 0);
     return {data: Float32Array.from(nodes.flatMap(n => [n.q, n.distance, 0, 0])),
-        sampleCount: nodes.length, horizonRad: horizon, maxErrorM};
+        sampleCount: nodes.length, horizonRad: horizon, maxErrorM, depthSteps};
 }
 
 // Estimated shared scheduling policy: a 24 ms burst per 50 ms. Larger bursts

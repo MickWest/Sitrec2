@@ -285,6 +285,26 @@ test("surface triangle clipping keeps an image-spanning triangle whose vertices 
     geometry.dispose();
 });
 
+test("terrain visibility reprojects useful vertices and never rejects from a previous pose", () => {
+    const camera = new PerspectiveCamera(30, 1, 1, 1000);
+    const vertices = Array.from({length: 120}, () => [-100, 0, -10]);
+    vertices.push([100, 0, -10]); // No vertex is inside, but the surface spans the view.
+    const position = new Float32BufferAttribute(vertices.flat(), 3);
+    const project = jest.fn(), witnesses = [], matrix = new Matrix4();
+    const outside = () => projectedSurfaceOutside(position, matrix, camera, project, 640, 480, witnesses);
+    expect(outside()).toBe(false);
+    project.mockClear();
+    expect(outside()).toBe(false);
+    expect(project.mock.calls.length).toBeLessThanOrEqual(5);
+    matrix.makeTranslation(-300, 0, 0);
+    project.mockClear();
+    expect(outside()).toBe(true);
+    expect(project.mock.calls.length).toBeGreaterThanOrEqual(position.count);
+    position.setX(77, 300);
+    expect(outside()).toBe(false);
+    expect(witnesses.length).toBeLessThanOrEqual(5);
+});
+
 test("surface clipping with reused vertex lists gives the bounds of a per-vertex clip, bit for bit",()=>{
     // Reference: a new vector for every projected vertex and every clipped polygon vertex.
     const reference=(geometry,camera,width,height)=>{

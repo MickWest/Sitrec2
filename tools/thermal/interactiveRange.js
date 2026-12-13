@@ -1,4 +1,5 @@
-import {createRangeLUT, evaluatePhotonPath, foregroundPath, RANGE_PATH_TOLERANCE_K, RANGE_TRANSMISSION_TOLERANCE} from "./atmosphere.js";
+import {BANDS, cloudMinimumElevation, createRangeLUT, EARTH_RADIUS_M, evaluatePhotonPath, foregroundPath,
+    RADIUS_REUSE_M, RANGE_PATH_TOLERANCE_K, RANGE_TRANSMISSION_TOLERANCE} from "./atmosphere.js";
 import {PHOTON_SCALE, radianceDerivative} from "./radiometry.js";
 
 const fields = ["transmission","pathRadiance"];
@@ -70,15 +71,84 @@ function gradedRangeTable(options) {
     return table;
 }
 
+// Beyond the center ray's first sea hit, the extended foreground path already
+// follows the lowest visible chord. That chord is independent of camera tilt.
+// Check a short height interval at its midpoint, with the same factor of two
+// as the worker. Retain only the two endpoint spectra, never the path objects.
+function surfacePair(domain, distance, options, scale) {
+    const {band, atmosphere, segments = 96} = options;
+    const at = sensorAltitudeM => {
+        const elevationRad = cloudMinimumElevation(sensorAltitudeM, distance, domain.radius);
+        const {transmission, pathRadiance} = evaluatePhotonPath({sensorAltitudeM, slantRangeM: distance,
+            earthRadiusM: domain.radius, elevationRad}, atmosphere, {band, segments});
+        return {transmission, pathRadiance};
+    };
+    const a = at(domain.h - domain.span), b = at(domain.h + domain.span), mid = at(domain.h);
+    let error = 0, pathK = 0;
+    for (let j = 0; j < BANDS.length; j++) {
+        error = Math.max(error, Math.abs(2 * mid.transmission[j] - a.transmission[j] - b.transmission[j]));
+        pathK += Math.abs(2 * mid.pathRadiance[j] - a.pathRadiance[j] - b.pathRadiance[j]) / scale;
+    }
+    if (error > RANGE_TRANSMISSION_TOLERANCE || pathK > RANGE_PATH_TOLERANCE_K) return null;
+    domain.transmissionError = Math.max(domain.transmissionError, error);
+    domain.pathErrorK = Math.max(domain.pathErrorK, pathK);
+    return {a, b};
+}
+
+function extendedPlaybackTable(options, history) {
+    const {band, atmosphere, size = 128, segments = 96, sensorAltitudeM: h, maxRangeM} = options;
+    const radius = options.rayGeometry?.earthRadiusM ?? EARTH_RADIUS_M;
+    const limited = path => path.elevationRad === cloudMinimumElevation(h, path.slantRangeM, radius);
+    // Only build when at least the outer half of the quadratic lookup benefits.
+    if (!options.extendForegroundRange || !h || !Number.isFinite(radius) ||
+        !limited(foregroundPath(options, maxRangeM / 4))) return null;
+    let domain = history.surface;
+    if (!domain || Math.abs(h - domain.h) > domain.span || Math.abs(radius - domain.radius) > RADIUS_REUSE_M) {
+        domain = history.surface = {h, radius, span: Math.min(4, h * .02), samples: [],
+            transmissionError: 0, pathErrorK: 0};
+    }
+    const scale = radianceDerivative(300, band).photon, n = BANDS.length;
+    const transmission = new Float32Array(size * n), pathRadiance = new Float32Array(size * n);
+    const t = .5 + .5 * (h - domain.h) / domain.span;
+    let budget = 12, reused = 0; // Spread the extra integrations over several frames.
+    for (let i = 0; i < size; i++) {
+        const distance = maxRangeM * (i / (size - 1)) ** 2, ray = foregroundPath(options, distance);
+        let pair;
+        if (distance > domain.h + domain.span && limited(ray)) {
+            if (domain.samples[i] === undefined && budget > 0) {
+                domain.samples[i] = surfacePair(domain, distance, options, scale);
+                budget--;
+            }
+            pair = domain.samples[i];
+        }
+        // The boundary moves through the range nodes as the camera pans.
+        // Integrate each unrestricted ray at the current angle and height.
+        const direct = pair ? null : evaluatePhotonPath(ray, atmosphere, {band, segments});
+        if (pair) reused++;
+        for (let j = 0; j < n; j++) {
+            transmission[i*n+j] = pair ? (1-t)*pair.a.transmission[j] + t*pair.b.transmission[j] : direct.transmission[j];
+            pathRadiance[i*n+j] = (pair ? (1-t)*pair.a.pathRadiance[j] + t*pair.b.pathRadiance[j] :
+                direct.pathRadiance[j]) / PHOTON_SCALE;
+        }
+    }
+    return {size, maxRangeM, transmission, pathRadiance, validation: {status: "validated", surfaceSamples: reused,
+        validation: "surface-limited ranges only, altitude midpoint with factor-two margin",
+        transmissionError: domain.transmissionError, pathErrorK: domain.pathErrorK}};
+}
+
 // The validated atmosphere worker can still be building after a seek. Choose
 // an interim solution on the current physical ray and check it against the
 // 96-interval integral at eight ranges. Accepted interpolants never seed later
 // interpolation. A changing atmospheric profile drops the entire working set.
-export function interactiveRangeTable(options, history = {}) {
+export function interactiveRangeTable(options, history = {}, playback = false) {
     const {band,atmosphere,elevationRad,size=128,maxRangeM,rayGeometry,sensorAltitudeM}=options;
     if(options.workerAtmosphere?.sounding || atmosphere.options.profile) return createRangeLUT(options);
-    const id=JSON.stringify([band,size,maxRangeM,rayGeometry?.domainKey??rayGeometry?.key,options.extendForegroundRange]);
-    if(history.id!==id || history.atmosphere!==atmosphere) Object.assign(history,{id,atmosphere,poses:[]});
+    const id=JSON.stringify([band,size,maxRangeM,rayGeometry?.domainKey??rayGeometry?.key,options.extendForegroundRange,options.segments]);
+    if(history.id!==id || history.atmosphere!==atmosphere) Object.assign(history,{id,atmosphere,poses:[],surface:null});
+    if (playback) {
+        const extended = extendedPlaybackTable(options, history);
+        if (extended) return extended;
+    }
     const checks=[];
     for(let j=1;j<=8;j++) {
         const i=Math.round(j*(size-1)/8),slantRangeM=maxRangeM*(i/(size-1))**2;
