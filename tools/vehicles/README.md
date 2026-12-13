@@ -122,9 +122,15 @@ Its 149-seat reference layout follows the [737 Classic airport planning manual, 
 The other layouts use window stations, seat pitch and cabin width. Actual airline
 arrangements vary. Interior panels, trim and instruments are illustrative.
 
-Inside Sitrec, **Use in Look View** places the selected look camera at this seat with the same direction, vertical field of view and window cleanliness.
-**Camera → Camera Tweaks → Camera Position Offset → Aircraft view** also lets
-you pick a seat directly. **Manual offset** restores the previous camera setup.
+Inside Sitrec, select the Look camera and set **Camera → Location → Position** to
+the flight track first. **Use in Look View** copies the seat, design, direction,
+vertical field of view and window cleanliness. It keeps the camera's current
+position source. With **Position** set to **Manual**, the view stays in one place.
+
+You can also pick a seat under **Camera → Advanced → Camera Tweaks → Camera
+Position Offset → Aircraft view**. **Manual offset** restores the previous
+offsets, aim and zoom. See [Cockpit and Passenger Views](../../docs/AircraftViews.md)
+for an illustrated example with two cameras on one flight.
 The interior belongs to the camera. Only the exterior goes into an exported GLB.
 
 ## Save and export

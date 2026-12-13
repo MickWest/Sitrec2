@@ -977,6 +977,7 @@ const en = {
                 spotlights: "Spotlights",
                 movingObjects: "Moving Objects",
                 cameraAndTarget: "Camera and Target Menus",
+                aircraftViews: "Cockpit and Passenger Views",
                 lighting: "Lighting Menu",
                 loadingVideo: "Loading and Adjusting Video",
                 motionAnalysis: "Motion Analysis",

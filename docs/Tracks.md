@@ -32,6 +32,8 @@ Drag a track file from your desktop directly into the Sitrec browser window. Thi
 
 When you load a track into a new sitch, Sitrec centers the 3D view over the track and sets up a camera that follows it.
 
+To see that flight from a pilot's seat or a cabin window, follow [Cockpit and Passenger Views](AircraftViews.md). If you add a second camera, select the flight in **Camera → Location → Position** for that camera too.
+
 ### File Menu Import
 
 Use **File → Import File** to open a file picker. This works identically to drag and drop.
