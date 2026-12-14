@@ -1114,7 +1114,8 @@ export class VideoExportManager {
         const wantAudio = includeAudio ?? this.exportAudio;
         const canIncludeAudio = wantAudio && plan.playbackSpeed === 1 && !plan.pingPong && plan.loops === 1 && plan.skippedDuplicateFrames === 0;
         const timedClips = canIncludeAudio ? timedAudio(
-            exportView?.videoData ? [exportView] : [NodeMan.get("video", false), NodeMan.get("video2", false)],
+            exportView?.videoData && !exportView.sharedVideo?.()
+                ? [exportView] : [NodeMan.get("video", false), NodeMan.get("video2", false)],
             Sit, startFrame, plan.totalFrames / plan.fps, plan.gaps
         ) : null;
         if (canIncludeAudio && !timedClips) {

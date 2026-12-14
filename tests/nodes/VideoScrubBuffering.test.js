@@ -3,12 +3,13 @@ import {CNodeVideoView} from "../../src/nodes/CNodeVideoView";
 import {par} from "../../src/par";
 import {NodeMan, setNodeMan, setSit, Sit} from "../../src/Globals";
 
-const old = {manager: NodeMan, sit: Sit, frame: par.frame};
+const old = {manager: NodeMan, sit: Sit, frame: par.frame, shareVideoView: par.shareVideoView};
 
 afterEach(() => {
     setNodeMan(old.manager);
     setSit(old.sit);
     par.frame = old.frame;
+    par.shareVideoView = old.shareVideoView;
 });
 
 function setup(mode1, mode2) {
@@ -78,4 +79,33 @@ test("checking a downloaded or partially buffered scrub preview does not enqueue
     view.usesTimelineVideoPreview = () => false;
     expect(view.getStreamBufferingTarget()).toBe(80);
     expect(exact).toHaveBeenCalledWith(80);
+});
+
+test("a single pane switches clips on the project clock and uses the second decoder for seeks", () => {
+    const {view: second, nodes} = setup("visible", "visible");
+    nodes.video2 = second;
+    const first = nodes.video = Object.assign(Object.create(CNodeVideoView.prototype), {
+        id: "video", visible: true, ownsTimeline: true, startOffsetSeconds: 0,
+        videoData: {frames: 20, originalFps: 30},
+    });
+    second.visible = false;
+    par.shareVideoView = true;
+    expect(first.displayClip(19)).toBe(first);
+    expect(first.displayClip(20).outsideClip(20)).toBe(true);
+    expect(first.displayClip(29).outsideClip(29)).toBe(true);
+    expect(first.displayClip(30)).toBe(second);
+    expect(first.displayClip(32).streamFrame(32)).toBe(1);
+    expect(first.displayClip(229).streamFrame(229)).toBe(99);
+    expect(first.displayClip(230).outsideClip(230)).toBe(true);
+    expect(second.blockForStream(29, 32)).toBe(true);
+    expect(second.videoData.isStreamFrameReady).toHaveBeenCalledWith(1);
+    expect(first.displayClip(0)).toBe(first);
+    first.videoData.frames = 40;
+    expect(first.displayClip(35)).toBe(first);
+    second.visible = true;
+    expect(first.displayClip(41)).toBe(first);
+    second.visible = false;
+    par.shareVideoView = false;
+    expect(first.displayClip(41)).toBe(first);
+    expect(second.blockForStream(41, 42)).toBe(false);
 });

@@ -541,6 +541,7 @@ export const serializeMethods = {
             "paused",
             "mainFOV",
             "skipVideoGaps",
+            "shareVideoView",
 
 
             // these are JetGUI.js specific, form SetupJetGUI

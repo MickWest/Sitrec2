@@ -1774,6 +1774,17 @@ export class CCustomManager {
 
 
     async setupVideoExport() {
+        guiMenus.video.add(par, "shareVideoView").name("Play Clips in One View").listen()
+            .tooltip("Show Video 2 in the first pane when Video 1 has no footage. Video 1 takes priority if the clips overlap.")
+            .onChange(enabled => {
+                const second = NodeMan.get("video2", false);
+                if (second?.videoData) {
+                    if (enabled) second.setVisible(false);
+                    else placeVideoInset(second, ViewMan);
+                }
+                markSitchDirty();
+                setRenderOne(true);
+            });
         guiMenus.video.add(par, "skipVideoGaps").name("Skip Video Gaps").listen()
             .tooltip("Replay each gap with no video in two seconds. Scrubbing and stepping still use the full timeline.")
             .onChange(() => {
@@ -1857,7 +1868,7 @@ export class CCustomManager {
             // box doesn't linger over another view.
             if (NodeMan.exists("video2") && preset.video2 === undefined) {
                 const video2 = NodeMan.get("video2");
-                if (video2.videoData) {
+                if (video2.videoData && !par.shareVideoView) {
                     placeVideoInset(video2, ViewMan);
                 } else {
                     video2.setVisible(false);

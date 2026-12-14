@@ -10,7 +10,7 @@ const code = node => source.slice(node.start, node.end);
 const helpers = program.filter(n => ["clamp01", "coveredEdge"].includes(n.declarations?.[0].id.name))
     .map(code).join("\n");
 const video = program.find(n => n.declaration?.id?.name === "CNodeVideoView").declaration;
-const methods = video.body.body.filter(n => ["renderCanvas", "videoSourceSize", "videoFitInPane",
+const methods = video.body.body.filter(n => ["renderCanvas", "displayClip", "sharedVideo", "videoSourceSize", "videoFitInPane",
     "getSourceAndDestCoords", "lockedToVideoAspect"].includes(n.key?.name)).map(code).join("\n");
 const Video = new Function("Base", "clipStart", "Sit", "NodeMan", "assert",
     `${helpers}\nreturn class extends Base {${methods}}`)(class { renderCanvas() {} }, clipStart,

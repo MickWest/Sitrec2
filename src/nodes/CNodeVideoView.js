@@ -2407,7 +2407,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         return true;
     }
 
-    getAdjustedVideoFrameSource(image, frame) {
+    getAdjustedVideoFrameSource(image, frame, data = this.videoData) {
         // If any filter setting changed since the last render, flush every cached
         // stage so the current frame is fully re-filtered. Without this, a downstream
         // stage can return a stale result when an upstream param changes (it keys on
@@ -2425,9 +2425,9 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         // change, and a swap usually keeps the same dimensions. Each load builds a
         // fresh videoData, and switching entries picks a different one, so object
         // identity is the reliable signal.
-        if (this._lastFilterVideoData !== this.videoData) {
+        if (this._lastFilterVideoData !== data) {
             this.invalidateAllFilterCaches();
-            this._lastFilterVideoData = this.videoData;
+            this._lastFilterVideoData = data;
         }
 
         let sourceImage = image;
@@ -2684,6 +2684,27 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         ctx.restore();
     }
 
+    // Keep both decoders on their own clocks. Only the presentation changes.
+    // Showing the second pane explicitly restores the normal two-camera layout.
+    sharedVideo() {
+        if (this.id !== "video" || !par.shareVideoView) return;
+        const second = NodeMan.get("video2", false);
+        if (second?.videoData && !second.visible) return second;
+    }
+
+    clipVisible() {
+        if (this.visible) return true;
+        if (this.id !== "video2" || !par.shareVideoView) return false;
+        const primary = NodeMan.get("video", false);
+        return !!primary?.visible && primary.sharedVideo() === this;
+    }
+
+    displayClip(frame) {
+        const second = this.sharedVideo();
+        if (second && this.outsideClip(frame) && !second.outsideClip(frame)) return second;
+        return this;
+    }
+
     // Regression settle gate: is this view's CURRENT display frame decoded and
     // ready to render? A visible video view that is still loading its source, or
     // whose current frame hasn't decoded yet, must hold the settle open — otherwise
@@ -2692,7 +2713,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
     // diff. Mirrors the display-frame mapping used by renderCanvas(). Returns true
     // (ready, no gating) for hidden views and empty drop targets.
     isSettleVideoReady() {
-        if (!this.visible) return true;
+        if (!this.clipVisible()) return true;
         if (this.videoLoadPending || this.pendingVideoRestore) return false;
         if (!this.videoData) return true;
         if (this.outsideClip(par.frame)) return true;
@@ -2729,7 +2750,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
     blockForStream(current, target) {
         this._blockedStreamTarget = null;
         const video = this.videoData;
-        if (!this.visible || !video?.isStreamFrameReady) return false;
+        if (!this.clipVisible() || !video?.isStreamFrameReady) return false;
         const missing = !this.streamReady(current) ? current
             : !this.streamReady(target) ? target : null;
         if (missing === null) return false;
@@ -2747,7 +2768,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
     getStreamBufferingTarget() {
         const video = this.videoData;
-        if (!this.visible || !video?.isStreamFrameReady) return null;
+        if (!this.clipVisible() || !video?.isStreamFrameReady) return null;
         const current = Math.floor(par.frame);
         if (this.usesTimelineVideoPreview()) {
             if (this.outsideClip(current)) return null;
@@ -2788,12 +2809,12 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         };
     }
 
-    drawStreamBuffering(frame) {
-        const video = this.videoData;
+    drawStreamBuffering(frame, clip = this) {
+        const video = clip.videoData;
         const source = video?.streamByteSource;
         if (this._streamRetryButton) this._streamRetryButton.style.display = 'none';
         if (!source || video.downloadFinished) return;
-        const target = this.getStreamBufferingTarget();
+        const target = clip.getStreamBufferingTarget();
         if (target === null && !video.streamError) return;
         // Decoding cached/downloaded frames is ordinary scrubbing, not a
         // network wait. Only cover the video when more source bytes are needed.
@@ -2834,7 +2855,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
                 button.style.cssText = 'position:absolute;bottom:14px;left:50%;transform:translateX(-50%);z-index:30;pointer-events:auto;padding:6px 12px;';
                 button.onclick = event => {
                     event.stopPropagation();
-                    this.retryStreamDownload();
+                    this.displayClip(par.frame).retryStreamDownload();
                     setRenderOne(true);
                 };
                 this.div.appendChild(button);
@@ -2866,9 +2887,17 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
             return;
         }
 
-        if (!this.videoLoadPending && this.outsideClip(frame)) {
-            if (this.wasPlayingLastFrame) this.videoData.audioHandler?.pause();
-            this.wasPlayingLastFrame = false;
+        const clip = this.displayClip(frame);
+        const data = clip.videoData;
+        const gap = !clip.videoLoadPending && clip.outsideClip(frame);
+        // A seek can cross the entire gap without ever drawing a blank frame.
+        const previous = this._lastDrawnClip;
+        if (previous && (previous !== clip || gap) && previous.wasPlayingLastFrame) {
+            previous.videoData?.audioHandler?.pause();
+            previous.wasPlayingLastFrame = false;
+        }
+        this._lastDrawnClip = gap ? null : clip;
+        if (gap) {
             // The linked Look still renders during gaps. Keep its letterbox
             // correction current even before the first decoded frame, so
             // seeking back or resizing cannot change the projected horizon.
@@ -2883,30 +2912,32 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
             ctx.fillStyle = this.id === "video" ? "#59d6f7" : "#ffbe63";
             ctx.textAlign = "center";
             ctx.font = (16 * this.canvas.width / this.widthPx) + "px sans-serif";
-            ctx.fillText(label + (frame < start ? " starts at " + (start / Sit.fps).toFixed(2) + " s" : " ended"),
+            const message = this.sharedVideo() ? "No video at this time"
+                : label + (frame < start ? " starts at " + (start / Sit.fps).toFixed(2) + " s" : " ended");
+            ctx.fillText(message,
                 this.canvas.width / 2, this.canvas.height / 2);
             ctx.restore();
             return;
         }
-        frame = this.streamFrame(frame);
+        frame = clip.streamFrame(frame);
 
         // While loading, don't render video - the loading message is shown via overlay
-        if (this.videoLoadPending) {
-            this.drawStreamBuffering(frame);
+        if (clip.videoLoadPending) {
+            this.drawStreamBuffering(frame, clip);
             return;
         }
 
-        this.syncAudioWithVideo(frame);
+        clip.syncAudioWithVideo(frame);
 
         const wantEcho = this.in.echoMin?.value || this.in.echoMax?.value;
-        this.videoData.echoFramesNeeded = wantEcho ? Math.round(this.in.echoFrames?.v0 ?? 10) : 0;
+        data.echoFramesNeeded = wantEcho ? Math.round(this.in.echoFrames?.v0 ?? 10) : 0;
 
-        this.videoData.update()
+        data.update()
         this.updateCacheOverlay();
-        const image = this.usesTimelineVideoPreview() ? this.videoData.getScrubImage(frame) : this.videoData.getImage(frame);
+        const image = data.getScrubImage && this.usesTimelineVideoPreview() ? data.getScrubImage(frame) : data.getImage(frame);
         if (this.videos.length > 1 && this._lastSwitchDebug) {
-            const cachedCount = this.videoData?.imageCache?.filter(x => x && x.width > 0).length || 0;
-            console.log(`[renderCanvas] frame=${frame}, image=`, image, 'cachedFrames:', cachedCount, '/', this.videoData?.imageCache?.length, 'groups:', this.videoData?.groups?.length);
+            const cachedCount = data?.imageCache?.filter(x => x && x.width > 0).length || 0;
+            console.log(`[renderCanvas] frame=${frame}, image=`, image, 'cachedFrames:', cachedCount, '/', data?.imageCache?.length, 'groups:', data?.groups?.length);
             this._lastSwitchDebug = false;
         }
         if (image) {
@@ -2914,10 +2945,10 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
             const ctx = this.ctx;
 
             // video width might change, for example, with the tiny images used by the old Gimbal video
-            if (this.videoWidth !== image.width) {
-                console.log("🍿🍿🍿Video width changed from " + this.videoWidth + " to " + image.width)
-                this.videoData.videoWidth = image.width;
-                this.videoData.videoHeight = image.height;
+            if (clip.videoWidth !== image.width) {
+                console.log("🍿🍿🍿Video width changed from " + clip.videoWidth + " to " + image.width)
+                data.videoWidth = image.width;
+                data.videoHeight = image.height;
             }
 
             if (!this.positioned) {
@@ -2936,7 +2967,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
                 this.requestNoiseOverlay(image, noiseOverlay);
             }
 
-            const adjustedFrame = this.getAdjustedVideoFrameSource(image, frame);
+            const adjustedFrame = this.getAdjustedVideoFrameSource(image, frame, data);
             const {sourceImage, filter, fullABOverlay} = adjustedFrame;
 
             ctx.filter = filter || 'none';
@@ -2952,7 +2983,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
             // TODO - combine this zoom input with the mouse zoom
             if (this.in.zoom !== undefined) {
 
-                this.getSourceAndDestCoords();
+                this.getSourceAndDestCoords(clip);
                 ctx.drawImage(sourceImage, this.sx, this.sy, this.sWidth, this.sHeight,
                     this.dx, this.dy, this.dWidth, this.dHeight);
 
@@ -2960,7 +2991,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
                 // Here the zoom is being controlled by zoomView
                 // which zooming in and out around the mouse
                 ctx.drawImage(sourceImage,
-                    0, 0, this.videoWidth, this.videoHeight,
+                    0, 0, clip.videoWidth, clip.videoHeight,
                     this.widthPx * (0.5 + this.posLeft), this.heightPx * 0.5 + this.widthPx * this.posTop,
                     this.widthPx * (this.posRight - this.posLeft), this.widthPx * (this.posBot - this.posTop))
                 ctx.imageSmoothingEnabled = true;
@@ -2976,7 +3007,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
                         this.dx, this.dy, this.dWidth, this.dHeight);
                 } else {
                     ctx.drawImage(fullABOverlay.image,
-                        0, 0, this.videoWidth, this.videoHeight,
+                        0, 0, clip.videoWidth, clip.videoHeight,
                         this.widthPx * (0.5 + this.posLeft), this.heightPx * 0.5 + this.widthPx * this.posTop,
                         this.widthPx * (this.posRight - this.posLeft), this.widthPx * (this.posBot - this.posTop));
                 }
@@ -2992,7 +3023,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
                         this.dx, this.dy, this.dWidth, this.dHeight);
                 } else {
                     ctx.drawImage(this._elaResultCanvas,
-                        0, 0, this.videoWidth, this.videoHeight,
+                        0, 0, clip.videoWidth, clip.videoHeight,
                         this.widthPx * (0.5 + this.posLeft), this.heightPx * 0.5 + this.widthPx * this.posTop,
                         this.widthPx * (this.posRight - this.posLeft), this.widthPx * (this.posBot - this.posTop));
                 }
@@ -3008,7 +3039,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
                         this.dx, this.dy, this.dWidth, this.dHeight);
                 } else {
                     ctx.drawImage(this._noiseResultCanvas,
-                        0, 0, this.videoWidth, this.videoHeight,
+                        0, 0, clip.videoWidth, clip.videoHeight,
                         this.widthPx * (0.5 + this.posLeft), this.heightPx * 0.5 + this.widthPx * this.posTop,
                         this.widthPx * (this.posRight - this.posLeft), this.widthPx * (this.posBot - this.posTop));
                 }
@@ -3034,7 +3065,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         this.applyColorKeyFromUnderlyingView();
 
         this.drawCrosshairIfKeyHeld();
-        this.drawStreamBuffering(frame);
+        this.drawStreamBuffering(frame, clip);
     }
 
 
@@ -3210,14 +3241,14 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
     // as per https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/drawImage
 
-    getSourceAndDestCoords() {
+    getSourceAndDestCoords(clip = this) {
         // Ensure dimensions are current - important when overlays call this before the video view renders
         if (this.div && (this.widthPx !== this.div.clientWidth || this.heightPx !== this.div.clientHeight)) {
             this.setFromDiv(this.div);
         }
 
         // videoWidth and videoHeight are the original video dimensions
-        const [sourceW, sourceH] = this.videoSourceSize();
+        const [sourceW, sourceH] = clip.videoSourceSize();
 
         if (this.in.zoom !== undefined) {
             const zoom = this.in.zoom.v0 / 100;
