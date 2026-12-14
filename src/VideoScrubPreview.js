@@ -1,81 +1,128 @@
-// Decode one independently seekable image at a time while a physical IR timeline is being dragged.
-// The normal decoder keeps its exact-frame cache and resumes at the released playhead.
+import {VideoDecodeWorkerManager} from "./CVideoDecodeWorker";
+import {getVideoDecodeResolution} from "./VideoAnalysisResolution";
+
+// The playback worker fills whole groups. During a drag keep its cache intact
+// and use a separate decoder for the most recent missing frame only.
+const MAX_IMAGES = 24;
+const MAX_BYTES = 64 * 1024 * 1024;
+const IDLE_MS = 5000;
+
+function capacity(width, height) {
+    return Math.max(1, Math.min(MAX_IMAGES, Math.floor(MAX_BYTES / (width * height * 4))));
+}
+
 export class VideoScrubPreview {
     constructor(onReady) {
         this.onReady = onReady;
         this.images = new Map();
     }
+
     get(source, frame) {
-        const cached = source.getCachedStabilizedImage(frame);
         const index = Math.floor(frame / source.videoSpeed);
-        if (cached) { this.lastShownFrame=index; return cached; }
-        const group = source.getDecodeGroup(index);
-        const chunk = group && source.chunks[group.frame];
-        const displayFrame = source.timestampToChunkIndex?.get(chunk?.timestamp) ?? group?.frame;
-        if (chunk?.type === "key" && !this.images.has(displayFrame) && !this.busy && !this.failed) {
-            this.decode(source, displayFrame, chunk);
+        const cached = source.getCachedStabilizedImage(frame);
+        this.wanted = cached ? null : index;
+        if (cached) {
+            source.setLastGoodFrame(source.imageCache[index], index);
+            this.lastShownFrame = index;
+            return cached;
         }
-        // Slow movements within a single GOP can afford its exact images. A fast
-        // sweep leaves the group before this point and never queues those deltas.
-        if (group !== this.group) {
-            // Drop the queued playback lookahead for the old location. An in-flight
-            // group can finish and the normal decoder remains available on release.
-            source.nextRequest=null;
-            this.group=group;
-            this.since=performance.now();
-            this.requested=false;
-        } else if (group && !this.requested && performance.now()-this.since>450) {
-            this.requested=true;
-            source.requestGroup(group);
-        }
-        let nearest = null, nearestIndex, distance = Infinity;
-        for (const [key, image] of this.images) {
-            if (Math.abs(key-index) < distance) {
-                nearest = image;
-                nearestIndex = key;
-                distance = Math.abs(key-index);
+
+        // Don't queue playback lookahead for the position we just left.
+        source.nextRequest = null;
+        this.request(source);
+        let best = source.lastGoodFrameIndex;
+        let image = source.lastGoodFrame;
+        for (const [key, candidate] of this.images) {
+            if (!image || Math.abs(key - index) < Math.abs(best - index)) {
+                image = candidate;
+                best = key;
             }
         }
-        this.lastShownFrame=nearestIndex ?? source.lastGoodFrameIndex;
-        return nearest ? source.getStabilizedImage(index,nearest,nearestIndex) : source.lastGoodFrame || source.createBlankFrame();
+        this.lastShownFrame = image ? best : undefined;
+        return image ? source.getStabilizedImage(index, image, best) : source.createBlankFrame();
     }
-    async decode(source, key, chunk) {
-        this.busy = true;
-        let frame;
+
+    remember(frame, bitmap) {
+        if (!bitmap) return;
+        this.images.get(frame)?.close();
+        this.images.delete(frame);
+        this.images.set(frame, bitmap);
+        const limit = capacity(bitmap.width, bitmap.height);
+        while (this.images.size > limit) {
+            const oldest = this.images.keys().next().value;
+            this.images.get(oldest).close();
+            this.images.delete(oldest);
+        }
+    }
+
+    fail() {
+        this.failed = true;
+        this.dispose();
+        this.onReady(); // Let the playback decoder take over.
+    }
+
+    start(source) {
+        const fail = () => this.fail();
+        this.worker = new VideoDecodeWorkerManager(
+            (_, frame, bitmap) => this.remember(frame, bitmap),
+            target => {
+                if (!this.images.has(target)) return this.fail();
+                // Skip all intermediate pointer events, even when the worker
+                // finishes between two redraws.
+                this.request(source);
+                this.onReady();
+            },
+            fail,
+        );
+        this.worker.onConfigureError = fail;
+        this.worker.onConfigured = () => this.request(source);
         try {
-            if (!this.decoder) {
-                this.decoder = new VideoDecoder({
-                    output: next => { this.output?.close(); this.output=next; },
-                    error: () => { this.failed=true; }
-                });
-                this.decoder.configure(source.config);
-            }
-            this.decoder.decode(chunk);
-            await this.decoder.flush();
-            frame = this.output;
-            this.output = null;
-            if (!frame || this.disposed) return;
-            const width=source.videoWidth || frame.displayWidth, height=source.videoHeight || frame.displayHeight;
-            const image = await createImageBitmap(frame,{resizeWidth:width,resizeHeight:height,resizeQuality:"low"});
-            if (this.disposed) { image.close(); return; }
-            this.images.set(key,image);
-            if (this.images.size > 8) {
-                const oldest=this.images.keys().next().value;
-                this.images.get(oldest).close();
-                this.images.delete(oldest);
-            }
-            this.onReady();
+            this.worker.init();
+            this.worker.configure(source.config, source.effectiveRotation, getVideoDecodeResolution(source),
+                source._workerHardwareAcceleration);
         } catch {
-            if (!this.disposed) this.failed=true;
-        } finally {
-            frame?.close();
-            this.busy=false;
+            this.fail();
         }
     }
+
+    request(source) {
+        if (this.failed || this.worker?.busy || (this.worker && !this.worker.configured)) return;
+        clearTimeout(this.idle);
+        this.idle = setTimeout(() => {
+            if (this.worker?.busy || !this.worker?.configured) this.fail();
+            else this.dispose();
+        }, IDLE_MS);
+        const index = this.wanted;
+        if (index === null || this.images.has(index)) return;
+        const group = source.getDecodeGroup(index);
+        if (!group || group._permanentlyFailed || source.chunks[group.frame]?.type !== "key") return this.fail();
+        if (!this.worker) return this.start(source);
+
+        // Chunks are in decode order. Select by presentation time, including
+        // leading B frames that depend on the previous group's keyframe.
+        // The worker closes all unmapped outputs before bitmap conversion.
+        const [first, end] = source.getGroupDisplayRange(group);
+        const extra = group.openGopExtra || 0;
+        const stop = Math.min(source.chunks.length, group.frame + group.length + (extra ? extra + 1 : 0));
+        const radius = capacity(source.videoWidth, source.videoHeight) >= 5 ? 2 : 0;
+        const timestampMap = [];
+        let last = group.frame;
+        for (let i = group.frame; i < stop; i++) {
+            const {timestamp} = source.chunks[i];
+            const frameNumber = source.timestampToChunkIndex.get(timestamp);
+            if (frameNumber >= first && frameNumber < end && Math.abs(frameNumber - index) <= radius) {
+                timestampMap.push({timestamp, frameNumber});
+                last = i;
+            }
+        }
+        if (!timestampMap.some(entry => entry.frameNumber === index)) return this.fail();
+        this.worker.decodeGroup(index, source.chunks.slice(group.frame, last + 1), timestampMap);
+    }
+
     dispose() {
-        this.disposed=true;
-        if (this.decoder && this.decoder.state!=="closed") this.decoder.close();
-        this.output?.close(); this.output=null;
+        clearTimeout(this.idle);
+        this.worker?.dispose();
+        this.worker = null;
         for (const image of this.images.values()) image.close();
         this.images.clear();
     }

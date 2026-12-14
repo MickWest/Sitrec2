@@ -2969,6 +2969,7 @@ function animate(newtime, displayFrame = false) {
 
     const cadence = renderCadence({renderFps: rafFps, sourceFps: Sit.fps,
         adaptiveFps: frameRateController.getCurrentFPS(), playing: Sit.animated && !par.paused,
+        scrubbing: !par.playbackLocked && NodeMan?.get("FrameSlider", false)?.scrubbing === true,
         logicTime: then, renderTime: thenRender});
     rafInterval = cadence.interval;
     

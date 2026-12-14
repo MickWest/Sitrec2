@@ -1494,7 +1494,10 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
             },
 
 
-            rightDrag: (e) => {
+            rightDrag: () => {
+                if (par.playbackLocked) return;
+                const slider = NodeMan.get("FrameSlider", false);
+                if (slider) slider.scrubbing = true;
                 this.scrubFrame += this.mouse.dx / 4
                 if (this.scrubFrame >= 1.0 || this.scrubFrame <= -1.0) {
                     const whole = Math.floor(this.scrubFrame)
@@ -1505,11 +1508,12 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
                 setRenderOne(true);
             },
 
+            up: () => NodeMan.get("FrameSlider", false)?.endScrub?.(),
 
             centerDrag: (e) => {
                 if (this.in.zoom !== undefined) {
                     // Zoom via videoZoom when using zoom input
-                    var scale = 100 / (100 - this.mouse.dx);
+                    const scale = 100 / (100 - this.mouse.dx);
                     const oldZoom = this.in.zoom.v0 / 100;
                     const newZoom = oldZoom * scale;
                     const videoZoom = this.in.zoom ?? NodeMan.get("videoZoom", false);
@@ -2766,11 +2770,14 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
     }
 
     usesTimelineVideoPreview() {
-        if (!this.videoData?.getScrubImage || NodeMan.get("FrameSlider", false)?.scrubbing !== true) return false;
+        if (!this.videoData?.getScrubImage || par.playbackLocked || NodeMan.get("FrameSlider", false)?.scrubbing !== true) return false;
         const look = lookViewForVideo(this);
-        // Buffering and decoding must agree, including hidden panes and exact capture draws.
-        return !!look && look.visible && look._effectivelyVisible !== false &&
-            effectiveRenderMode(look) === "physicalThermal" && look._thermalAdapter?.wantsScrub() === true;
+        // Keep the physical pipeline's own quality and capture controls.
+        if (look && effectiveRenderMode(look) === "physicalThermal") {
+            return look.visible && look._effectivelyVisible !== false && look._thermalAdapter?.wantsScrub() === true;
+        }
+        // Analysis and capture also draw the video pane, outside the interactive loop.
+        return Globals.inMainViewRender === true && !Globals.viewportVideoDraw;
     }
 
     getStreamBufferingTarget() {
@@ -2941,7 +2948,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
         data.update()
         this.updateCacheOverlay();
-        const image = data.getScrubImage && this.usesTimelineVideoPreview() ? data.getScrubImage(frame) : data.getImage(frame);
+        const image = data.getScrubImage && clip.usesTimelineVideoPreview() ? data.getScrubImage(frame) : data.getImage(frame);
         if (this.videos.length > 1 && this._lastSwitchDebug) {
             const cachedCount = data?.imageCache?.filter(x => x && x.width > 0).length || 0;
             console.log(`[renderCanvas] frame=${frame}, image=`, image, 'cachedFrames:', cachedCount, '/', data?.imageCache?.length, 'groups:', data?.groups?.length);

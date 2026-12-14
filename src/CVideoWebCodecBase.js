@@ -83,7 +83,7 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
         this.lastGetImageFrame = 0;
         this.chunks = [];
         // No rawChunkData[] retention. Worker decoding extracts bytes on demand
-        // via chunk.copyTo() in _requestGroupViaWorker — measured at ~3 µs per
+        // via chunk.copyTo() in decodeGroup — measured at ~3 µs per
         // chunk and ~13 ms total for a 4439-frame video, vs ~92 MB persistently
         // retained for the parallel ArrayBuffer array. The bytes already live
         // inside each EncodedVideoChunk; no need for a second copy.
@@ -901,7 +901,7 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
     processChunksIntoGroups(encodedChunks, rawDataArray) {
         // rawDataArray param accepted for backward compat but ignored — chunk
         // bytes are extracted on demand at decode time via chunk.copyTo() in
-        // _requestGroupViaWorker, not retained per-chunk.
+        // decodeGroup, not retained per-chunk.
         for (let i = 0; i < encodedChunks.length; i++) {
             const chunk = encodedChunks[i];
             chunk.frameNumber = this.frames++;
@@ -1087,43 +1087,16 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
         }, GROUP_DECODE_TIMEOUT_MS);
 
         const decodeEnd = group.frame + group.length + (extraChunks > 0 ? extraChunks + 1 : 0);
-        const chunksToSend = [];
-        const rawDataToSend = [];
+        const chunksToSend = this.chunks.slice(group.frame, decodeEnd);
         const timestampMap = [];
-
-        for (let i = group.frame; i < decodeEnd && i < this.chunks.length; i++) {
-            const chunk = this.chunks[i];
-            chunksToSend.push(chunk);
-            // Extract chunk bytes on demand into a fresh ArrayBuffer that can be
-            // transferred (zero-copy) to the worker. ~3 µs per call, ~0.4 ms
-            // per group of 120 chunks. Replaces the previous pattern of
-            // retaining rawChunkData[] (~92 MB) and re-slicing it per send.
-            const buf = new ArrayBuffer(chunk.byteLength);
-            chunk.copyTo(buf);
-            rawDataToSend.push(buf);
-        }
-
-        for (let i = group.frame; i < group.frame + group.length; i++) {
-            if (i < this.chunks.length) {
-                const frameNumber = this.timestampToChunkIndex?.get(this.chunks[i].timestamp);
-                if (frameNumber !== undefined) {
-                    timestampMap.push({ timestamp: this.chunks[i].timestamp, frameNumber: frameNumber });
-                }
-            }
-        }
-
-        if (extraChunks > 0) {
-            for (let i = group.frame + group.length; i < decodeEnd && i < this.chunks.length; i++) {
-                const frameNumber = this.timestampToChunkIndex?.get(this.chunks[i].timestamp);
-                if (frameNumber !== undefined) {
-                    timestampMap.push({ timestamp: this.chunks[i].timestamp, frameNumber: frameNumber });
-                }
-            }
+        for (const {timestamp} of chunksToSend) {
+            const frameNumber = this.timestampToChunkIndex?.get(timestamp);
+            if (frameNumber !== undefined) timestampMap.push({timestamp, frameNumber});
         }
 
         this.flushing = true;
         // console.debug(`[Video] Dispatching group ${groupId} to worker: ${chunksToSend.length} chunks, frames ${group.frame}-${group.frame + group.length - 1}`);
-        const sent = this._workerManager.decodeGroup(groupId, chunksToSend, rawDataToSend, timestampMap);
+        const sent = this._workerManager.decodeGroup(groupId, chunksToSend, timestampMap);
         if (!sent) {
             if (group._decodeTimer) { clearTimeout(group._decodeTimer); group._decodeTimer = null; }
             this.flushing = false;
@@ -1281,8 +1254,9 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
     getScrubImage(frame) {
         if (!this.config || !this.groups?.length || !this.imageCache || !this.chunks?.length ||
             this.incompatible || this.fallbackMode || this._allGroupsFailed || this.scrubPreview?.failed ||
-            typeof VideoDecoder === "undefined" || typeof createImageBitmap === "undefined") return this.getImage(frame);
+            typeof Worker === "undefined" || typeof VideoDecoder === "undefined") return this.getImage(frame);
         const index = Math.floor(frame/this.videoSpeed);
+        if (index >= this.bufferedFrames && !this.downloadFinished) return this.getImage(frame);
         if (index < 0 || index >= this.chunks.length) return this.createBlankFrame();
         this.scrubPreview ??= new VideoScrubPreview(() => setRenderOne(true));
         return this.scrubPreview.get(this,frame);
@@ -1370,16 +1344,22 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
 
         this.purgeGroupsExcept(groupsToKeep);
 
-        for (const group of groupsToRequest) {
-            if (group !== currentGroup) {
-                this.requestGroup(group);
-            }
+        // The first request starts immediately on an idle worker. A busy
+        // worker keeps the last request, so put the playhead there instead.
+        if (currentGroup && (this.flushing || !this._workerManager?.configured || this._workerManager.busy)) {
+            groupsToRequest.delete(currentGroup);
+            groupsToRequest.add(currentGroup);
         }
-        if (currentGroup) {
-            this.requestGroup(currentGroup);
-        }
+        for (const group of groupsToRequest) this.requestGroup(group);
 
         assert(this.imageCache, "imageCache is " + this.imageCache + " for frame " + frame + " but groups.length = " + this.groups.length);
+
+        // On release the playback worker refills its cache. Keep an exact
+        // preview on screen until it catches up, including on a paused draw.
+        if (Globals.inMainViewRender && !this.imageCache[frame]) {
+            const exact = this.scrubPreview?.images.get(frame);
+            if (exact) return this.getStabilizedImage(frame, exact, frame);
+        }
 
         // return the closest frame that has been loaded
         let A = frame;
@@ -1761,6 +1741,8 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
     }
 
     flushEntireCache() {
+        this.scrubPreview?.dispose();
+        this.scrubPreview = null;
         this.frameCacheGeneration = (this.frameCacheGeneration || 0) + 1;
         // Close lastGoodFrame first since we're clearing everything
         if (this.lastGoodFrame && typeof this.lastGoodFrame.close === 'function') {
@@ -1874,8 +1856,6 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
      * Critical for preventing decoder operations after disposal
      */
     dispose() {
-        this.scrubPreview?.dispose();
-        this.scrubPreview=null;
         unregisterVideoResolutionSource(this);
         this.loadedCallback = null;
         this.errorCallback = null;

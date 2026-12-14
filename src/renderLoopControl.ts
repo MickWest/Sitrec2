@@ -31,10 +31,13 @@ export function frameClockStep(now: number, origin: number, interval: number, to
         delay: Math.max(0, origin + interval - now)};
 }
 
-export function renderCadence({renderFps, sourceFps, adaptiveFps, playing, logicTime, renderTime}: {
+export function renderCadence({renderFps, sourceFps, adaptiveFps, playing, logicTime, renderTime, scrubbing}: {
     renderFps: number; sourceFps: number; adaptiveFps: number; playing: boolean;
-    logicTime: number; renderTime: number;
+    logicTime: number; renderTime: number; scrubbing?: boolean;
 }): {interval: number; origin: number} {
+    // The pointer supplies the playhead. Draw between source ticks without
+    // changing the playback clock or the user's saved frame rate limit.
+    if (scrubbing) return {interval: 1000 / Math.max(60, renderFps), origin: renderTime};
     // A 30 Hz cap includes 29.97 Hz video. Sharing the logic clock prevents
     // a draw just before the next source frame, followed by a skipped frame.
     // Higher display rates still render between source frames as before.

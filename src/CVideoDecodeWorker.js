@@ -445,22 +445,22 @@ export class VideoDecodeWorkerManager {
         this.worker.postMessage(msg, msg.description ? [msg.description] : []);
     }
 
-    decodeGroup(groupId, chunks, rawChunkDataArray, timestampMap) {
+    decodeGroup(groupId, chunks, timestampMap) {
         if (!this.worker || this._disposed || !this.configured) return false;
         if (this.busy) return false;
         this.busy = true;
 
-        // rawChunkDataArray entries are fresh-allocated buffers from chunk.copyTo()
-        // in CVideoWebCodecBase._requestGroupViaWorker, so we can transfer them
-        // directly without an extra slice() copy.
+        // Keep the original chunks for later seeks. Transfer only the bytes
+        // needed for this request, with no second persistent copy of the video.
         const transferList = [];
         const chunkDataArray = [];
-        for (let i = 0; i < rawChunkDataArray.length; i++) {
-            const raw = rawChunkDataArray[i];
+        for (const chunk of chunks) {
+            const raw = new ArrayBuffer(chunk.byteLength);
+            chunk.copyTo(raw);
             chunkDataArray.push({
-                type: chunks[i].type,
-                timestamp: chunks[i].timestamp,
-                duration: chunks[i].duration,
+                type: chunk.type,
+                timestamp: chunk.timestamp,
+                duration: chunk.duration,
                 data: raw,
             });
             transferList.push(raw);
@@ -508,6 +508,7 @@ export class VideoDecodeWorkerManager {
                 this.configured = false;
                 this.configFailed = true;
                 console.warn("Worker decoder configure failed:", msg.message);
+                this.onConfigureError?.(msg.message);
                 break;
             case 'frame':
                 if (this.onFrame) {

@@ -122,6 +122,14 @@ describe("playback render cadence", () => {
         expect(renderCadence({...state, renderFps: 60})).toEqual({interval: 1000 / 60, origin: 0});
         expect(renderCadence({...state, playing: false})).toEqual({interval: 1000 / 30, origin: 0});
     });
+    test("dragging redraws at 60 Hz independently of the source clock and restores the cap on release", () => {
+        const drag = {...state, scrubbing: true, adaptiveFps: 15};
+        for (const playing of [false, true]) {
+            expect(renderCadence({...drag, playing})).toEqual({interval: 1000 / 60, origin: 0});
+        }
+        expect(renderCadence({...drag, renderFps: 120})).toEqual({interval: 1000 / 120, origin: 0});
+        expect(renderCadence({...drag, playing: false, scrubbing: false})).toEqual({interval: 1000 / 30, origin: 0});
+    });
     test("shares the slower logic clock when the cap or adaptive rate limits playback", () => {
         expect(renderCadence({...state, sourceFps: 60})).toEqual({interval: 1000 / 30, origin: 12});
         expect(renderCadence({...state, adaptiveFps: 20})).toEqual({interval: 50, origin: 12});

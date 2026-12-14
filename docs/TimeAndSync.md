@@ -464,6 +464,11 @@ diamond to go to that frame.
 **The video view.** Right-drag in a video view to scrub through the frames. Four pixels of
 movement is one frame.
 
+While you drag the playhead or scrub in a video view, Sitrec can redraw at 60 fps even
+when **Frame Rate Limit** is lower. If you move faster than the video can decode,
+the view shows a nearby frame while it catches up. Pause the drag or release the
+pointer to see the selected frame. Release restores your usual frame rate limit.
+
 ### Positioning clips
 
 Expand the playback bar or choose **View → Animation Timeline**. The two video views

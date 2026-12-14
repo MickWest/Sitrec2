@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import {CNodeVideoView} from "../../src/nodes/CNodeVideoView";
 import {par} from "../../src/par";
-import {NodeMan, setNodeMan, setSit, Sit} from "../../src/Globals";
+import {Globals, NodeMan, setNodeMan, setSit, Sit} from "../../src/Globals";
 
 const old = {manager: NodeMan, sit: Sit, frame: par.frame, shareVideoView: par.shareVideoView};
 
@@ -30,6 +30,31 @@ function setup(mode1, mode2) {
     });
     return {view, nodes};
 }
+
+test("regular video previews only during interactive drags, without starting full group decoding", () => {
+    const {view, nodes} = setup("visible", "visible");
+    const {inMainViewRender, viewportVideoDraw} = Globals;
+    const locked = par.playbackLocked;
+    try {
+        par.frame = 48;
+        Globals.inMainViewRender = true;
+        expect(view.usesTimelineVideoPreview()).toBe(true);
+        expect(view.getStreamBufferingTarget()).toBeNull();
+        expect(view.videoData.isStreamFrameReady).not.toHaveBeenCalled();
+        Globals.viewportVideoDraw = {view};
+        expect(view.usesTimelineVideoPreview()).toBe(false);
+        Globals.viewportVideoDraw = null;
+        par.playbackLocked = true;
+        expect(view.usesTimelineVideoPreview()).toBe(false);
+        par.playbackLocked = false;
+        nodes.FrameSlider.scrubbing = false;
+        expect(view.getStreamBufferingTarget()).toBe(9);
+        expect(view.videoData.isStreamFrameReady).toHaveBeenCalledWith(9);
+    } finally {
+        Object.assign(Globals, {inMainViewRender, viewportVideoDraw});
+        par.playbackLocked = locked;
+    }
+});
 
 test("Video 2 uses the preview of the Look pane that references its clip", () => {
     const {view, nodes} = setup("physicalThermal", "visible");
