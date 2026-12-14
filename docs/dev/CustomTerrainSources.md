@@ -98,7 +98,7 @@ The projection setting does not select the elevation encoding.
 `config/config.js` is installation-specific and is not tracked. Its
 `customMapSources` and `customElevationSources` objects are merged into the Terrain menus.
 The object key is the source type used by `DEFAULT_MAP_TYPE` or
-`DEFAULT_ELEVATION_TYPE`. In a serverless or desktop build, a `config.js` source appears only
+`DEFAULT_ELEVATION_TYPE`. In a serverless build, a `config.js` source appears only
 if it sets `allowInServerless: true`. `SITREC_CUSTOM_*` sources always appear.
 
 A basic map source is:
@@ -143,7 +143,7 @@ Common map-definition fields include:
 | `requiredAttribution` | `true` keeps the map credit on screen when the user turns off **Show Attribution**. |
 | `waterColor` | Flat RGB water fill used by color-based water reflection. |
 | `offlineSafe` | `true` keeps the source when the default sources are turned off. |
-| `allowInServerless` | `true` shows the source in a serverless or desktop build. |
+| `allowInServerless` | `true` shows the source in a serverless build. |
 
 The tracked Mapbox and MapTiler sources read their browser-visible credentials through
 `getEnv()`, which prefers a runtime value and falls back to the build-time one. They declare

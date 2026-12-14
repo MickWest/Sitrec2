@@ -39,7 +39,7 @@ Every key is optional. The table under "Where each key *is* sent" lists what eac
 
 Reload Sitrec after you add a Google or Cesium Ion key. The Terrain menu builds its 3D building
 controls when it loads. The key alone does not load buildings: your login also needs access to
-3D buildings. If you are not logged in, or you use the desktop app or a serverless build, the
+3D buildings. If you are not logged in, or you use a serverless build, the
 **3D Buildings** box appears and takes a tick, but no buildings load.
 
 A custom endpoint is set up differently: see "Your own server" below.
@@ -272,8 +272,8 @@ as if no key were stored.
 
 ## Using your own AI models
 
-The AI Settings folder in Settings exists only when the installation has the assistant switched on. The
-desktop app and serverless builds have it off. A self-hosted server needs
+The AI Settings folder in Settings exists only when the installation has the assistant switched on.
+Serverless builds have it off. A self-hosted server needs
 `CHATBOT_ENABLED=true` in `shared.env`. With the assistant off, an AI key has nothing to run.
 
 **Sitrec Focused** (Settings → AI Settings or the Assistant header menu) defaults to on. Switch it off to

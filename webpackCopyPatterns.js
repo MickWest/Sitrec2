@@ -127,8 +127,6 @@ for (const [folder, file] of [["controls", "OrbitControls.js"], ["exporters", "G
 }
 patterns.push({from: path.join(path.dirname(require.resolve("three")), "../LICENSE"), to: "./tools/vehicles/vendor/THREE-LICENSE.txt"});
 
-patterns.push({ from: "assets/install", to: "./install" });
-
 // Copy tests directory (for browser-based benchmarks/tests) - dev only
 // DOCKER_BUILD is set in Dockerfile for production builds
 if (!process.env.DOCKER_BUILD && !isServerlessBuild && !isSecureBuild) {

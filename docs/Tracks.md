@@ -569,7 +569,7 @@ Some things worth knowing:
 - **It sets the clock to now and pauses playback.** The feed is the live present, so the scene has to be the present too — otherwise the sun, the sky and the traffic would all disagree. Scrubbing the playhead has no meaning while it is on. Switching it off does not restore the old date and time. Note the Start Time first if you use this feed in a sitch that you want to keep.
 - **The aircraft are not saved with the sitch.** The layer is a view of the live present. If you save after you use the feed, the sitch keeps the new date and time.
 - **It is drawn in the main view only.** The markers are sized for the main view's zoom, so the look view, which shows the recreation, does not draw them. To see one aircraft in the look view, click it to import it as a track.
-- **It needs the Sitrec server**, so it is unavailable in the desktop app and other serverless builds.
+- **It needs the Sitrec server**, so it is unavailable in serverless builds.
 
 **Click an aircraft to promote it to a real track.** A single click on any of the aircraft fetches that aircraft's full ~24-hour trace and adds it as an ordinary Sitrec track, with all the usual measurement tools — the same thing **Import ADS-B Track...** does, without needing to know the hex address. The Traffic readout says `importing …` while the trace is fetched, which takes a second or two.
 
@@ -606,7 +606,7 @@ Some notes on reading them:
 - **Earthquakes are drawn at the epicentre**, on the surface. Depth is in the details rather than the position — a quake plotted at its true hypocentre is inside the Earth and invisible.
 - **None of it is saved with your sitch.** These are views of the live present, not part of a recreation.
 - **They are drawn in the main view only**, like Live ADS-B Traffic; the look view does not show them.
-- **The keyless feeds need the Sitrec server**, so they are unavailable in the desktop app and other serverless builds. The three keyed feeds work everywhere.
+- **The keyless feeds need the Sitrec server**, so they are unavailable in serverless builds. The three keyed feeds work everywhere.
 
 Credit the source shown in the table when publishing imagery made with one of these feeds.
 

@@ -208,8 +208,8 @@ browsing and site-data cleanup can make these settings temporary.
 
 ### Local save or open is unavailable
 
-The working-folder flow requires the File System Access API. Use a supported browser, or
-use the desktop build's native local-file workflow. Browsers offer this API only on HTTPS or
+The working-folder flow requires the File System Access API. Use a supported browser.
+Browsers offer this API only on HTTPS or
 on `localhost`, so plain HTTP at any other address does not work, even in Chrome or Edge. To
 use HTTPS with the helper, set `USE_HTTPS=true`.
 

@@ -13,7 +13,7 @@ const SECURE_TARGETS = [path.join(PROJECT_ROOT, "dist-secure")];
 
 // Two audits with OPPOSITE expectations, so they are separate modes.
 //
-// "bundle" (the default) audits a SERVERLESS or DESKTOP build. There, every key is
+// "bundle" (the default) audits a SERVERLESS build. There, every key is
 // stripped to "" by scripts/serverlessClientEnv.js, so nothing sensitive may appear at
 // all and a bundled shared.env or sitrecServer/ is itself a finding.
 //
@@ -364,7 +364,7 @@ function scanFile(filePath, secretCandidates, options = {}) {
 
             const configured = String(configuredEnv[envKey] ?? "").trim();
 
-            // In a serverless or desktop build the key is stripped, so ANY literal here is
+            // In a serverless build the key is stripped, so ANY literal here is
             // a leak. In a server build the credential belongs there - but only the
             // current one; anything else is a stale credential being published.
             const wrong = mode === "server" ? found !== configured : true;

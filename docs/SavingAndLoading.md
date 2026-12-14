@@ -5,12 +5,12 @@ This guide explains the main save and load workflows in Sitrec. Sitrec saves a s
 ## Choosing Between Server and Local
 
 - Use **Server** save when you want version history and a link to share. You must be logged in.
-- Use **Local folder** save when you want to keep a sitch and its files on your computer. It needs no login. The desktop app has only local saves.
+- Use **Local folder** save when you want to keep a sitch and its files on your computer. It needs no login.
 - You can switch workflows anytime:
   - server → local: load from server, then `Save Local`/`Save Local As...`. Data files such as tracks stay on the server, and the local sitch still loads them from there.
   - local → server: open local sitch, then server `Save`/`Save As`
 
-You can also open a saved sitch file directly: drag its `.json` file onto the window, or use **File → Import File**. If the sitch uses files from a local folder, first use **File → Local → Select Local Sitch Folder** to select that folder. In the desktop app, use **File → Local → Open Local...** to open the sitch from that folder.
+You can also open a saved sitch file directly: drag its `.json` file onto the window, or use **File → Import File**. If the sitch uses files from a local folder, first use **File → Local → Select Local Sitch Folder** to select that folder.
 
 ## Saving to the Server (Versioned)
 
@@ -149,8 +149,7 @@ The automatic viewing location/time change can be undone.
 
 The global templates are on the main site, metabunk.org, which saves to S3 storage. Each
 build of Sitrec includes a copy of them. An installation that does not save sitches to S3
-uses that copy: a serverless build, the desktop app, and a server that saves to its own
-disk.
+uses that copy: a serverless build, or a server that saves to its own disk.
 
 - The start screen shows the templates of the copy, in the order of their **Sort Order**.
 - A server that saves to its own disk also shows its own global templates. When it has a
@@ -264,7 +263,7 @@ If unsupported, Sitrec shows a message asking you to use Chrome or Edge. You can
 2. Pick a working folder (prefer a dedicated project subfolder).
 3. Use **Open Local Sitch**, **Save Local**, or **Save Local As...**.
 
-`Save Local`, `Save Local As...`, and `Open Local Sitch` appear after a working folder is selected. In the desktop app **Save Local**, **Save Local As...** and **Open Local...** are always shown, and there is no working folder to select: **Open Local...** opens any sitch file on disk, and **Save Local As...** saves to any path.
+`Save Local`, `Save Local As...`, and `Open Local Sitch` appear after a working folder is selected.
 
 ### Local menu actions
 
@@ -371,7 +370,7 @@ Use Chrome or Edge.
 
 ### Local save fails with `NotFoundError`
 
-Selected folder/file is no longer available. Use **File → Local → Select Local Sitch Folder** to select it again, then save. In the desktop app, use **Open Local...** or **Save Local As...**.
+Selected folder/file is no longer available. Use **File → Local → Select Local Sitch Folder** to select it again, then save.
 
 ### `Open Local Sitch` is missing
 
@@ -379,6 +378,6 @@ Select a working folder first with **File → Local → Select Local Sitch Folde
 
 ### Dragged media worked before save, but fails after reload
 
-A local sitch file does not contain its media. It reads the media from the folder where you saved it. Use **File → Local → Select Local Sitch Folder** to select that folder, then open the sitch again. In the desktop app, use **File → Local → Open Local...** to open the sitch from that folder.
+A local sitch file does not contain its media. It reads the media from the folder where you saved it. Use **File → Local → Select Local Sitch Folder** to select that folder, then open the sitch again.
 
 If you dragged the file in after your last save, the saved sitch does not include it. Drag it in again, then save.

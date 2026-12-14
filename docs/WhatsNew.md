@@ -9,6 +9,13 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.219.2 (2026-12-13)
+
+### Improvements
+- **Jet exhaust**: The turbulent exhaust plume now moves aft with scene time, and each frame shows the same plume when you return to it.
+- **Fast physical IR preview**: During timeline drags or camera adjustments, all thermal views now switch to the simplified preview together, and only after two consecutive frames each take more than 250 ms. Physical rendering returns when the drag ends.
+- The desktop app is no longer part of Sitrec. To keep sitches on your computer, use the serverless build or **File → Local** in a supported browser.
+
 ## Version 2.219.1 (2026-12-13)
 
 ### Bug Fixes

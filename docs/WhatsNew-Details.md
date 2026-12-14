@@ -9,6 +9,14 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.219.2 (2026-12-13)
+
+### Improvements
+- The turbulent exhaust of procedural objects now travels aft with scene time, so playback animates the plume and a seek to a frame always gives the same plume. Outlets and solid exhaust parts stay still; other volumes are not changed. (8264ce28; src/procedural/ExhaustMotion.js, src/nodes/CNode3DObjectProcedural.js)
+- Thermal views keep physical rendering during normal playback. During a timeline drag or a camera adjustment, all thermal views switch to the simplified preview together only after two consecutive draws each take more than 250 ms, and return to physical rendering when the interaction ends. Resuming playback clears a settling camera in another pane before the first draw. The Fast physical IR preview tooltip describes this. (8264ce28; src/rendering/ThermalCameraInteraction.js, src/rendering/ThermalViewAdapter.js)
+- SitrecBridge instructs agents to verify and reuse a numeric tab ID, and to ask before switching tabs. Existing targeting options still work. (357ab189; tools/SitrecBridge/tab-target.js, tools/SitrecBridge/mcp-server.js, tools/SitrecBridge/sitrec-mcp-guide.md)
+- Removed the desktop (Electron) app, its install page, its build, packaging and code-signing scripts, their tests and npm scripts, and its Dependabot entry. The docs no longer describe desktop-only workflows, and the security policy no longer lists the desktop build. (apps/video-viewer/, assets/install/, scripts/, package.json, .github/dependabot.yml, docs/SavingAndLoading.md, docs/APIKeys.md, SECURITY.md, SERVERLESS.md)
+
 ## Version 2.219.1 (2026-12-13)
 
 ### Bug Fixes

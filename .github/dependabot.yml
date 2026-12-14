@@ -5,13 +5,12 @@
 # so a dependency that is merely old — not yet the subject of an advisory — is offered as a
 # pull request rather than drifting until an advisory forces a hurried bump.
 #
-# This repository holds FOUR independent dependency projects, each with its own lockfile and
+# This repository holds THREE independent dependency projects, each with its own lockfile and
 # its own installed tree, plus the workflows' own actions. An update to one does not touch
 # the others, so each needs its own entry:
 #
 #   package-lock.json                      the application
 #   tools/SitrecBridge/package-lock.json   the browser bridge extension and its server
-#   apps/video-viewer/package-lock.json    the desktop app
 #   sitrecServer/composer.lock             the PHP server dependencies
 #
 # Weekly rather than daily, and capped, because every pull request here costs a review and
@@ -34,16 +33,6 @@ updates:
 
   - package-ecosystem: npm
     directory: /tools/SitrecBridge
-    schedule:
-      interval: weekly
-      day: monday
-    open-pull-requests-limit: 3
-    groups:
-      minor-and-patch:
-        update-types: [minor, patch]
-
-  - package-ecosystem: npm
-    directory: /apps/video-viewer
     schedule:
       interval: weekly
       day: monday

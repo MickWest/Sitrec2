@@ -295,7 +295,7 @@ again.
 **Video → Forensics → Noise Pattern Detection → NPD Folder Scan** opens a window that runs NPD
 on many local videos. Click **Choose Folder** to pick a folder and start the scan. The scan
 examines the videos in the folder and in every subfolder, one video at a time. The folder
-picker needs Chrome or Edge, or the Sitrec desktop app. The scan reads the files on your
+picker needs Chrome or Edge. The scan reads the files on your
 computer and does not upload them.
 
 The scan uses the current [settings](#settings), but not **Frames**. Instead, **Limit to

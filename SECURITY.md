@@ -14,7 +14,7 @@ Please include, as far as you can:
 
 - what an attacker can do, not only what is wrong;
 - the version or commit you tested, and which deployment form (the hosted site, a
-  self-hosted server build, the serverless or desktop build, or a container image);
+  self-hosted server build, the serverless build, or a container image);
 - the smallest reproduction you have.
 
 **What to expect.** An acknowledgement within a week. An initial assessment — severity, and
