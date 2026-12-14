@@ -240,6 +240,7 @@ export class CNodeDisplayTrack extends CNode3DGroup {
                 // AFTER the value is written, so the label matches the new colour
                 // rather than lagging one edit behind.
                 this.guiFolder.setLabelColor(this.guiLabelColor(), this.minGUIColor);
+                this.syncTruthColor();
                 setRenderOne(true)
             })
 
@@ -638,6 +639,14 @@ export class CNodeDisplayTrack extends CNode3DGroup {
         return result;
     }
 
+    // Only persistent edits and restores come through here. Hover highlighting
+    // temporarily turns the line white and must not repaint the marker.
+    syncTruthColor() {
+        if (!this.metaTrack?.isTruth) return;
+        this.metaTrack.paletteColored = false;
+        TrackManager.setTrackColor(this.metaTrack, this.lineColor);
+    }
+
     modDeserialize(v) {
         super.modDeserialize(v);
 
@@ -670,6 +679,7 @@ export class CNodeDisplayTrack extends CNode3DGroup {
             }
 
             this.in.color.value = this.lineColor;
+            this.syncTruthColor();
             if (this.in.dropColor !== undefined) {
                 this.in.dropColor.value = this.polyColor;
             }

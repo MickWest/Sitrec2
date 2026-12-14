@@ -8,7 +8,7 @@ import fs from "fs";
 import path from "path";
 import vm from "vm";
 import {transformSync} from "@babel/core";
-import {Color, MeshBasicMaterial} from "three";
+import {Color, MeshBasicMaterial, MeshPhongMaterial} from "three";
 import {CManager} from "../src/CManager";
 
 // The named methods of one class in a source file, as a prototype object.
@@ -53,9 +53,11 @@ beforeEach(() => {
         NodeMan: {get: () => null},
         FileManager: {get: (name) => files[name]},
         TRACK_PALETTE: [new Color(0.5, 1.0, 0.5), new Color(0.6, 0.6, 1.0)],
+        VIZ: {truth: "#e0569f"},
     };
     const methods = classMethods(path.resolve(__dirname, "../src/TrackManager.js"), "CTrackManager",
-        ["setCandidateTrackNames", "isCandidateTrack", "makeMotionTrack", "reassignTrackColors", "disposeAll"], context);
+        ["setCandidateTrackNames", "isCandidateTrack", "makeMotionTrack", "reassignTrackColors", "setTrackColor",
+            "truthMarkerForLook", "disposeAll"], context);
     trackManager = Object.assign(Object.create(methods), new CManager());
     trackManager.setCandidateTrackNames([]);
 });
@@ -92,7 +94,56 @@ test("New Sitch forgets the handoff's candidate names", () => {
 test("ground truth keeps its phong icosahedron", () => {
     const marker = markerFor("truth");
     expect(marker.geometry).toBe("icosahedron");
+    expect(marker.truthMarkerHeight).toBe(.05);
     expect(marker.material).toBe("phong");
+});
+
+test("truth markers match their own lines after out-of-order imports and a Line Color edit", () => {
+    const addTruth = shortName => {
+        const trackColor = new Color(context.VIZ.truth);
+        const display = () => ({in: {color: {value: trackColor.clone()}}, lineColor: trackColor.clone()});
+        const track = {
+            shortName, isTruth: true, paletteColored: true, trackColor, trackID: "Track_" + shortName,
+            trackFileName: shortName + ".klv",
+            trackDisplayNode: display(), trackDisplayDataNode: display(),
+            displayTargetSphere: {
+                common: {geometry: "icosahedron"}, modelOrGeometry: "geometry", props: {},
+                materialParams: {color: context.VIZ.truth}, material: new MeshPhongMaterial({color: trackColor}),
+            },
+        };
+        trackManager.add("Track_" + shortName, track);
+        trackManager.reassignTrackColors();
+        return track;
+    };
+    const check = (track, color) => {
+        const marker = track.displayTargetSphere;
+        expect(track.trackColor.getHex()).toBe(color.getHex());
+        expect(track.trackDisplayNode.lineColor.getHex()).toBe(color.getHex());
+        expect(track.trackDisplayNode.in.color.value.getHex()).toBe(color.getHex());
+        expect(marker.material.color.getHex()).toBe(color.getHex());
+        expect(marker.materialParams.color).toBe("#" + color.getHexString());
+    };
+    const b = addTruth("Target_B");
+    check(b, new Color(context.VIZ.truth));
+    const a = addTruth("Target_A");
+    check(a, new Color(context.VIZ.truth));
+    check(b, context.TRACK_PALETTE[0]);
+    expect(b.trackDisplayDataNode.lineColor.getHex()).toBe(b.trackColor.getHex());
+    trackManager.add("cameraB", {trackFileName: b.trackFileName});
+    context.cameraNode = () => ({choice: "B", inputs: {B: {id: "cameraB"}}});
+    expect(trackManager.truthMarkerForLook({isLookView: true})).toBe(b.displayTargetSphere);
+    expect(trackManager.truthMarkerForLook({id: "mainView"})).toBeUndefined();
+
+    const methods = classMethods(path.resolve(__dirname, "../src/nodes/CNodeDisplayTrack.js"), "CNodeDisplayTrack",
+        ["syncTruthColor"], {CNode3DGroup: class {}, TrackManager: trackManager});
+    const custom = new Color("#22aabb");
+    const display = b.trackDisplayNode;
+    display.metaTrack = b;
+    display.in.color.value = display.lineColor = custom;
+    methods.syncTruthColor.call(display);
+    addTruth("Target_C");
+    check(b, custom);
+    check(a, new Color(context.VIZ.truth));
 });
 
 test("a supplementary object track (MISB Target Location) is unlit like the default marker", () => {

@@ -1,5 +1,5 @@
 import {FileManager, GlobalDateTimeNode, Globals, guiMenus, NodeMan, setRenderOne, Sit} from "../Globals";
-import {playbackVideoGaps} from "../VideoTiming";
+import {playbackVideoGaps, videoViews} from "../VideoTiming";
 import {TimelineMarkers} from "../TimelineMarkers";
 import {mediaRow} from "./MediaPlacement";
 import {CameraTracks} from "./CameraTracks";
@@ -182,7 +182,7 @@ export function addAnimationTrack(target) {
 }
 
 function media() {
-    return ["video", "video2"].map(id => mediaRow(NodeMan?.get?.(id, false), Sit)).filter(Boolean);
+    return videoViews(NodeMan).map(view => mediaRow(view, Sit)).filter(Boolean);
 }
 
 function changePlacement(row, proposal) {
@@ -242,10 +242,21 @@ export const timeline = {
         if (editor?.mode) timeline.hide();
         else timeline.show("dock");
     },
+    showRecordings() {
+        if (!editor?.mode) timeline.show("dock");
+        editor.units.value = "UTC";
+        editor.cameras.sync(Sit.frames);
+        editor.fit();
+        editor.refresh();
+        editor.fitDockRows(.5);
+        editor.rows.scrollTop = 0;
+    },
     show(mode) {
         editor ??= new TimelineEditor({
             controls, add: addAnimationTrack, remove, tracks: () => tracks, frame, frames: () => Sit.frames,
             importMedia: () => FileManager.importFile(),
+            misbCount: () => NodeMan?.get?.("video", false)?.misbCount ?? 0,
+            syncMISB: () => NodeMan?.get?.("video", false)?.syncMISB?.(),
             cameras: new CameraTracks(id => NodeMan?.get?.(id, false), undoManager),
             slider: () => NodeMan?.get?.("FrameSlider", false),
             media, changePlacement, gapOption, scene: () => Sit, fps: () => Sit.fps || 30,

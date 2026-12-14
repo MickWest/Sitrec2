@@ -1,8 +1,23 @@
+// The first two slots exist even before the user loads media. Additional
+// slots belong to the primary view and share its scene lifetime.
+export function videoViews(nodeMan) {
+    const first = nodeMan?.get?.("video", false);
+    return [first, nodeMan?.get?.("video2", false), ...first?.extraVideoViews ?? []];
+}
+
+export function videoNumber(id) {
+    return Number(/^video(\d+)$/.exec(id)?.[1] ?? 1);
+}
+
+export function videoColor(index) {
+    return ["#59d6f7", "#ffbe63", "#94df98", "#c6a4ff", "#ff929c"][(index - 1) % 5];
+}
+
 // The primary clip follows the project rate, including an explicit fps override.
 // A second camera may record at a different rate.
 export function clipRate(view, sit) {
     const data = view.videoData;
-    const rate = data?.vfr ? data.fps : data?.originalFps ?? data?.fps;
+    const rate = data?.vfr ? data.fps : data?.originalFps ?? data?.fps ?? data?.detectedFps;
     return view.ownsTimeline === false && Number.isFinite(rate) && rate > 0 ? rate : sit.fps;
 }
 
@@ -61,15 +76,16 @@ export function clipFrame(view, sit, frame) {
     return clipFrameAt(clipTiming(view, sit), frame);
 }
 
-export function videoTimelineLength(sit, primary, secondary) {
+export function videoTimelineLength(sit, primary, secondary, ...extras) {
     // Never discard the old end (including camera keys) when sliding media
     // earlier. An unbounded still follows the scene, it cannot extend itself.
-    const floor = Math.max(primary?.timelineClip?.floor ?? 0, secondary?.timelineClip?.floor ?? 0);
+    const views = [primary, secondary, ...extras];
+    const floor = Math.max(...views.map(v => v?.timelineClip?.floor ?? 0));
     const end = view => view?.videoData?.isStill && !view.timelineClip?.duration ? 0 : clipRange(view, sit)?.end ?? 0;
-    if (floor) return Math.max(floor, end(primary), end(secondary));
+    if (floor) return Math.max(floor, ...views.map(end));
     // Keep the original primary-only length for older projects.
-    if (!primary?.startOffsetSeconds && !secondary?.startOffsetSeconds) return sit.videoFrames;
-    return Math.max(1, sit.videoFrames + (primary ? clipStart(primary, sit) : 0), end(secondary));
+    if (!views.some(v => v?.startOffsetSeconds) && !extras.some(v => v?.videoData)) return sit.videoFrames;
+    return Math.max(1, sit.videoFrames + (primary ? clipStart(primary, sit) : 0), ...views.slice(1).map(end));
 }
 
 export const GAP_REPLAY_SECONDS = 2;
@@ -102,7 +118,7 @@ export function videoGaps(views, sit, speed = 1) {
 
 export function playbackVideoGaps(nodeMan, sit, par) {
     if (!par.skipVideoGaps) return [];
-    return videoGaps([nodeMan.get("video", false), nodeMan.get("video2", false)], sit, par.playbackSpeed);
+    return videoGaps(videoViews(nodeMan), sit, par.playbackSpeed);
 }
 
 // Consume the tick on both sides of each boundary at the appropriate rate.

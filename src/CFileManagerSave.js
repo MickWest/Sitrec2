@@ -9,6 +9,7 @@
 
 import {areArrayBuffersEqual, disableAllInput, enableAllInput, getDateTimeFilename, getFileExtension, isHttpOrHttps, screenshotFilename, updateDocumentTitle} from "./utils";
 import {showChoice, showConfirm, showError} from "./showError";
+import {videoViews} from "./VideoTiming";
 import {CustomManager, getEffectiveUserID, Globals, NodeMan, Sit, withTestUser} from "./Globals";
 import {isAdmin, SITREC_SERVER, SITREC_SHARE_APP, SITREC_UPLOAD} from "./configUtils";
 import {par} from "./par";
@@ -1370,12 +1371,9 @@ export const saveMethods = {
         const todayDateStr = new Date().toISOString().split("T")[0];
 
         // Local copy for dropped video content (so local saves are portable).
-        // Covers both the primary "video" view and the secondary "video2" view.
         if (rehostVideo) {
-            for (const vid of ["video", "video2"]) {
-                if (NodeMan.exists(vid)) {
-                    await this.rehostVideoNodeLocal(NodeMan.get(vid), directoryHandle, todayDateStr);
-                }
+            for (const view of videoViews(NodeMan)) {
+                if (view) await this.rehostVideoNodeLocal(view, directoryHandle, todayDateStr);
             }
         }
 
@@ -1415,10 +1413,8 @@ export const saveMethods = {
             }
 
             if (fileEntry.dataType === "videoImage") {
-                // The image can be in the main Video view or the second one.
-                for (const vid of ["video", "video2"]) {
-                    if (!NodeMan.exists(vid)) continue;
-                    const videoItem = NodeMan.get(vid).videos?.find(v => v.imageFileID === key);
+                for (const view of videoViews(NodeMan)) {
+                    const videoItem = view?.videos?.find(v => v.imageFileID === key);
                     if (videoItem) {
                         videoItem.localStaticURL = chosenPath;
                     }
@@ -1566,11 +1562,9 @@ export const saveMethods = {
 
         // first check for video rehosting
         if (rehostVideo) {
-            // Rehost dropped content for both the primary "video" and the
-            // secondary "video2" view.
-            for (const vid of ["video", "video2"]) {
-                if (NodeMan.exists(vid)) {
-                const videoNode = NodeMan.get(vid)
+            for (const videoNode of videoViews(NodeMan)) {
+                if (!videoNode) continue;
+                const vid = videoNode.id;
 
                 videoNode.updateCurrentVideoEntry();
 
@@ -1670,7 +1664,6 @@ export const saveMethods = {
                         }
                     }))
                 }
-                }
             }
         }
 
@@ -1717,10 +1710,9 @@ export const saveMethods = {
                     fileEntry.staticURL = staticURL;
 
                     if (fileEntry.dataType === "videoImage") {
-                        // The image can be in the main Video view or the second one.
-                        for (const vid of ["video", "video2"]) {
-                            if (!NodeMan.exists(vid)) continue;
-                            const videoNode = NodeMan.get(vid);
+                        for (const videoNode of videoViews(NodeMan)) {
+                            if (!videoNode) continue;
+                            const vid = videoNode.id;
                             const videoEntry = videoNode.videos?.find(v => v.imageFileID === fileKey);
                             if (videoEntry) {
                                 console.log(`[rehostDynamicLinks] Updated ${vid} entry staticURL for image ${fileKey}`);

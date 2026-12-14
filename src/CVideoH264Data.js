@@ -215,8 +215,10 @@ export class CVideoH264Data extends CVideoWebCodecBase {
                 console.log(`[CVideoH264Data] Loading video file via URL: ${v.file}`);
                 this._markStatus?.("fetching remote file");
                 let result;
+                // Concurrent pane restores must not share a temporary cache key.
+                const assetID = v.id + "_asset";
                 try {
-                    result = await FileManager.loadAsset(v.file, "video");
+                    result = await FileManager.loadAsset(v.file, assetID);
                 } catch (fetchErr) {
                     // Legacy sitches reference a substream URL that isn't on
                     // the server (only the parent .ts is persisted). The
@@ -242,7 +244,7 @@ export class CVideoH264Data extends CVideoWebCodecBase {
                 }
                 h264Buffer = result.parsed;
                 this.videoDroppedData = h264Buffer;
-                FileManager.disposeRemove("video");
+                FileManager.disposeRemove(assetID);
             } else {
                 throw new Error("No H.264 data available");
             }

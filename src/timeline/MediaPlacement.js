@@ -1,15 +1,16 @@
-import {clipDuration, clipRange, MAX_CLIP_FRAMES, sourceStartFrame} from "../VideoTiming";
+import {clipDuration, clipRange, MAX_CLIP_FRAMES, sourceStartFrame, videoColor, videoNumber} from "../VideoTiming";
 
 export function mediaRow(view, sit) {
     const range = clipRange(view, sit);
     if (!range) return;
-    const second = view.id === "video2";
+    const index = videoNumber(view.id);
     const image = !!view.videoData.isStill;
     const name = view.getCurrentVideoEntry?.()?.fileName || view.fileName || view.videoData.filename || view.id;
     return {
         view, image, ...range, locked: !!view.timelineClip?.locked,
-        name: name.split(/[\\/]/).pop(), tag: (image ? "I" : "V") + (second ? "2" : "1"),
-        color: image ? "#89dfad" : second ? "#ffbe63" : "#59d6f7",
+        name: name.split(/[\\/]/).pop().replace(/(\.(?:ts|mts|m2ts))_h264_\d+\.h264$/i, "$1"),
+        tag: (image ? "I" : "V") + index,
+        color: image ? "#89dfad" : videoColor(index),
     };
 }
 

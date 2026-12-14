@@ -4,6 +4,7 @@ import {parse} from '@babel/parser';
 import {collectActiveTrackSourceFileIDs, shouldSerializeLoadedFileEntry} from '../src/trackSourceUtils';
 import {CNodeDisplayWindField} from '../src/nodes/CNodeDisplayWindField';
 import {savedTemplateOptions} from '../src/TemplateOptions';
+import {saveVideoSlots} from '../src/VideoSlots';
 
 // Run the real serializer with scene/UI managers stubbed, avoiding browser-only
 // worker imports. File selection and metadata generation are production code.
@@ -18,6 +19,7 @@ function save({local = false, custom = false, nodes = {}, sit = {}, savingTempla
     const empty = () => null;
     const manager = {serialize: empty};
     const bindings = {
+        saveVideoSlots,
         Sit: {name: custom ? 'custom' : 'modelinspector', isCustom: custom, canMod: !custom, ...sit},
         FileManager: {savingTemplate, list: {
             'imported-model.ply': {

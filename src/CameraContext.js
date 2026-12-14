@@ -1,4 +1,5 @@
 import {NodeMan} from "./Globals";
+import {videoViews} from "./VideoTiming";
 
 // Keep the original IDs for Camera 1 and for sitches without a camera selector.
 // The number belongs to the camera, even when two panes show the same camera.
@@ -64,8 +65,7 @@ export function hasOnboardViewWithoutVideo() {
     const views = first.lookSystem?.views ?? [first];
     if (!views.some(v => v.visible && v._effectivelyVisible !== false &&
         v.cameraNode?.aircraftView && !v.cameraNode.freeLook)) return false;
-    for (const id of ["video", "video2"]) {
-        const clip = NodeMan.get(id, false);
+    for (const clip of videoViews(NodeMan)) {
         if (clip?.videoData || clip?.videoLoadPending || clip?.pendingVideoRestore) return false;
     }
     return true;

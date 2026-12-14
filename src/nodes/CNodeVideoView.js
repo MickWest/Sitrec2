@@ -55,7 +55,7 @@ import {assert} from "../assert";
 import {EventManager} from "../CEventManager";
 import {getFlowAlignRotation} from "../FlowAlignment";
 import {VideoLoadingManager} from "../CVideoLoadingManager";
-import {clipFrame, clipRange, clipRate, clipStart, readTimelineClip, videoTimelineLength} from "../VideoTiming";
+import {clipFrame, clipRange, clipRate, clipStart, readTimelineClip, videoColor, videoNumber, videoTimelineLength, videoViews} from "../VideoTiming";
 import {clampSitFrameRange, setSitFpsFromVideo, updateSitFrames} from "../UpdateSitFrames";
 import {applyImportedImageMetadata, extractJPEGImportMetadata, stripImageRotationMetadata} from "../EXIFUtils";
 import {EXIFInfoPanel} from "../EXIFInfoPanel";
@@ -212,7 +212,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
             // A clip locked to In moves with In, and the end of the timeline can move with it.
             this.onInOutChanged = () => {
                 if (this.lockToInFrame && Sit.framesFromVideo
-                    && videoTimelineLength(Sit, NodeMan.get("video", false), this) !== Sit.frames) {
+                    && videoTimelineLength(Sit, ...videoViews(NodeMan)) !== Sit.frames) {
                     const out = Sit.bFrame;
                     this.refreshClipTiming();
                     // Out was at the end and moved with it. The other listeners of this
@@ -1830,7 +1830,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
     // Suffix used to distinguish this view's controls in the shared Video menu.
     // Empty for the primary "video" view, " (2)" etc. for secondary views.
     viewMenuSuffix() {
-        return this.id === "video" ? "" : " (2)";
+        return this.id === "video" ? "" : " (" + videoNumber(this.id) + ")";
     }
 
     refreshClipTiming() {
@@ -1848,7 +1848,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
     setupClipTimingControls() {
         if (!guiMenus.video || !this.videoData || this.isMirrorView) return;
         if (!this.offsetController) {
-            const label = this.id === "video" ? "Video 1" : "Video 2";
+            const label = "Video " + videoNumber(this.id);
             this.offsetController = guiMenus.video.add(this, "startOffsetSeconds", undefined, undefined, 0.001)
                 .name(label + " start (s)").listen()
                 .tooltip("Seconds from the scene start, or from In when locked. Positive starts later. Negative skips footage.")
@@ -2740,7 +2740,8 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
             return frame < range.start || frame >= range.end;
         }
         if (this.videoData instanceof CVideoImageData) return false;
-        if (!par.skipVideoGaps && !this.startOffsetSeconds && this.ownsTimeline && !NodeMan.get("video2", false)?.startOffsetSeconds) return false;
+        if (!par.skipVideoGaps && this.ownsTimeline && !this.extraVideoViews?.length &&
+            !this.startOffsetSeconds && !NodeMan.get("video2", false)?.startOffsetSeconds) return false;
         return (frame < range.start && !!this.startOffsetSeconds) || frame >= range.end;
     }
 
@@ -2918,12 +2919,12 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
             if (this.in.zoom !== undefined) this.getSourceAndDestCoords();
             const ctx = this.canvas.getContext("2d");
             const start = clipStart(this, Sit);
-            const label = this.id === "video" ? "Video 1" : "Video 2";
+            const label = "Video " + videoNumber(this.id);
             ctx.save();
             ctx.resetTransform();
             ctx.fillStyle = "#111821";
             ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-            ctx.fillStyle = this.id === "video" ? "#59d6f7" : "#ffbe63";
+            ctx.fillStyle = videoColor(videoNumber(this.id));
             ctx.textAlign = "center";
             ctx.font = (16 * this.canvas.width / this.widthPx) + "px sans-serif";
             const message = this.sharedVideo() ? "No video at this time"

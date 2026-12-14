@@ -199,6 +199,7 @@ export const VIEW_UIBAR_MENUS = {
 // mirrors stay deferred, just as when a scene has no sky or no video.
 function viewMenuItems(viewId) {
     if (/^lookView\d+$/.test(viewId)) return VIEW_UIBAR_MENUS.lookView;
+    if (/^video\d+$/.test(viewId)) return VIEW_UIBAR_MENUS.video2;
     return VIEW_UIBAR_MENUS[viewId];
 }
 
@@ -485,7 +486,7 @@ const ICON_OVERRIDES = {
 export function viewIconItems(viewId) {
     const items = /^lookView\d+$/.test(viewId)
         ? VIEW_UIBAR_ICONS.lookView.filter(item => item.slot === "freeLook")
-        : viewId === "video2" ? VIEW_UIBAR_ICONS.video.filter(item => item.slot === "zoom")
+        : /^video\d+$/.test(viewId) ? VIEW_UIBAR_ICONS.video.filter(item => item.slot === "zoom")
         : VIEW_UIBAR_ICONS[viewId];
     if (!items) return [];
     return items.map(item => ({...item, ...ICON_OVERRIDES[viewId]?.[item.slot]}));

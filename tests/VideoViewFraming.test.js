@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {parse} from "@babel/parser";
-import {clipStart} from "../src/VideoTiming";
+import {clipStart, videoColor, videoNumber} from "../src/VideoTiming";
 
 // Use the real drawing geometry without importing the browser decoder workers.
 const source = fs.readFileSync(path.join(__dirname, "../src/nodes/CNodeVideoView.js"), "utf8");
@@ -12,8 +12,8 @@ const helpers = program.filter(n => ["clamp01", "coveredEdge"].includes(n.declar
 const video = program.find(n => n.declaration?.id?.name === "CNodeVideoView").declaration;
 const methods = video.body.body.filter(n => ["renderCanvas", "displayClip", "sharedVideo", "videoSourceSize", "videoFitInPane",
     "getSourceAndDestCoords", "lockedToVideoAspect"].includes(n.key?.name)).map(code).join("\n");
-const Video = new Function("Base", "clipStart", "Sit", "NodeMan", "assert",
-    `${helpers}\nreturn class extends Base {${methods}}`)(class { renderCanvas() {} }, clipStart,
+const Video = new Function("Base", "clipStart", "videoColor", "videoNumber", "Sit", "NodeMan", "assert",
+    `${helpers}\nreturn class extends Base {${methods}}`)(class { renderCanvas() {} }, clipStart, videoColor, videoNumber,
     {fps: 30}, {get: () => look}, value => expect(value).toBe(true));
 let look;
 

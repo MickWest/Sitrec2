@@ -55,6 +55,9 @@ import {showError} from "./showError";
 import {CNodeViewDAG} from "./nodes/CNodeViewDAG";
 import {meanSeaLevelOffset, ensureGeoidLoaded} from "./EGM96Geoid";
 import {viewMenuKey} from "./ViewUIBarMenus";
+import {restoreAdditionalVideos} from "./VideoSlots";
+import {installMISBVideoSync} from "./MISBVideoSync";
+import {timeline} from "./timeline/MenuTimeline";
 
 export async function SituationSetup(runDeferred = false) {
     console.log("++++++ SituationSetup")
@@ -811,46 +814,28 @@ export async function SetupFromKeyAndData(key, _data, depth=0) {
                 node.addVideoEntry(videoFile, node.staticURL, false);
             }
 
-            // --- Secondary video view (twovid) ---
-            // A hidden second video view so a second dropped video can be shown
-            // side-by-side with the first, with per-view video selection and an
-            // optional "lock to in frame" offset. Created for every sitch that
-            // has a primary video view; stays hidden/empty until a second video
-            // is dropped (see DragDropHandler) or a two-video preset is chosen.
-            if (!NodeMan.exists("video2")) {
+            // V2 is available on every video sitch. Create further slots on
+            // demand, before their camera overlays or view mods are restored.
+            node.ensureVideoView = index => {
+                if (index === 1) return node;
+                const id = "video" + index;
+                if (NodeMan.exists(id)) return NodeMan.get(id);
                 const zoom = new CNodeGUIValue({
-                    id: "videoZoom2", value: 100, start: 5, end: 2000, step: 1,
-                    desc: "Video 2 Zoom %", tip: "Zoom the second video and its linked Look views.",
+                    id: "videoZoom" + index, value: 100, start: 5, end: 2000, step: 1,
+                    desc: "Video " + index + " Zoom %", tip: "Zoom the video and its linked Look views.",
                 }, guiMenus.view);
-                zoom.guiEntry.shareAs(viewMenuKey("video2", "zoom"));
-                const video2 = new CNodeVideoWebCodecView({
-                    id: "video2",
-                    inputs: {zoom},
-                    visible: false,
-                    frames: Sit.frames,
-                    videoSpeed: Sit.videoSpeed,
+                zoom.guiEntry.shareAs(viewMenuKey(id, "zoom"));
+                const view = new CNodeVideoWebCodecView({
+                    id, inputs: {zoom}, visible: false, pinHeader: false,
+                    frames: Sit.frames, videoSpeed: Sit.videoSpeed, ownsTimeline: false,
                     left: 0.5, top: 0.5, width: 0.5, height: 0.5,
-                    dragKey: data.dragKey ?? "Q",
-                    draggable: true, resizable: true, freeAspect: true,
-                    // Secondary view must not redefine the sitch timeline (C1, 2.70.0).
-                    ownsTimeline: false,
+                    dragKey: data.dragKey ?? "Q", draggable: true, resizable: true, freeAspect: true,
                 });
-
-                // Restore second-view multi-video state if present
-                if (Sit.videos2 && Sit.videos2.length > 0) {
-                    video2.pendingVideoRestore = {
-                        videos: Sit.videos2,
-                        targetIndex: Sit.currentVideoIndex2 ?? 0
-                    };
-                    video2.loadVideoFromEntry(Sit.videos2[0]);
-                    video2.setVisible(true);
-                } else if (Sit.videoFile2) {
-                    // Legacy single-video fallback for the secondary view.
-                    // newVideo loads the file and registers it in the videos array.
-                    video2.newVideo(Sit.videoFile2, false);
-                    video2.setVisible(true);
-                }
-            }
+                if (index > 2) (node.extraVideoViews ??= []).push(view);
+                return view;
+            };
+            restoreAdditionalVideos(node, Sit);
+            if (Sit.isCustom) installMISBVideoSync(node, () => timeline.showRecordings());
             break;
 
         case "focusTracks":

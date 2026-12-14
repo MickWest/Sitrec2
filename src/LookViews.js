@@ -2,6 +2,7 @@ import {viewMenuKey} from "./ViewUIBarMenus";
 import {updateCameraFOVControls} from "./CameraFOVControls";
 import {Globals, GlobalURLParams, guiMenus, markSitchDirty, NodeMan, setRenderOne} from "./Globals";
 import {cameraNode, videoForCamera} from "./CameraContext";
+import {videoViews} from "./VideoTiming";
 import {createLookCamera, watchCameraSources} from "./LookCamera";
 import {CNodeView3D} from "./nodes/CNodeView3D";
 import {CNodeDisplaySkyOverlay} from "./nodes/CNodeDisplaySkyOverlay";
@@ -61,7 +62,7 @@ class LookSystem {
             .tooltip("Choose the camera to edit. Each Look pane selects the camera it shows in its header menu.")
             .onChange(() => this.showCamera());
         const add = menu.add(this, "addCamera").name("Add Camera");
-        const reference = menu.add(this, "referenceVideo", {"Video 1": 1, "Video 2": 2})
+        const reference = this.referenceControl = menu.add(this, "referenceVideo", this.videoChoices())
             .name("Reference Video").listen().onChange(changed)
             .tooltip("Sets the video used for aspect, lens metadata, camera fitting and editor frame ranges.");
         menu.$children.prepend(this.selector.domElement, add.domElement, reference.domElement);
@@ -91,6 +92,10 @@ class LookSystem {
         return Object.fromEntries(this.cameras.map(node => [cameraLabel(node), node.id]));
     }
 
+    videoChoices() {
+        return Object.fromEntries(videoViews(NodeMan).map((_, i) => ["Video " + (i + 1), i + 1]));
+    }
+
     get activeCamera() {
         return this.cameras.find(camera => camera.id === this.selected) ?? this.cameras[0];
     }
@@ -98,7 +103,10 @@ class LookSystem {
     get referenceVideo() { return this.activeCamera.videoIndex ?? 1; }
 
     set referenceVideo(index) {
-        const camera = this.activeCamera;
+        this.setReferenceVideo(this.activeCamera, index);
+    }
+
+    setReferenceVideo(camera, index) {
         camera.videoIndex = index;
         const video = videoForCamera(camera.cameraIndex);
         if (!video) return;
@@ -109,6 +117,36 @@ class LookSystem {
         }
         cameraNode("ptzAngles", camera.cameraIndex)?.followVideoAspect();
         NodeMan.get(camera.id + "_Frustum", false)?.recalculate();
+    }
+
+    // One camera and one Look per recording. Reuse numbered panes on a
+    // second sync rather than accumulating cameras or sharing controllers.
+    matchRecordings(clips) {
+        const selected = this.selected;
+        const panes = clips.map(({track}, i) => {
+            const index = i + 1;
+            const camera = this.cameras[i] ?? this.addCamera({videoIndex: index});
+            this.setReferenceVideo(camera, index);
+            const view = this.views[i] ?? this.addView({cameraID: camera.id});
+            this.bind(view, camera.id);
+            for (const [name, choice] of [
+                ["cameraTrackSwitch", track.shortName],
+                ["CameraLOSController", track.anglesController.id],
+                ["fovSwitch", track.trackID],
+            ]) {
+                const control = cameraNode(name, camera.cameraIndex);
+                if (control?.inputs[choice]) control.selectOptionQuietly(choice);
+            }
+            const frustum = NodeMan.get(camera.id + "_Frustum", false);
+            if (frustum) {
+                frustum.matchVideoAspect = true;
+                frustum.rebuild();
+            }
+            return view;
+        });
+        this.selected = selected;
+        this.showCamera();
+        return panes;
     }
 
     showCamera() {
@@ -259,6 +297,7 @@ class LookSystem {
 
     restore(state) {
         if (!Array.isArray(state.cameras) || !Array.isArray(state.views)) return;
+        this.referenceControl.options(this.videoChoices());
         if (state.primaryVideo) this.referenceVideo = state.primaryVideo;
         for (const camera of state.cameras) this.addCamera(camera);
         state.views.forEach((settings, i) => {

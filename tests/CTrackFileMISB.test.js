@@ -188,6 +188,34 @@ describe('CTrackFileMISB', () => {
             return new CTrackFileMISB(rows);
         };
 
+        test('only a matching synthetic stream promotes Target to ground truth', () => {
+            const tf = withTarget();
+            const rows = tf.data;
+            rows.klvStreamType = 0x15;
+            rows.pesPTSus = rows.map((row, i) => {
+                row[MISB.PlatformTailNumber] = null;
+                row[MISB.UASDatalinkLSVersionNumber] = 13;
+                row[MISB.SlantRange] = 500;
+                row[MISB.PlatformHeadingAngle] = row[MISB.PlatformPitchAngle] = row[MISB.PlatformRollAngle] = 0;
+                row[MISB.UnixTimeStamp] = 1609459200000000 + i * 40000;
+                return i * 40000;
+            });
+            expect(tf.isGroundTruthTrack(1)).toBe(false);
+            expect(tf.trackIsTruth(2)).toBe(true);
+            expect(tf.isGroundTruthTrack(2)).toBe(true);
+            rows.pesPTSus[3] += 100;
+            expect(tf.trackIsTruth(2)).toBe(false);
+            rows.pesPTSus[3] -= 100;
+            rows[0][MISB.PlatformTailNumber] = 'N12345';
+            expect(tf.trackIsTruth(2)).toBe(false);
+            rows[0][MISB.MissionID] = 'BotBench synthetic example';
+            expect(tf.trackIsTruth(2)).toBe(true);
+            rows[0][MISB.TruthLatitude] = 40;
+            rows[0][MISB.TruthLongitude] = -100;
+            expect(tf.trackIsTruth(2)).toBe(true); // explicit Truth
+            expect(tf.trackIsTruth(3)).toBe(false); // Target
+        });
+
         test('adds a Target sub-track AFTER Center, so existing indices do not move', () => {
             const tf = withTarget();
             expect(tf.getTrackCount()).toBe(3);

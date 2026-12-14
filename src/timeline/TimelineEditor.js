@@ -144,6 +144,8 @@ export class TimelineEditor {
         };
         this.handle = handle;
         button(tools, "+ Media", "Import video or still image", model.importMedia);
+        this.syncMISB = button(tools, "Sync MISB…", "Align recordings by UTC and add matching Look views", model.syncMISB);
+        this.syncMISB.hidden = !model.misbCount?.();
         button(tools, "+ Parameter", "Add a menu control (or Alt-click its label)", () => this.picker());
         button(tools, "◀", "Previous key on selected track", () => this.jump(-1));
         this.position = el(tools, "input");
@@ -411,10 +413,14 @@ export class TimelineEditor {
     }
 
     fitCameraRows() {
-        if (this.mode !== "dock" || this.openCameras.size !== 1 || !this.rows.clientHeight) return;
+        if (this.openCameras.size === 1) this.fitDockRows(.7);
+    }
+
+    fitDockRows(fraction) {
+        if (this.mode !== "dock" || !this.rows.clientHeight) return;
         const overflow = this.rows.scrollHeight - this.rows.clientHeight;
-        if (overflow > 0 && this.height < innerHeight * .7) {
-            this.height = Math.min(innerHeight * .7, this.height + overflow);
+        if (overflow > 0 && this.height < innerHeight * fraction) {
+            this.height = Math.min(innerHeight * fraction, this.height + overflow);
             this.layout();
         }
     }
@@ -755,6 +761,7 @@ export class TimelineEditor {
     tick() {
         if (!this.mode) return;
         if (this.cameraDrag) return;
+        this.syncMISB.hidden = !this.m.misbCount?.();
         if (this.media.changed() || this.cameras.sync(this.m.frames())) this.refresh();
         else if (this.m.frame() !== this.lastFrame) this.draw();
     }

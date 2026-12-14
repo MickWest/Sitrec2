@@ -1,4 +1,4 @@
-import {clipRange, GAP_REPLAY_SECONDS, playbackVideoGaps, timedAudio, videoGapLabel, waitForClipFrame} from "./VideoTiming";
+import {clipRange, GAP_REPLAY_SECONDS, playbackVideoGaps, timedAudio, videoGapLabel, videoViews, waitForClipFrame} from "./VideoTiming";
 import {MediabunnyExporter} from "./MediabunnyExporter";
 import {createVideoFrameSettler, waitForExportFrameSettled} from "./ExportFrameSettler";
 import {showError} from "./showError";
@@ -1116,7 +1116,7 @@ export class VideoExportManager {
         const canIncludeAudio = wantAudio && plan.playbackSpeed === 1 && !plan.pingPong && plan.loops === 1 && plan.skippedDuplicateFrames === 0;
         const timedClips = canIncludeAudio ? timedAudio(
             exportView?.videoData && !exportView.sharedVideo?.()
-                ? [exportView] : [NodeMan.get("video", false), NodeMan.get("video2", false)],
+                ? [exportView] : videoViews(NodeMan),
             Sit, startFrame, plan.totalFrames / plan.fps, plan.gaps
         ) : null;
         if (canIncludeAudio && !timedClips) {
@@ -1380,7 +1380,7 @@ export class VideoExportManager {
 
         const canIncludeAudio = this.exportAudio && plan.playbackSpeed === 1 && !plan.pingPong && plan.loops === 1 && plan.skippedDuplicateFrames === 0;
         const timedClips = canIncludeAudio ? timedAudio(
-            [NodeMan.get("video", false), NodeMan.get("video2", false)], Sit, startFrame, plan.totalFrames / plan.fps, plan.gaps
+            videoViews(NodeMan), Sit, startFrame, plan.totalFrames / plan.fps, plan.gaps
         ) : null;
         if (canIncludeAudio && !timedClips) {
             for (const entry of Object.values(NodeMan.list)) {

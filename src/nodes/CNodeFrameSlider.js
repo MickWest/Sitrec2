@@ -7,7 +7,7 @@ import {getControlsContainer} from "../PageStructure";
 import {EventManager} from "../CEventManager";
 import {KeyframeRegistry} from "../CKeyframeRegistry";
 import {timeAxis} from "../timeline/TimeAxis";
-import {clipRange, clipStart, playbackVideoGaps} from "../VideoTiming";
+import {clipRange, clipStart, playbackVideoGaps, videoColor, videoViews} from "../VideoTiming";
 import {lastSitFrame} from "../UpdateSitFrames";
 import {CValueBox} from "../CValueBox";
 import {TimelineMarkers} from "../TimelineMarkers";
@@ -1027,12 +1027,12 @@ export class CNodeFrameSlider extends CNode {
     }
 
     videoRanges() {
-        const first = NodeMan?.get?.("video", false);
-        const second = NodeMan?.get?.("video2", false);
+        const views = videoViews(NodeMan);
+        const first = views[0];
         const primary = clipRange(first, Sit);
         const trailingGap = par.skipVideoGaps && primary?.end < Sit.frames;
-        if (!second?.videoData && !first?.startOffsetSeconds && !first?.timelineClip && !trailingGap) return [];
-        return [primary, clipRange(second, Sit)];
+        if (!views.slice(1).some(v => v?.videoData) && !first?.startOffsetSeconds && !first?.timelineClip && !trailingGap) return [];
+        return views.map(v => clipRange(v, Sit));
     }
 
     // Everything the slider draws on top of its range input: the status lines,
@@ -1046,14 +1046,16 @@ export class CNodeFrameSlider extends CNode {
 
         // Put recording intervals above and below the playhead rail. The gap
         // between recordings represents elapsed scene time, including during export.
-        this.videoRanges().forEach((range, i) => {
+        const ranges = this.videoRanges();
+        const band = 8 / Math.ceil(ranges.length / 2);
+        ranges.forEach((range, i) => {
             if (!range || range.end <= 0 || range.start >= Sit.frames) return;
             const left = xOf(Math.max(0, range.start));
             const right = xOf(Math.min(Sit.frames, range.end) - 1);
-            const y = i ? height - 9 : 1;
-            ctx.fillStyle = i ? "#ffbe63" : "#59d6f7";
-            ctx.fillRect(left, y, Math.max(2, right - left), 8);
-            if (right - left > 26) {
+            const y = (i % 2 ? height - 9 : 1) + Math.floor(i / 2) * band;
+            ctx.fillStyle = videoColor(i + 1);
+            ctx.fillRect(left, y, Math.max(2, right - left), band);
+            if (band >= 8 && right - left > 26) {
                 ctx.save();
                 ctx.fillStyle = "#101821";
                 ctx.font = "bold 9px sans-serif";
@@ -1497,14 +1499,13 @@ export class CNodeFrameSlider extends CNode {
     // A single mute button follows both offset recordings across a gap. Keep
     // the primary audio for side-by-side comparisons that start together.
     timelineAudioHandlers() {
-        const first = NodeMan.get("video", false);
-        const second = NodeMan.get("video2", false);
+        const [first, ...others] = videoViews(NodeMan);
         const primary = first?.videoData?.audioHandler;
-        const secondary = second?.videoData?.audioHandler;
         const handlers = primary?.isInitialized ? [primary] : [];
-        if (secondary?.isInitialized && (!handlers.length || clipStart(first, Sit) !== clipStart(second, Sit)
-            || !secondary.getMuted())) {
-            handlers.push(secondary);
+        for (const view of others) {
+            const secondary = view?.videoData?.audioHandler;
+            if (secondary?.isInitialized && (!handlers.length || !first || clipStart(first, Sit) !== clipStart(view, Sit)
+                || !secondary.getMuted())) handlers.push(secondary);
         }
         return handlers;
     }

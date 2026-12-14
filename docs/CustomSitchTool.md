@@ -85,6 +85,11 @@ the richest case — the geometry is largely given to you rather than set by han
 [Custom Sitch Basics](#custom-sitch-basics) lists the formats Sitrec can read. Continue at
 [Complex Tracks and Video](#complex-tracks-and-video).
 
+For overlapping recordings with MISB camera data, drop all the files together.
+Choose **Sync and add matching Look views** to put each recording on its own
+[UTC timeline row](TimeAndSync.md#how-the-video-lines-up) beside its simulated view.
+If you choose **Keep current layout**, reopen the dialog from **Video → Sync MISB videos…**.
+
 ---
 
 ## Custom Sitch Basics

@@ -1,4 +1,5 @@
 import {toCanonicalSitrecRef} from './SitrecObjectResolver';
+import {savedVideoSlots} from "./VideoSlots";
 
 export function canStreamVideo(ref, sitch) {
     const canonical = toCanonicalSitrecRef(ref);
@@ -14,10 +15,9 @@ export function canStreamVideo(ref, sitch) {
 export function isVideoRestoredByStreaming(ref, sitch) {
     if (!canStreamVideo(ref, sitch)) return false;
     const canonical = toCanonicalSitrecRef(ref);
-    return [sitch.videoFile, sitch.videoFile2,
-        ...(sitch.videos || []).map(v => v.staticURL || sitch.loadedFiles?.[v.fileName]),
-        ...(sitch.videos2 || []).map(v => v.staticURL || sitch.loadedFiles?.[v.fileName]),
-    ].some(source => source && toCanonicalSitrecRef(source) === canonical);
+    return savedVideoSlots(sitch).some(slot => [slot?.videoFile,
+        ...(slot?.videos || []).map(v => v.staticURL || sitch.loadedFiles?.[v.fileName]),
+    ].some(source => source && toCanonicalSitrecRef(source) === canonical));
 }
 
 const bufferingViews = new Set();

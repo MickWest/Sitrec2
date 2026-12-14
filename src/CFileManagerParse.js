@@ -70,6 +70,7 @@ import {trackFileFromCSVType, detectCSVType} from "./TrackFiles/TrackCSV";
 export {detectCSVType};
 import {SITREC_SERVER} from "./configUtils";
 import {TSParser} from "./TSParser";
+import {restoringVideoAsset, videoSlotForFile} from "./VideoSlots";
 import {NITFParser} from "./NITFParser";
 import {sniffFileType} from "./sniffFileType";
 import {parseASTERIXBuffer, isPCAP, looksLikeASTERIX} from "./utils/ParseASTERIX";
@@ -622,8 +623,7 @@ export const parseMethods = {
         if (fileManagerEntry.dataType === "videoImage") {
             // An image the sitch was saved with in the second video view goes back there,
             // not into the main Video view.
-            const viewId = Sit.videos2?.some(entry => entry.imageFileID === filename || entry.fileName === filename)
-                ? "video2" : "video";
+            const viewId = videoSlotForFile(Sit, filename);
             if (NodeMan.exists(viewId)) {
                 const videoNode = NodeMan.get(viewId);
                 const alreadyLoaded = Globals.deserializing && videoNode.videos?.some(videoEntry =>
@@ -929,7 +929,9 @@ export const parseMethods = {
                     return false;
                 }
 
-                const videoNode = NodeMan.get("video");
+                const slot = Globals.deserializing ? videoSlotForFile(Sit, filename) : "video";
+                const videoNode = NodeMan.get(slot, false) ?? NodeMan.get("video");
+                if (Globals.deserializing && restoringVideoAsset(videoNode, Sit, filename)) return false;
 
                 // A TS archive's audio substream is saved in loadedFiles beside its
                 // video substream, but it is only a video of the sitch if the saved

@@ -18,6 +18,43 @@ test('the object render lifecycle has no silently overwritten methods', () => {
     expect(new Set(keys).size).toBe(keys.length);
 });
 
+test('truth marker diameter follows the Look height and resets in Main', () => {
+    const Lifecycle = new Function('Globals',
+        `return class {${selected.map(node => source.slice(node.start, node.end)).join('\n')}}`)({});
+    const node = Object.assign(new Lifecycle(), {baseScale: 1, _viewScale: 1, common: {geometry: 'icosahedron'},
+        props: {radius: 40, truthMarkerHeight: .05}, modelOrGeometry: 'geometry', group: new Group()});
+    for (const heightPx of [400, 900]) {
+        node.applyViewScale({isLookView: true, heightPx, pixelsToMeters: (_, px) => .2 * px});
+        expect(node.group.scale.x * 2 * 40 / .2).toBeCloseTo(.05 * heightPx);
+    }
+    node.applyViewScale({id: 'mainView'});
+    expect(node.group.scale.x).toBe(1);
+});
+
+test('an overlapping truth marker yields only to the current Look and only for that render', () => {
+    const manager = {truthMarkerForLook: view => view.own};
+    const Lifecycle = new Function('Globals', 'effectiveRenderMode', 'TrackManager',
+        `return class {${selected.map(node => source.slice(node.start, node.end)).join('\n')}}`)({}, effectiveRenderMode, manager);
+    const make = () => Object.assign(new Lifecycle(), {truthTrack: {}, common: {geometry: 'icosahedron'},
+        group: new Group(), object: {visible: true}, updateEnvMap() {}});
+    const marker = make();
+    const other = make();
+    const check = (view, visible) => {
+        marker.preRender(view);
+        expect(marker.object.visible).toBe(visible);
+        marker.postRender(view);
+        expect(marker.object.visible).toBe(true);
+    };
+    check({own: other}, false);
+    check({own: marker}, true);
+    check({id: 'mainView'}, true);
+    other.group.visible = false;
+    check({own: other}, true);
+    other.group.visible = true;
+    other.group.position.x = 1;
+    check({own: other}, true);
+});
+
 test.each([1, 3])('main-view scale %s preserves rotation, material updates and look-view size', exaggeration => {
     const Globals = {objectScaleMain: exaggeration};
     const Lifecycle = new Function('Globals', 'effectiveRenderMode',

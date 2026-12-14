@@ -227,7 +227,34 @@ export class CTrackFileMISB extends CTrackFile {
      */
     trackIsTruth(trackIndex) {
         if (trackIndex === 0 && this.data?.[0]?.[MISB.MissionID] === MISB_TRUTH_MISSION) return true;
-        return this._derivedTrackTypes()[trackIndex - 1] === "Truth";
+        if (!trackIndex) return false;
+        const type = this._derivedTrackTypes()[trackIndex - 1];
+        return type === "Truth" || (type === "Target" && this._syntheticTarget());
+    }
+
+    isGroundTruthTrack(trackIndex) {
+        return this.trackIsTruth(trackIndex);
+    }
+
+    // Target Location is normally an estimate. Older synthetic TS exports
+    // predate the separate truth stream and have no mission name. Recognize
+    // the generator's local set and frame-exact clock, never a filename alone.
+    _syntheticTarget() {
+        if (this._hasTruth()) return false;
+        const rows = this.data;
+        const first = rows[0];
+        if (first[MISB.MissionID]) return /^BotBench synthetic\b/i.test(first[MISB.MissionID]);
+        const pts = rows.pesPTSus;
+        if (rows.klvStreamType !== 0x15 || rows.length < 3 || pts?.length !== rows.length ||
+            first[MISB.UASDatalinkLSVersionNumber] !== 13 || first[MISB.PlatformTailNumber] ||
+            first[MISB.FrameCenterLatitude] == null || first[MISB.SensorVerticalFieldofView] == null ||
+            first[MISB.SlantRange] == null) return false;
+        const start = first[MISB.UnixTimeStamp];
+        if (!(start > 0)) return false;
+        return rows.every((row, i) => row[MISB.PlatformHeadingAngle] === 0 &&
+            row[MISB.PlatformPitchAngle] === 0 && row[MISB.PlatformRollAngle] === 0 &&
+            (i === 0 || pts[i] > pts[i - 1]) &&
+            Number.isFinite(pts[i]) && Math.abs(row[MISB.UnixTimeStamp] - start - (pts[i] - pts[0])) <= 1);
     }
 
     // Build a derived supplementary track by mapping each source row to a
@@ -332,10 +359,7 @@ export class CTrackFileMISB extends CTrackFile {
     // centre. Elevation is MSL by the standard, so it takes the same geoid
     // handling downstream as FrameCenterElevation.
     //
-    // Deliberately NOT reported by trackIsTruth: on a real capture this is the
-    // platform's ESTIMATE, and flagging it as the answer key would put the lime
-    // truth marker on a measurement. On the synthetic BotBench clips it happens
-    // to be exact, which is a property of those files, not of the tag.
+    // Only the synthetic profile above treats these positions as truth.
     _targetTrackMISB() {
         return this._buildDerivedTrack((row) => {
             const lat = row[MISB.TargetLocationLatitude];
@@ -370,9 +394,7 @@ export class CTrackFileMISB extends CTrackFile {
     // while targetTrackSwitch held the imported target, so the view never
     // followed the sensor. Measured on a clean custom-sitch import.
     //
-    // The track is still NOT ground truth — on a real capture tags 40/41/42 are
-    // the platform's own estimate, so trackIsTruth/isGroundTruthTrack stay false
-    // and it gets an ordinary marker, not the answer-key one.
+    // Ordinary captures still get the standard object marker.
     supplementaryTrackIsObject(trackIndex) {
         if (this._derivedTrackTypes()[trackIndex - 1] === "Target") return true;
         return super.supplementaryTrackIsObject(trackIndex);

@@ -237,6 +237,19 @@ Analysis](#timing-analysis)** report shows which method each track uses.
 
 ### How the video lines up
 
+For several overlapping MISB recordings, drop them together into a custom sitch.
+When each recording has a matching camera track and UTC time, Sitrec lists the
+start times in **Sync MISB videos by UTC**. Choose **Sync and add matching Look views**
+to put each video beside its Look view. **Sync videos only** hides the Look views.
+You can revisit either choice with **Sync MISB…** on the timeline or
+**Video → Sync MISB videos…**. **Keep current layout** leaves the video selector in place.
+
+Sync sets frame zero to the earliest start, resets In and Out, and opens the timeline
+at the first point with the most recordings playing together. Each recording gets
+its own row. Existing animation keys stay at their scene frames. For example, a
+video that starts 15 seconds after the first recording begins at frame 450 in a
+30 fps scene. Drag its bar to move the video and its embedded timing together.
+
 By default, sitch frame 0 shows video frame 0 and sitch frame 100 shows video frame 100.
 Use **Video → Video 1 start (s)** or **Video 2 start (s)** to place each recording on
 the timeline. Enter a positive number to start it later or a negative number to start
@@ -246,12 +259,12 @@ second frame and stays in step with real time. Outside its clip, a video pane sh
 notice in place of a picture, for example "Video 2 starts at 12.00 s" or "Video 1 ended".
 The colored V1 and V2 bars show when each recording plays. Use **Go to Video 1 start**
 or **Go to Video 2 start** to jump to the corresponding clip. Each [camera](CameraAndTarget.md#set-up-more-than-one-camera)
-can use either video as its reference. Set the starts before adding camera keys, which
+can use any loaded video pane as its reference. Set the starts before adding camera keys, which
 stay at their sitch frames when you retime a clip.
 
 Turn on **Video → Skip Video Gaps** to replay a long stretch without footage in two
 seconds. For example, during a five-minute gap the simulation keeps moving and
-**Skipping 300 Seconds** appears. Sitrec checks both recordings and uses only the part
+**Skipping 300 Seconds** appears. Sitrec checks all recordings and uses only the part
 of a gap inside the In/Out range. Gaps of two seconds or less and intervals that already
 play in two seconds or less keep their usual speed.
 
@@ -921,9 +934,17 @@ example, `S1 LS7 AF00371`, `S1 LS7 Frame Center` and `S0 LS5 Platform`:
     meets the ground. The platform computes this point with its own terrain model. Sitrec reads it
     from the KLV and does not compute it. A record has no frame center when the camera looks above
     the horizon.
-  - `Target Location`: tags 40 to 42. It is where the platform says the target is. It is an
-    estimate by the platform, not ground truth, and it can be in the air.
+  - `Target Location` uses tags 40 to 42. In ordinary footage this is an estimate and
+    can be in the air. Some synthetic recordings store the exact position here.
+    When Sitrec recognizes that format and there are no separate truth columns,
+    it selects the `Target_` track as the truth track.
   - `Truth`: the truth columns.
+
+The truth marker follows the track's **Line Color** in **Contents**. The first truth
+track defaults to pink. Additional truth tracks get their own colors. When truth
+markers coincide, each matching Look view shows its own recording's marker.
+The default marker takes up about 5% of each Look view's image height as the camera zooms
+or moves. The Main view keeps the marker's scene size.
 
 The track called `Target Location` is not the same as the **Target Track** setting in the Target
 menu. **Target Track** can be any track. Look at that menu to see which track it is.

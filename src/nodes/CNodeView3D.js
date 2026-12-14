@@ -9,7 +9,7 @@ import {SoftDepthPass} from "../rendering/SoftDepth";
 import {captureRidgeline, refractRidgeline, renderRidgeline} from "../rendering/RidgelinePass";
 import {setLineViewHeight} from "../SceneLineMaterial";
 import {par} from "../par";
-import {playbackVideoGaps, timedAudio} from "../VideoTiming";
+import {playbackVideoGaps, timedAudio, videoViews} from "../VideoTiming";
 import {requestCameraFocusSync} from "../CameraFocusUI";
 import {updateLockTrack} from "../updateLockTrack";
 import {showError} from "../showError";
@@ -579,7 +579,7 @@ export class CNodeView3D extends CNodeViewCanvas {
         
         const canIncludeAudio = includeAudio && plan.playbackSpeed === 1 && !plan.pingPong && plan.loops === 1 && plan.skippedDuplicateFrames === 0;
         const timedClips = canIncludeAudio ? timedAudio(
-            [NodeMan.get("video", false), NodeMan.get("video2", false)], Sit, startFrame, plan.totalFrames / plan.fps, plan.gaps
+            videoViews(NodeMan), Sit, startFrame, plan.totalFrames / plan.fps, plan.gaps
         ) : null;
         if (canIncludeAudio && !timedClips) {
             for (const entry of Object.values(NodeMan.list)) {

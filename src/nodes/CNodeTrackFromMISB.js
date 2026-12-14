@@ -1,4 +1,5 @@
 import {getTrackGroundPoint} from "../TrackGround";
+import {misbFrameClock, videoForMISB} from "../MISBVideoTiming";
 import {interpolate} from "../utils";
 import {GlobalDateTimeNode, Globals, NodeMan, Sit} from "../Globals";
 import {meanSeaLevelOffset} from "../EGM96Geoid";
@@ -439,7 +440,7 @@ export class CNodeTrackFromMISB extends CNodeTrack {
         // PES timing (KLV from a flat .klv file, image-source video, etc.).
         let usePESPTS = false;
         let pesTimeArray = null;
-        const videoView = NodeMan.get("video", false);
+        const videoView = videoForMISB(NodeMan, this.in.misb.misb);
         const videoData = videoView?.videoData;
         // Two conditions for PES PTS pairing to be valid:
         //   1. The video's framePTSus is real (from PES headers) — not synthetic
@@ -505,11 +506,7 @@ export class CNodeTrackFromMISB extends CNodeTrack {
             records: points,
         };
 
-        // Cache the first video PTS for relative-to-stream-start computation
-        // in PES mode. framePTSus is already normalized to start at 0 in the
-        // WebCodec pipeline, but we subtract explicitly to be safe against
-        // any future change.
-        const videoFirstPTSus = (usePESPTS && videoData.framePTSus) ? videoData.framePTSus[0] : 0;
+        const ptsAt = usePESPTS ? misbFrameClock(videoView, Sit) : null;
 
         // per-slot FOV conversion cache (see the validFOV block below)
         let fovSlot = -1;
@@ -544,17 +541,7 @@ export class CNodeTrackFromMISB extends CNodeTrack {
             // cannot be used unless the KLV records also have PES PTS; otherwise
             // independent MISB-shaped tracks (KML/ADSB, CSV, STANAG, SRT, etc.)
             // get incorrectly retimed by whichever video happens to be loaded.
-            var msNow;
-            if (usePESPTS) {
-                const us = videoData.framePTSus[f];
-                if (typeof us === "number") {
-                    msNow = (us - videoFirstPTSus) / 1000;
-                } else {
-                    msNow = msStart + (f * msPerFrameNumerator) / Sit.fps;
-                }
-            } else {
-                msNow = msStart + (f * msPerFrameNumerator) / Sit.fps;
-            }
+            let msNow = ptsAt ? ptsAt(f) : msStart + (f * msPerFrameNumerator) / Sit.fps;
             // PES-PTS times have no closed-form frame, so record the frames they cover
             if (usePESPTS && msNow >= dataFirstMS - halfFrameMS && msNow <= dataLastMS + halfFrameMS) {
                 this.dataFrameSpan ??= {first: f - 0.5, last: f + 0.5};
@@ -613,7 +600,7 @@ export class CNodeTrackFromMISB extends CNodeTrack {
             // or above its top level. Hold the endpoints rather than extrapolate:
             // a straight-line extension sent a sounding track tens of km up, or
             // under the ground, when the sitch time moved outside the ascent.
-            if (misb.fireballObservedInterval || misb.holdDataEnds) msNow = Math.max(lookupTimes[0], Math.min(lookupTimes[points - 1], msNow));
+            if (usePESPTS || misb.fireballObservedInterval || misb.holdDataEnds) msNow = Math.max(lookupTimes[0], Math.min(lookupTimes[points - 1], msNow));
             const fraction = (msNow - lookupTimes[slot]) / (lookupTimes[slot + 1] - lookupTimes[slot])
 
      //       assert(fraction >= 0 && fraction <= 1, "CNodeTrackFromMISB:recalculate(): fraction out of range: " + fraction + " slot = " + slot + " msNow = " + msNow + " timeArray[slot] = " + this.timeArray[slot] + " timeArray[slot+1] = " + this.timeArray[slot+1] + " id=" + this.id)

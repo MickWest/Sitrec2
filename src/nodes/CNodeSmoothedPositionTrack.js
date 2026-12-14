@@ -8,6 +8,7 @@ import {CatmullRomCurve3} from "three";
 import {TimedSpline} from "../TimedSpline";
 import {filterTrackJitter} from "../TrackJitterFilter";
 import {MISB} from "../MISBFields";
+import {misbFrameClock, videoForMISB} from "../MISBVideoTiming";
 import {getLocalUpVector} from "../SphericalMath";
 import {bindControllerUndo} from "../ControllerUndo";
 import {CCachedCurveSampler} from "../CachedCurveSampler";
@@ -269,19 +270,13 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
             // Follow the source track's clock selection. Sync KLV positions and
             // angles must both use PES timing; UTC can drift relative to video.
             // Identity matching keeps an unrelated video from retiming a UTC track.
-            const videoPTS = NodeMan.get("video", false)?.videoData?.framePTSus;
+            const view = videoForMISB(NodeMan, dataTrack.misb);
             const usePES = resolved?.pairingInfo?.mode === "pts"
-                && resolved.pairingInfo.misbNode === dataTrack && videoPTS?.length >= 2;
+                && resolved.pairingInfo.misbNode === dataTrack && view?.videoData?.framePTSus?.length >= 2;
+            const ptsAt = usePES ? misbFrameClock(view, Sit) : null;
             const sparseTime = i => usePES ? dataTrack.getRecordPTSms(i)
                 : (dataTrack.getTime(i) - startMS) / msPerFrame - totalOffsetFrames;
-            const frameTime = f => {
-                if (!usePES) return f;
-                const shiftedFrame = f + totalOffsetFrames;
-                const i = Math.max(0, Math.min(videoPTS.length - 2, Math.floor(shiftedFrame)));
-                // Fractional offsets use the real frame intervals, including gaps.
-                return (videoPTS[i] - videoPTS[0]
-                    + (shiftedFrame - i) * (videoPTS[i + 1] - videoPTS[i])) / 1000;
-            };
+            const frameTime = f => usePES ? ptsAt(f + totalOffsetFrames) : f;
 
             // Collect valid sparse data point positions and their time coordinates.
             //

@@ -20,6 +20,7 @@ function harness() {
         console: {log: jest.fn(), warn: jest.fn(), error: jest.fn()},
         Globals, Sit: {}, par: {}, GlobalDateTimeNode: {timeSetSerial: 0},
         FileManager: {list: {}},
+        restoreAdditionalVideos: require('../src/VideoSlots').restoreAdditionalVideos,
         manualPowerLayerID: require('../src/PowerObjectLinks').manualPowerLayerID,
         NodeFactory: {create: jest.fn()},
         NodeMan: {exists: () => false, get: () => undefined, list: {}, recalculateAllRootFirst: jest.fn()},

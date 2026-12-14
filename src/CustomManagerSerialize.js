@@ -55,6 +55,7 @@ import {FeatureManager} from "./CFeatureManager";
 import {TimelineMarkers} from "./TimelineMarkers";
 import {CustomGraphManager} from "./CCustomGraphManager";
 import {MeasurementManager} from "./CMeasurementManager";
+import {restoreAdditionalVideos, saveVideoSlots} from "./VideoSlots";
 import {deserializeVideoQPGraph, serializeVideoQPGraph} from "./VideoQPGraph";
 import {deserializeVideoTonalGraph, serializeVideoTonalGraph} from "./VideoTonalGraph";
 import {deserializePointTrackFrequencyGraph, serializePointTrackFrequencyGraph} from "./PointTrackFrequencyGraph";
@@ -232,85 +233,7 @@ export const serializeMethods = {
             }
         }
 
-        // Serialize video state for any sitch with a video node
-        // (applies to both custom and modded sitches like the video viewer)
-        if (NodeMan.exists("video")) {
-            console.log("Exporting: Found video node")
-            const videoNode = NodeMan.get("video")
-
-            // Serialize multiple videos if present
-            if (videoNode.videos && videoNode.videos.length > 0) {
-                videoNode.updateCurrentVideoEntry();
-                const videosToExport = videoNode.videos.map(entry => {
-                    const exported = {
-                        fileName: entry.fileName,
-                        isImage: entry.isImage || false
-                    };
-                    if (local && entry.localStaticURL) {
-                        exported.staticURL = entry.localStaticURL;
-                    } else if (entry.staticURL) {
-                        exported.staticURL = entry.staticURL;
-                    } else if (local && entry.fileName) {
-                        exported.staticURL = entry.fileName;
-                    }
-                    if (entry.imageFileID) {
-                        exported.imageFileID = entry.imageFileID;
-                    }
-                    return exported;
-                });
-                out.videos = videosToExport;
-                out.currentVideoIndex = videoNode.currentVideoIndex;
-                console.log("Exporting: videos array with", videosToExport.length, "entries");
-            } else if (local && videoNode.localStaticURL) {
-                console.log("Exporting: LOCAL Found video node with localStaticURL = ", videoNode.localStaticURL)
-                out.videoFile = videoNode.localStaticURL;
-            } else if (videoNode.staticURL) {
-                // Fallback for legacy single video
-                console.log("Exporting: Found video node with staticURL = ", videoNode.staticURL)
-                out.videoFile = videoNode.staticURL;
-            } else {
-                console.log("Exporting: Found video node, but no staticURL")
-                if (local && videoNode.fileName) {
-                    console.log("Exporting: LOCAL Found video node with filename = ", videoNode.fileName)
-                    out.videoFile = videoNode.fileName;
-                }
-            }
-        } else {
-            console.log("Exporting: No video node found")
-        }
-
-        // Serialize the secondary video view (twovid) the same way as the primary,
-        // into videos2 / currentVideoIndex2 / videoFile2 so it round-trips on reload.
-        // The view's own position/visibility round-trips via its view mod.
-        if (NodeMan.exists("video2")) {
-            const videoNode2 = NodeMan.get("video2");
-            if (videoNode2.videos && videoNode2.videos.length > 0) {
-                videoNode2.updateCurrentVideoEntry();
-                out.videos2 = videoNode2.videos.map(entry => {
-                    const exported = {
-                        fileName: entry.fileName,
-                        isImage: entry.isImage || false
-                    };
-                    if (local && entry.localStaticURL) {
-                        exported.staticURL = entry.localStaticURL;
-                    } else if (entry.staticURL) {
-                        exported.staticURL = entry.staticURL;
-                    } else if (local && entry.fileName) {
-                        exported.staticURL = entry.fileName;
-                    }
-                    if (entry.imageFileID) {
-                        exported.imageFileID = entry.imageFileID;
-                    }
-                    return exported;
-                });
-                out.currentVideoIndex2 = videoNode2.currentVideoIndex;
-                console.log("Exporting: videos2 array with", out.videos2.length, "entries");
-            } else if (local && videoNode2.localStaticURL) {
-                out.videoFile2 = videoNode2.localStaticURL;
-            } else if (videoNode2.staticURL) {
-                out.videoFile2 = videoNode2.staticURL;
-            }
-        }
+        saveVideoSlots(out, NodeMan, local);
 
         if (Sit.isCustom) {
 
@@ -1388,6 +1311,7 @@ export const serializeMethods = {
             }
 
             // Recreate the additional view nodes before applying their normal view mods.
+            restoreAdditionalVideos(NodeMan.get("video", false), sitchData);
             if (sitchData.lookSetup) NodeMan.get("lookView", false)?.lookSystem?.restore(sitchData.lookSetup);
 
             // Deserialize synthetic tracks BEFORE applying mods
@@ -2000,18 +1924,6 @@ export const serializeMethods = {
                     targetIndex: sitchData.currentVideoIndex ?? 0
                 };
                 videoNode.loadVideoFromEntry(sitchData.videos[0]);
-            }
-        }
-
-        // Same restore for the secondary video view (twovid).
-        if (sitchData.videos2 && sitchData.videos2.length > 0 && NodeMan.exists("video2")) {
-            const videoNode2 = NodeMan.get("video2");
-            if (!videoNode2.videoData && !videoNode2.pendingVideoRestore) {
-                videoNode2.pendingVideoRestore = {
-                    videos: sitchData.videos2,
-                    targetIndex: sitchData.currentVideoIndex2 ?? 0
-                };
-                videoNode2.loadVideoFromEntry(sitchData.videos2[0]);
             }
         }
 

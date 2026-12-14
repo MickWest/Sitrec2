@@ -1,5 +1,6 @@
 import {isAltitudeLockActive} from "./AltitudeLock";
 import {bindControllerUndo} from "./ControllerUndo";
+import {cameraNode} from "./CameraContext";
 import {captureNodeMods, restoreNodeMods, captureTrackChoices} from "./SceneEditState";
 import {ownedSubNodeIds} from "./UserObjects";
 import {makeCreateObjectUndoAction} from "./undoCreateObject";
@@ -574,36 +575,66 @@ class CTrackManager extends CManager {
     // colour CNodeConstants are updated before the geometry rebuilds.
     reassignTrackColors() {
         const palette = [];
+        const truths = [];
         this.iterate((id, t) => {
-            if (t.paletteColored && t.shortName) palette.push(t);
+            if (!t.shortName) return;
+            if (t.isTruth) truths.push(t);
+            else if (t.paletteColored) palette.push(t);
         });
-        palette.sort((a, b) => (a.shortName < b.shortName ? -1 : a.shortName > b.shortName ? 1 : 0));
-        palette.forEach((t, rank) => {
-            const col = TRACK_PALETTE[rank % TRACK_PALETTE.length];
-            const previousHex = t.trackColor.getHexString();
-            t.trackColor = col;
+        const byName = (a, b) => (a.shortName < b.shortName ? -1 : a.shortName > b.shortName ? 1 : 0);
+        palette.sort(byName);
+        truths.sort(byName);
+        // Resolve the camera's own marker by source file, even if its label
+        // or camera number changes. Store IDs so removed tracks can be freed.
+        this.truthByFile = new Map();
+        for (const track of truths) {
+            if (track.trackFileName) this.truthByFile.set(track.trackFileName, track.trackID);
+        }
+        const apply = (t, col) => {
             const drop = col.clone().multiplyScalar(0.75);
-            // Colours are fed to the display tracks via these CNodeConstants; update
-            // them (and the baked dropColor on the display nodes) so the end-of-
-            // addTracks recalculateAllRootFirst() rebuilds the line geometry colours.
-            const cd = NodeMan.get("colorData_" + t.shortName, false);
-            const ct = NodeMan.get("colorTrack_" + t.shortName, false);
-            if (cd) cd.value = new Color(col);
-            if (ct) ct.value = new Color(col);
-            if (t.trackDisplayDataNode) t.trackDisplayDataNode.dropColor = drop;
-            if (t.trackDisplayNode) t.trackDisplayNode.dropColor = drop;
-            // Markers were built with the provisional import colour. Keep them
-            // with the line when a later import changes the palette order.
-            // Preserve a marker colour the user has explicitly changed.
-            const marker = t.displayTargetSphere;
-            if (marker?.modelOrGeometry === "geometry" && marker.material?.color
-                && marker.materialParams.color === "#" + previousHex) {
-                marker.color = col.clone();
-                marker.props.color = col.clone();
-                marker.materialParams.color = "#" + col.getHexString();
-                marker.material.color.copy(col);
+            // Keep the picker's value and the line input together. The next
+            // cascade rebuilds the geometry from these inputs.
+            for (const display of [t.trackDisplayDataNode, t.trackDisplayNode]) {
+                if (!display) continue;
+                display.lineColor = col.clone();
+                display.in.color.value = display.lineColor;
+                display.dropColor = drop;
+                display.guiLineColor?.updateDisplay();
+                display.guiFolder?.setLabelColor(display.guiLabelColor(), display.minGUIColor);
             }
+            this.setTrackColor(t, col);
+        };
+        const at = rank => TRACK_PALETTE[rank % TRACK_PALETTE.length];
+        palette.forEach((track, rank) => { apply(track, at(rank)); });
+        // Keep the familiar pink for the first truth. Give additional
+        // references their own colours without shifting the other tracks.
+        truths.forEach((track, rank) => {
+            if (!track.paletteColored) return; // a saved or user-selected colour
+            apply(track, rank === 0 ? new Color(VIZ.truth) : at(palette.length + rank - 1));
         });
+    }
+
+    setTrackColor(track, color) {
+        const previous = "#" + track.trackColor.getHexString();
+        track.trackColor = color.clone();
+        const marker = track.displayTargetSphere;
+        if (marker?.modelOrGeometry !== "geometry" || !marker.material?.color) return;
+        // Only the truth icosahedron is linked unconditionally. Keep a
+        // separately painted object or replacement model as the user set it.
+        if (track.isTruth ? marker.common.geometry !== "icosahedron" : marker.materialParams.color !== previous) return;
+        marker.color = color.clone();
+        marker.props.color = color.clone();
+        marker.materialParams.color = "#" + color.getHexString();
+        marker.material.color.copy(color);
+    }
+
+    truthMarkerForLook(view) {
+        if (!view?.isLookView || !this.truthByFile || this.truthByFile.size < 2) return;
+        const position = cameraNode("cameraTrackSwitch", view.cameraNode?.cameraIndex);
+        const id = position?.inputs[position.choice]?.id;
+        const file = id && this.get(id, false)?.trackFileName;
+        const truth = file && this.truthByFile.get(file);
+        return truth && this.get(truth, false)?.displayTargetSphere;
     }
 
     // Tracks whose underlying MISB array has at least one valid
@@ -1417,6 +1448,7 @@ class CTrackManager extends CManager {
                         // Sonde tracks get white by default to distinguish from aircraft
                         if (isTruthTrack(trackOb, shortName)) {
                             trackColor = new Color(VIZ.truth);
+                            trackOb.paletteColored = true;
                         } else if (isSondeTrack) {
                             trackColor = new Color(1, 1, 1);
                         } else if (roleHintForColor === "camera" || roleHintForColor === "target") {
@@ -1677,6 +1709,7 @@ class CTrackManager extends CManager {
 
         // Sonde tracks get a pressure-scaling balloon sphere
         if (isTruth) {
+            trackOb.isTruth = true;
             trackOb.displayTargetSphere = new CNode3DObject({
                 id: sphereId + "_ob",
                 // `geometry`, not `object`. addParams reads the constructor
@@ -1686,11 +1719,13 @@ class CTrackManager extends CManager {
                 // them wanted "sphere", which is also the default.
                 geometry: "icosahedron",
                 radius: DEFAULT_TRACK_SPHERE_RADIUS_M,
+                truthMarkerHeight: 0.05,
                 material: "phong",
                 color: trackColor,
                 displayName: objectName,
                 label: objectName,
             });
+            trackOb.displayTargetSphere.truthTrack = trackOb;
         } else if (isSonde) {
             trackOb.displayTargetSphere = new CNodeDisplayBalloonSphere({
                 id: sphereId + "_ob",

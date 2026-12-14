@@ -1078,6 +1078,9 @@ ${trackPlacemark}    </Document>
         this.color = v.color ?? this.color;
         installObjectDesign(this, design, resolveModelAlias);
         this.rebuild();
+        // Older saves can contain a pink marker and a different line colour.
+        // Either the object or its line can be restored first.
+        if (this.truthTrack) TrackManager.setTrackColor(this.truthTrack, this.truthTrack.trackColor);
         this.recalculate();
         this.rebuildBoundingBox();
 
@@ -1525,6 +1528,17 @@ ${trackPlacemark}    </Document>
         const common = this.common;
         if (!common) return;
 
+        // Overlapping recordings can report the exact same point. Drawing
+        // all their solids there lets the last one cover every Look's colour.
+        if (this.truthTrack && common.geometry === "icosahedron" && this.object?.visible) {
+            const own = TrackManager.truthMarkerForLook(view);
+            if (own && own !== this && own.common.geometry === "icosahedron" && own.group.visible &&
+                own.object?.visible && own.group.position.equals(this.group.position)) {
+                this._hiddenTruthMesh = this.object;
+                this.object.visible = false;
+            }
+        }
+
         const target = this.group;
         if (target && (common.rotateX || common.rotateY || common.rotateZ)) {
             this.needsUndo = true;
@@ -1754,6 +1768,10 @@ ${trackPlacemark}    </Document>
     }
     
     postRender(view) {
+        if (this._hiddenTruthMesh) {
+            this._hiddenTruthMesh.visible = true;
+            this._hiddenTruthMesh = undefined;
+        }
         this._solarSurfacePatches?.hide();
         // Restore the original transformation state
         if (this.needsUndo && this.group && this.origQuaternion) {
@@ -1954,8 +1972,15 @@ ${trackPlacemark}    </Document>
     applyViewScale(view) {
         const exaggeration = Globals.objectScaleMain ?? 1;
         if (this.baseScale === undefined) return;          // nothing sized yet
-        if (exaggeration === 1 && this._viewScale === this.baseScale) return;
-        const wanted = this.baseScale * (view?.id === "mainView" ? exaggeration : 1);
+        let wanted = this.baseScale * (view?.id === "mainView" ? exaggeration : 1);
+        // Size a truth marker independently in each Look pane. Use its original
+        // radius so manual radius changes still scale the marker proportionally.
+        if (this.props?.truthMarkerHeight && view?.isLookView && this.modelOrGeometry === "geometry"
+            && this.common.geometry === "icosahedron" && this.props.radius > 0) {
+            const height = view.canvas?.getBoundingClientRect().height ?? view.heightPx;
+            const radius = view.pixelsToMeters(this.group.position, height * this.props.truthMarkerHeight / 2);
+            if (Number.isFinite(radius) && radius > 0) wanted *= radius / this.props.radius;
+        }
         if (this._viewScale === wanted) return;
         this._viewScale = wanted;
         this.group.scale.setScalar(wanted);
