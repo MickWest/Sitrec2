@@ -823,6 +823,65 @@ describe('CSitrecAPI transient state classification', () => {
     });
 });
 
+describe("MCP reconstruction tools", () => {
+    test("the compact bridge listing exposes track, manual and exhaust controls", () => {
+        const source = require("node:fs").readFileSync(require.resolve("../tools/SitrecBridge/extension/page-bridge.js"), "utf8")
+            .split("// ── Message Listener")[0];
+        const page = {sitrecAPI, location:{pathname:"/sitrec/"}};
+        const handlers = require("node:vm").runInNewContext(source + "\nhandlers", {window:page});
+        const {api} = handlers.sitrec_api_list({includeMenus:false});
+        expect(Object.keys(api)).toEqual(Object.keys(sitrecAPI.api));
+        for (const name of ["createTrack", "searchDocs", "readDoc", "setJetExhaust"]) {
+            expect(api[name]).toBeTruthy();
+        }
+        expect(api.setJetExhaust).toContain("turbulence");
+    });
+
+    test("createTrack imports through the undoable file path and returns only the new track", async () => {
+        const encoder = global.TextEncoder;
+        global.TextEncoder = require("node:util").TextEncoder;
+        mockFileManager.exists = () => false;
+        mockFileManager.parseResult = jest.fn(async () => ({changesSerializedState:true}));
+        mockTrackManager.iterate = fn => {
+            fn("old", {trackFileName:"old.csv"});
+            fn("new", {trackFileName:"Flight.csv", trackID:"Track_1", menuText:"Flight"});
+        };
+        try {
+            const points = [0, 40].map(dt => ({time:1700000000000 + dt, lat:51, lon:1, alt:75}));
+            const call = {fn:"createTrack", args:{name:"Flight", points}};
+            const response = await sitrecAPI.handleAPICall(call, "mcp");
+            expect(response).toMatchObject({success:true,result:{file:"Flight.csv",tracks:[{trackID:"Track_1"}]}});
+            const [file, bytes, , options] = mockFileManager.parseResult.mock.calls[0];
+            expect(file).toBe("Flight.csv");
+            expect(Buffer.from(bytes).toString()).toContain("1700000000040,51,1,75");
+            expect(options.trackOptions).toMatchObject({recordUndo:true, syncTime:false, showDialog:false});
+            expect(mockMarkSitchDirty).toHaveBeenCalled();
+            mockFileManager.exists = () => true;
+            expect((await sitrecAPI.handleAPICall(call, "mcp")).success).toBe(false);
+            expect(mockFileManager.parseResult).toHaveBeenCalledTimes(1);
+        } finally {
+            global.TextEncoder = encoder;
+            delete mockFileManager.exists;
+            delete mockFileManager.parseResult;
+            delete mockTrackManager.iterate;
+        }
+    });
+
+    test("setJetExhaust applies a single design edit and validates settings before applying", async () => {
+        const node = {id:"plane", getObjectDesign: () => ({source:{mode:"procedural",
+            recipe:{parameters:{engineType:"jet",exhaustSpeed:50}}}}), applyObjectDesign:jest.fn()};
+        mockNodeGet.mockReturnValueOnce(node).mockReturnValueOnce(node).mockReturnValueOnce(node);
+        const call = {fn:"setJetExhaust",args:{id:"plane",enabled:true,temperatureK:550,length:600,runway:true,nearWidth:5.6}};
+        expect((await sitrecAPI.handleAPICall(call,"mcp")).success).toBe(true);
+        expect(node.applyObjectDesign.mock.calls[0][0].source.recipe.parameters)
+            .toMatchObject({jetExhaust:true,exhaustTemperatureK:550,exhaustSpeed:50,exhaustLength:600,exhaustRunway:true,exhaustNearWidth:5.6});
+        expect((await sitrecAPI.handleAPICall({...call,args:{...call.args,nearWidth:0}},"mcp")).success).toBe(false);
+        call.args.temperatureK = -10;
+        expect((await sitrecAPI.handleAPICall(call,"mcp")).success).toBe(false);
+        expect(node.applyObjectDesign).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe('CSitrecAPI B1 llmCallable gating', () => {
     // The JS-executing scripted-video functions must be withheld from the LLM and refused
     // when a call is sourced from the chatbot, so indirect prompt injection can't reach ACE.

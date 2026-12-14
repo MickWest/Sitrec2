@@ -91,6 +91,16 @@ export const PARAMETER_GROUPS = [
         check("contraProps", "Contra-rotating propellers", false),
         number("nozzleTilt", "Vectoring nozzle tilt · °", 0, 90, 1, 0),
     ]},
+    {name: "Jet exhaust", note: "Estimated gas layers in Physical Thermal. Near width controls initial expansion in nozzle diameters. Spread controls the longer wake. Speed moves the visible pattern.", fields: [
+        check("jetExhaust", "Show thermal exhaust", false),
+        number("exhaustTemperatureK", "Core temperature · K", 250, 2000, 1, 650),
+        number("exhaustLength", "Length · m", .01, 600, .01, 100),
+        check("exhaustRunway", "Shorten after liftoff", false),
+        number("exhaustNearWidth", "Near width · × nozzle", 1, 10, .1, 2.5),
+        number("exhaustSpread", "Spread · °", 0, 20, .1, 3),
+        number("exhaustTurbulence", "Turbulence", 0, 1, .01, .65),
+        number("exhaustSpeed", "Pattern speed · m/s", 0, 300, 1, 88),
+    ]},
     {name: "Rotors & mission details", fields: [
         choice("rotorLayout", "Rotor arrangement", {none: "None", single: "Single + tail rotor", coaxial: "Coaxial", tandem: "Tandem", tiltrotor: "Tiltrotor"}, "none"),
         number("rotorDiameter", "Main rotor diameter · m", 0.01, 35, 0.01, 16),

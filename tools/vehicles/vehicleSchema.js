@@ -92,7 +92,8 @@ export function parameterGroups(p) {
     const groups=isMultirotor(p)?DRONE_GROUPS:isBalloon(p)?BALLOON_GROUPS:isRoad(p)?ROAD_GROUPS:AIRCRAFT_GROUPS;
     const lightFields=isBalloon(p)?["lightsEnabled","lightGain"]:isMultirotor(p)?["lightsEnabled","positionLights","landingLights","strobeLights","beaconLights","lightGain","flashPeriod","flashDuration"]:null;
     const lights=lightFields?{...LIGHT_GROUP,note:isBalloon(p)?"Warm light follows the flame. Envelope glow is set in Basket, tether & glow.":"Editable status LEDs and auxiliary lights. Colors are generic visual defaults, not flight-status telemetry.",fields:LIGHT_GROUP.fields.filter(f=>lightFields.includes(f.key)).map(f=>({...f,label:({positionLights:"Motor status LEDs",landingLights:"Downward auxiliary light",strobeLights:"White strobe",beaconLights:"Red beacon"})[f.key]??f.label}))}:LIGHT_GROUP;
-    return [SCALE_GROUP,...(groups === AIRCRAFT_GROUPS ? detailGroups(p) : []),...groups,BRAND_GROUP,lights,VEHICLE_THERMAL_GROUP];
+    const shown = p.engineType === "jet" ? groups : groups.filter(group => group.name !== "Jet exhaust");
+    return [SCALE_GROUP,...(groups === AIRCRAFT_GROUPS ? detailGroups(p) : []),...shown,BRAND_GROUP,lights,VEHICLE_THERMAL_GROUP];
 }
 // The parameters that every type of object has: the scale, the lights, the lettering and the thermal values.
 function lightParameters(input) {

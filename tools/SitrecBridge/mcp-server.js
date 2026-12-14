@@ -1606,10 +1606,37 @@ const TOOLS = [
     },
     {
         name: "sitrec_api_list",
-        description:
-            "List all available Sitrec API functions with their documentation, parameters, " +
-            "and available menu controls. Returns the full API reference.",
-        inputSchema: { type: "object", properties: { ...TAB_PROPERTY }, required: [] },
+        description: "List every API function and its parameters. Set includeMenus=false to omit the large menu tree.",
+        inputSchema: {type: "object", properties: {...TAB_PROPERTY, includeMenus: {type: "boolean", default: true}}},
+    },
+    {
+        name: "sitrec_search_docs",
+        description: "Search the open Sitrec build's manual. Returns file IDs, headings and snippets for sitrec_read_doc.",
+        inputSchema: {type: "object", required: ["query"], properties: {
+            ...TAB_PROPERTY, query: {type: "string", minLength: 1, maxLength: 160},
+            limit: {type: "integer", minimum: 1, maximum: 30, default: 10},
+        }},
+    },
+    {
+        name: "sitrec_read_doc",
+        description: "Read an indexed Sitrec manual page as Markdown. Use nextOffset for subsequent chunks.",
+        inputSchema: {type: "object", required: ["file"], properties: {
+            ...TAB_PROPERTY, file: {type: "string", description: "Exact file ID from sitrec_search_docs"},
+            offset: {type: "integer", minimum: 0, default: 0},
+        }},
+    },
+    {
+        name: "sitrec_get_video_frames",
+        description: "Extract exact video frames without moving playback. Returns individual JPEGs, or a labeled contact sheet if columns > 0. Crop before scaling. Use small batches for large images.",
+        inputSchema: {type: "object", required: ["frames"], properties: {
+            ...TAB_PROPERTY,
+            frames: {type: "array", items: {type: "integer", minimum: 0}, minItems: 1, maxItems: 36},
+            crop: {type: "object", description: "Source pixel rectangle from upper left", required: ["x","y","width","height"],
+                properties: {x: {type: "integer"}, y: {type: "integer"}, width: {type: "integer"}, height: {type: "integer"}}},
+            columns: {type: "integer", minimum: 0, maximum: 36, default: 0},
+            maxWidth: {type: "integer", description: "Per frame", minimum: 1, maximum: 4096, default: 480},
+            quality: {type: "number", minimum: 1, maximum: 100, default: 75},
+        }},
     },
     {
         name: "sitrec_reload_extension",
@@ -1842,7 +1869,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     try {
-        const response = await sendToExtension(name, args || {});
+        const docFn = name === "sitrec_search_docs" ? "searchDocs" : name === "sitrec_read_doc" ? "readDoc" : null;
+        const {tab, ...params} = args || {};
+        const response = docFn
+            ? await sendToExtension("sitrec_api_call", {tab, fn: docFn, args: params})
+            : await sendToExtension(name, args || {});
 
         // Build assert warning text if any asserts fired during this call
         let assertText = "";
@@ -1857,6 +1888,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 content: [{ type: "text", text: `Error: ${response.error}${assertText}` }],
                 isError: true,
             };
+        }
+
+        if (name === "sitrec_get_video_frames" && response.result?.images) {
+            const {images, frames, width, height, columns} = response.result;
+            return {content: [
+                {type: "text", text: JSON.stringify({frames, width, height, columns}) + assertText},
+                ...images.map(({imageData, mimeType}) => ({type: "image", data: imageData, mimeType})),
+            ]};
         }
 
         // Image responses: save to temp file AND return inline for Claude to see

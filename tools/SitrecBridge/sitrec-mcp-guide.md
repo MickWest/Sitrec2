@@ -11,6 +11,28 @@ Reference for AI agents interacting with Sitrec via the SitrecBridge MCP server.
 
 For example, if the selected ID is `361294686`, pass `{"tab": 361294686}` to `sitrec_get_sitch`. The bridge accepts `tabId` as an alias and rejects misspelled keys such as `tabID` and `tab_id`.
 
+## Recreate a video
+
+Read `sitrec_read_doc` with `file: "docs/VideoReconstruction"` for the workflow and examples.
+Use `sitrec_search_docs` for other topics and follow `nextOffset` in long documents.
+Use `sitrec_api_list` with `includeMenus: false` for a compact function reference.
+
+1. Get the timing and sample the source with `sitrec_get_video_frames`. Give 1–36 frame numbers in `frames`.
+   Set `columns` for a labeled contact sheet, or omit it for individual JPEGs. Optional `crop`
+   takes source pixels `{x,y,width,height}` before scaling to `maxWidth` per tile. This waits for
+   exact decodes, unlike the single-frame display fallback.
+2. Measure timestamps, positions, zoom, roll and landmarks. Use `sitrec_api_call` with `fn: "createTrack"`
+   and `args: {name, points}`. Each point has `time` (ISO with zone or epoch ms), `lat`, `lon`, `alt`
+   (metres MSL). Optional fields in degrees are `heading,pitch,roll,azimuth,elevation,sensorRoll,vfov,hfov`.
+   Check selections with `listTracks`. Fit camera and subject separately and reserve frames for verification.
+3. Compare source and Look view at matching scale. For Physical Thermal check band, polarity, gain,
+   blur and reflection. Use `setJetExhaust` on an editable jet design or **Customize → Jet exhaust** for estimated gas layers.
+4. Compare the most visible features at several angles before accepting the match. For exhaust, measure
+   dark or bright width in a side view, then check trail count, spacing, fade and length from behind.
+   Adjust `nearWidth` independently of `spread`. Recheck both angles and a frame you did not tune on.
+   If a visible mismatch remains, try a correction and compare again. Report measured residuals and
+   any limits. Distinguish estimates from measurements. Confirm the save destination and verify the result.
+
 ## Architecture Overview
 
 Sitrec is a 3D situation recreation app built with Three.js. It uses a **node-based computational graph** where everything — tracks, cameras, effects, UI — is a node.

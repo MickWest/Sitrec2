@@ -425,6 +425,8 @@ ${bodyContent}
                     // Convert the root README.md file
                     if (fs.existsSync(rootReadme)) {
                         let readmeContent = await fs.promises.readFile(rootReadme, 'utf-8');
+                        // Like docs/*.md, the indexed About page is readable through the manual API.
+                        await fs.promises.writeFile(path.join(outputBaseDir, 'README.md'), readmeContent, 'utf-8');
                         // Remove image links to github.com
                         readmeContent = readmeContent.replace(/!\[.*?\]\(https?:\/\/github\.com\/[^\)]+\)\s*\n?/g, '');
                         readmeContent = rewriteMdLinks(readmeContent);

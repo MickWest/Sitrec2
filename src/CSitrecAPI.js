@@ -21,7 +21,9 @@ import {
     UndoManager,
     withTestUser,
 } from "./Globals";
-import {isLocal, isServerless, SITREC_SERVER} from "./configUtils";
+import {isLocal, isServerless, SITREC_APP, SITREC_SERVER} from "./configUtils";
+import {readDoc, searchDocs} from "./documentation/ManualAPI";
+import {trackToCSV} from "./TrackFiles/TrackAPI";
 import {showChoice, showError} from "./showError";
 import GUI from "./js/lil-gui.esm";
 import {Vector3} from "three";
@@ -2523,6 +2525,90 @@ class CSitrecAPI {
                         usage: "Call setLayout({template: 'columns', views: ['mainView','lookView','video']})"
                     };
                 }
+            },
+
+            searchDocs: {
+                llmCallable: false,
+                doc: "Search the running build's help pages and return matching sections.",
+                params: {query: "Search phrase (string)", limit: "Number of results (integer, optional, 1-30)"},
+                fn: args => searchDocs(SITREC_APP, args),
+            },
+
+            readDoc: {
+                llmCallable: false,
+                doc: "Read a Markdown manual page in chunks. Follow nextOffset until null.",
+                params: {file: "File ID from searchDocs (string)", offset: "Character offset (integer, optional)"},
+                fn: args => readDoc(SITREC_APP, args),
+            },
+
+            setJetExhaust: {
+                llmCallable: false,
+                doc: "Edit Physical Thermal exhaust on a procedural jet aircraft. Check nearWidth from the side, spread and length from behind. Applies one undoable Object Designer change. Omitted settings keep their values.",
+                params: {
+                    id: "Aircraft object node ID (string)",
+                    enabled: "Show the gas layers (boolean)",
+                    temperatureK: "Core temperature in kelvin (float, optional, 250-2000)",
+                    length: "Maximum length in metres (float, optional, 0.01-600)",
+                    runway: "Shorten the long wake after liftoff (boolean, optional)",
+                    nearWidth: "Initial expansion in nozzle diameters (float, optional, 1-10)",
+                    spread: "Half-angle in degrees (float, optional, 0-20)",
+                    turbulence: "Billow amplitude (float, optional, 0-1)",
+                    speed: "Pattern speed in metres per second (float, optional, 0-300)",
+                },
+                fn: v => {
+                    const node = NodeMan.get(v.id, false);
+                    const design = node?.getObjectDesign?.();
+                    const source = design?.source;
+                    const p = source?.recipe?.parameters;
+                    if (source?.mode !== "procedural" || p?.engineType !== "jet") {
+                        throw new Error("Select an editable jet aircraft design first");
+                    }
+                    if (typeof v.enabled !== "boolean") throw new Error("Supply enabled as true or false");
+                    const fields = [
+                        ["temperatureK", "exhaustTemperatureK", 250, 2000],
+                        ["length", "exhaustLength", .01, 600],
+                        ["nearWidth", "exhaustNearWidth", 1, 10],
+                        ["spread", "exhaustSpread", 0, 20],
+                        ["turbulence", "exhaustTurbulence", 0, 1],
+                        ["speed", "exhaustSpeed", 0, 300],
+                    ];
+                    for (const [key, field, min, max] of fields) {
+                        if (v[key] === undefined) continue;
+                        if (!Number.isFinite(v[key]) || v[key] < min || v[key] > max) throw new Error("Invalid " + key);
+                        p[field] = v[key];
+                    }
+                    if (v.runway !== undefined) {
+                        if (typeof v.runway !== "boolean") throw new Error("Invalid runway");
+                        p.exhaustRunway = v.runway;
+                    }
+                    p.jetExhaust = v.enabled;
+                    node.applyObjectDesign(design);
+                    return {id: node.id, enabled: p.jetExhaust};
+                },
+            },
+
+            createTrack: {
+                llmCallable: false,
+                doc: "Import a timed track into the current sitch as an undoable CSV. Does not retime the scene. Use listTracks to see camera and target assignments.",
+                params: {
+                    name: "New track name without extension (string)",
+                    points: "Increasing samples {time,lat,lon,alt} with optional heading, pitch, roll, azimuth, elevation, sensorRoll, vfov, hfov on every sample. Time is ISO with zone or Unix milliseconds. Altitude is metres MSL. Angles in degrees, sensor angles relative to platform (array)",
+                },
+                fn: async ({name, points}) => {
+                    const csv = trackToCSV(name, points);
+                    const file = name + ".csv";
+                    if (FileManager.exists(file)) throw new Error("Choose a new track name");
+                    const result = await FileManager.parseResult(file, new TextEncoder().encode(csv).buffer, null, {
+                        returnMeta: true, trackOptions: {recordUndo: true, showDialog: false, syncTime: false, setTimeZone: false},
+                    });
+                    const tracks = [];
+                    TrackManager.iterate((id, track) => {
+                        if (track.trackFileName === file) tracks.push({id, trackID: track.trackID, menuText: track.menuText});
+                    });
+                    if (result?.changesSerializedState) markSitchDirty();
+                    if (!tracks.length) throw new Error("No track imported from " + file);
+                    return {file, tracks, samples: points.length};
+                },
             },
 
             listTracks: {

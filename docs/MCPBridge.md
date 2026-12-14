@@ -226,6 +226,9 @@ If either indicator is not green:
 
 ## 5. Use Sitrec from your AI client
 
+To match a video, see [Recreate a video with MCP](VideoReconstruction.md).
+It covers frame measurement, timed tracks, the Look camera, infrared rendering and verification.
+
 Ask naturally for what you want. For example:
 
 - “Check the Sitrec connection and tell me which situation is open.”

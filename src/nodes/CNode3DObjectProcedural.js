@@ -1,7 +1,8 @@
 import {FileManager, Globals, NodeMan, markSitchDirty, setRenderOne, Sit} from "../Globals";
 import {designName} from "../ObjectDesign";
 import {loadModelAsset} from "../ModelLoader";
-import {disposeScene} from "../threeExt";
+import {disposeScene, getVisiblePointBelow} from "../threeExt";
+import {getLocalUpVector} from "../SphericalMath";
 import {showError} from "../showError";
 import {copyProceduralModel, copyVehicleRecipe, vehicleFileStem} from "../../tools/vehicles/recipeFormat.js";
 import {exportProceduralVehicle, loadProceduralVehicle, openVehicleBrowser} from "../procedural/VehicleLoader";
@@ -154,7 +155,9 @@ export const proceduralObjectMethods = {
             }
         }
         this._vehicleSpinParts = collectVehicleSpinners(this.model);
-        this._exhaustMotion = createExhaustMotion(this.model);
+        this._exhaustMotion = createExhaustMotion(this.model, position => ({
+            point: getVisiblePointBelow(position), up: getLocalUpVector(position),
+        }));
         if (this.proceduralModel) {
             this.updateModelSkinning = prepareModelSkinning(this.model);
             this._vehicleLightBaseline = Object.fromEntries(this.lights.map(light => [light.light.name,vehicleLightState(light)]));

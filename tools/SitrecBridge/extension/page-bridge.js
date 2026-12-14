@@ -423,6 +423,66 @@ const handlers = {
         }
     },
 
+    async sitrec_get_video_frames({frames, crop, maxWidth = 480, columns = 0, quality = 75} = {}) {
+        const video = window.NodeMan?.get("video", false)?.videoData;
+        if (!video?.getCachedImage || !video.waitForFrame) throw new Error("Load a seekable video first");
+        if (!Array.isArray(frames) || !frames.length || frames.length > 36 ||
+            frames.some(f => !Number.isSafeInteger(f) || f < 0 || f >= video.frames * (video.videoSpeed || 1))) {
+            throw new Error("Supply 1–36 valid zero-based video frames");
+        }
+        if (!Number.isInteger(columns) || columns < 0 || columns > frames.length ||
+            !Number.isInteger(maxWidth) || maxWidth < 1 || maxWidth > 4096 ||
+            !Number.isFinite(quality) || quality < 1 || quality > 100) throw new Error("Invalid columns, maxWidth or quality");
+
+        // Decode one at a time. Seeking ahead can evict a previous group.
+        // getImage() may substitute a nearby frame, which invalidates measurements.
+        const images = [];
+        const deadline = Date.now() + 10000;
+        let sheet, width, height, pixels = 0, encoded = 0;
+        const encode = canvas => {
+            const imageData = canvas.toDataURL("image/jpeg", quality / 100).split(",")[1];
+            encoded += imageData?.length || 0;
+            if (!imageData || encoded > 12000000) throw new Error("Reduce maxWidth or request fewer frames");
+            images.push({imageData, mimeType: "image/jpeg"});
+        };
+        for (const [i, frame] of frames.entries()) {
+            const remaining = deadline - Date.now();
+            if (remaining <= 0 || !await video.waitForFrame(frame, remaining)) {
+                throw new Error("Could not decode frame " + frame + ". Try a smaller batch.");
+            }
+            const source = video.getCachedImage(frame);
+            if (!source || window.NodeMan.get("video", false)?.videoData !== video) {
+                throw new Error("Exact video frame unavailable: " + frame);
+            }
+            const {x, y, width: w, height: h} = crop ?? {x: 0, y: 0, width: source.width, height: source.height};
+            if (![x,y,w,h].every(Number.isInteger) || x < 0 || y < 0 || w <= 0 || h <= 0 ||
+                x + w > source.width || y + h > source.height) throw new Error("Crop must be inside the source frame");
+            width = Math.min(w, maxWidth);
+            height = Math.max(1, Math.round(h * width / w));
+            const canvas = sheet ?? document.createElement("canvas");
+            if (!sheet) {
+                const cw = width * (columns || 1), ch = height * (columns ? Math.ceil(frames.length / columns) : 1);
+                pixels += cw * ch;
+                if (cw > 8192 || ch > 8192 || pixels > 16777216) throw new Error("Reduce maxWidth or request fewer frames");
+                canvas.width = cw;
+                canvas.height = ch;
+                if (columns) sheet = canvas;
+            }
+            const ctx = canvas.getContext("2d");
+            const left = columns ? (i % columns) * width : 0, top = columns ? Math.floor(i / columns) * height : 0;
+            ctx.drawImage(source, x, y, w, h, left, top, width, height);
+            if (columns) {
+                ctx.font = "13px monospace";
+                ctx.fillStyle = "#000";
+                ctx.fillRect(left, top, Math.min(width, 8 * String(frame).length + 8), Math.min(height, 18));
+                ctx.fillStyle = "#fff";
+                if (height >= 18) ctx.fillText(String(frame), left + 2, top + 14, width - 2);
+            } else encode(canvas);
+        }
+        if (sheet) encode(sheet);
+        return {frames, columns, width, height, images};
+    },
+
     sitrec_get_video_frame({ frame, quality, maxWidth } = {}) {
         const videoNode = window.NodeMan?.get("video", false);
         if (!videoNode) return { error: "No 'video' node found in this sitch" };
@@ -561,11 +621,21 @@ const handlers = {
         return window.sitMap.sync(params);
     },
 
-    sitrec_api_list() {
+    sitrec_api_list({includeMenus = true} = {}) {
         const api = window.sitrecAPI;
         if (!api) return { error: "sitrecAPI not available (page may need rebuilding)" };
         try {
-            return safeSerialize(api.getFullDocumentation());
+            // The API is a dictionary of documentation strings. The generic
+            // serializer for arbitrary page objects drops every key after 50.
+            if (!includeMenus) return {api: api.getDocumentation()};
+            const {api: functions, menus, menuIds} = api.getFullDocumentation();
+            const folder = ({controls, folders, ...info}) => ({
+                ...info,
+                controls: controls.map(control => safeSerialize(control)),
+                folders: folders.map(folder),
+            });
+            return {api: functions, menuIds, menus: Object.fromEntries(
+                Object.entries(menus).map(([key, value]) => [key, folder(value)]))};
         } catch (e) {
             return { error: `API list error: ${e.message}` };
         }

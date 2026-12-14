@@ -64,7 +64,10 @@ To work on the Bridge itself from a Sitrec checkout, see [Development Setup](#de
 | `sitrec_debug_log` | Enable, clear, export, or inspect Sitrec page console/debug-log capture |
 | `sitrec_eval` | Evaluate JavaScript in the Sitrec page context |
 | `sitrec_api_call` | Call a named Sitrec API function |
-| `sitrec_api_list` | List Sitrec API functions and menu controls |
+| `sitrec_api_list` | List every Sitrec API function. Pass `includeMenus: false` to skip menu controls |
+| `sitrec_search_docs` | Search the open build’s manual by keyword or phrase |
+| `sitrec_read_doc` | Read one indexed Markdown page, with pagination |
+| `sitrec_get_video_frames` | Extract exact, cropped JPEG frames in a batch or labeled contact sheet |
 | `sitrec_reload_extension` | Reload the SitrecBridge Chrome extension after extension-file changes |
 | `sitrec_reload_tab` | Reload a Sitrec tab, so that a new build is running |
 | `sitrec_guide` | Return the full Sitrec MCP agent guide |

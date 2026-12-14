@@ -981,6 +981,7 @@ const en = {
                 apiKeys: "Your API Keys: Storage & Security",
                 webmcp: "Control Sitrec with ChatGPT",
                 mcpBridge: "Control Sitrec from an AI Assistant (MCP Bridge)",
+                videoReconstruction: "Recreate a video with MCP",
                 localCustomSitches: "Local Custom Sitches (JSON)",
                 timeAndSync: "Time, Frames and Syncing",
                 sceneObjects: "Adding Objects and Tracks",

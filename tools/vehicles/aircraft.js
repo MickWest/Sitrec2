@@ -1,5 +1,6 @@
 import {visibleVehicleBounds, tagThermalMesh, thermalPartition, addThermalOutlet, addSeparateFlowThermalOutlet} from "./thermalTags.js";
 import * as THREE from "three";
+import {addJetExhaust} from "./jetExhaust.js";
 import {normalizeParameters, usesCanopy, usesAirlinerWindscreen} from "./aircraftSchema.js";
 import {airlinerTail, sectionAt} from "./aircraftSections.js";
 import {buildConcordeDuct, concordeSection, ogivalChord, ogivalSweep} from "./concorde.js";
@@ -1516,6 +1517,8 @@ export function buildAircraft(input) {
             const nozzle=mesh("Vectoring exhaust",new THREE.CylinderGeometry(r*0.9,r,r*1.5,20,1,true),metal,group);nozzle.rotation.x=Math.PI/2;nozzle.position.set(side*r*0.45,0,-r*0.65);
             const opening=mesh("Vectoring exhaust opening",new THREE.CircleGeometry(r*0.99,20),dark,group);opening.rotation.y=Math.PI;opening.position.set(side*r*0.45,0,-r*1.39);
             // Front vectoring ports carry bypass flow; only the rear pair is hot.
+            if (i === 1 && p.jetExhaust) thermalAnchors.push({parent: group, position: opening.position.toArray(),
+                axis: [0, 0, -1], radius: r, engineIndex: side > 0 ? 0 : 1, cavity: opening});
             group.traverse(part => {if (part.isMesh) {part.userData.thermalEngineIndex = side > 0 ? 0 : 1;
                 if (i === 0) part.userData.thermal = {zone: "painted_skin"};}});
         }
@@ -1850,6 +1853,9 @@ export function buildAircraft(input) {
         }
     }
     root.updateMatrixWorld(true);
+    if (p.jetExhaust && p.engineType === "jet") {
+        for (const anchor of thermalAnchors) addJetExhaust(anchor, {...p, thermalAmbientK: input.thermalAmbientK});
+    }
     const bounds = visibleVehicleBounds(root);
     const size = bounds.getSize(new THREE.Vector3());
     const wingBounds = new THREE.Box3();

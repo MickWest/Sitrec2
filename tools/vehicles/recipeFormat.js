@@ -8,7 +8,8 @@ export const LEGACY_GENERATOR_REVISION = 13;
 const LITTORAL_SHIP_REVISION = 14;
 const AIRFRAME_REVISION = 15;
 const COMMANDER_REVISION = 16;
-export const VEHICLE_GENERATOR_REVISION = COMMANDER_REVISION;
+export const EXHAUST_REVISION = 17;
+export const VEHICLE_GENERATOR_REVISION = EXHAUST_REVISION;
 export const shipRevision = p => p.shipStyle === "freedom" || p.trimaranDetails ? LITTORAL_SHIP_REVISION : SHIP_GENERATOR_REVISION;
 export const legacyRevision = p => p.commanderAirframe ? COMMANDER_REVISION :
     p.thunderboltDetails || p.pusherDetails || p.commanderCabin || p.hornetDetails || p.displayTanks ? AIRFRAME_REVISION :
@@ -28,6 +29,7 @@ export function copyVehicleRecipe(value, {allowFuture = false} = {}) {
     // Update the minimum revision when copying a saved design, including a frozen model's recipe.
     if (value.parameters.vehicleType === "ship") revision = Math.max(revision, shipRevision(value.parameters));
     revision = Math.max(revision, legacyRevision(value.parameters) ?? 1);
+    if (value.parameters.jetExhaust) revision = Math.max(revision, EXHAUST_REVISION);
     const entries = Object.entries(value.parameters);
     if (entries.length > 400 || entries.some(([key, v]) => key.length > 80 ||
         !["number", "string", "boolean"].includes(typeof v) ||

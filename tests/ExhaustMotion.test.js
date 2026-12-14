@@ -1,4 +1,4 @@
-import {BufferGeometry, Float32BufferAttribute, Group, Mesh} from "three";
+import {BufferGeometry, Float32BufferAttribute, Group, Mesh, Vector3} from "three";
 import {createExhaustMotion} from "../src/procedural/ExhaustMotion";
 
 function layer(name, radius = 1) {
@@ -38,6 +38,29 @@ test("billows travel aft across nested gas layers, with stationary outlets and r
     }
     pose(10);
     expect(position.array).toEqual(first);
+});
+
+test("a long wake levels out near the runway and optionally shortens in the climb", () => {
+    const mesh = layer("Engine0ExhaustLayer0");
+    const position = mesh.geometry.attributes.position;
+    for (let i = 0; i < position.count; i++) position.setZ(i, -100 * (Math.floor(i / 4) % 7));
+    Object.assign(mesh.userData, {thermalOnly:true, thermalEngineIndex:0, exhaust:{turbulence:0, runway:true}});
+    const model = new Group().add(mesh);
+    model.rotation.x = -.07;
+    model.position.y = 10;
+    const pose = createExhaustMotion(model, () => ({point:new Vector3(), up:new Vector3(0, 1, 0)}));
+    pose(0);
+    const tip = () => mesh.localToWorld(new Vector3().fromBufferAttribute(position, 24));
+    expect(tip().y).toBeCloseTo(1);
+    expect(position.getZ(24)).toBe(-600);
+    const ground = position.array.slice();
+    model.position.y = 100;
+    pose(0);
+    expect(position.getZ(24)).toBeCloseTo(-95.833, 2);
+    expect(tip().y).toBeGreaterThan(90);
+    model.position.y = 10;
+    pose(0);
+    expect(position.array).toEqual(ground);
 });
 
 test("other volumes, solid exhaust parts and incompatible mesh layouts stay untouched", () => {

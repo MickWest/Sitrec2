@@ -7,6 +7,7 @@ import {generateVehicle, generateDisplayVehicle} from "../tools/vehicles/generat
 import {exportVehicleGLB} from "../tools/vehicles/exportGLB.js";
 import {generateVehicle as nativeGenerate} from "../src/procedural/VehicleGenerator";
 import {bakeVehicle as nativeBake} from "../src/procedural/VehicleExporter";
+import {createExhaustMotion} from "../src/procedural/ExhaustMotion";
 import {fitVehicleCamera} from "../tools/vehicles/studio.js";
 import {createVehicleFilter, VEHICLE_TYPES} from "../tools/vehicles/catalog.js";
 import {readVehicleRecipeFile} from "../tools/vehicles/files.js";
@@ -39,6 +40,25 @@ test("standalone export and native freezing produce identical GLBs with editable
     expect(json.nodes.find(node => node.extras?.sitrecVehicleRecipe).extras.sitrecVehicleRecipe).toEqual(recipe);
     expect(json.nodes.some(node => node.extras?.vehicleSpin?.axis === "y")).toBe(true);
     expect(json.nodes.some(node => node.extras?.vehicleLight && node.extras?.role)).toBe(true);
+});
+
+test("freezing a jet preserves both exhaust outlets and their animated thermal layers", async () => {
+    const preset = PRESETS.find(item => item.id === "737");
+    const recipe = createVehicleRecipe({...preset.parameters, jetExhaust:true, exhaustLength:380, exhaustRunway:true});
+    const {scene} = await new GLTFLoader().parseAsync(await nativeBake(recipe), "");
+    try {
+        const pose = createExhaustMotion(scene);
+        const gas = [];
+        scene.traverse(mesh => {if (mesh.userData.exhaust) gas.push(mesh);});
+        expect(new Set(gas.map(mesh => mesh.userData.thermalEngineIndex))).toEqual(new Set([0, 1]));
+        expect(gas.every(mesh => !mesh.visible && mesh.userData.thermal.volume && mesh.userData.exhaust.runway)).toBe(true);
+        const outer = scene.getObjectByName("Engine0ExhaustLayer0").geometry.attributes.position;
+        expect(outer.getZ(outer.count - 1)).toBe(-380);
+        pose(0);
+        const before = outer.array.slice();
+        pose(1);
+        expect(outer.array).not.toEqual(before);
+    } finally {disposeVehicle(scene);}
 });
 
 test("an export failure disposes the clean export model",async () => {

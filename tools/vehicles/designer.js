@@ -237,6 +237,7 @@ function changed(field, value, source) {
         }
     }
     params = next;
+    if (field.key === "engineType") buildFields();
     for (const [key, controls] of fieldControls) for (const control of controls) {
         if (control === source && (typed || value===next[field.key])) continue;
         show(control, key);

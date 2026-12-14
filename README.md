@@ -126,6 +126,7 @@ Benchmarks (BOT stands for Bearings-Only Traversal). To test the analysis, use B
 
 - [Your API Keys](docs/APIKeys.md) — your own provider keys: where they are stored, what protects them, and what does not.
 - [Control Sitrec from an AI assistant (MCP Bridge)](docs/MCPBridge.md) — connect an AI tool that runs outside Sitrec, through MCP (the Model Context Protocol), so that it can read and change the open sitch. Needs a Chrome extension and a small program on your computer.
+- [Recreate a video with MCP](docs/VideoReconstruction.md) — sample frames, build timed tracks, match the camera and compare infrared images.
 - [Control Sitrec with ChatGPT site tools](docs/WebMCP.md) — a smaller set of controls for the page open in the ChatGPT desktop app's browser, with no bridge or extension.
 - [Fit Points API](docs/FitPointsAPI.md) — drive **Fit Camera to Points** from a script or through the MCP Bridge.
 - [Local Custom Sitches](docs/LocalCustomSitches.md) — hand-written sitch files (deprecated).

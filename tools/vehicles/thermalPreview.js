@@ -160,6 +160,16 @@ export function withThermalVehicle(model, draw, values = {}) {
             if (/marking|wordmark|ribbon|outline/i.test(mesh.name)) mesh.visible = false;
             if (["electric", "unpowered"].includes(signature.profile) && mesh.userData.thermalOnly &&
                 (mesh.userData.thermalEngineIndex !== undefined || /nozzle|cavity/i.test(mesh.name))) mesh.visible = false;
+            // Mix with the air at this frame, including any scene override.
+            if (mesh.userData.exhaust && mesh.userData.thermal?.volume) {
+                const air = values.airTemperatureK ?? parameters.thermalAmbientK;
+                const heat = mesh.userData.exhaust.heat;
+                if (Number.isFinite(heat) && Number.isFinite(air) && Number.isFinite(parameters.exhaustTemperatureK)) {
+                    mesh.userData.thermal = {...mesh.userData.thermal,
+                        temperatureK: air + heat * (parameters.exhaustTemperatureK - air)};
+                }
+                return;
+            }
             if (signature.profile === "piston" && ["jet_nozzle", "jet_cavity"].includes(zone)) zone = "piston_stack";
             if (signature.profile === "piston" && zone === "helicopter_engine_bay") zone = "piston_cowl";
             if (signature.profile === "turboshaft" && zone === "nacelle_skin") zone = "helicopter_engine_bay";
