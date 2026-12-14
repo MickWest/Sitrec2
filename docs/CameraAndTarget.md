@@ -209,10 +209,9 @@ wins, because it is applied last.
 
 #### The Heading Editor
 
-Open **Camera → Heading → Heading Editor** and turn on **Show Heading Editor**.
-Use the checkbox on the folder to apply the curves. Closing the graph leaves the
-animation running. The camera keeps its heading source, so a curve of zero follows
-that source exactly.
+Edit keys on the [timeline](TimeAndSync.md#editing-camera-keys) or turn on **Show
+Heading Editor** in **Camera → Heading → Heading Editor**. Check the folder to apply
+the curves. Closing the graph keeps them active. Zero follows the heading source exactly.
 
 - Choose **Pan / Az**, **Tilt / El**, or **Roll** to edit that angle in degrees.
   A channel's checkbox includes or removes its contribution without deleting any keys.
@@ -286,9 +285,9 @@ the FOV numbers mean. Match Video Aspect changes how the look view is drawn.
 
 #### The FOV Editor
 
-The graph shows the **offset** in vertical field of view, in degrees. Sitrec adds
-it to the source chosen in **Camera FOV**. With a manual VFOV of 20°, an offset
-of −8° gives a 12° view. A positive offset widens the view.
+The graph and [timeline](TimeAndSync.md#editing-camera-keys) show the vertical FOV
+**offset** in degrees. Sitrec adds it to the **Camera FOV** source. At 20° an offset
+of −8° gives a 12° view. Positive offsets widen the view.
 
 1. Select a camera. In **Camera → FOV (Zoom)**, choose a source and set the initial
    framing. Open **FOV Editor**, turn on **Show FOV Editor** and tick **Use FOV Editor**

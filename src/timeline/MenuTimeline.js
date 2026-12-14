@@ -2,6 +2,7 @@ import {FileManager, GlobalDateTimeNode, Globals, guiMenus, NodeMan, setRenderOn
 import {playbackVideoGaps} from "../VideoTiming";
 import {TimelineMarkers} from "../TimelineMarkers";
 import {mediaRow} from "./MediaPlacement";
+import {CameraTracks} from "./CameraTracks";
 import {isSitchExternal} from "../SitchProvenance";
 import {listenForControllerEdit} from "../ControllerUndo";
 import {par} from "../par";
@@ -19,7 +20,7 @@ let pending;
 let pendingView;
 const listening = new WeakSet();
 
-function describe(controller, menu, path) {
+function describeControl(controller, menu, path) {
     const c = controller;
     if (!c.getValue || !c.setValue || c._displayOnly || c._disabled || c._hidden ||
         (c.object === par && ["frame", "paused", "time"].includes(c.property)) ||
@@ -46,7 +47,7 @@ function controls() {
         if (seen.has(folder)) return;
         seen.add(folder);
         for (const c of folder.controllers ?? []) {
-            const item = describe(c, menu, prefix + clean(c._name || c.property));
+            const item = describeControl(c, menu, prefix + clean(c._name || c.property));
             if (item) all.push(item);
         }
         for (const child of folder.folders ?? []) walk(child, menu, prefix + clean(child._title) + "/");
@@ -123,7 +124,9 @@ function history(before) {
 }
 
 function restore(state) {
-    tracks.forEach(t => unbind(t, !state.some(x => x.target.controller === t.target.controller && !x.data.muted && !x.locked)));
+    for (const t of tracks) {
+        unbind(t, !state.some(x => x.target.controller === t.target.controller && !x.data.muted && !x.locked));
+    }
     tracks = state.map(t => ({...t, data: structuredClone(t.data)}));
     tracks.forEach(bind);
     changed();
@@ -243,6 +246,7 @@ export const timeline = {
         editor ??= new TimelineEditor({
             controls, add: addAnimationTrack, remove, tracks: () => tracks, frame, frames: () => Sit.frames,
             importMedia: () => FileManager.importFile(),
+            cameras: new CameraTracks(id => NodeMan?.get?.(id, false), undoManager),
             slider: () => NodeMan?.get?.("FrameSlider", false),
             media, changePlacement, gapOption, scene: () => Sit, fps: () => Sit.fps || 30,
             date: f => GlobalDateTimeNode?.frameToDate?.(f),
@@ -328,7 +332,7 @@ export function loadTimeline(data, mode) {
 }
 
 export function disposeTimeline() {
-    tracks.forEach(t => unbind(t, false));
+    for (const t of tracks) unbind(t, false);
     tracks = [];
     pending = undefined;
     pendingView = undefined;

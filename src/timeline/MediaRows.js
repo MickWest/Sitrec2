@@ -46,24 +46,30 @@ export class MediaRows {
         this.collapse.checked = this.m.collapse();
         this.magnet.checked = this.snap;
         this.skip.disabled = this.collapse.disabled = this.m.locked();
-        if (!rows.some(r => r.view === this.selected)) this.selected = rows[0]?.view;
+        if (!rows.some(r => r.view === this.selected)) {
+            const f = this.m.frame();
+            this.selected = (rows.find(r => r.start <= f && f < r.end) ?? rows[0])?.view;
+        }
         for (const row of rows) {
             const l = line(null, "media", row.color);
             l.media = row;
             const {label, canvas} = l;
-            const choose = () => this.select(row);
+            const choose = () => {
+                this.select(row);
+                this.editor.focusMediaCamera(row);
+            };
             label.style.setProperty("--clip-color", row.color);
             button(label, row.tag, "Go to the start of " + row.name, () => {
                 choose();
                 this.editor.reveal(row.start);
             }).className = "media-tag";
-            const name = button(label, row.name, row.name + " · Select clip", choose);
+            const name = button(label, row.name, row.name + " · Select clip and show its camera", choose);
             name.className = "media-name";
             const duration = elapsedTime((row.end - row.start) / this.m.fps(), 2);
             el(label, "span", "media-length", duration).title = "Visible duration";
             button(label, "Fit", "Zoom to clip", () => this.fit(row));
             const lock = button(label, row.locked ? "Unlock" : "Lock", "Lock or unlock placement", () => {
-                choose();
+                this.select(row);
                 this.commit(row, "lock");
             });
             lock.disabled = this.m.locked();
@@ -73,9 +79,13 @@ export class MediaRows {
             canvas.onpointerdown = e => {
                 if (e.button !== 0 || this.m.locked()) return;
                 const action = this.hit(l, e.offsetX);
+                if (!action) return scrub(e);
                 this.select(row);
-                if (!action || row.locked) return scrub(e);
+                if (row.locked) return scrub(e);
                 this.startDrag(l, e, action);
+            };
+            canvas.onclick = e => {
+                if (!this.m.locked() && !l.dragged && this.hit(l, e.offsetX)) this.editor.focusMediaCamera(row);
             };
             canvas.onpointermove = e => this.cursor(l, e.offsetX);
             canvas.ondblclick = () => this.fit(row);
@@ -89,9 +99,9 @@ export class MediaRows {
         this.editor.draw();
     }
 
-    fit(row) {
-        this.selected = row.view;
-        this.inspector();
+    fit(row, group) {
+        this.select(row);
+        this.editor.focusMediaCamera?.(row, group);
         this.editor.fitRange(row.start, row.end);
     }
 
@@ -173,8 +183,10 @@ export class MediaRows {
         let cancelled = false;
         canvas.onpointercancel = () => { cancelled = true; };
         this.dragging = true;
+        l.dragged = false;
         drag(canvas, event, e => {
             if (Math.abs(event.clientX - e.clientX) < 2 && !l.preview) return;
+            l.dragged = true;
             let f = base + position(e) - start;
             if (this.snap && !e.shiftKey) f = snapMedia(f, edges, stops, l.x);
             l.preview = placeMedia(row.view, this.m.scene(), action, f);

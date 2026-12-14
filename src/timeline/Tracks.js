@@ -2,6 +2,7 @@
 // agents can round-trip a whole curve without simulating pointer gestures.
 export function sampleTrack(track, frame) {
     const {keys, interpolation} = track;
+    if (!keys.length) return track.base;
     let lo = 0, hi = keys.length;
     while (lo < hi) {
         const mid = (lo + hi) >>> 1;

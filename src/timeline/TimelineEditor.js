@@ -1,6 +1,9 @@
 import {el, button, drag} from "./TimelineControls";
 import {timeAxis, elapsedTime} from "./TimeAxis";
 import {MediaRows} from "./MediaRows";
+import {cameraKeyAt} from "./CameraTracks";
+import {dragCamera, segmentAt} from "./CameraGestures";
+import {KeyframeRegistry} from "../CKeyframeRegistry";
 import {insertKey, sampleTrack} from "./Tracks";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -65,6 +68,19 @@ const style = `
 .sit-timeline .media .media-tag{color:var(--clip-color);font-weight:600}
 .sit-timeline .media .media-name{background:transparent;min-width:0;flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis}
 .sit-timeline .media-length,.sit-timeline .clip-info,.sit-timeline .clock{font:11px system-ui;color:#bbc6d5;font-variant-numeric:tabular-nums}
+.sit-timeline .camera{height:27px;background:#1c2027}
+.sit-timeline .camera .label{flex-wrap:nowrap;white-space:nowrap;padding-block:0;gap:5px}
+.sit-timeline .camera .label button,.sit-timeline .camera .label input{min-height:0;height:21px;padding-block:0}
+.sit-timeline .camera .group-title{background:none;padding-left:2px}
+.sit-timeline .camera .axis-links{display:flex;gap:2px;margin-right:auto}
+.sit-timeline .camera .label .axis-links button{font-size:11px;padding-inline:4px}
+.sit-timeline .camera .key-count{font-size:11px;color:#b5c3d4;margin-right:auto}
+.sit-timeline .camera .check{font-size:11px;gap:3px}
+.sit-timeline .camera-axis input.value{width:98px;max-width:98px;font-variant-numeric:tabular-nums}
+.sit-timeline .camera-axis .path{direction:ltr}
+.sit-timeline .camera-axis .small button{padding-inline:5px}
+.sit-timeline .camera-axis .small{align-items:center;color:#b5c3d4;gap:5px}
+.sit-timeline .camera-axis .small span{margin-right:auto}
 .sit-timeline .clock{min-width:66px;margin:0 6px}
 .sit-timeline .inspector{padding:5px 6px;overflow:auto;background:#242931;border-top:1px solid #3c444f}
 .sit-timeline .inspector input[type=number]{width:88px}
@@ -72,9 +88,19 @@ const style = `
 .sit-timeline .clip-info{margin-left:auto;padding-inline:10px;white-space:pre}
 .sit-timeline :disabled{opacity:.55}
 @media(max-width:700px){.sit-timeline{--label:226px}.sit-timeline .media-length{display:none}}
+@media(max-width:1400px){.sit-timeline .camera .key-count{display:none}.sit-timeline .camera .label{gap:2px}.sit-timeline .camera .label button{padding-inline:3px}}
+@media(max-width:700px){.sit-timeline .camera .label .axis-links button{padding-inline:1px}}
 `;
 
-function scaleFor(t) {
+function scaleFor(t, begin, end) {
+    if (t.camera) {
+        let low = sampleTrack(t.data, begin), high = low;
+        const include = v => { low = Math.min(v, low); high = Math.max(v, high); };
+        include(sampleTrack(t.data, end));
+        for (const [x, y] of t.data.keys) if (x >= begin && x <= end) include(y);
+        const pad = high === low ? 1 : Math.max(.00001, (high - low) * .12);
+        return [low - pad, high + pad];
+    }
     const values = t.data.keys.map(k => k[1]);
     let low = t.target.min ?? values.reduce((a,b) => Math.min(a,b)) - 1;
     let high = t.target.max ?? values.reduce((a,b) => Math.max(a,b)) + 1;
@@ -86,8 +112,11 @@ export class TimelineEditor {
     constructor(model) {
         this.m = model;
         this.open = new Set();
+        this.openCameras = new Set();
+        this.cameras = model.cameras;
+        this.cameras.sync(model.frames());
         if (model.tracks().length) this.open.add(model.tracks()[0].target.controller);
-        this.height = model.tracks().length ? 310 : 198;
+        this.height = Math.min(420, (model.tracks().length ? 310 : 198) + this.cameras.groups.length * 27);
         this.fit();
         this.content = document.getElementById("Content");
         const root = this.root = el(document.body, "section", "sit-timeline");
@@ -176,7 +205,8 @@ export class TimelineEditor {
         if (!["dock", "float", "window"].includes(mode)) throw new Error("Use dock, float or window");
         if (mode !== "dock") this.parkTransport();
         if (mode === "window" && !this.popup) {
-            const popup = window.open("", "sitrec_parameter_timeline", "popup,width=1040,height=360");
+            const height = clamp(this.rows.scrollHeight + 96, 360, 850);
+            const popup = window.open("", "sitrec_parameter_timeline", "popup,width=1040,height=" + height);
             if (!popup) { this.show("float"); window.alert("Allow popups to open the timeline in a separate window."); return; }
             this.popup = popup;
             popup.document.title = "Sitrec — Animation Timeline";
@@ -185,6 +215,8 @@ export class TimelineEditor {
             this.poll = setInterval(() => { if (popup.closed) this.show("dock"); }, 500);
         } else if (mode !== "window") this.returnHome();
         this.mode = mode;
+        KeyframeRegistry.register("timeline:camera", {getFrames: () =>
+            this.selected?.camera ? this.selected.data.keys.map(k => Math.round(k[0])) : []});
         this.syncTransport();
         this.root.style.cssText = "";
         this.handle.style.cursor = mode === "float" ? "move" : "";
@@ -266,6 +298,7 @@ export class TimelineEditor {
     }
 
     hide() {
+        KeyframeRegistry.unregister("timeline:camera");
         this.parkTransport();
         this.returnHome();
         this.search?.remove();
@@ -359,30 +392,169 @@ export class TimelineEditor {
     jump(dir) {
         const keys = this.selected?.data.keys;
         if (!keys) return;
-        const k = (dir > 0 ? keys : keys.slice().reverse()).find(([f]) => (f-this.m.frame())*dir > 0);
+        const k = (dir > 0 ? keys : keys.slice().reverse()).find(([f]) => (Math.round(f)-this.m.frame())*dir > 0);
         if (k) this.reveal(k[0]);
     }
 
     select(t, expand = false) {
         this.selected = t;
-        if (expand && this.height < 310) { this.height = 310; this.layout(); }
+        if (t.camera) {
+            const media = this.cameraMedia(t.camera);
+            if (media) this.media.selected = media.view;
+        }
+        const height = t.camera ? 450 : 310;
+        if (expand && this.height < height) { this.height = height; this.layout(); }
         if (expand) this.open.add(t.target.controller);
         this.refresh();
+        if (expand && t.camera) this.fitCameraRows();
         this.lines.find(l => l.t === t)?.row.scrollIntoView({block:"nearest"});
     }
 
+    fitCameraRows() {
+        if (this.mode !== "dock" || this.openCameras.size !== 1 || !this.rows.clientHeight) return;
+        const overflow = this.rows.scrollHeight - this.rows.clientHeight;
+        if (overflow > 0 && this.height < innerHeight * .7) {
+            this.height = Math.min(innerHeight * .7, this.height + overflow);
+            this.layout();
+        }
+    }
+
     deleteKey(t, f) {
-        if (!t || t.locked || t.data.keys.length === 1) return;
+        if (!t || t.locked || t.data.keys.length === 1 || this.m.locked()) return;
+        if (t.camera) {
+            const key = t.data.keys.find(k => k[0] === f) ?? cameraKeyAt(t, Math.round(f));
+            if (key && this.cameras.edit(t, key[0], null)) this.refresh();
+            return;
+        }
         const keys = t.data.keys.filter(([x]) => x !== f);
         if (keys.length !== t.data.keys.length) this.m.update(t, {keys});
     }
 
-    refresh() {
-        const tracks = this.m.tracks();
-        if (!tracks.includes(this.selected)) this.selected = tracks[0];
+    cameraMedia(group) {
+        return this.media.rows.find(r => r.view.id === (group.video === 1 ? "video" : "video" + group.video));
+    }
+
+    // A single open camera follows explicit clip selection. Preserve a
+    // comparison when the user has opened several cameras by hand.
+    focusMediaCamera(media, preferred) {
+        const groups = this.cameras.groups;
+        const matches = groups.filter(g => this.cameraMedia(g) === media);
+        const group = preferred ?? matches.find(g => g === this.selected?.camera) ??
+            matches.find(g => this.openCameras.has(g.index)) ?? matches[0];
+        if (!group || !group.tracks.length) return;
+        const previous = groups.filter(g => this.openCameras.has(g.index));
+        const source = this.selected?.camera ?? previous[0];
+        if (!this.openCameras.has(group.index)) {
+            if (previous.length === 1) this.openCameras.delete(previous[0].index);
+            if (source && !group.tracks.some(t => this.open.has(t.target.controller))) {
+                for (const t of group.tracks) {
+                    const from = source.tracks.find(other => other.axis === t.axis);
+                    if (from && this.open.has(from.target.controller)) this.open.add(t.target.controller);
+                }
+            }
+            this.openCameras.add(group.index);
+            if (!previous.length && this.height < 360) { this.height = 360; this.layout(); }
+        }
+        const track = group.tracks.find(t => t.axis === this.selected?.axis) ?? group.tracks[0];
+        this.selected = track;
+        this.refresh(true);
+        this.fitCameraRows();
+        if (this.axis.display(media.start) >= this.start + this.span || this.axis.display(media.end) <= this.start) {
+            this.fitRange(media.start, media.end);
+        }
+        this.lines.find(l => l.t === track)?.row.scrollIntoView({block:"nearest"});
+    }
+
+    cameraHeader(group, line) {
+        const {index, tracks, heading} = group;
+        const media = this.cameraMedia(group);
+        const count = tracks.reduce((n, t) => n + t.data.keys.length, 0);
+        const row = line(null, "camera", media?.color ?? "#adcaff");
+        row.group = group;
+        const {label, canvas} = row;
+        const open = this.openCameras.has(index);
+        const title = "Camera " + index;
+        const toggle = button(label, (open ? "▾  " : "▸  ") + title, "Show or hide camera offset tracks", () => {
+            if (open) this.openCameras.delete(index);
+            else {
+                this.openCameras.add(index);
+                this.selected = tracks[0];
+                if (media) this.media.selected = media.view;
+                this.height = Math.max(this.height, 360);
+                this.layout();
+            }
+            this.refresh();
+            if (!open) {
+                this.fitCameraRows();
+                this.lines.find(l => l.t === tracks.at(-1))?.row.scrollIntoView({block:"nearest"});
+            }
+        });
+        toggle.className = "group-title";
+        toggle.style.color = row.color;
+        toggle.setAttribute("aria-expanded", String(open));
+        el(label, "span", "key-count", count.toLocaleString() + " keys");
+        if (!open) {
+            const links = el(label, "div", "axis-links");
+            for (const track of tracks) {
+                const name = track.data.path.split("/").pop();
+                const show = button(links, name, title + " · " + name + " · " + track.data.keys.length + " keys", () => {
+                    this.openCameras.add(index);
+                    this.select(track, true);
+                });
+                show.style.color = track.color;
+                show.setAttribute("aria-label", "Show " + title + " " + name);
+            }
+        }
+        if (open && heading) {
+            const master = el(label, "label", "check");
+            master.title = "Use Heading Editor for " + title + ". Keeps the individual axis settings.";
+            const check = el(master, "input");
+            check.type = "checkbox";
+            check.checked = group.useHeading;
+            check.disabled = this.m.locked();
+            check.onchange = () => { this.cameras.setUse(heading, check.checked); this.refresh(); };
+            master.append("Heading");
+            const sync = button(label, "Sync", "Pair Pan and Tilt keyframes in time", () => {
+                heading.editorView.toggleSyncKeyframes();
+                this.refresh();
+            });
+            sync.disabled = this.m.locked();
+            sync.classList.toggle("on", group.sync);
+            sync.setAttribute("aria-pressed", String(group.sync));
+        }
+        if (media) {
+            const fit = () => this.media.fit(media, group);
+            button(label, "Fit " + media.tag, "Zoom to " + media.name, fit);
+            canvas.ondblclick = fit;
+        }
+        canvas.title = title + " · " + count + " keys · Drag to scrub";
+    }
+
+    setKey(t, f, value) {
+        if (this.m.locked()) return;
+        if (t.camera) {
+            const old = cameraKeyAt(t, f)?.[0];
+            this.cameras.edit(t, old, old ?? f, value);
+            this.refresh();
+        } else this.m.update(t, {keys:insertKey(t.data.keys, f, value)});
+    }
+
+    refresh(keepMedia = false) {
+        this.cameras.sync(this.m.frames());
+        const parameters = this.m.tracks();
+        const groups = this.cameras.groups;
+        const tracks = groups.flatMap(g => this.openCameras.has(g.index) ? [g, ...g.tracks] : [g]).concat(parameters);
+        if (!tracks.includes(this.selected)) this.selected = parameters[0];
         const scroll = this.rows.scrollTop;
-        this.rows.replaceChildren();
-        this.lines = [];
+        // Leave the ruler and clip canvases attached when selecting a
+        // recording, so pointer capture and double-click still work.
+        if (keepMedia) {
+            for (const l of this.lines) if (l.t || l.group) l.row.remove();
+            this.lines = this.lines.filter(l => l.media || l.ruler);
+        } else {
+            this.rows.replaceChildren();
+            this.lines = [];
+        }
         const line = (t, state, color) => {
             const row = el(this.rows, "div", "row " + state);
             const label = el(row, "div", "label");
@@ -392,26 +564,40 @@ export class TimelineEditor {
             this.interactions(l);
             return l;
         };
-        const ruler = line(null, "ruler");
+        const ruler = keepMedia ? this.lines[0] : line(null, "ruler");
         ruler.ruler = true;
-        this.media.build(line);
-        if (tracks.length) el(ruler.label, "span", "enable-column", "Enable");
-        el(ruler.label, "span", "name", tracks.length ? "Media  /  Parameter" : "Media");
+        if (keepMedia) ruler.label.replaceChildren();
+        else this.media.build(line);
+        if (parameters.length || this.openCameras.size) el(ruler.label, "span", "enable-column", "Enable");
+        el(ruler.label, "span", "name", [this.media.rows.length && "Media", groups.length && "Camera", parameters.length && "Parameter"].filter(Boolean).join("  /  "));
         if (!tracks.length && !this.media.rows.length) el(this.rows, "div", "hint", "Right-click a slider or checkbox to add a parameter. Double-click a graph to add a key. Drag to edit, right-click to delete.");
         tracks.forEach((t,i) => {
+            if (t.tracks) {
+                this.cameraHeader(t, line);
+                return;
+            }
             const c = t.target.controller;
             const expanded = this.open.has(c);
-            const l = line(t, expanded ? "expanded" : "collapsed", colors[i%colors.length]);
+            const l = line(t, expanded ? "expanded" : "collapsed", t.color ?? colors[i%colors.length]);
+            if (t.camera) l.row.classList.add("camera-axis");
             const {label} = l;
+            label.onpointerdown = () => { this.selected = t; this.draw(); };
             const toggle = el(label, "label", "enable-column");
             const enabled = el(toggle, "input", "track-enable");
             enabled.type = "checkbox";
             enabled.checked = !t.data.muted && !t.locked && !t.error;
-            enabled.disabled = !!t.error;
+            enabled.disabled = !!t.error || (t.camera && this.m.locked());
             enabled.setAttribute("aria-label", "Enable " + t.data.path);
             toggle.title = t.error ?? (t.locked ? "Allow this saved track to change the menu" :
                 enabled.checked ? "Disable animation and restore the original value" : "Enable animation at the current frame");
-            enabled.onchange = () => this.m.update(t, {muted: !enabled.checked, unlock: enabled.checked});
+            if (t.camera) toggle.title = !t.editor.useEditor && t.axis !== "fov"
+                ? "Enable this axis and the Heading Editor for this camera" : "Apply this offset to the camera";
+            enabled.onchange = () => {
+                if (t.camera) {
+                    this.cameras.enable(t, enabled.checked);
+                    this.refresh();
+                } else this.m.update(t, {muted: !enabled.checked, unlock: enabled.checked});
+            };
             const expand = () => {
                 if (expanded) this.open.delete(c);
                 this.select(t, !expanded);
@@ -423,7 +609,7 @@ export class TimelineEditor {
             name.onclick = expand;
             const parts = t.data.path.split("/");
             el(name, "div", "", (t.error && !expanded ? "⚠ " : "") + parts.pop()).style.color = l.color;
-            if (expanded) el(name, "div", "path", t.error ?? (parts.join(" / ") || t.data.menu));
+            if (expanded) el(name, "div", "path", t.camera ? parts[0] + " · Offset (°)" : t.error ?? (parts.join(" / ") || t.data.menu));
             const field = l.value = el(label, t.data.kind === "option" ? "select" : "input", "value");
             if (t.data.kind === "option") {
                 for (const v of t.target.options) el(field, "option", "", String(v));
@@ -435,9 +621,9 @@ export class TimelineEditor {
                     if (t.target.max != null) field.max = t.target.max;
                 }
             }
-            field.disabled = t.locked || !!t.error;
-            field.title = "Set a key at the playhead";
-            const key = value => this.m.update(t, {keys:insertKey(t.data.keys, this.m.frame(), value)});
+            field.disabled = t.locked || !!t.error || (t.camera && this.m.locked());
+            field.title = t.camera ? "Camera offset in degrees at the playhead" : "Set a key at the playhead";
+            const key = value => this.setKey(t, this.m.frame(), value);
             field.onchange = () => {
                 if (field.type === "number" && (!Number.isFinite(field.valueAsNumber) || field.validity.rangeOverflow || field.validity.rangeUnderflow)) {
                     this.refresh(); return;
@@ -447,12 +633,32 @@ export class TimelineEditor {
             };
             l.key = button(label, "◇", "Add or delete key at playhead", () => {
                 const f = this.m.frame();
-                if (t.data.keys.some(k => k[0] === f)) this.deleteKey(t, f);
+                if (t.data.keys.some(k => Math.round(k[0]) === f)) this.deleteKey(t, f);
                 else key(sampleTrack(t.data, f));
             });
             l.key.disabled = field.disabled;
             if (expanded) {
                 const small = el(label, "div", "small");
+                if (t.camera) {
+                    el(small, "span", "", t.data.keys.length + " keys · Linear");
+                    const view = t.editor.editorView;
+                    button(small, "Editor", "Show or hide the separate camera editor", () => {
+                        if (t.axis !== "fov" && view.channels[t.axis]) view.selectChannel(t.axis);
+                        view.setVisible(!view.visible);
+                    });
+                    const paired = t.camera.sync && ["pan","tilt"].includes(t.axis);
+                    button(small, paired ? "Clear pair" : "Clear", paired ? "Clear Pan and Tilt keys" : "Clear offsets on this axis", () => {
+                        this.cameras.clear(t);
+                        this.refresh();
+                    }).disabled = field.disabled || !t.data.keys.length;
+                    for (const dir of [-1, 1]) {
+                        button(small, dir < 0 ? "◀" : "▶", dir < 0 ? "Previous key" : "Next key", () => {
+                            this.selected = t;
+                            this.jump(dir);
+                        });
+                    }
+                    return;
+                }
                 if (["number","color"].includes(t.data.kind)) {
                     const mode = el(small, "select");
                     for (const s of ["linear","smooth","hold"]) el(mode, "option", "", s);
@@ -472,8 +678,24 @@ export class TimelineEditor {
         const {canvas, t} = l;
         l.pos = e => Math.round(this.axis.frame(this.start + (e.offsetX-8)*this.span/(canvas.clientWidth-16)));
         const pos = e => clamp(l.pos(e), 0, this.m.frames()-1);
-        const hit = e => t?.data.keys.find(([f,v]) => Math.abs(l.x(f)-e.offsetX)<7 && Math.abs(l.y(v)-e.offsetY)<8);
+        const hit = e => {
+            if (!t) return;
+            let nearest, distance = 8;
+            for (const k of t.data.keys) {
+                const dx = l.x(k[0]) - e.offsetX;
+                if (Math.abs(dx) >= distance) continue;
+                const d = Math.hypot(dx, l.y(k[1]) - e.offsetY);
+                if (d < distance) { nearest = k; distance = d; }
+            }
+            return nearest;
+        };
         canvas.title = t ? "Double-click to add • Drag key to move • Right-click to delete • Wheel to zoom • Shift-wheel to pan" : "Drag to scrub";
+        if (t?.camera) {
+            canvas.title += " • Ctrl/Cmd-click to add • Drag a segment to move both ends • Shift switches axis lock";
+            canvas.addEventListener("pointermove", e => {
+                if (!e.buttons && !this.m.locked()) canvas.style.cursor = hit(e) || segmentAt(l, e) ? "grab" : "crosshair";
+            });
+        }
         canvas.onwheel = e => {
             e.preventDefault();
             if (e.shiftKey || Math.abs(e.deltaX)>Math.abs(e.deltaY)) {
@@ -491,13 +713,21 @@ export class TimelineEditor {
             if (!t || hit(e) || t.locked || t.error) return;
             const f = pos(e);
             this.seek(f);
-            this.m.update(t, {keys:insertKey(t.data.keys, f, l.toValue(e, sampleTrack(t.data, f)))});
+            this.setKey(t, f, l.toValue(e, sampleTrack(t.data, f)));
         };
         canvas.onpointerdown = e => {
             if (e.button !== 0 || this.m.locked()) return;
             this.root.focus({preventScroll:true});
             if (t) this.selected = t;
             const key = hit(e);
+            if (t?.camera && !key && (e.ctrlKey || e.metaKey)) {
+                canvas.ondblclick(e);
+                return;
+            }
+            if (t?.camera) {
+                const point = key ?? segmentAt(l, e);
+                if (point) return dragCamera(this, l, e, pos, point, !key);
+            }
             if (!key || t.locked || t.error) {
                 const slider = this.m.slider();
                 if (slider) slider.scrubbing = true;
@@ -524,7 +754,8 @@ export class TimelineEditor {
 
     tick() {
         if (!this.mode) return;
-        if (this.media.changed()) this.refresh();
+        if (this.cameraDrag) return;
+        if (this.media.changed() || this.cameras.sync(this.m.frames())) this.refresh();
         else if (this.m.frame() !== this.lastFrame) this.draw();
     }
 
@@ -617,11 +848,22 @@ export class TimelineEditor {
             const x = l.x = f => 8+(this.axis.display(f)-this.start)*(w-16)/this.span;
             this.drawGrid(l, g, w, h, begin, end);
             if (l.media) this.media.draw(l, g, w, h);
+            if (l.group) {
+                g.fillStyle = l.color;
+                for (const track of l.group.tracks) {
+                    g.globalAlpha = track.data.muted ? .2 : .75;
+                    for (const [f] of track.data.keys) {
+                        if (f >= begin && f <= end) g.fillRect(Math.round(x(f)), 7, 1, h - 14);
+                    }
+                }
+                g.globalAlpha = 1;
+            }
             if (t) {
                 const {data, target} = t;
                 const flag = data.kind === "boolean";
                 const graph = this.open.has(target.controller) && (data.kind === "number" || flag);
-                const [low, high] = graph && !flag ? scaleFor(t) : [0,1];
+                if (this.cameraDrag !== l) l.scale = graph && !flag ? scaleFor(t, begin, end) : [0,1];
+                const [low, high] = l.scale;
                 const y = l.y = v => graph ? 10+(high-v)/(high-low)*(h-20) : h/2;
                 l.toValue = (e, fallback) => {
                     if (!graph) return fallback;
@@ -635,16 +877,16 @@ export class TimelineEditor {
                 if (doc.activeElement !== l.value) {
                     if (data.kind === "boolean") l.value.checked = value;
                     else if (data.kind === "option") l.value.selectedIndex = target.options.indexOf(value);
-                    else l.value.value = typeof value === "number" ? +value.toPrecision(6) : value;
+                    else l.value.value = typeof value === "number" ? +value.toPrecision(t.camera ? 8 : 6) : value;
                 }
-                const keyed = data.keys.some(k => k[0] === frame);
+                const keyed = data.keys.some(k => Math.round(k[0]) === frame);
                 l.key.textContent = keyed ? "◆" : "◇";
                 l.key.classList.toggle("on", keyed);
                 g.globalAlpha = data.muted || t.locked || t.error ? .4 : 1;
                 if (graph) {
                     g.fillStyle = "#a4afbe";
-                    g.fillText(flag ? "On" : high, 3,10);
-                    g.fillText(flag ? "Off" : low, 3,h-3);
+                    g.fillText(flag ? "On" : +high.toPrecision(5), 3,10);
+                    g.fillText(flag ? "Off" : +low.toPrecision(5), 3,h-3);
                 }
                 g.beginPath();
                 g.strokeStyle = color;
@@ -670,12 +912,19 @@ export class TimelineEditor {
                 }
                 g.lineTo(w, y(sampleTrack(data, end)));
                 g.stroke();
+                const dense = t.camera && data.keys.filter(([f]) => f >= begin && f <= end).length * 10 > w;
                 for (const [f,v] of data.keys) {
                     if (f < begin || f > end) continue;
+                    const current = Math.round(f) === frame;
+                    if (dense && !current) {
+                        g.fillStyle = color;
+                        g.fillRect(Math.round(x(f))-1, Math.round(y(v))-2, 2, 4);
+                        continue;
+                    }
                     g.save();
                     g.translate(x(f),y(v));
                     g.rotate(Math.PI/4);
-                    g.fillStyle = f === frame ? "#fff" : data.kind === "color" ? v : color;
+                    g.fillStyle = current ? "#fff" : data.kind === "color" ? v : color;
                     g.fillRect(-3.6,-3.6,7.2,7.2);
                     g.restore();
                 }

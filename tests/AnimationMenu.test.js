@@ -3,7 +3,8 @@
 import GUI from "../src/js/lil-gui.esm";
 import "../src/lil-gui-extras";
 import {setupControlContextMenus} from "../src/lil-gui-slider-settings";
-import {Globals, guiMenus, setSit} from "../src/Globals";
+import {Globals, guiMenus, NodeMan, setNodeMan, setSit} from "../src/Globals";
+import {KeyframeRegistry} from "../src/CKeyframeRegistry";
 import {createNativeControlGroup, mirrorControl} from "../src/NativeControls";
 import {par} from "../src/par";
 import {undoManager} from "../src/UndoManager";
@@ -177,6 +178,93 @@ test("a media-only scene reopens its dock without creating an empty parameter tr
     expect(document.querySelector(".sit-timeline").style.display).toBe("none");
     timeline.toggle();
     expect(document.querySelectorAll(".sit-timeline")).toHaveLength(1);
+});
+
+test("the timeline edits native camera curves without adding menu tracks or duplicate saved keys", () => {
+    const old = NodeMan;
+    const view = {
+        points:[{x:4,y:1},{x:20,y:3}], onChange:jest.fn(),
+        captureState() { return this.points.map(p => ({...p})); },
+        restoreState(points) { this.points = points.map(p => ({...p})); this.onChange(); },
+    };
+    const fov = {editorView:view, useEditor:true};
+    setNodeMan({get: id => id === "fovEditor" ? fov : undefined});
+    try {
+        timeline.show("dock");
+        const row = () => document.querySelector(".sit-timeline .camera-axis");
+        expect(row()).toBeNull();
+        document.querySelector(".group-title").click();
+        row().querySelector(".name").click();
+        expect(row().classList.contains("expanded")).toBe(true);
+        expect(KeyframeRegistry.getAllFrames()).toEqual([4,20]);
+        const field = row().querySelector(".value");
+        field.value = "-1.125";
+        field.dispatchEvent(new Event("change"));
+        expect(view.points[1]).toEqual({x:12,y:-1.125});
+        expect(view.onChange).toHaveBeenCalledTimes(1);
+        expect(serializeTimeline()).toBeUndefined();
+        expect(timeline.get()).toEqual([]);
+        undoManager.undo();
+        applyTimeline();
+        expect(KeyframeRegistry.getAllFrames()).toEqual([4,20]);
+        row().querySelector(".track-enable").click();
+        expect(fov.useEditor).toBe(false);
+        expect(view.points).toHaveLength(2);
+        undoManager.undo();
+        applyTimeline();
+        expect(row().querySelector(".track-enable").checked).toBe(true);
+        timeline.hide();
+        expect(KeyframeRegistry.getAllFrames()).toEqual([]);
+    } finally {
+        setNodeMan(old);
+    }
+});
+
+test("switching videos reveals the referenced camera's matching graphs and preserves a manual comparison", () => {
+    const old = NodeMan;
+    const axis = (x, y) => ({points:[{x,y}], enabled:true});
+    const heading = x => ({useEditor:true,editorView:{channels:{
+        pan:axis(x,2), tilt:axis(x,3), roll:axis(x,4)
+    }}});
+    const nodes = {
+        lookView:{lookSystem:{cameras:[{cameraIndex:1},{cameraIndex:2,videoIndex:2}]}},
+        video:{id:"video",videoData:{frames:30}},
+        video2:{id:"video2",startOffsetSeconds:6,videoData:{frames:40}},
+        fovEditor:{useEditor:true,editorView:axis(0,1)},
+        fovEditor2:{useEditor:true,editorView:axis(60,5)},
+        headingEditor:heading(0), headingEditor2:heading(60)
+    };
+    setNodeMan({get:id=>nodes[id]});
+    setSit({frames:100,fps:10});
+    par.frame = 81;
+    const all = selector => [...document.querySelectorAll(".sit-timeline " + selector)];
+    const curves = () => all(".camera-axis.expanded .track-enable").map(c=>c.getAttribute("aria-label"));
+    const before = JSON.stringify(nodes);
+    try {
+        timeline.show("dock");
+        expect(all(".inspector strong")[0].textContent).toBe("V2");
+        expect(all(".axis-links button")).toHaveLength(8);
+        all(".group-title")[0].click();
+        for (const i of [0,1,2]) all(".camera-axis .name")[i].click();
+        const clip = all(".media canvas")[1];
+        all(".media-name")[1].click();
+        expect(curves()).toEqual(["Enable Camera 2/FOV","Enable Camera 2/Pan","Enable Camera 2/Tilt"]);
+        expect(all(".media canvas")[1]).toBe(clip);
+        expect(KeyframeRegistry.getAllFrames()).toEqual([60]);
+        expect(all(".camera-axis")).toHaveLength(4);
+        expect(all(".inspector strong")[0].textContent).toBe("V2");
+        expect(par.frame).toBe(81);
+        all(".axis-links button")[3].click();
+        expect(all(".camera-axis")).toHaveLength(8);
+        expect(curves()).toContain("Enable Camera 1/Roll");
+        all(".camera .label button").find(b=>b.textContent==="Fit V2").click();
+        expect(all(".camera-axis")).toHaveLength(8);
+        expect(all(".inspector strong")[0].textContent).toBe("V2");
+        expect(undoManager.undoStack).toHaveLength(0);
+        expect(JSON.stringify(nodes)).toBe(before);
+    } finally {
+        setNodeMan(old);
+    }
 });
 
 test("a native checkbox mirror keys the original control", () => {

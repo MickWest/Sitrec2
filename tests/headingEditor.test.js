@@ -7,6 +7,9 @@ import {CNodeCurveEditor2, CNodeCurveEditorView2} from "../src/nodes/CNodeCurveE
 import {KeyframeRegistry} from "../src/CKeyframeRegistry";
 import {nextStop, prevStop} from "../src/TimelineMarkers";
 import {acquireControlLease} from "../src/InteractionRouter";
+import {cameraKeyAt, CameraTracks} from "../src/timeline/CameraTracks";
+import {dragCamera, segmentAt} from "../src/timeline/CameraGestures";
+import {sampleTrack} from "../src/timeline/Tracks";
 
 jest.mock("../src/Globals", () => ({Globals: {}, Sit: {frames: 101}, NodeMan: {get: jest.fn()},
     markSitchDirty: jest.fn(), setRenderOne: jest.fn(), UndoManager: {add: jest.fn()}}));
@@ -46,6 +49,149 @@ beforeEach(() => {
     base = {apply: (f, ob) => ob.camera.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), f / 100)};
     source = {choice: "Heading Editor", inputs: {"To Target": base, Manual: base, "Heading Editor": editor}};
     NodeMan.get.mockImplementation(id => id === "CameraLOSController" ? source : undefined);
+});
+
+function cameraTimeline(nodes) {
+    const history = [];
+    const timeline = new CameraTracks(id => nodes[id], {
+        add: action => history.push(action),
+        recordState: (description, before, after, restore) =>
+            history.push({description, undo: () => restore(before), redo: () => restore(after)}),
+    });
+    timeline.sync(Sit.frames);
+    return {timeline, history};
+}
+
+test("timeline edits move paired pan and tilt keys together on the correct camera", () => {
+    const camera2 = new CNodeControllerHeadingEditor({id:"headingEditor2", cameraIndex:2, useEditor:true});
+    const graph = camera2.editorView;
+    graph.channels.pan.points = [{x:0, y:0}, {x:30, y:2}, {x:75, y:4}];
+    graph.channels.tilt.points = [{x:0, y:1}, {x:75, y:6}];
+    graph.toggleSyncKeyframes();
+    const original = graph.captureState();
+    const {timeline, history} = cameraTimeline({
+        lookView: {lookSystem:{cameras:[{cameraIndex:1},{cameraIndex:2,videoIndex:1}]}},
+        headingEditor:editor, headingEditor2:camera2
+    });
+    const group = timeline.groups[1];
+    expect(group.video).toBe(1);
+    const [pan,tilt] = group.tracks;
+    expect(timeline.sync(Sit.frames)).toBe(false);
+    const before = timeline.capture(pan);
+    expect(timeline.edit(pan,30,32,2.25,true)).toBe(true);
+    expect(timeline.edit(pan,32,42,3.25,true)).toBe(true);
+    expect(timeline.edit(pan,42,80,6,true)).toBe(false);
+    expect(history).toHaveLength(0);
+    timeline.finish(pan,before);
+    expect(history).toHaveLength(1);
+    expect(timeline.sync(Sit.frames)).toBe(true);
+    expect(cameraKeyAt(tilt,42)).toEqual([42,3]);
+    expect(graph.valueAt("pan",42)).toBe(3.25);
+    expect(view.valueAt("pan",42)).toBe(0);
+    history[0].undo();
+    expect(graph.captureState()).toEqual(original);
+    history[0].redo();
+    expect(camera2.modSerialize().curves.channels.tilt.points[1]).toEqual({x:42,y:3});
+    expect(timeline.edit(tilt,42,null)).toBe(true);
+    expect(graph.channels.pan.points.map(p=>p.x)).toEqual([0,75]);
+    timeline.edit(tilt,null,15,-2);
+    expect(graph.channels.pan.points[1]).toEqual({x:15,y:.8});
+    expect(graph.points).toBe(graph.channels[graph.activeChannel].points);
+});
+
+test("dragging a held segment leaves its neighbors flat and pairs the new points", () => {
+    view.channels.pan.points = [0,20,50,100].map(x => ({x,y:2}));
+    view.toggleSyncKeyframes();
+    const {timeline,history} = cameraTimeline({headingEditor:editor});
+    const [pan] = timeline.groups[0].tracks;
+    const before = timeline.capture(pan);
+    const move = timeline.segment(pan,20,100);
+    expect(move(0,1)).toBe(0);
+    move(0,2);
+    timeline.finish(pan,before);
+    expect(view.channels.pan.points.map(p=>p.x)).toEqual([0,20,21,49,50,100]);
+    expect(view.channels.tilt.points.map(p=>p.x)).toEqual([0,20,21,49,50,100]);
+    expect(view.channels.pan.points.map(p=>p.y)).toEqual([2,2,4,4,2,2]);
+    expect(history).toHaveLength(1);
+    history[0].undo();
+    expect(view.captureState()).toEqual(before.state);
+});
+
+test("pointer gestures lock an axis, cancel cleanly and save a segment drag once", () => {
+    view.channels.pan.points = [{x:0,y:0},{x:20,y:1},{x:50,y:4},{x:80,y:0}];
+    const {timeline,history} = cameraTimeline({headingEditor:editor});
+    const [pan] = timeline.groups[0].tracks;
+    const m = {frame:()=>10, frames:()=>101, locked:()=>false};
+    const control = {cameras:timeline, m, media:{snap:true}, seek:jest.fn(), refresh:()=>timeline.sync(101)};
+    const pos = e => e.clientX, canvas = {setPointerCapture:jest.fn()};
+    const line = {canvas,t:pan,pos,toValue:e=>e.offsetY/10,x:f=>f,y:v=>v*10,row:document.createElement("div")};
+    line.row.className = "expanded";
+    const at = (x,y) => ({pointerId:1,clientX:x,offsetX:x,clientY:y,offsetY:y,shiftKey:true});
+    dragCamera(control,line,at(20,10),pos,pan.data.keys[1],false);
+    canvas.onpointermove(at(32,13));
+    expect(view.channels.pan.points[1]).toEqual({x:32,y:1});
+    canvas.onpointercancel();
+    canvas.onlostpointercapture();
+    expect(view.channels.pan.points[1]).toEqual({x:20,y:1});
+    expect(history).toHaveLength(0);
+    const segment = segmentAt(line,at(30,20));
+    expect(segment).toEqual([20,1]);
+    dragCamera(control,line,at(30,20),pos,segment,true);
+    canvas.onpointermove(at(31,25));
+    canvas.onpointermove(at(32,30));
+    canvas.onlostpointercapture();
+    expect(view.channels.pan.points.slice(1,3)).toEqual([{x:20,y:2},{x:50,y:5}]);
+    expect(history).toHaveLength(1);
+});
+
+test("the timeline follows Look edits and handles optional roll, master enable and empty curves", () => {
+    const {timeline,history} = cameraTimeline({headingEditor:editor});
+    const [pan,,roll] = timeline.groups[0].tracks;
+    expect(view.channels.roll).toBeUndefined();
+    expect(sampleTrack(roll.data,15)).toBe(0);
+    editor.beginViewDrag();
+    editor.dragView(1,.2);
+    editor.endViewDrag();
+    expect(timeline.sync(Sit.frames)).toBe(true);
+    expect(cameraKeyAt(pan,50)).toEqual([50,1]);
+    timeline.setUse(editor,false);
+    timeline.enable(roll,true);
+    expect(editor.useEditor).toBe(true);
+    expect(view.channelControls.roll.checkbox.checked).toBe(true);
+    timeline.edit(roll,null,25,3.5);
+    expect(view.valueAt("roll",50)).toBe(3.5);
+    expect(timeline.edit(roll,25,null)).toBe(false);
+    timeline.enable(roll,false);
+    expect(view.valueAt("roll",50)).toBe(0);
+    history.at(-1).undo();
+    expect(view.valueAt("roll",50)).toBe(3.5);
+    const copy = new CNodeControllerHeadingEditor({id:"copy"});
+    copy.modDeserialize(editor.modSerialize());
+    expect(copy.editorView.captureState()).toEqual(view.captureState());
+    history[1].undo();
+    expect(view.channels.roll).toBeUndefined();
+    expect(editor.useEditor).toBe(false);
+});
+
+test("FOV offset edits keep fractional and out-of-range points and undo without changing the base", () => {
+    const fov = new CNodeCurveEditorView2({id:"fovEditorView",visible:false,
+        editorConfig:{points:[0,0,20.25,1,40,3,130,6],minY:-5,maxY:5}});
+    fov.onChange = jest.fn();
+    const {timeline,history} = cameraTimeline({fovEditor:{useEditor:true,editorView:fov}});
+    const t = timeline.groups[0].tracks[0];
+    expect(cameraKeyAt(t,20)).toEqual([20.25,1]);
+    expect(sampleTrack(t.data,95)).toBe(3);
+    expect(timeline.edit(t,null,20,9)).toBe(false);
+    expect(timeline.edit(t,20.25,20.25,1.125)).toBe(true);
+    expect(fov.points[1]).toEqual({x:20.25,y:1.125});
+    expect(fov.onChange).toHaveBeenCalledTimes(1);
+    history[0].undo();
+    expect(fov.points.map(p=>p.y)).toEqual([0,1,3,6]);
+    fov.points[1].y = 2;
+    expect(timeline.sync(Sit.frames)).toBe(true);
+    expect(cameraKeyAt(t,20)).toEqual([20.25,2]);
+    timeline.sync(150);
+    expect(cameraKeyAt(t,130)).toEqual([130,6]);
 });
 
 test("restoring a chapter's heading curves after a camera gesture keeps both axes editable", () => {

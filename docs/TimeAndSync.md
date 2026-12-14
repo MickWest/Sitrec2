@@ -485,6 +485,34 @@ while the playback bar stays in the main window.
   or click **Fit** beside its name to zoom to that clip. The toolbar **Fit** shows the
   entire scene. Scroll to zoom, Shift-scroll to pan and drag the ruler to scrub.
 
+### Editing camera keys
+
+Click a video filename to show its camera tracks. If you have one camera open,
+switching videos brings up the corresponding curves for the other camera. **Fit V1**
+or **Fit V2** also zooms to the reference video. To compare cameras, expand both
+camera rows by name or click **FOV**, **Pan**, **Tilt** or **Roll** on a collapsed
+row. The short lines on each camera row show the positions of its keys.
+
+Each camera has **FOV**, **Pan**, **Tilt** and **Roll** tracks. The numbers are offsets
+in degrees from the selected camera sources. The timeline and the separate camera
+editors share the same keys. Saving the sitch keeps them with their camera.
+
+- Click a track name to open its graph. Scroll to zoom in on dense keys. The vertical
+  scale follows the visible part of the curve. The arrows beside the graph step
+  between keys. **Editor** opens or closes the separate editor for the same camera.
+- Enter an offset to set a key at the playhead. Click the diamond to add or remove a
+  key. Double-click or Ctrl/Cmd-click in the graph to add one at the pointer.
+- Drag a key to change its time and value. Drag the line between two keys to move
+  both ends. Hold Shift to constrain movement to one axis. The separate editor's
+  **Default Snap** setting reverses the Shift behavior.
+- Right-click a key to delete it. **Clear** removes all keys on the track, including
+  the last one. Undo restores them.
+- Use **Enable** to compare the view with and without an offset. **Heading** switches
+  all three heading axes together. Enabling an axis also turns Heading on.
+- **Sync** pairs Pan and Tilt key times. Dragging a Pan key in time moves its Tilt
+  partner and keeps the Tilt value. Deleting a key removes its partner too.
+  **Clear pair** clears both tracks. Roll and FOV remain independent.
+
 ## Keys for time and frames
 
 | Key | What it does |
