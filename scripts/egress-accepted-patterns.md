@@ -577,6 +577,32 @@ entry here: an id, what the code does, where the data goes, the release, and its
   `isNLULoggingUser` names). For an imported pin that id holds its label. A pin's position in
   either log is a finding. (The 2.217.1 13a check found this; the maintainer accepted it.)
 
+### `mcp-client-tool-results` — accepted 2.220.0
+- **Code:** `tools/SitrecBridge/mcp-server.js` and `tools/SitrecBridge/extension/page-bridge.js`.
+  The SitrecBridge MCP server is a local process that the user's MCP client starts. It sends each
+  tool call of that client to the Sitrec tab through the browser extension and the local broker
+  (on `127.0.0.1` unless `SITREC_BRIDGE_HOST` changes it), and returns the result to the same
+  client. In 2.220.0 two tools return more data:
+  - `sitrec_get_video_frames` returns 1 to 36 exact decoded frames of the video that the sitch
+    has loaded, as JPEG images. The call sets the frames, a crop, the width (at most 4096
+    pixels) and the quality, and can ask for one sheet with each frame number on its frame.
+    The encoded images are limited to about 12 MB for each call.
+  - `sitrec_api_list` returns the API documentation and, unless the call sets
+    `includeMenus` to false, the menu tree with the current value of each control, as
+    `getFullDocumentation()` gives it. Before 2.220.0 the serializer dropped each key after the
+    50th, so part of the tree was missing.
+- **Data:** frames of the video that the user loaded, and the current menu values: settings,
+  names, and positions that a menu shows (for example a camera or target latitude and
+  longitude).
+- **Destination:** only the MCP client that the user connected to SitrecBridge and that made the
+  call. That client can give a result to its own model provider, as it can with each result of
+  the bridge. The same client can already read any page value with `sitrec_eval`, one frame with
+  `sitrec_get_video_frame`, and the views with `sitrec_screenshot`.
+- **Limits:** only as the result of a tool call from that client. The same frames or values in a
+  request of the bridge, the extension or the page to any host, in a console line, in a URL, in
+  a file that the bridge writes, or sent with no call from the client is a finding. So is a
+  result sent to a client other than the one that made the call.
+
 ## Refused — never covered by an entry
 
 - **A URL parameter that can name any host** for the application to load (2.172.0,

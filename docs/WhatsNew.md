@@ -9,6 +9,15 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.220.0 (2026-12-14)
+
+### New Features
+- **Jet exhaust** (Object Designer, Customize → Jet exhaust): adds animated exhaust to a jet in Physical Thermal. You can widen the plume near each engine and keep separate trails farther back. Long trails follow the runway and can shorten as the aircraft climbs.
+- **MCP video reconstruction tools**: MCP clients can search the manual, read topics, compare exact video frames and create tracks from timed positions.
+
+### Improvements
+- The MCP list of available functions is now compact, so long menus no longer cut it off.
+
 ## Version 2.219.3 (2026-12-13)
 
 ### Bug Fixes

@@ -9,6 +9,18 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.220.0 (2026-12-14)
+
+### New Features
+- Jet exhaust for aircraft in Physical Thermal: an opt-in exhaust layer that follows each engine and appears only in thermal draws. Settings let a user widen the plume near the nozzle and keep separate rear trails; a long wake levels out near the runway and can shorten in the climb. MCP can set it with `setJetExhaust`. (b1fa80ed; tools/vehicles/jetExhaust.js, src/procedural/ExhaustMotion.js, src/nodes/CNode3DObjectProcedural.js, src/rendering/ThermalSceneAdapters.js)
+- MCP reconstruction tools: the bridge can search and page the manual, compare exact video frames (crop before scale, in the requested order), and create a track from timed positions through the undoable file import path. Rows that are incomplete, invalid or out of order are rejected. (b1fa80ed; src/CSitrecAPI.js, src/TrackFiles/TrackAPI.js, src/documentation/ManualAPI.js, tools/SitrecBridge/mcp-server.js, tools/SitrecBridge/extension/page-bridge.js)
+
+### Improvements
+- The bridge API listing is now compact, so long menus do not cut off the list of functions. (b1fa80ed; tools/SitrecBridge/mcp-server.js)
+
+### Documentation
+- New guide "Recreate a video with MCP": find the controls, measure the footage, make timed tracks, match an infrared image, verify and save. (b1fa80ed; docs/VideoReconstruction.md)
+
 ## Version 2.219.3 (2026-12-13)
 
 ### Bug Fixes
