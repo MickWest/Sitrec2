@@ -6,7 +6,8 @@ import {CNode} from "./CNode";
 import {getControlsContainer} from "../PageStructure";
 import {EventManager} from "../CEventManager";
 import {KeyframeRegistry} from "../CKeyframeRegistry";
-import {clipRange, clipStart} from "../VideoTiming";
+import {timeAxis} from "../timeline/TimeAxis";
+import {clipRange, clipStart, playbackVideoGaps} from "../VideoTiming";
 import {lastSitFrame} from "../UpdateSitFrames";
 import {CValueBox} from "../CValueBox";
 import {TimelineMarkers} from "../TimelineMarkers";
@@ -136,7 +137,9 @@ export class CNodeFrameSlider extends CNode {
     // Make one mapper for a loop over many frames: it reads the layout once.
     frameMapper() {
         const {start, travel, lastFrame} = this.thumbTravel();
-        return frame => start + travel * frame / lastFrame;
+        const axis = this.axis;
+        return axis ? frame => start + travel * axis.display(frame) / axis.length
+            : frame => start + travel * frame / lastFrame;
     }
 
     // Canvas x of the thumb center at frame 0, how far it moves to the last frame,
@@ -156,7 +159,8 @@ export class CNodeFrameSlider extends CNode {
 
     canvasXToFrame(x) {
         const {start, travel, lastFrame} = this.thumbTravel();
-        return Math.max(0, Math.min(lastSitFrame(), Math.round((x - start) / travel * lastFrame)));
+        const t = (x - start) / Math.max(1, travel);
+        return Math.max(0, Math.min(lastSitFrame(), Math.round(this.axis ? this.axis.frame(t * this.axis.length) : t * lastFrame)));
     }
 
     // True when the pointer is over the playhead thumb, or within `guard` pixels of its side.
@@ -220,7 +224,7 @@ export class CNodeFrameSlider extends CNode {
             'touchstart', 'touchmove', 'touchend', 'click', 'dblclick', 'input', 'keydown', 'contextmenu']) {
             this.sliderContainer.addEventListener(type, event => {
                 if (!par.playbackLocked || this.pinButton?.contains(event.target) ||
-                    this.audioButton?.contains(event.target)) return;
+                    this.audioButton?.contains(event.target) || this.timelineButton?.contains(event.target)) return;
                 // Let Space reach the global handler so it can stop tracking.
                 if (type === 'keydown' && event.code === 'Space') return;
                 event.preventDefault();
@@ -384,11 +388,6 @@ export class CNodeFrameSlider extends CNode {
             setRenderOne(true);
         };
 
-        const getFrameFromSlider = () => {
-            const frame = parseInt(this.sliderInput.value, 10);
-            newFrame(frame);
-        };
-
         // create a div to hold the slider
         this.sliderDiv = document.createElement('div');
         this.sliderDiv.style.width = '100%';
@@ -437,7 +436,7 @@ export class CNodeFrameSlider extends CNode {
 
         // Create frame display box - the shared read-out that floats above a slider
         // cursor. The big slider popup uses the same box with its own text.
-        this.frameDisplayBox = new CValueBox({bottom: '45px', zIndex: 1004});
+        this.frameDisplayBox = new CValueBox({bottom: '45px', zIndex: 1110});
 
         // Add mouse event handlers for dragging A and B limits
         this.setupLimitDragging();
@@ -484,7 +483,7 @@ export class CNodeFrameSlider extends CNode {
         this.sliderInput.addEventListener('lostpointercapture',this.endScrub);
         // Event listeners for slider interactions
         this.sliderInput.addEventListener('mousedown', (event) => {
-            const frame = parseInt(this.sliderInput.value, 10);
+            const frame = this.sliderFrame();
             lastMouseX = event.clientX;
             this.showFrameDisplay(frame, event.clientX);
 
@@ -499,10 +498,10 @@ export class CNodeFrameSlider extends CNode {
 
         this.sliderInput.addEventListener('input', () => {
             if (this.pendingKeyframeSnap !== null) {
-                this.sliderInput.value = this.pendingKeyframeSnap;
+                this.setSliderFrame(this.pendingKeyframeSnap);
                 this.pendingKeyframeSnap = null;
             }
-            const frame = parseInt(this.sliderInput.value, 10);
+            const frame = this.sliderFrame();
             newFrame(frame);
             sliderDragging = true;
             par.paused = true;
@@ -545,9 +544,9 @@ export class CNodeFrameSlider extends CNode {
             // Calculate frame from touch position
             const rect = this.sliderInput.getBoundingClientRect();
             const x = touch.clientX - rect.left;
-            const frame = Math.max(0, Math.min(lastSitFrame(), Math.round((x / rect.width) * this.sliderInput.max)));
+            const frame = this.canvasXToFrame(x + this.sliderInput.offsetLeft);
             
-            this.sliderInput.value = frame;
+            this.setSliderFrame(frame);
             newFrame(frame);
             sliderDragging = true;
             par.paused = true;
@@ -564,9 +563,9 @@ export class CNodeFrameSlider extends CNode {
                 // Calculate frame from touch position
                 const rect = this.sliderInput.getBoundingClientRect();
                 const x = touch.clientX - rect.left;
-                const frame = Math.max(0, Math.min(lastSitFrame(), Math.round((x / rect.width) * this.sliderInput.max)));
+                const frame = this.canvasXToFrame(x + this.sliderInput.offsetLeft);
                 
-                this.sliderInput.value = frame;
+                this.setSliderFrame(frame);
                 newFrame(frame);
                 this.updateFrameDisplay(frame, touch.clientX);
                 
@@ -588,11 +587,11 @@ export class CNodeFrameSlider extends CNode {
         this.sliderInput.addEventListener('mousemove', (event) => {
             lastMouseX = event.clientX;
             if (sliderDragging) {
-                const frame = parseInt(this.sliderInput.value, 10);
+                const frame = this.sliderFrame();
                 this.updateFrameDisplay(frame, event.clientX);
             } else {
                 // Show frame info for current frame when hovering (not dragging)
-                const currentFrame = parseInt(this.sliderInput.value, 10);
+                const currentFrame = this.sliderFrame();
                 this.showFrameDisplay(currentFrame, event.clientX);
             }
         });
@@ -911,7 +910,7 @@ export class CNodeFrameSlider extends CNode {
 
         // Continuously update frame display when hovering over slider
         if (this.isHoveringSlider && this.frameDisplayBox && this.frameDisplayBox.visible) {
-            const currentFrame = parseInt(this.sliderInput.value, 10);
+            const currentFrame = this.sliderFrame();
             // Only update if the frame has changed to avoid unnecessary DOM updates
             if (currentFrame !== this.lastDisplayedFrame) {
                 this.lastDisplayedFrame = currentFrame;
@@ -978,9 +977,15 @@ export class CNodeFrameSlider extends CNode {
         }
 
         const ranges = this.videoRanges();
-        const signature = ranges.map(r => r ? [r.start, r.end].join(":") : "").join("|");
-        if (signature !== this.lastVideoRanges) {
+        const gaps = par.skipVideoGaps && par.collapseVideoGaps ? playbackVideoGaps(NodeMan, Sit, par) : [];
+        const intervals = list => list.map(r => r ? r.start + ":" + r.end : "").join("|");
+        const signature = [Sit.frames, currentWidth, intervals(ranges), intervals(gaps)].join("/");
+        if (signature !== this.lastVideoRanges && !this.draggingALimit && !this.draggingBLimit) {
             this.lastVideoRanges = signature;
+            const scale = timeAxis(lastSitFrame(), gaps, currentWidth);
+            this.axis = scale.folds.length ? scale : null;
+            this.sliderInput.step = this.axis ? "any" : "1";
+            this.updateFrameSlider();
             this.needsCanvasRedraw = true;
         }
 
@@ -1008,6 +1013,17 @@ export class CNodeFrameSlider extends CNode {
         this.canvas.width = currentWidth;
         this.canvas.height = currentHeight;
         this.drawTimeline(ctx, currentHeight);
+        if (this.axis) {
+            const x = this.frameMapper();
+            ctx.fillStyle = "#7f8a99";
+            for (const gap of this.axis.folds) {
+                const left = x(gap.start), right = x(gap.end);
+                for (let j = left + 2; j < right; j += 6) {
+                    ctx.fillRect(j, 1, 2, 4);
+                    ctx.fillRect(j, currentHeight - 5, 2, 4);
+                }
+            }
+        }
     }
 
     videoRanges() {
@@ -1015,7 +1031,7 @@ export class CNodeFrameSlider extends CNode {
         const second = NodeMan?.get?.("video2", false);
         const primary = clipRange(first, Sit);
         const trailingGap = par.skipVideoGaps && primary?.end < Sit.frames;
-        if (!second?.videoData && !first?.startOffsetSeconds && !trailingGap) return [];
+        if (!second?.videoData && !first?.startOffsetSeconds && !first?.timelineClip && !trailingGap) return [];
         return [primary, clipRange(second, Sit)];
     }
 
@@ -1327,21 +1343,34 @@ export class CNodeFrameSlider extends CNode {
         this.frameDisplayBox.show(markerDisplayName(marker) + '\n' + frameLine, this.frameDisplayX(frame));
     }
 
+    // The range input's native thumb follows display distance, while every
+    // transport operation (including single stepping) consumes real frames.
+    sliderFrame() {
+        const value = this.sliderInput.valueAsNumber;
+        return Math.round(this.axis ? this.axis.frame(value / this.axis.last * this.axis.length) : value);
+    }
+
+    setSliderFrame(frame) {
+        this.sliderInput.value = this.axis ? this.axis.display(frame) / this.axis.length * this.axis.last : frame;
+    }
+
+    timelineMenu(event, frame, tolerance = 0) {
+        if (par.playbackLocked) return;
+        const marker = TimelineMarkers.list().find(m => Math.abs(m.frame - frame) <= tolerance);
+        showTimelineMenu(event, frame, marker);
+    }
+
     updateFrameSlider() {
         this.updatePlaybackControls();
         if (this.sliderInput.style.opacity === "1") {
             // Use par._frame directly so the slider thumb stays at the real frame
             // position even when _frameOverride is active (during A/B limit dragging)
-            const currentValue = parseInt(this.sliderInput.value, 10);
-            if (currentValue !== par._frame) {
-                this.sliderInput.value = par._frame;
-            }
-
             const max = parseInt(this.sliderInput.max, 10);
             const lastFrame = lastSitFrame();
             if (max !== lastFrame) {
                 this.sliderInput.max = lastFrame;
             }
+            if (this.sliderFrame() !== par._frame || this.axis) this.setSliderFrame(par._frame);
         }
     }
 
@@ -1513,7 +1542,7 @@ export class CNodeFrameSlider extends CNode {
         if (par.playbackLocked) return;
         par.paused = true;
         this.updatePlayPauseButton()
-        let currentFrame = parseInt(this.sliderInput.value, 10);
+        let currentFrame = this.sliderFrame();
         if (currentFrame < parseInt(this.sliderInput.max, 10)) {
             this.setFrame(currentFrame + 1);
         }
@@ -1524,7 +1553,7 @@ export class CNodeFrameSlider extends CNode {
         if (par.playbackLocked) return;
         par.paused = true;
         this.updatePlayPauseButton()
-        let currentFrame = parseInt(this.sliderInput.value, 10);
+        let currentFrame = this.sliderFrame();
         if (currentFrame > 0) {
             this.setFrame(currentFrame - 1);
         }
@@ -1533,7 +1562,7 @@ export class CNodeFrameSlider extends CNode {
     // Set frame helper function
     setFrame(frame) {
         if (par.playbackLocked) return;
-        this.sliderInput.value = frame;
+        this.setSliderFrame(frame);
         par.frame = frame;
     }
 
@@ -1665,8 +1694,20 @@ const spriteLocations = {
 };
 
 // Exported function to create an instance of CNodeFrameSlider
-export function SetupFrameSlider() {
-    return new CNodeFrameSlider({ id: "FrameSlider" });
+export function SetupFrameSlider(toggle) {
+    const slider = new CNodeFrameSlider({ id: "FrameSlider" });
+    if (toggle) {
+        const button = slider.timelineButton = document.createElement("button");
+        button.type = "button";
+        button.title = "Expand Animation Timeline";
+        button.setAttribute("aria-label", "Animation Timeline");
+        button.setAttribute("aria-expanded", "false");
+        button.textContent = "▴";
+        button.style.cssText = "background:#233746;color:#7cdbff;border:0;border-radius:4px;min-width:24px;height:19px;margin:auto 3px;cursor:pointer;font:16px/16px system-ui";
+        button.onclick = () => { button.blur(); toggle(); };
+        slider.controlContainer.append(button);
+    }
+    return slider;
 }
 
 // Updated function to update the frame slider UI

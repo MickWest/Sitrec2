@@ -14,7 +14,7 @@ const declaration = parse(source, {sourceType: 'module'}).program.body
 const method = declaration.declaration.declarations[0].init.properties
     .find(node => node.key.name === 'getCustomSitchString');
 
-function save({local = false, custom = false, nodes = {}, sit = {}, savingTemplate, options, tracks} = {}) {
+function save({local = false, custom = false, nodes = {}, sit = {}, savingTemplate, options, tracks, editor} = {}) {
     const empty = () => null;
     const manager = {serialize: empty};
     const bindings = {
@@ -34,7 +34,7 @@ function save({local = false, custom = false, nodes = {}, sit = {}, savingTempla
         FeatureManager: manager, TimelineMarkers: manager, CustomGraphManager: manager, MeasurementManager: manager,
         Synth3DManager: manager, LayoutMan: manager,
         serializeMotionAnalysis: empty, serializeAutoTracking: empty, serializeHorizonExtractor: empty,
-        serializeTimeline: () => tracks, timelineView: () => 'dock',
+        serializeTimeline: () => tracks, timelineView: () => editor,
         serializeScriptedVideo: empty, serializeLongExposure: empty, serializeVideoFormatEffects: empty,
         serializeVideoQPGraph: empty, serializeVideoTonalGraph: empty, serializePointTrackFrequencyGraph: empty,
         serializeVideoNoisePattern: empty,
@@ -48,9 +48,10 @@ function save({local = false, custom = false, nodes = {}, sit = {}, savingTempla
     return JSON.parse(serializer.call({serializeFixedObjects: empty, serializeSubSitches: empty}, local, options));
 }
 
-test('custom saves include the timeline view only when there are tracks', () => {
+test('media-only scenes can save the open timeline independently of parameter tracks', () => {
     const tracks = [{menu: 'effects', path: 'Rendering Effects/Defocus', keys: [[0, 1]], muted: true}];
-    expect(save({custom: true, tracks})).toMatchObject({parameterTimeline: tracks, parameterTimelineView: 'dock'});
+    expect(save({custom: true, tracks, editor: 'dock'})).toMatchObject({parameterTimeline: tracks, parameterTimelineView: 'dock'});
+    expect(save({custom: true, editor: 'float'}).parameterTimelineView).toBe('float');
     const empty = save({custom: true});
     expect(empty).not.toHaveProperty('parameterTimeline');
     expect(empty).not.toHaveProperty('parameterTimelineView');

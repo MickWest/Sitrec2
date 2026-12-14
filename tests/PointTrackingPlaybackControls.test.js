@@ -83,6 +83,32 @@ describe('Skip Video Gaps', () => {
         expect(slider.sliderInput.max).toBe('99');
     });
 
+    test('the compressed thumb, pointer, step buttons and markers use the same scene frames', () => {
+        Object.defineProperty(slider.canvas, 'offsetWidth', {value: 900});
+        Object.defineProperty(slider.sliderInput, 'offsetWidth', {value: 900});
+        slider.drawTimeline = jest.fn();
+        slider.canvas.getContext.mockReturnValue({fillRect: jest.fn()});
+        par.skipVideoGaps = true;
+        par.collapseVideoGaps = true;
+        par.frame = 9;
+        slider.update();
+        expect(slider.frameToCanvasX(10)).toBeGreaterThan(300);
+        for (const f of [0, 9, 10, 25, 89, 90, 99]) {
+            slider.setSliderFrame(f);
+            slider.sliderInput.dispatchEvent(new Event('input', {bubbles:true}));
+            expect(par.frame).toBe(f);
+            expect(slider.canvasXToFrame(slider.frameToCanvasX(f))).toBe(f);
+        }
+        slider.setFrame(89);
+        slider.frameAdvanceButton.click();
+        expect(par.frame).toBe(90);
+        par.collapseVideoGaps = false;
+        slider.update();
+        expect(slider.sliderInput.value).toBe('90');
+        expect(slider.frameToCanvasX(10)).toBeLessThan(120);
+        expect(par.skipVideoGaps).toBe(true);
+    });
+
     test('respects stream blockers and the one-frame requirement of active analysis', () => {
         par.skipVideoGaps = true;
         isFrameAdvanceBlocked.mockReturnValueOnce(true);

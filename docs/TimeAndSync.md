@@ -259,6 +259,11 @@ The timeline keeps its original frame numbers and times. You can pause, scrub, s
 add markers, or edit keyframes anywhere in a gap. Playback resumes from the chosen
 position. The setting starts off and is saved with the sitch.
 
+With **Skip gaps** on, the [expanded timeline](#positioning-clips) shows a **Collapse**
+checkbox. It starts checked. A striped band shows the duration of each compressed gap
+on the ruler. Clear **Collapse** to see time at a uniform scale, for example to place a
+key inside a gap. Both views use the same two-second replay for each skipped gap.
+
 - **Changing Video FPS.** Video FPS comes from the video file. If you change it,
   the video still shows one video frame per sitch frame, but each frame now lasts a
   different time. So the video plays at a different speed, and the Now Time of each frame
@@ -394,7 +399,8 @@ at the Out frame (see [Point Tracking](PointTrack.md)). In and Out are saved wit
 ## The playback bar
 
 The playback bar is at the bottom of the screen. The buttons are on the left and the
-timeline is on the right.
+timeline is on the right. Click **▴** to show [media and animation tracks](#positioning-clips)
+and **▾** to return to the compact bar.
 
 ![The playback bar. On the left are eight white buttons. On the right is the timeline with a round thumb at frame 360, a green line near the left end, a red line near the right end, two small cyan flags at the top, and three yellow diamonds at the bottom. A dark box above the thumb reads 360 12.00s and 13:50:38.97. At the lower right of the look view, above the bar, the readout shows 2025-09-19 20:50:38.970 UTC and 2025-09-19 13:50:38 PDT UTC-7](docimages/time-and-sync-playback-bar.jpg)
 
@@ -457,6 +463,27 @@ diamond to go to that frame.
 
 **The video view.** Right-drag in a video view to scrub through the frames. Four pixels of
 movement is one frame.
+
+### Positioning clips
+
+Expand the playback bar or choose **View → Animation Timeline**. The two video views
+each have a row for their active video or still image. Use **+ Media** to import a file.
+The [animation tracks](CustomSitchTool.md#animate-a-menu-control) share the same ruler.
+Drag the top edge to resize the panel. **Float** and **Window** let you move the panel
+while the playback bar stays in the main window.
+
+- **Move a clip.** Drag its center. The preview becomes one undoable edit when you release
+  the mouse. **Snap** lines up either edge with the playhead, markers, In/Out or another
+  clip. Hold Shift to bypass it. Moving a clip leaves camera and animation keys in place.
+- **Set an exact start.** Select the filename. Enter the first visible frame in seconds,
+  frames or UTC. Use **−1f** and **+1f** for single frames or **At playhead** for the
+  current frame. **Lock** protects the placement from further timeline edits.
+- **Trim or hold.** Drag either edge or enter **Duration (s)**. **Reset trim** reveals
+  the whole recording again. A still image initially fills the scene. Use **Hold (s)**
+  to limit its duration or **Full scene** to restore it.
+- **Navigate.** Click the colored clip number to jump to its start. Double-click a clip
+  or click **Fit** beside its name to zoom to that clip. The toolbar **Fit** shows the
+  entire scene. Scroll to zoom, Shift-scroll to pan and drag the ruler to scrub.
 
 ## Keys for time and frames
 

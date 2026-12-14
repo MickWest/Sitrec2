@@ -271,6 +271,8 @@ You can also drag in an image (for example JPG, PNG, GIF, WebP, BMP or TIFF) and
 
 ### Animate a menu control
 
+Click **▴** on the playback bar to show the [media and animation tracks](TimeAndSync.md#positioning-clips) together. **▾** collapses the editor back to the bar.
+
 Right-click a slider or checkbox and choose **Add to Animation timeline**. Sitrec records its current value at the playhead. Move to another frame and change the menu value to create a second key. A blue label marks an animated control. You can also open **View → Animation Timeline** and search with **+ Parameter**.
 
 - Click the arrow beside a track to expand its graph. Double-click to add a key, drag a diamond to move it, or right-click to delete it. The value field sets an exact value at the current frame. Use **Remove** to delete the track and restore the original setting.

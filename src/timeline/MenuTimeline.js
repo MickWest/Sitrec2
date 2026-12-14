@@ -1,4 +1,7 @@
-import {Globals, guiMenus, NodeMan, setRenderOne, Sit} from "../Globals";
+import {FileManager, GlobalDateTimeNode, Globals, guiMenus, NodeMan, setRenderOne, Sit} from "../Globals";
+import {playbackVideoGaps} from "../VideoTiming";
+import {TimelineMarkers} from "../TimelineMarkers";
+import {mediaRow} from "./MediaPlacement";
 import {isSitchExternal} from "../SitchProvenance";
 import {listenForControllerEdit} from "../ControllerUndo";
 import {par} from "../par";
@@ -175,6 +178,36 @@ export function addAnimationTrack(target) {
     editor.select(t, true);
 }
 
+function media() {
+    return ["video", "video2"].map(id => mediaRow(NodeMan?.get?.(id, false), Sit)).filter(Boolean);
+}
+
+function changePlacement(row, proposal) {
+    if (!proposal || par.playbackLocked) return;
+    const view = row.view;
+    const before = {startOffsetSeconds: view.startOffsetSeconds, timelineClip: view.timelineClip};
+    const locking = !!view.timelineClip?.locked !== !!proposal.patch.timelineClip?.locked;
+    const apply = patch => {
+        Object.assign(view, patch);
+        if (!locking) view.refreshClipTiming();
+        else setRenderOne(true);
+        editor?.refresh();
+    };
+    apply(proposal.patch);
+    undoManager.add({description: "Edit " + row.name, undo: () => apply(before), redo: () => apply(proposal.patch)});
+}
+
+function gapOption(key, value) {
+    const before = par[key];
+    const apply = v => {
+        par[key] = v;
+        editor?.refresh();
+        setRenderOne(true);
+    };
+    apply(value);
+    if (before !== value) undoManager.add({description: "Change video gap display", undo: () => apply(before), redo: () => apply(value)});
+}
+
 export const timeline = {
     targets(query = "") {
         return controls().filter(t => (t.menu + "/" + t.path + " " + (t.node ?? "")).toLowerCase()
@@ -202,10 +235,34 @@ export const timeline = {
         if (t) remove(t);
         return !!t;
     },
+    toggle() {
+        if (editor?.mode) timeline.hide();
+        else timeline.show("dock");
+    },
     show(mode) {
         editor ??= new TimelineEditor({
             controls, add: addAnimationTrack, remove, tracks: () => tracks, frame, frames: () => Sit.frames,
-            seek(f) { par.paused = true; par.frame = f; setRenderOne(true); editor.draw(); },
+            importMedia: () => FileManager.importFile(),
+            slider: () => NodeMan?.get?.("FrameSlider", false),
+            media, changePlacement, gapOption, scene: () => Sit, fps: () => Sit.fps || 30,
+            date: f => GlobalDateTimeNode?.frameToDate?.(f),
+            zoneOffset: () => GlobalDateTimeNode?.getTimeZoneOffset?.() ?? 0,
+            frameAt: date => GlobalDateTimeNode?.msToFrame?.(date.valueOf()),
+            limits: () => [Sit.aFrame ?? 0, Sit.bFrame ?? Sit.frames - 1],
+            markers: () => TimelineMarkers.frames(),
+            markerVersion: () => TimelineMarkers.version,
+            locked: () => par.playbackLocked,
+            skip: () => par.skipVideoGaps,
+            collapse: () => par.collapseVideoGaps,
+            gaps: () => NodeMan ? playbackVideoGaps(NodeMan, Sit, par) : [],
+            seek(f) {
+                if (par.playbackLocked) return;
+                par.paused = true;
+                par.frame = f;
+                if (GlobalDateTimeNode) GlobalDateTimeNode.liveMode = false;
+                setRenderOne(true);
+                editor.draw();
+            },
             update: (t, patch) => edit(() => put(t.target, {...t.data, ...patch}, t.locked && !patch.unlock)),
             preview(t, keys) { t.data.keys = keys; applyTimeline(); setRenderOne(true); },
             snapshot, history, undoManager
@@ -233,7 +290,7 @@ export function applyTimeline() {
             } catch (e) { console.warn("Timeline:", e.message); }
         }
         pending = undefined;
-        if (pendingView && tracks.length) timeline.show(pendingView);
+        if (pendingView) timeline.show(pendingView);
         pendingView = undefined;
         editor?.refresh();
     }
@@ -256,7 +313,7 @@ export function applyTimeline() {
 export function serializeTimeline() {
     // Older Sitrec loaders interpret any nested "kind" as a node definition.
     // Recover the value type from the actual control when loading.
-    return pending ?? (tracks.length ? tracks.map(({data: {kind, ...data}}) => structuredClone(data)) : undefined);
+    return pending?.length ? pending : (tracks.length ? tracks.map(({data: {kind, ...data}}) => structuredClone(data)) : undefined);
 }
 
 export function timelineView() {
@@ -266,10 +323,8 @@ export function timelineView() {
 
 export function loadTimeline(data, mode) {
     disposeTimeline();
-    if (Array.isArray(data) && data.length) {
-        pending = data;
-        if (mode === "dock" || mode === "float") pendingView = mode;
-    }
+    if (mode === "dock" || mode === "float") pendingView = mode;
+    if (Array.isArray(data) || pendingView) pending = Array.isArray(data) ? data : [];
 }
 
 export function disposeTimeline() {

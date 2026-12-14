@@ -8,6 +8,7 @@ export class CVideoImageData extends CVideoData {
         super(v, loadedCallback, errorCallback);
         assert(v.img, "CVideoImageData: img is undefined");
         this.img = v.img
+        this.isStill = true;
         this.importMetadata = v.importMetadata ?? null;
 
         this.videoWidth = this.img.width;

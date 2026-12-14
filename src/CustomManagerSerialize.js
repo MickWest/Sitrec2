@@ -542,6 +542,7 @@ export const serializeMethods = {
             "paused",
             "mainFOV",
             "skipVideoGaps",
+            "collapseVideoGaps",
             "shareVideoView",
 
 
@@ -803,7 +804,7 @@ export const serializeMethods = {
         out.scriptedVideoScript = serializeScriptedVideo() ?? Sit.scriptedVideoScript ?? null
 
         out.parameterTimeline = serializeTimeline();
-        out.parameterTimelineView = out.parameterTimeline ? timelineView() : undefined;
+        out.parameterTimelineView = timelineView();
 
         // Current exposure/stacking settings, including an intentional reset
         // to defaults. A loaded snapshot must not replace that reset.

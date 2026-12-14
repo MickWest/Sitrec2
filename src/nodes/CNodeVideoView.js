@@ -55,7 +55,7 @@ import {assert} from "../assert";
 import {EventManager} from "../CEventManager";
 import {getFlowAlignRotation} from "../FlowAlignment";
 import {VideoLoadingManager} from "../CVideoLoadingManager";
-import {clipFrame, clipRange, clipRate, clipStart, videoTimelineLength} from "../VideoTiming";
+import {clipFrame, clipRange, clipRate, clipStart, readTimelineClip, videoTimelineLength} from "../VideoTiming";
 import {clampSitFrameRange, setSitFpsFromVideo, updateSitFrames} from "../UpdateSitFrames";
 import {applyImportedImageMetadata, extractJPEGImportMetadata, stripImageRotationMetadata} from "../EXIFUtils";
 import {EXIFInfoPanel} from "../EXIFInfoPanel";
@@ -948,7 +948,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         this.updateVFRFixControl();
         const importedVideoSelected = vd === this.videoData;
         this.settleVFR();
-        if (this.startOffsetSeconds || (!this.ownsTimeline && NodeMan.get("video", false)?.startOffsetSeconds)) this.refreshClipTiming();
+        if (this.timelineClip || this.startOffsetSeconds || (!this.ownsTimeline && NodeMan.get("video", false)?.startOffsetSeconds)) this.refreshClipTiming();
         // Timeline wrappers must retain the one-shot actions belonging to this import.
         if (importedVideoSelected) Object.assign(this.videoData, importActions);
         // After the wrap decision: what other nodes can rely on for the video's frame
@@ -1575,6 +1575,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
             result.currentVideoIndex = this.currentVideoIndex;
         }
         if (this.startOffsetSeconds) result.startOffsetSeconds = this.startOffsetSeconds;
+        if (this.timelineClip && !this.isMirrorView) result.timelineClip = {...this.timelineClip};
         // Only for a variable-frame-rate video. Its presence also records that the saved
         // frame numbers belong to this setting; a save without it predates the VFR Fix,
         // and settleVFR converts its frame numbers.
@@ -1584,7 +1585,8 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
     modDeserialize(v) {
         super.modDeserialize(v)
-        const timing = [this.startOffsetSeconds, this.lockToInFrame];
+        const timing = [this.startOffsetSeconds, this.lockToInFrame, this.timelineClip];
+        this.timelineClip = readTimelineClip(v.timelineClip);
         // modSerialize leaves out an offset of 0, so a missing offset is 0. Otherwise a
         // chapter switch keeps the offset of the chapter before it.
         this.startOffsetSeconds = Number.isFinite(v.startOffsetSeconds) ? v.startOffsetSeconds : 0;
@@ -1594,7 +1596,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         }
         this.simpleDeserialize(v, this.toSerializeCNodeVideoView)
         // A clip that is still loading gets the new timing from loadedCallback.
-        if (this.videoData?.frames && (timing[0] !== this.startOffsetSeconds || timing[1] !== this.lockToInFrame)) {
+        if (this.videoData && (timing[0] !== this.startOffsetSeconds || timing[1] !== this.lockToInFrame || timing[2] !== this.timelineClip)) {
             this.refreshClipTiming();
         }
         if (typeof v.vfrFix === "boolean") {
@@ -1704,7 +1706,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
         this.positioned = false;
         this.defaultPosition();
-        if (this.startOffsetSeconds || (!this.ownsTimeline && NodeMan.get("video", false)?.startOffsetSeconds)) this.refreshClipTiming();
+        if (this.timelineClip || this.startOffsetSeconds || (!this.ownsTimeline && NodeMan.get("video", false)?.startOffsetSeconds)) this.refreshClipTiming();
         this._lastSwitchDebug = true;
         setRenderOne(true);
 
@@ -2104,7 +2106,8 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         this.stopStreaming();
         this.disposeAllVideos();
         this.removeClipTimingControls();
-        const hadOffset = this.startOffsetSeconds;
+        const hadOffset = this.startOffsetSeconds || this.timelineClip;
+        this.timelineClip = undefined;
         this.startOffsetSeconds = 0;
         if (!this.ownsTimeline && (hadOffset || NodeMan.get("video", false)?.startOffsetSeconds)) this.refreshClipTiming();
 
@@ -2728,7 +2731,11 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
     outsideClip(frame) {
         const range = clipRange(this, Sit);
-        if (!range || this.videoData instanceof CVideoImageData) return false;
+        if (!range) return false;
+        if (this.timelineClip?.floor || this.timelineClip?.head || this.timelineClip?.tail || this.timelineClip?.duration) {
+            return frame < range.start || frame >= range.end;
+        }
+        if (this.videoData instanceof CVideoImageData) return false;
         if (!par.skipVideoGaps && !this.startOffsetSeconds && this.ownsTimeline && !NodeMan.get("video2", false)?.startOffsetSeconds) return false;
         return (frame < range.start && !!this.startOffsetSeconds) || frame >= range.end;
     }

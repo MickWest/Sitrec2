@@ -2608,7 +2608,7 @@ function legacySetup() {
         id:"dateTimeStart",
     }))
 
-    SetupFrameSlider(); // this is the slider and buttons for frame control
+    SetupFrameSlider(timeline.toggle);
 
 
 //    NodeFactory.create("Sunlight", {id: "sunlight"})

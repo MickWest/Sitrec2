@@ -168,6 +168,17 @@ test("a shared menu track requires explicit Enable and undo restores the lock", 
     expect(state.flag).toBe(true);
 });
 
+test("a media-only scene reopens its dock without creating an empty parameter track", () => {
+    loadTimeline(undefined, "dock");
+    applyTimeline();
+    expect(document.querySelector(".sit-timeline .tools")).toBeTruthy();
+    expect(serializeTimeline()).toBeUndefined();
+    timeline.toggle();
+    expect(document.querySelector(".sit-timeline").style.display).toBe("none");
+    timeline.toggle();
+    expect(document.querySelectorAll(".sit-timeline")).toHaveLength(1);
+});
+
 test("a native checkbox mirror keys the original control", () => {
     const group = createNativeControlGroup(document.body);
     try {

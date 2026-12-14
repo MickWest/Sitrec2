@@ -11,6 +11,8 @@ export class CNodeMirrorVideoView extends CNodeVideoView {
     // Until the base constructor has wired up this.in.mirror, these hold the view's own values.
     get startOffsetSeconds() { return this.in?.mirror ? this.in.mirror.startOffsetSeconds : this._startOffsetSeconds; }
     set startOffsetSeconds(v) { this._startOffsetSeconds = v; }
+    get timelineClip() { return this.in?.mirror ? this.in.mirror.timelineClip : this._timelineClip; }
+    set timelineClip(v) { this._timelineClip = v; }
     get lockToInFrame() { return this.in?.mirror ? this.in.mirror.lockToInFrame : this._lockToInFrame; }
     set lockToInFrame(v) { this._lockToInFrame = v; }
     get ownsTimeline() { return this.in?.mirror ? this.in.mirror.ownsTimeline : this._ownsTimeline; }

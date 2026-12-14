@@ -6,23 +6,50 @@ export function clipRate(view, sit) {
     return view.ownsTimeline === false && Number.isFinite(rate) && rate > 0 ? rate : sit.fps;
 }
 
-export function clipStart(view, sit) {
+export const MAX_CLIP_FRAMES = 100000000;
+
+// An older save (or another chapter) can omit placement entirely.
+export function readTimelineClip(data) {
+    if (!data) return;
+    const clip = {};
+    for (const key of ["head", "tail", "duration", "floor"]) {
+        const n = data[key];
+        if (Number.isSafeInteger(n) && n > 0 && n <= MAX_CLIP_FRAMES) clip[key] = n;
+    }
+    if (data.locked === true) clip.locked = true;
+    if (Object.keys(clip).length) return clip;
+}
+
+export function sourceStartFrame(view, sit) {
     return (view.lockToInFrame ? sit.aFrame ?? 0 : 0) + Math.round((view.startOffsetSeconds || 0) * sit.fps);
 }
 
-export function clipRange(view, sit) {
+// Edges are measured in project frames. Trimming the head hides pictures
+// without changing which picture belongs to a particular scene frame.
+export function clipDuration(view, sit) {
     const data = view?.videoData;
-    if (!data?.frames || !sit.fps) return;
-    const start = clipStart(view, sit);
+    if (data?.isStill) return view.timelineClip?.duration ?? sit.frames;
+    if (!data?.frames || !sit.fps) return 0;
     const count = data.frames * (data.videoSpeed ?? 1);
-    return {start, end: start + Math.ceil(count * sit.fps / clipRate(view, sit) - 1e-8)};
+    return Math.ceil(count * sit.fps / clipRate(view, sit) - 1e-8);
+}
+
+export function clipStart(view, sit) {
+    return sourceStartFrame(view, sit) + Math.min(view.timelineClip?.head ?? 0, Math.max(0, clipDuration(view, sit) - 1));
+}
+
+export function clipRange(view, sit) {
+    const duration = clipDuration(view, sit);
+    if (!duration) return;
+    const start = clipStart(view, sit);
+    return {start, end: Math.max(start + 1, sourceStartFrame(view, sit) + duration - (view.timelineClip?.tail ?? 0))};
 }
 
 // The mapping from project frames to clip frames, fixed at one moment. A long
 // analysis run keeps it, so that moving the In point during the run does not
 // change the mapping part-way through.
 export function clipTiming(view, sit) {
-    return {start: clipStart(view, sit), rate: clipRate(view, sit), fps: sit.fps};
+    return {start: sourceStartFrame(view, sit), rate: clipRate(view, sit), fps: sit.fps};
 }
 
 export function clipFrameAt(timing, frame) {
@@ -35,10 +62,14 @@ export function clipFrame(view, sit, frame) {
 }
 
 export function videoTimelineLength(sit, primary, secondary) {
+    // Never discard the old end (including camera keys) when sliding media
+    // earlier. An unbounded still follows the scene, it cannot extend itself.
+    const floor = Math.max(primary?.timelineClip?.floor ?? 0, secondary?.timelineClip?.floor ?? 0);
+    const end = view => view?.videoData?.isStill && !view.timelineClip?.duration ? 0 : clipRange(view, sit)?.end ?? 0;
+    if (floor) return Math.max(floor, end(primary), end(secondary));
     // Keep the original primary-only length for older projects.
     if (!primary?.startOffsetSeconds && !secondary?.startOffsetSeconds) return sit.videoFrames;
-    return Math.max(1, sit.videoFrames + (primary ? clipStart(primary, sit) : 0),
-        clipRange(secondary, sit)?.end ?? 0);
+    return Math.max(1, sit.videoFrames + (primary ? clipStart(primary, sit) : 0), end(secondary));
 }
 
 export const GAP_REPLAY_SECONDS = 2;
@@ -115,7 +146,7 @@ export function waitForClipFrame(view, frame) {
 // A viewport with timed clips needs silence between recordings and the
 // correct source offset when exporting only part of a recording.
 export function timedAudio(views, sit, firstFrame, duration, gaps = []) {
-    if (!gaps.length && !views.some(v => v?.startOffsetSeconds)) return null;
+    if (!gaps.length && !views.some(v => v?.startOffsetSeconds || v?.timelineClip?.head || v?.timelineClip?.tail)) return null;
     const clips = [];
     for (const view of views) {
         const handler = view?.videoData?.audioHandler;
@@ -133,8 +164,9 @@ export function timedAudio(views, sit, firstFrame, duration, gaps = []) {
         if (!buffer) continue;
         // Encoded audio can include padding beyond the last picture. End it
         // at the clip boundary so the gap itself stays silent.
-        const length = range ? Math.min(buffer.duration, (range.end - range.start) / sit.fps) : buffer.duration;
-        if (start + length > 0) clips.push({start, buffer, length});
+        const sourceOffset = (sourceStart - sourceStartFrame(view, sit)) / sit.fps;
+        const length = range ? Math.min(buffer.duration - sourceOffset, (range.end - range.start) / sit.fps) : buffer.duration;
+        if (length > 0 && start + length > 0) clips.push({start, buffer, length, sourceOffset});
     }
     return {chunks: clips.length ? mixAudio(clips, duration) : null};
 }
@@ -146,14 +178,14 @@ async function* mixAudio(clips, duration) {
     for (let i = 0; i < samples; i += 4 * rate) {
         const length = Math.min(4 * rate, samples - i);
         const ctx = new OfflineAudioContext(2, length, rate);
-        for (const {start, buffer, length: clipLength} of clips) {
+        for (const {start, buffer, length: clipLength, sourceOffset} of clips) {
             const offset = start - i / rate;
             if (offset >= length / rate || offset + clipLength <= 0) continue;
             const source = ctx.createBufferSource();
             source.buffer = buffer;
             source.connect(ctx.destination);
             const trim = Math.max(0, -offset);
-            source.start(Math.max(0, offset), trim, clipLength - trim);
+            source.start(Math.max(0, offset), sourceOffset + trim, clipLength - trim);
         }
         yield await ctx.startRendering();
     }
