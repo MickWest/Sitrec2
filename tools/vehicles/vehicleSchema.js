@@ -7,6 +7,7 @@ import {KITE_GROUPS, isKite} from "./kiteParameters.js";
 import {BIRD_GROUPS, isBird} from "./birdParameters.js";
 import {groundKind, groundShapeGroup, isGroundObject} from "./groundParameters.js";
 import {hasMeshQuality} from "./detail.js";
+import {craftTypes, detailGroups, legacyGroups} from "./legacyParameters.js";
 import {isShip, SHIP_GROUP} from "./shipParameters.js";
 export {isShip} from "./shipParameters.js";
 export {isGroundObject} from "./groundParameters.js";
@@ -58,7 +59,7 @@ export const ROAD_GROUPS = [
         number("roughness", "Paint roughness", 0.15, 1, 0.01, 0.38)]},
 ];
 export const isRoad = p => p.vehicleType === "car" || p.vehicleType === "truck";
-export const vehicleKind = p => isShip(p) || isGroundObject(p) || isRoad(p) || p.vehicleType === "drone" || isBalloon(p) || isKite(p) || isBird(p) ? p.vehicleType : p.rotorLayout !== "none" && p.rotorLayout ? "helicopter" : "aircraft";
+export const vehicleKind = p => p.craftStyle || isShip(p) || isGroundObject(p) || isRoad(p) || p.vehicleType === "drone" || isBalloon(p) || isKite(p) || isBird(p) ? p.vehicleType : p.rotorLayout !== "none" && p.rotorLayout ? "helicopter" : "aircraft";
 const groundThermal = {name: "Thermal", note: "Estimated surface properties. Solar warming is the rise on a sunlit roof. Other materials warm by a fraction of this amount.", fields: [
     ...VEHICLE_THERMAL_GROUP.fields
         .filter(field => ["thermalAmbientK", "thermalEmissivity"].includes(field.key))
@@ -70,7 +71,19 @@ const shipThermal = {name: "Thermal", fields: VEHICLE_THERMAL_GROUP.fields
     .filter(field => ["thermalAmbientK", "thermalEmissivity"].includes(field.key))
     .map(field => field.key === "thermalAmbientK" ? {...field, value: 293} : field)};
 export function parameterGroups(p) {
-    if (isShip(p)) return [scaleOnly, SHIP_GROUP, shipThermal];
+    if (p.craftStyle) {
+        const groups = legacyGroups(p);
+        if (p.vehicleType==="light") return groups;
+        return [scaleOnly,...groups,p.vehicleType === "fictional" ? shipThermal : VEHICLE_THERMAL_GROUP];
+    }
+    if (isShip(p)) {
+        const extra = [];
+        if (p.shipStyle === "independence" && p.trimaranDetails !== undefined)
+            extra.push(check("trimaranDetails","Detailed trimaran hull and decks",true));
+        if (p.shipStyle === "freedom") extra.push(check("disruptivePaint","Angular camouflage",true));
+        const hull = extra.length ? {...SHIP_GROUP,fields:[...SHIP_GROUP.fields,...extra]} : SHIP_GROUP;
+        return [scaleOnly,hull,shipThermal];
+    }
     if (isGroundObject(p)) return [hasMeshQuality(p) ? SCALE_GROUP : scaleOnly, groundShapeGroup(p),
         ["officeBlock","house","garage","chimney"].includes(p.groundKind) ? heatedGround : groundThermal];
     // Kites have their own LED controls; neither kites nor birds carry lettering.
@@ -79,7 +92,7 @@ export function parameterGroups(p) {
     const groups=isMultirotor(p)?DRONE_GROUPS:isBalloon(p)?BALLOON_GROUPS:isRoad(p)?ROAD_GROUPS:AIRCRAFT_GROUPS;
     const lightFields=isBalloon(p)?["lightsEnabled","lightGain"]:isMultirotor(p)?["lightsEnabled","positionLights","landingLights","strobeLights","beaconLights","lightGain","flashPeriod","flashDuration"]:null;
     const lights=lightFields?{...LIGHT_GROUP,note:isBalloon(p)?"Warm light follows the flame. Envelope glow is set in Basket, tether & glow.":"Editable status LEDs and auxiliary lights. Colors are generic visual defaults, not flight-status telemetry.",fields:LIGHT_GROUP.fields.filter(f=>lightFields.includes(f.key)).map(f=>({...f,label:({positionLights:"Motor status LEDs",landingLights:"Downward auxiliary light",strobeLights:"White strobe",beaconLights:"Red beacon"})[f.key]??f.label}))}:LIGHT_GROUP;
-    return [SCALE_GROUP,...groups,BRAND_GROUP,lights,VEHICLE_THERMAL_GROUP];
+    return [SCALE_GROUP,...(groups === AIRCRAFT_GROUPS ? detailGroups(p) : []),...groups,BRAND_GROUP,lights,VEHICLE_THERMAL_GROUP];
 }
 // The parameters that every type of object has: the scale, the lights, the lettering and the thermal values.
 function lightParameters(input) {
@@ -105,6 +118,15 @@ function normalizeFields(input, groups, p) {
 }
 export function normalizeParameters(input = {}) {
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Vehicle parameters must be an object.");
+    if (input.craftStyle) {
+        const {craftStyle} = input;
+        if (typeof craftStyle !== "string" || !Object.hasOwn(craftTypes,craftStyle)) throw new Error("Unknown craft style.");
+        const p = {craftStyle, vehicleType:craftTypes[craftStyle], overallScale:1};
+        if (p.vehicleType === "drone") p.droneStyle = "fixedwing";
+        if (["fictional","light"].includes(p.vehicleType))
+            Object.assign(p,{thermalProfile:"unpowered",thermalPower:0,thermalMach:0});
+        return normalizeFields(input,parameterGroups(p),p);
+    }
     if (isShip(input)) return normalizeFields(input, parameterGroups(input), {
         vehicleType: "ship", thermalProfile: "unpowered", thermalPower: 0, thermalMach: 0,
     });
@@ -165,7 +187,8 @@ export function readParameterFile(data) {
         const legacy = readAircraftFile(data); return parameterFile(legacy.parameters, legacy.name);
     }
     if (!data || data.format !== "sitrec-procedural-vehicle" || data.version !== 1 || !data.parameters ||
-        typeof data.parameters !== "object" || Array.isArray(data.parameters) || !["car", "truck", "aircraft","drone","balloon","kite","bird","ground","ship"].includes(data.parameters.vehicleType))
+        typeof data.parameters !== "object" || Array.isArray(data.parameters) || (!Object.hasOwn(craftTypes,data.parameters.craftStyle) &&
+        !["car", "truck", "aircraft","drone","balloon","kite","bird","ground","ship"].includes(data.parameters.vehicleType)))
         throw new Error("Choose an Object Designer or legacy Aircraft Designer parameter file (version 1).");
     return parameterFile(data.parameters, typeof data.name === "string" ? data.name : "Imported vehicle");
 }

@@ -97,8 +97,16 @@ add("US", "Fighter / attack", "f22", "F-22A Raptor", 18.90, 13.56, twin, LM + "f
 for (const [variant, length, span] of [["A", 15.7, 10.7], ["B", 15.6, 10.7], ["C", 15.7, 13.1]]) add("US", "Fighter / attack", `f35${variant.toLowerCase()}`, `F-35${variant} Lightning II`, length, span,
     {...twin, engineCount: 1}, "https://www.lockheedmartin.com/f35/mediakit.html", "Unbroken single-seat canopy, canted twin fins and broad center body; doors closed.",
     {canopyFrame: "none", diameter: 2.5, bodyHeight: 0.68, cockpitWidth: 45, rootChord: 5.7, sweep: 35, finCant: 25, tailSpan: variant === "C" ? 8.02 : 6.86, engineDiameter: 1.25});
-add("US", "Fighter / attack", "a10", "A-10C Thunderbolt II", 16.26, 17.53, fighter, "https://museumofaviation.org/portfolio/a-10a-thunderbolt-ii/",
-    "Framed single-seat canopy; straight wing, high rear engines and twin fins.", {engineMount: "rear", engineCount: 2, intakeStyle: "none", engineDiameter: 1.35, engineLength: 3.1, rootChord: 3.2, sweep: 2, taper: 0.6, tailStyle: "twin", finCant: 0, noseLength: 22, cockpitPosition: 80, tailRadius: 0});
+add("US", "Fighter / attack", "a10", "A-10C Thunderbolt II", 16.256, 17.526, fighter, "https://museumofaviation.org/portfolio/a-10a-thunderbolt-ii/",
+    "Framed single-seat canopy; straight wing, high rear engines and twin fins.", {
+        thunderboltDetails:true, wheelBulges:true, diameter:1.38, bodyHeight:1.29, noseLength:22, tailRadius:0,
+        cockpitLength:91, cockpitPosition:89, canopyHeight:.684, cockpitWidth:59, cockpitPillar:5,
+        rootChord:3.05, taper:.71, sweep:5.2, dihedral:5.5, wingPosition:47, wingHeight:-.604, thickness:16.7, wingPanels:true,
+        tailStyle:"twin", tailSpan:5.686, tailPosition:89.6, tailChord:1.94, tailSweep:0, tailDihedral:0, tailTaper:1,
+        finHeight:3.008, finChord:2.18, finTaper:.61, finSpacing:100, finSweep:8, finCant:0,
+        engineMount:"rear", engineCount:2, intakeStyle:"none", rearEngineRise:.578,
+        engineDiameter:1.542, engineOffset:1.31, engineLength:3.39, engineSpacing:16.3, beaconLights:false, strobeLights:false,
+    });
 add("US", "Fighter / attack", "f4", "F-4E Phantom II", 19.2, 11.71, {...fighter, engineCount: 2},
     "https://airandspace.si.edu/collection-objects/mcdonnell-f-4s-phantom-ii/nasm_A19890038000", "Two heavily framed tandem canopies; side intakes. E-model nose is approximate.",
     {canopyFrame: "tandem", cockpitLength: 63, sweep: 45, rootChord: 5.5, diameter: 1.9}, estimated);
@@ -159,12 +167,13 @@ add("US", "Helicopter / tiltrotor", "v22", "V-22 Osprey", 17.48, 13.97, transpor
 add("US", "Drone", "mq9", "MQ-9A Reaper · clean", 10.9728, 20.1168, drone,
     "https://www.nasa.gov/wp-content/uploads/2023/03/sp-4544.pdf#page=23",
     "Clean exterior based on NASA’s civil Ikhana. Raised forebody, tapered wings, Y-tail and three-blade pusher. Estimated navigation lights.",
-    {bodyStyle: "pusher", diameter: 1.24, bodyHeight: .89, noseLength: 27, tailLength: 30,
+    {bodyStyle: "pusher", pusherDetails:true, diameter: 1.24, bodyHeight: .89, noseLength: 29, tailLength: 30,
+        wingletStyle:"fence",winglet:.255,wingletCant:0,
         rootChord: 1.6561, taper: .4417, sweep: 2.65, wingPosition: 48.1, wingHeight: .06, dihedral: 0, twist: -.8,
         tailStyle: "y", tailTaper: .52, tailSpan: 6.76, tailChord: 1.38, tailPosition: 77.8, tailSweep: 11.1, tailDihedral: 27.3,
         finHeight: 1.42, finChord: 1.32, finSweep: 22, engineType: "turboprop", engineDiameter: .72, engineLength: 1.92,
-        propDiameter: 2.84, gearHeight: 1.24, wingPanels:true,
-        bodyColor: "#afb5b8", wingColor: "#a5a5a5", wingLowerColor: "#646464", engineColor: "#989fa3"});
+        propDiameter: 2.84, gearHeight: 1.185, gearTrack:3.6, tireScale:124, gearWheelbase:3.48, wingPanels:true,
+        bodyColor: "#b5bbc1", wingColor: "#aeb5bd", wingLowerColor: "#939da6", engineColor: "#a0a8b0", accentColor:"#526172"});
 add("US", "Drone", "rq4", "RQ-4B Global Hawk", 14.5, 39.9, drone, "https://www.northropgrumman.com/what-we-do/air/global-hawk",
     "Windowless bulbous nose, long narrow wings and a dorsal jet engine.", {diameter: 1.8, noseLength: 14, engineType: "jet", engineMount: "top", engineDiameter: 0.95, engineLength: 2.8, rootChord: 2.6, sweep: 8, sensorTurret: false});
 

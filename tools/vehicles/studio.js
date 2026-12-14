@@ -6,7 +6,7 @@ const directions = {perspective:[-1.6,.7,1],front:[0,0,1],rear:[0,0,-1],side:[-1
 export const transmissionViewDirection = [-.38,.2,1];
 export const residentialViewDirection = [-.62,.48,1];
 
-export function fitVehicleCamera(camera, controls, bounds, {view="perspective",direction=directions[view],paddingX=1.12,paddingY=1.18,root} = {}) {
+export function vehicleFrame(camera, bounds, {view="perspective",direction=directions[view],paddingX=1.12,paddingY=1.18,root} = {}) {
     const sphere = bounds.getBoundingSphere(new THREE.Sphere());
     const vfov = THREE.MathUtils.degToRad(camera.fov), hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
     const look = new THREE.Vector3(...direction).normalize();
@@ -35,6 +35,11 @@ export function fitVehicleCamera(camera, controls, bounds, {view="perspective",d
             for (const y of [bounds.min.y,bounds.max.y])
                 for (const z of [bounds.min.z,bounds.max.z]) include(point.set(x,y,z));
     }
+    return {sphere,look,distance};
+}
+
+export function fitVehicleCamera(camera, controls, bounds, options) {
+    const {sphere,look,distance} = vehicleFrame(camera,bounds,options);
     // Flush damping before changing views, so a drag cannot carry a stale delta.
     const damping = controls.enableDamping; controls.enableDamping = false; controls.update(); controls.enableDamping = damping;
     controls.target.copy(sphere.center); camera.position.copy(sphere.center).addScaledVector(look,distance);
@@ -102,6 +107,11 @@ export function createVehicleStudio(mount, {background="#dfe9f0",fov=36,damping=
         /** True when the IR preview draws through this camera (the near IR view), so orbit and zoom apply to it. */
         get sharesCamera() {return mode === "visible" || !!thermal?.usesViewCamera;},
         // Only the editor camera is fitted (the near IR view uses it); the far view's range and aspect are separate.
+        framing(direction) {
+            return vehicleFrame(camera,model.sweepBounds ?? model.bounds,{
+                direction,root:model.sweepBounds || model.waves?.length ? null : model.root,
+            });
+        },
         fit(bounds,options) {
             // A longer lens makes the plan and elevation views useful for comparing proportions.
             camera.fov = options?.view && !["perspective","underside"].includes(options.view) ? 12 : fov;

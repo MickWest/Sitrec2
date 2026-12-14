@@ -151,6 +151,11 @@ export function createObjectPreview(mount, models) {
         get root() {return preview.model?.root;},
         async select(design, signal, keepView = false) {
             const {source} = design;
+            // Keep pan, orbit and relative magnification when the two models
+            // have different local origins or use different units.
+            const {camera,controls} = studio;
+            const direction = camera.position.clone().sub(controls.target).normalize().toArray();
+            const previous = keepView === "compare" && preview.model && studio.framing(direction);
             if (source.kind === "model" || source.mode === "frozen") {
                 const asset = await previewAsset(source, models, signal);
                 if (signal.aborted) {disposeVehicle(asset.scene); return;}
@@ -158,14 +163,38 @@ export function createObjectPreview(mount, models) {
                 resetMaterial();
                 const underside = source.name === "TR-3B" || source.name === "TR-3B (lit)";
                 preview.setObject(model, {night:model.lightOnly, keepView, direction:underside ? [-.65,-.8,1] : undefined});
+            } else if (source.recipe?.parameters.vehicleType === "light") {
+                resetMaterial();
+                const model = prepareAsset({scene:new Group()},true);
+                const {lampColor,intensity} = source.recipe.parameters;
+                const glow = model.root.children[0].material;
+                glow.color.set(lampColor);
+                glow.opacity = Math.min(1,Math.sqrt(intensity/900));
+                model.root.children[0].scale.setScalar((intensity/900)**.25);
+                preview.setObject(model,{night:true,keepView});
             } else if (source.kind === "procedural") {
                 resetMaterial();
                 preview.set(source.recipe,{keepView});
+            }
+            if (previous) {
+                // Preserve zoom relative to each side's normal fit. A rotor
+                // parked fore/aft can project much wider than one parked across.
+                const next = studio.framing(direction);
+                for (const point of [camera.position, controls.target])
+                    point.sub(previous.sphere.center).multiplyScalar(next.distance/previous.distance).add(next.sphere.center);
+                camera.far = Math.max(3000,next.distance*30);
+                camera.updateProjectionMatrix();
+                controls.update();
             }
             if (preview.model) rest = preview.model.root.quaternion.clone();
             return update(design, {fit: !keepView, geometry: true});
         },
         update,
+        setView(view) {
+            const {sweepBounds,bounds} = preview.model;
+            studio.fit(sweepBounds ?? bounds,{view});
+            studio.render({mode:"visible"});
+        },
         thumbnail: () => preview.thumbnail(),
         dispose() {
             resetMaterial();

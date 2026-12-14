@@ -1,11 +1,29 @@
 # Vehicle reference review
 
-The catalog contains 423 editable visual presets. The review compares
-aircraft proportions, glazing, equipment and lights against manufacturer
-drawings, photographs and the GLBs supplied with Sitrec. Detail varies by
-family. The measurements below describe the default generated shapes.
+## Maintaining the source record
 
-## Coverage
+Open **Sources and dimensions** on a preset in Object Designer. The browser,
+the editor and the CSV export share the records in `presetReferences.js`.
+Use `node scripts/vehicleReferences.mjs > references.csv` from the repository
+root to generate one row per source. A preset with no recorded source still
+gets one row. An optional JSON file argument maps publication titles to URLs.
+
+Keep metric targets, axis labels, the primary link and a description on
+each preset's `reference`. Record the publication, variant, original units,
+conversion decisions, source discrepancies and any separate photo credits
+in `presetReferences.js`. Distinguish overall length from fuselage length,
+span from rotor diameter and waterline beam from overall beam. Describe any
+estimated dimensions explicitly. A photo supplies proportions unless a
+measurement is documented. Editing a recipe leaves the source record intact.
+
+The Legacy designs use independent procedural geometry and paint. The
+F/A-18F uses a supplied multi-view drawing for proportions. Its original
+model is available for silhouette comparison. The Commander uses the [Twin Commander 690 specifications](https://www.twincommander.com/models/690),
+the supplied dimensioned three-view drawings and two photographs. The metric table
+sets the overall size. The drawings set the 6.02742 m tail span and 4.699 m wheel track. The MQ-9A uses a 36 ft length and
+66 ft span, with 12.5 ft height for the extended gear versions.
+
+## Earlier catalog review
 
 | Set | Coverage and limits |
 | --- | --- |
@@ -41,7 +59,9 @@ intakes, nozzle sections and equipment remain simplified throughout the catalog.
 | General F-16-style example | Integrated exhaust and chin intake replace the rear-pod defaults. [Manufacturer family reference](https://www.lockheedmartin.com/en-us/products/f-16.html). |
 | Concorde | Production dimensions, ogival wing stations, one fin, paired inlet ducts, four outlets and two main bogies. Gear down selects a 5° nose droop. The visor, duct contours and wheel details remain approximate. [Airframe dimensions](https://www.heritageconcorde.com/airframe-dimensions), [main gear](https://www.heritageconcorde.com/mainlandinggear), [nose gear](https://www.heritageconcorde.com/nose-landing-gear-steering), [three-view drawing, appendix 1](https://www.baaa-acro.com/sites/default/files/2021-02/F-BTSC.pdf#page=188). |
 
-## Measurements against the bundled GLBs
+## Historical measurements against the bundled GLBs
+
+This table predates the Legacy designs. The current source records supersede these comparisons for sizing and paint.
 
 Sizes are span × height × length in metres, measured from transformed mesh
 vertices. The two columns include the airframe as supplied in each file or

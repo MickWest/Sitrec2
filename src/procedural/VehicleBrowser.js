@@ -1,6 +1,7 @@
 import {airlineName, airlineOptions, airlinePaint, isAirline} from "../../tools/vehicles/airlineLiveries.js";
 import {showPerformance} from "../../tools/vehicles/performanceDisplay.js";
 import {PRESETS, vehiclePerformance} from "../../tools/vehicles/vehicleParameters.js";
+import {showReferenceRecord} from "../../tools/vehicles/presetReferences.js";
 import {createPresetGallery} from "../../tools/vehicles/presetGallery.js";
 import galleryCss from "../../tools/vehicles/presetGallery.css?raw";
 import {createVehicleRecipe, readVehicleRecipe} from "../../tools/vehicles/recipe.js";
@@ -54,6 +55,16 @@ export async function openVehicleBrowserDialog({initialDesign,models,object,edit
             </div>
             <aside>
                 <div id="preview" aria-label="Selected object. Drag to orbit and scroll to zoom.">
+                    <div class="tabs" id="compare" role="group" aria-label="A/B comparison" hidden>
+                        <select id="compareView" aria-label="Set comparison view">
+                            <option value="" disabled selected>View…</option>
+                            <option value="top">Top</option><option value="front">Front</option>
+                            <option value="rear">Back</option><option value="side">Side</option>
+                            <option value="perspective">Diagonal</option>
+                        </select>
+                        <button id="compareModel" title="Select the original GLB">A · Model</button>
+                        <button id="compareDesign" title="Select the editable Legacy preset">B · Design</button>
+                    </div>
                     <span class="gesture">Drag to orbit · scroll to zoom</span>
                     <div id="previewState" role="status" hidden></div>
                 </div>
@@ -70,7 +81,8 @@ export async function openVehicleBrowserDialog({initialDesign,models,object,edit
                 </div>
                 <div id="settings">
                     <div data-page="main">
-                        <p id="description"></p><a id="reference" target="_blank" rel="noopener noreferrer">Model reference ↗</a>
+                        <p id="description"></p>
+                        <details id="references" hidden></details>
                         <label id="paintRow" hidden>Airline livery <select id="airline" aria-label="Airline livery"></select></label>
                         <div id="specs"></div>
                         <div id="mainControls"></div>
@@ -107,6 +119,26 @@ export async function openVehicleBrowserDialog({initialDesign,models,object,edit
     const preferences = readVehiclePreferences();
     const presetBase = new URL(buildAssetURL("tools/vehicles/"), document.baseURI);
     const catalog = objectCatalog(models, FileManager.list, PRESETS, presetBase);
+    let comparison;
+    function comparePair(source) {
+        const preset = catalog.find(p => p.modelName && (source.kind === "model" ?
+            p.modelName === source.name :
+            p.id === source.recipe?.presetId));
+        if (!preset) return;
+        const model = catalog.find(p => p.stock && p.name === preset.modelName);
+        if (model) return {model,procedural:preset};
+    }
+    function switchSide(kind) {
+        if (!comparison || !ready || kind === design.source.kind) return;
+        const next = comparison[kind];
+        select(next.item, next.draft ?? selectDesign(next.item,design), "compare");
+    }
+    $("compareView").onchange = event => {
+        if (ready) preview.setView(event.target.value);
+        event.target.value = "";
+    };
+    $("compareModel").onclick = () => switchSide("model");
+    $("compareDesign").onclick = () => switchSide("procedural");
     const alive = () => !disposed && isAlive();
     function notice(message) {if (disposed) return; $("notice").textContent = message; $("notice").hidden = !message;}
     function savePreferences() {try {saveVehiclePreferences(preferences);} catch {notice("Browser preferences could not be saved. You can still use and export designs.");}}
@@ -134,15 +166,16 @@ export async function openVehicleBrowserDialog({initialDesign,models,object,edit
         const recipe = source.recipe, params = recipe?.parameters;
         const preset = catalog.find(p => p.key === sourceKey(source));
         const reference = item.reference ?? preset?.reference;
+        $("compare").hidden = !comparison;
+        $("compareModel").setAttribute("aria-pressed",String(source.kind==="model"));
+        $("compareDesign").setAttribute("aria-pressed",String(source.kind==="procedural"));
         $("name").textContent = designName(source);
         $("category").textContent = (item.category || preset?.category || "Design") + (source.mode === "frozen" ? " · Frozen" : "");
         $("description").textContent = source.kind === "model"
             ? (preset?.stock ? "Built-in 3D model" : "Imported 3D model") + " · " + (preset?.file ?? source.name).split("/").pop()
             : reference?.description || item.description || "";
         $("description").hidden = !$("description").textContent;
-        $("reference").hidden = !reference?.source;
-        if (reference?.source) $("reference").href = new URL(reference.source, presetBase).href;
-        else $("reference").removeAttribute("href");
+        showReferenceRecord($("references"),preset,presetBase);
         $("paintRow").hidden = !(params?.vehicleType === "aircraft" && params.bodyStyle === "transport" && params.windows);
         $("airline").value = params && isAirline(params.livery) ? params.livery : "";
         $("specs").hidden = !recipe;
@@ -197,13 +230,13 @@ export async function openVehicleBrowserDialog({initialDesign,models,object,edit
     function pending(message) {
         $("previewState").hidden = !message;
         $("previewState").textContent = message;
-        for (const id of ["apply","edit","save","export","airline"]) $(id).disabled = !!message;
+        for (const id of ["apply","edit","save","export","airline","compareView","compareModel","compareDesign"]) $(id).disabled = !!message;
         $("settingTabs").hidden = $("settings").hidden = !!message;
         if (message) $("dimensions").textContent = "";
         ready = !message;
     }
 
-    async function select(item, draft, keepView = false) {
+    async function select(item, draft, keepView = false, fromEditor = false) {
         if (!alive()) return;
         const sameTile = item === selected || (item.source && item.key === selected?.key);
         if (sameTile && !draft && (ready || request)) return;
@@ -217,6 +250,11 @@ export async function openVehicleBrowserDialog({initialDesign,models,object,edit
         try {
             design = draft ?? selectDesign(item, design ?? initialDesign);
             selected = item;
+            const pair = comparePair(design.source);
+            if ((!keepView && !fromEditor) || !pair || pair.procedural !== comparison?.preset) {
+                comparison = pair && {preset:pair.procedural,model:{item:pair.model},procedural:{item:pair.procedural}};
+            }
+            if (comparison) comparison[design.source.kind] = {item,draft:design};
             describe(item, design);
             preview ??= createObjectPreview($("preview"), models);
             const result = await preview.select(design, current.signal, keepView);
@@ -284,7 +322,7 @@ export async function openVehicleBrowserDialog({initialDesign,models,object,edit
             editor = mountEmbeddedVehicleEditor($("editor"),{recipe,onApply:apply,onSave:save,onCancel:dispose,onBack:draft => {
                 editor.dispose(); editor = undefined; $("editor").hidden = true; $("browser").hidden = false;
                 const item = draft.presetId === recipe.presetId ? selected : catalog.find(p => p.id === draft.presetId);
-                select({...item,recipe:draft,name:draft.name},editedDesign(draft));
+                select({...item,recipe:draft,name:draft.name},editedDesign(draft),false,true);
             }});
             notice("");
         } catch (e) {

@@ -28,7 +28,8 @@ test.each(ships.map(ship => [ship.id, ship]))("%s preserves waterline, dimension
     const recipe = createVehicleRecipe(ship.parameters, ship.name, ship.id);
     expect(readParameterFile(recipe).parameters).toEqual(ship.parameters);
     const model = generateVehicle(readVehicleRecipe(JSON.parse(JSON.stringify(recipe))));
-    expect(model.recipe.generatorRevision).toBe(11);
+    const detailed = ["legacy-lcs","ship-independence","ship-freedom"].includes(ship.id);
+    expect(model.recipe.generatorRevision).toBe(detailed ? 14 : 11);
     expect(readVehicleRecipe({...recipe, generatorRevision: 8})).toEqual(recipe);
     expect(model.stats.size.x).toBeCloseTo(ship.parameters.beam, 3);
     expect(model.stats.size.z).toBeCloseTo(ship.parameters.length, 3);
@@ -39,4 +40,25 @@ test.each(ships.map(ship => [ship.id, ship]))("%s preserves waterline, dimension
         expect(landing.y).toBeCloseTo(4, 1);
     }
     disposeVehicle(model.root);
+});
+
+test.each([
+    ["ship-freedom",118.1,17.6,0],
+    ["ship-independence",127.6,31.6,2],
+    ["legacy-lcs",127.6,31.6,2],
+])("%s retains class dimensions, hull form and deck details without a preset ID", (id,length,beam,count) => {
+    const {parameters} = ships.find(ship=>ship.id===id);
+    expect(parameters).toMatchObject({length,beam,draft:4.3});
+    for(const hullNumber of [0,24,999]) {
+        const recipe = createVehicleRecipe({...parameters,hullNumber});
+        const model = generateVehicle(readVehicleRecipe(JSON.parse(JSON.stringify(recipe))));
+        const {root} = model;
+        expect(root.children.filter(o=>o.name==="Side hull")).toHaveLength(count);
+        expect(root.getObjectByName(count ? "Center hull" : "Monohull")).toBeDefined();
+        expect(!!root.getObjectByName("Hull number")).toBe(hullNumber!==0);
+        expect(root.getObjectByName("Landing circle").position.y).toBeGreaterThan(parameters.freeboard*1.003);
+        expect(root.children.every(o=>!o.material?.map)).toBe(true);
+        expect(root.children.every(o=>!o.isMesh || o.geometry.attributes.position.array.every(Number.isFinite))).toBe(true);
+        disposeVehicle(root);
+    }
 });

@@ -1,3 +1,4 @@
+import {detailGroups} from "./legacyParameters.js";
 import {airlineOptions, airlinePaint} from "./airlineLiveries.js";
 
 // Dimensions are metres; angles are degrees. Presets are visual approximations.
@@ -162,7 +163,8 @@ export function normalizeParameters(input = {}) {
         ? {windowStart: Math.min(40, (input.noseLength ?? 22) + 7), windowEnd: Math.max(55, 96.5 - (input.tailLength ?? 42)),
             windowWidth: (input.diameter ?? 1.15) * 0.48, windowHeight: (input.diameter ?? 1.15) * 0.18, windowLevel: 0.3} : {};
     const result = {}, paint = airlinePaint(input.livery);
-    for (const field of FIELDS) {
+    const details = detailGroups(input)[0];
+    for (const field of details ? [...FIELDS,...details.fields] : FIELDS) {
         const value = input[field.key] ?? paint[field.key];
         if (field.type === "number") {
             const n = typeof value === "number" && Number.isFinite(value) ? value : (cockpitDefaults[field.key] ?? cabinDefaults[field.key] ?? field.value);

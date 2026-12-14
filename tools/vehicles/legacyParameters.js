@@ -1,0 +1,62 @@
+// Optional details on conventional aircraft. Older designs keep the original
+// defaults and carry no extra fields in their serialized recipes.
+const number = (key,label,min,max,step,value) => ({key,label,min,max,step,value,type:"number"});
+const color = (key,label,value) => ({key,label,value,type:"color"});
+const check = (key,label) => ({type:"checkbox",key,label,value:false});
+const details = [
+    check("rangerCabin","Raised boom and engine cover"),
+    check("pusherDetails","Raised forebody and pusher details"),
+    number("stabilizerPosition","Horizontal stabilizer · % from nose",55,95,.1,71),
+    check("commanderAirframe","690 wing, nacelles, tail and gear"),
+    check("commanderCabin","Commander nose and windscreen"),
+    check("asymmetricPanes","Enlarged aft cabin window"),
+    check("demoBands","Airbus demonstration markings"),
+    check("pinstripes","Gold pinstripes"),
+    number("paintContrast","Upper paint contrast",0,1,.01,.3),
+    check("thunderboltDetails","Thunderbolt contours and trim"),
+    check("hornetDetails","Super Hornet contours and trim"),
+    check("displayTanks","External tanks"),
+    check("blendedRoots","Blended wing shoulders"),
+    number("inletHeight","Intake level · body radii",-1,.6,.01,0),
+    number("forebody","Contrasting nose · % length",0,25,.5,0),
+    number("finCap","Fin band · % height",0,70,1,0),
+    number("tireScale","Tire size · %",60,180,1,100),
+    number("finBase","Fin base · body radii",-.5,1,.01,.38),
+    number("wingShoes","Wing fairings per side",0,4,1,0),
+    {type:"checkbox",key:"wheelBulges",label:"Wing gear fairings",value:false},
+    number("intakeCorners","Intake squareness",0,1,.01,0),
+    number("finSpacing","Fin separation · % tail span",10,100,1,76),
+    number("finTaper","Fin tip / root chord",.1,1,.01,.3),
+    number("rearEngineRise","Rear nacelle lift · m",0,3,.01,0),
+    number("podPairs","Underwing pod pairs",0,3,1,0),
+    number("tipStripe","Painted tips · % semispan",0,25,.5,0),
+];
+export const hasAirframeDetails = p => details.some(f => Object.hasOwn(p,f.key));
+export function detailGroups(p) {
+    const fields = details.filter(f => Object.hasOwn(p,f.key));
+    return fields.length ? [{name:"Airframe details",open:true,fields}] : [];
+}
+
+export const craftTypes = {saucer:"fictional",triangle:"fictional",light:"light",chine:"aircraft",orbiter:"aircraft",delta:"drone"};
+const lamps = [color("lampColor","Light color","#ffffff"), number("intensity","Light intensity · cd",0,10000,.1,900)];
+const features = {
+    saucer:[number("dome","Dome radius · % disc",15,60,1,36)],
+    triangle:[number("lens","Lamp diameter · % width",2,13,.1,7), check("centerLamp","Center light"), ...lamps],
+    chine:[number("spacing","Nacelle separation · % span",40,74,1,56),
+        number("cant","Inward fin cant · °",0,28,.5,15)],
+    orbiter:[number("cant","Outward fin cant · °",0,45,.5,30), number("shield","Dark belly · % height",12,50,1,30)],
+    delta:[number("tipHeight","Tip fin height · % height",20,100,1,94)],
+};
+export function legacyGroups({craftStyle:style}) {
+    if (style === "light") return [{name:"Point light",open:true,fields:lamps}];
+    const disc = style === "saucer";
+    return [{name:"Dimensions",open:true,fields:[
+        number("span",disc ? "Diameter · m" : "Width · m",.1,200,.01,5),
+        ...disc ? [] : [number("length","Length · m",.1,200,.01,10)],
+        number("height","Height · m",.05,50,.01,1),
+    ]},{name:"Shape & finish",open:true,fields:[
+        color("bodyColor","Body paint","#cccccc"),
+        ...["triangle","delta"].includes(style) ? [] : [color("accentColor","Trim","#303338")],
+        ...features[style],number("roughness","Paint roughness",.1,1,.01,.48),
+    ]}];
+}

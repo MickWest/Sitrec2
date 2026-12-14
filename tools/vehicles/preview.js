@@ -60,7 +60,8 @@ export function createVehiclePreview(mount) {
             const next = generateDisplayVehicle(recipe);
             const parameters = next.recipe.parameters;
             const led = parameters.ledEnabled || parameters.ledTailEnabled;
-            const view = ["pylon", "radioTower"].includes(parameters.groundKind) ? transmissionViewDirection :
+            const view = parameters.craftStyle === "triangle" ? [-.65,-.8,1] :
+                ["pylon", "radioTower"].includes(parameters.groundKind) ? transmissionViewDirection :
                 ["house","garage"].includes(parameters.groundKind) ? residentialViewDirection :
                 parameters.shipStyle === "independence" ? [-1.30,.55,-1.15] :
                 parameters.shipStyle === "nimitz" ? [-1.25,1.50,-.55] :

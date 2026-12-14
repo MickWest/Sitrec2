@@ -159,6 +159,7 @@ footer a {margin-left: auto; text-decoration: none; color: #9bafc3;}
 .preset-reference {font-size: 11px; line-height: 1.55; color: #aebdca; padding: 10px 0 14px;}
 .preset-reference p {margin: 5px 0;}
 .preset-reference a {color: #7ed8d0;}
+.preset-reference summary {cursor:pointer;color:#7ed8d0;margin-top:5px}
 .preset-panel #presetSearch, .preset-panel #presetRegion {margin-bottom: 8px; width: 100%;}
 .preset-results {display: block; color: var(--muted); font-size: 10px; margin-top: 7px;}
 .preset-panel #presetKind {margin-bottom: 8px;}

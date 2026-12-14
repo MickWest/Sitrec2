@@ -19,7 +19,9 @@ function add(id, name, length, rotorDiameter, blades, source, changes = {}) {
 add("r22", "R22-style · two-seat piston", 6.6, 7.67, 2, "https://www.robinsonheli.com/", {diameter: 1.35, windowCount: 1, cockpitLength: 48, gearHeight: 0.28});
 add("r44", "R44-style · four-seat piston", 9.0, 10.06, 2, "https://www.robinsonheli.com/", {diameter: 1.55, cockpitLength: 45});
 add("r66", "R66-style · light turbine", 9.0, 10.06, 2, "https://www.robinsonheli.com/", {diameter: 1.65, accentColor: "#4b779e"});
-add("bell206", "Bell 206-style · light utility", 9.6, 10.16, 2, "https://www.bellflight.com/", {diameter: 1.65, noseLength: 21});
+add("bell206", "Bell 206-style · light utility", 9.6, 10.16, 2, "https://www.bellflight.com/", {
+    diameter: 1.65, noseLength: 21, stabilizerPosition: 71, tailChord: .43, tailTaper: .96, tailSweep: 0, tailDihedral: 0,
+});
 add("bell407", "Bell 407-style · utility", 10.6, 10.67, 4, "https://www.bellflight.com/products/bell-407", {diameter: 1.8, engineType: "jet", windowCount: 3});
 add("bell505", "Bell 505-style · light cabin", 10.5, 11.28, 2, "https://www.bellflight.com/products/bell-505", {diameter: 1.8, cockpitLength: 49, cockpitHeight: 1.15});
 add("h125", "H125-style · utility single", 10.9, 10.69, 3, "https://www.airbus.com/en/products-services/helicopters/civil-helicopters/h125/h125-technical-information", {diameter: 1.9, engineType: "jet", windowCount: 3});

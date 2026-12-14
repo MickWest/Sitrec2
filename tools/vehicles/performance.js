@@ -114,18 +114,22 @@ const roadKmh = {
 // Rounded simulation guides in knots through the water, [upper speed, typical cruise].
 // The tug is running free. A tow, loading and sea conditions can change these speeds.
 const shipKnots = {
-    burke:[30,18], independence:[40,20], nimitz:[30,20],
+    burke:[30,18], independence:[40,20], freedom:[40,20], nimitz:[30,20],
     container:[22,18], ferry:[16,14], tug:[13,9],
 };
 
+const shipRanges = Object.fromEntries(Object.entries(shipKnots).map(([style,[limit,cruise]]) =>
+    [style,range("water",0,limit*kt,cruise*kt)]));
+
 export function performanceForPreset({id,vehicleType,role,parameters:p,reference,category}) {
-    if (vehicleType === "ground") return range("stationary",0,0,null,null,null,{estimate:false});
-    if (vehicleType === "ship") {
-        const speeds = shipKnots[p.shipStyle];
-        if (!speeds) return undefined;
-        const [limit,cruise] = speeds;
-        return range("water",0,limit*kt,cruise*kt);
+    if (id.startsWith("legacy-") || id.endsWith("-legacy")) {
+        const equivalent = {"737-max-8-legacy":"737-max-8","legacy-pa28":"piper",
+            "legacy-lear75":"business","legacy-bell206":"heli-bell206"};
+        id = equivalent[id] ?? id;
+        if (id==="legacy-ac690") return flight([85,360,260,31000]);
     }
+    if (["ground","fictional","light"].includes(vehicleType)) return range("stationary",0,0,null,null,null,{estimate:false});
+    if (vehicleType === "ship") return shipRanges[p.shipStyle];
     if (vehicleType === "car" || vehicleType === "truck") return range("road",0,(roadKmh[id.slice(5)] ?? 110)/3.6);
     if (vehicleType === "balloon" || vehicleType === "kite") {
         if (id === "balloon-blimp") return range("airspeed",0,35,15,3000,"altitude guide");
@@ -149,7 +153,7 @@ export function performanceForPreset({id,vehicleType,role,parameters:p,reference
         const [limit,cruise,alt] = rotorcraft[id.slice(5)] ?? (p.rotorLayout === "tiltrotor" ? [280,240,25000] : [155,130,18000]);
         return flight([0,limit,cruise,alt],references[id]);
     }
-    if (id === "mil-mq9") {
+    if (id === "mil-mq9" || id.startsWith("legacy-mq9-")) {
         // Preserve the broad speed guide already used by Sitrec's path fitter.
         // The civil reference lists an airspeed, not a maximum or a stall speed.
         return range("airspeed",28,123,171*kt,40000*ft,"reported above",{

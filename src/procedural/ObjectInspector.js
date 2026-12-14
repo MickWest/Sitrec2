@@ -108,7 +108,7 @@ export function createObjectInspector($, object, design, preview, onChange) {
         return gui;
     }
     if (source.kind === "geometry") shapeControls(panel("mainControls").onChange(onChange), source);
-    if (source.kind === "procedural" && !["ground", "ship"].includes(source.recipe.parameters.vehicleType)) {
+    if (source.kind === "procedural" && !["ground", "ship", "fictional", "light"].includes(source.recipe.parameters.vehicleType)) {
         panel("mainControls").onChange(onChange).add(source, "animation").name("Animate moving parts")
             .tooltip("Turn propellers, rotors and wheels, move kite tails and animate wingbeats as time runs.");
     }

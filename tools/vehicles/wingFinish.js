@@ -4,9 +4,9 @@ import {BufferGeometry, Float32BufferAttribute} from "three";
 // joints between spoilers, flaps and ailerons. No overlay polygons to fight
 // with the wing, no extra IR emitters and no texture files in GLB exports.
 // The normalized tones multiply the user's separate upper / lower paints.
-export function wingFinish(point, reverse, light, quality = 3, walkway = null) {
+export function wingFinish(point, reverse, light, quality = 3, walkway = null, extraStations = []) {
     const transport = !light;
-    const span = new Set([0, .34, .5, 1]);
+    const span = new Set([0, .34, .5, 1, ...extraStations]);
     const chord = new Set();
     const spanDivisions = quality * 3 + 3;
     for (let i = 0; i <= spanDivisions; i++) span.add(i / spanDivisions);

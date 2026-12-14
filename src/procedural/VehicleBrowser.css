@@ -33,6 +33,10 @@ button.primary:hover {background:#90e7e0}
 aside {display:flex;flex-direction:column;min-width:0;min-height:0;background:#13202d}
 #preview {height:38%;min-height:130px;position:relative;overflow:hidden;background:#dfe9f0}
 #preview canvas {display:block;width:100%;height:100%;position:absolute;inset:0;touch-action:none}
+#compare {position:absolute;z-index:1;top:10px;right:12px;background:#13202df2;box-shadow:0 1px 5px #10192338}
+#compare select {font-size:12px;padding:5px 3px;width:68px}
+#compare button {font-size:12px;padding:6px 10px}
+#compare button[aria-pressed=true] {background:var(--accent);color:#102e36;border-color:var(--accent)}
 .gesture {position:absolute;pointer-events:none;z-index:1;bottom:12px;left:14px;color:#375167;line-height:1.5;font-size:11px;background:#f2f6f9da;padding:3px 7px;border-radius:5px}
 #previewState {display:grid;place-items:center;position:absolute;inset:0;z-index:2;background:#dfe9f0;color:#243c53;padding:20px;line-height:1.5;text-align:center}
 .selection {padding:14px 18px 12px;flex-wrap:wrap;row-gap:5px}
@@ -45,6 +49,9 @@ p {line-height:1.45;margin:6px 0;overflow-wrap:anywhere}
 a {color:var(--accent)}
 #settingTabs {margin:0 14px;font-size:12px}
 #settings {overflow:auto; min-height:110px; flex:1; padding:11px 16px; scrollbar-gutter:stable}
+#references {font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+#references summary {cursor:pointer;color:var(--accent,#7ed8d0);font-weight:600}
+#references p {margin:6px 0}
 #settings .lil-gui {
     --width:100%; --background-color:#13202d; --text-color:#dbe4ef; --title-background-color:#1b3040;
     --title-text-color:#cce0ec; --widget-color:#263b4c; --hover-color:#30485a; --focus-color:#2c4556;

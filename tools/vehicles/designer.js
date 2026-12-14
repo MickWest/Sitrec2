@@ -3,6 +3,7 @@ import {PRESETS, parameterGroups, isRoad, isMultirotor, isBalloon, isKite, isBir
 import {kiteFlightProperties, kiteLiftingArea, kiteMinimumWind} from "./kiteFlight.js";
 import {setupCabinPreview,seatedView} from "./cabinPreview.js";
 import {showPerformance} from "./performanceDisplay.js";
+import {showReferenceRecord} from "./presetReferences.js";
 import {airlineName, airlinePaint, isAirline} from "./airlineLiveries.js";
 import {usesCanopy, usesAirlinerWindscreen} from "./aircraftSchema.js";
 import {disposeVehicle} from "./vehicle.js";
@@ -132,7 +133,9 @@ function updateName() {
     $("presetReference").hidden = !reference;
     if (reference) {
         $("presetDescription").textContent = reference.description;
-        $("presetDimensions").textContent = `${reference.quality ?? "Preset reference"}: ${reference.length.toFixed(2)} m ${reference.lengthLabel ?? "long"} · ${reference.wingspan.toFixed(2)} m ${reference.spanLabel ?? "span"}`;
+        $("presetDimensions").textContent = params.craftStyle==="light" ? "Point source" :
+            `${reference.quality ?? "Preset reference"} · ${reference.length.toFixed(2)} m ${reference.lengthLabel ?? "long"} · ${reference.wingspan.toFixed(2)} m ${reference.spanLabel ?? "span"}`;
+        showReferenceRecord($("presetReferences"),preset,options.presetBase ?? document.baseURI);
         $("presetSource").hidden = !reference.source;
         if (reference.source) $("presetSource").href = new URL(reference.source, options.presetBase ?? document.baseURI).href;
         else $("presetSource").removeAttribute("href");
@@ -153,7 +156,7 @@ function updateBirdControls() {
 }
 
 function updateCockpitControls() {
-    if (params.vehicleType === "ship") return;
+    if (params.vehicleType === "ship" || params.craftStyle) return;
     if(isBird(params))return updateBirdControls();
     if (isGroundObject(params)) {
         const fixedHead = params.poleStyle === "british" || params.poleStyle === "vaulted";
@@ -265,6 +268,10 @@ for (const group of parameterGroups(params)) {
             row.classList.add("number-field");
             const range = document.createElement("input"); range.type = "range"; range.id = `slider-${field.key}`; range.setAttribute("aria-label", field.label);
             for (const control of [input, range]) {control.min = field.min; control.max = field.max; control.step = field.step;}
+            // Reference dimensions can be more precise than a slider increment.
+            // Keep the full value valid in the numeric editor.
+            const ticks = (params[field.key]-field.min)/field.step;
+            if (Math.abs(ticks-Math.round(ticks)) > 1e-7) input.step = "any";
             if (field.log) {
                 // The slider moves by ratio (see show). Its values have three significant digits, so the box takes any number.
                 range.dataset.log = "1"; range.min = Math.log10(field.min); range.max = Math.log10(field.max); range.step = 0.01; input.step = "any";
@@ -393,7 +400,7 @@ function rebuild() {
     animateVehicleLights(model,0,false,$("nightPreview").checked);
     setWireframe(model.root, $("wireframe").checked);
     const road = isRoad(params), drone=isMultirotor(params),balloon=isBalloon(params),kite=isKite(params),bird=isBird(params), aerial=drone||balloon||kite;
-    const ground = isGroundObject(params), ship = params.vehicleType === "ship";
+    const ground = isGroundObject(params) || !!params.craftStyle, ship = params.vehicleType === "ship";
     const size = model.stats.size;
     const previewSize = Math.max(size.x, size.z, size.y * .6) * 2.5;
     const scale = params.overallScale;
@@ -412,10 +419,12 @@ function rebuild() {
     const metres = value => `${value >= 1 ? value.toFixed(2) : Number(value.toPrecision(3))} m`;
     const squareMetres = value => `${value >= 10 ? value.toFixed(1) : Number(value.toPrecision(3))} m²`;
     $("aspectLabel").parentElement.hidden = ground || ship;
-    $("animateProps").parentElement.hidden = ground || ship;
+    $("animateProps").parentElement.hidden = (ground || ship) && !model.propellers?.length;
     $("animateLights").parentElement.hidden = (ground || ship) && !model.lamps.length;
     if (ground || ship) {
-        const thin = params.length !== undefined && params.width === undefined;
+        $("animateProps").disabled = false;
+        $("spinLabel").textContent = "Spin propeller";
+        const thin = !params.craftStyle && params.length !== undefined && params.width === undefined;
         for (const [metric, label, value] of [["length", params.length ? "LENGTH" : "DEPTH", model.stats.size.z],
             ["span", ship ? "BEAM" : thin ? "THICKNESS" : "WIDTH", model.stats.size.x], ["area", "HEIGHT", model.stats.size.y]]) {
             $(metric + "Label").textContent = label;

@@ -6,6 +6,7 @@ import {buildConcordeDuct, concordeSection, ogivalChord, ogivalSweep} from "./co
 import {skyhawkCowl, lowWingCowl, diamondCowl, highWingCabin, aftSections, cabinWindow, mainGearStation, propellerLevel, wraparoundPane} from "./lightAircraft.js";
 import {addPairedGear, buildWheel, pairedGear} from "./aircraftGear.js";
 import {cutGlazing} from "./glazing.js";
+import {thunderboltRoundel, thunderboltCanopy, thunderboltSection, thunderboltTrim, thunderboltWing} from "./thunderbolt.js";
 import {wingFinish} from "./wingFinish.js";
 import {segments} from "./detail.js";
 import {AIRLINES, airlineLettering, drawAirlineFin} from "./airlineLiveries.js";
@@ -102,6 +103,7 @@ export function buildAircraft(input) {
     }
 
     const pusher = p.bodyStyle === "pusher", pistonNose = p.noseProfile === "piston";
+    const raisedPusher = pusher && p.pusherDetails;
     const cabin = pistonNose || p.noseProfile === "twin";
     const shapedCabin = cabin && p.cabinStyle !== "standard";
     const highWing = shapedCabin && highWingCabin(p);
@@ -136,21 +138,85 @@ export function buildAircraft(input) {
     ];
     const pusherTail = [[0, .67, .77, .02], [.26, .65, .74, .04], [.58, .58, .68, .08],
         [.78, .48, .52, .16], [.88, .28, .31, .17], [1, Math.max(.002, p.tailRadius / 100), .002, .17]];
+    // The Ikhana side profile has a nearly level belly, a domed crown
+    // and a shallow step down to the long parallel-sided middle section.
+    const highNose = [[0,.003,.005,-.13],[.04,.28,.257,-.11],[.095,.486,.49,-.088],
+        [.18,.726,.804,-.04],[.275,.875,1.01,.115],[.372,.96,1.16,.255],
+        [.435,.995,1.216,.312],[.505,1,1.23,.33],[.581,.978,1.212,.312],
+        [.7,.906,1.108,.208],[.84,.808,.978,.078],[.94,.773,.924,.024],[1,.77,.92,.02]];
+    const taperedAft = [[0,.77,.92,.02],[.34,.741,.871,.057],[.61,.68,.796,.095],
+        [.8,.557,.626,.159],[.86,.405,.455,.17],[1,Math.max(.002,p.tailRadius/100),.003,.17]];
     const pistonSections = [[0, .002, .002, -.05], [.11, .2, .17, -.05], [.16, .69, .46, -.12],
         [.27, .79, .57, -.19], [.63, .87, .69, -.25], [.73, .95, .82, -.14], [.93, 1, 1, 0], [1, 1, 1, 0]];
     const twinSections = [[0,.002,.002,-.31],[.12,.39,.32,-.29],[.38,.76,.56,-.24],
         [.61,.89,.68,-.21],[.8,.97,.91,-.06],[.94,1,1,0],[1,1,1,0]];
-    const cowl = !pistonNose ? twinSections : highWing ? skyhawkCowl : diamond ? diamondCowl : shapedCabin ? lowWingCowl : pistonSections;
+    const thunderbolt = p.thunderboltDetails;
+    const hornet = p.hornetDetails && p.blendedRoots;
+    // Offsets along the nose and afterbody are normalized independently.
+    // A low rounded nose blends into a raised, narrow spine between the fins.
+    const hornetNose = [[0,.003,.003,-.367],[.11,.487,.411,-.286],[.245,.622,.594,-.228],
+        [.45,.672,.716,-.101],[.62,.718,.825,.021],[.82,.801,.984,.08],[1,.89,1.084,.106]];
+    const hornetAft = [[0,.89,1.02,.17],[.18,1.035,1.049,.144],[.36,1.29,1.019,.09],
+        [.53,1.44,.928,.037],[.7,1.3,.788,.032],[.84,.73,.57,-.017],[.93,.36,.346,-.04],
+        [.965,.21,.117,-.037],[1,.003,.003,-.04]];
+    const commander = p.commanderCabin && p.noseProfile === "twin";
+    const commander690 = p.commanderAirframe;
+    // The constant-chord center panel ends inboard of the two nacelles.
+    const commanderBreak = .15;
+    const commanderPanel = commander690 && p.wingPlanform === "taper";
+    const panelRun = x => commanderPanel ? Math.max(0,x-commanderBreak*p.span/2) : x;
+    const wingRise = x => Math.tan(p.dihedral*rad)*panelRun(x);
+    // The 690 drawing shows a blunt tip, a shallow foredeck, then a distinct
+    // windshield break. Preserve the crown while the belly rises aft of the gear.
+    const commanderNose = commander690 ? [
+        [0,.003,.005,-.4],[.024,.169,.114,-.397],[.09,.343,.245,-.367],
+        [.23,.568,.451,-.397],[.39,.75,.542,-.34],[.58,.9,.623,-.349],
+        [.61,.92,.63,-.315],[.737,.973,.847,-.135],[.85,.995,.965,-.034],[1,1,1,0],
+    ] : [[0,.003,.003,-.25],[.09,.32,.17,-.24],[.3,.59,.35,-.206],
+        [.58,.856,.588,-.27],[.737,.953,.898,-.101],[.86,.99,.982,-.018],[1,1,1,0]];
+    const commanderTail = [[0,1,1,0],[.07,.973,.96,.018],[.14,.915,.888,.065],
+        [.55,.515,.566,.35],[.905,.15,.277,.628],[.973,.095,.182,.731],[1,p.tailRadius/100,.042,.786]];
+    const cowl = commander ? commanderNose : !pistonNose ? twinSections : highWing ? skyhawkCowl : diamond ? diamondCowl : shapedCabin ? lowWingCowl : pistonSections;
     // u is the station along the body: 0 at the nose, 1 at the tail. A part with a fixed size in
     // metres (a door, lettering) or with an offset (an engine, the gear) can ask for a station
     // beyond an end of a short body. Such a station is that end: the curves below have no value there.
     const station = u => THREE.MathUtils.clamp(u, 0, 1);
+    // A JetRanger has a deep cabin with an abrupt upsweep to a high, nearly
+    // straight boom. Keeping it in the loft lets the windows follow the skin.
+    const ranger = [[0,.003,.004,-.3],[.022,.39,.24,-.29],[.06,.72,.51,-.19],
+        [.112,.91,.82,-.06],[.175,1,.98,0],[.31,1,1,0],[.414,.91,.91,.06],
+        [.495,.71,.73,.18],[.542,.49,.47,.32],[.58,.275,.253,.51],
+        [.7,.203,.199,.51],[.9,.118,.128,.51],[1,.015,.02,.51]];
     function bodySection(u) {
         u = station(u);
+        if (thunderbolt) return thunderboltSection(u,p.noseLength/100);
+        if (p.rangerCabin) return sectionAt(ranger,u);
+        if (p.blendedRoots || p.wheelBulges) {
+            const nose = p.noseLength / 100;
+            if (hornet) return u < nose ? sectionAt(hornetNose,u/nose) : sectionAt(hornetAft,(u-nose)/(.927-nose));
+            if (u < nose) {
+                const t = u/nose;
+                const radius = Math.sin(t*Math.PI/2)**(p.wheelBulges ? .49 : .76);
+                return {width:.003+radius*.997,height:.003+radius*.997,center:-.19*(1-radius)};
+            }
+            if (p.wheelBulges) {
+                const taper = THREE.MathUtils.smoothstep(u,.49,1);
+                return {width:1-.965*taper,height:1-.965*taper,center:.31*taper};
+            }
+            // Fair the cockpit into a flat shoulder above the paired ducts.
+            const flare = THREE.MathUtils.smoothstep(u,nose,.49);
+            const aft = THREE.MathUtils.smoothstep(u,.69,1);
+            return {width:1+.67*flare-1.27*aft,height:1-.12*flare-.60*aft,center:.09*flare};
+        }
         if (concorde) return concordeSection(p,u);
         const nose = p.noseLength / 100, tail = 1 - p.tailLength / 100;
         if (cabin) {
             if (u < nose) return sectionAt(cowl, u / nose);
+            if (commander690) return sectionAt(commanderTail,(u-tail)/(1-tail));
+            if (commander) {
+                const f = THREE.MathUtils.smoothstep(u,Math.max(nose,tail-.34),1);
+                return {width:mix(1,p.tailRadius/100,f),height:mix(1,p.tailRadius/100,f),center:.47*f};
+            }
             if (tailSections) {
                 const start = Math.max(nose, tail - (highWing ? .08 : .15));
                 return sectionAt(tailSections, (u-start)/(1-start));
@@ -160,6 +226,10 @@ export function buildAircraft(input) {
             return {width, height: width, center: .29 * f};
         }
         if (pusher) {
+            if (raisedPusher && p.noseProfile === "auto") {
+                if (u<nose) return sectionAt(highNose,u/nose);
+                return sectionAt(taperedAft,Math.max(0,(u-tail)/(1-tail)));
+            }
             if (u < nose && p.noseProfile === "auto") return sectionAt(raisedNose, u / nose);
             if (u < nose) {
                 const radius = Math.sin(u/nose * Math.PI/2);
@@ -191,7 +261,15 @@ export function buildAircraft(input) {
     function bodyCurve(u, angle) {
         const section = bodySection(u);
         // Broader shoulders and a flatter floor through the cabin and cowl.
-        const bulge = shapedCabin ? (highWing ? .3 : .19)*(1-THREE.MathUtils.smoothstep(u,.37,.71)) : 0;
+        if (commander690) {
+            // Blend the rounded rectangular lower cabin into the elliptical tail.
+            const x = Math.cos(angle), y = Math.sin(angle);
+            const square = 1-THREE.MathUtils.smoothstep(u,.48,.77);
+            const shoulder = y < 0 ? Math.sign(x)*Math.abs(x)**.205 : x*(1+.32*y*y);
+            return [R*section.width*mix(x,shoulder,square),
+                H*(section.center+section.height*y)+crownRise(u)*Math.max(0,y)**3,L*(.5-u)];
+        }
+        const bulge = thunderbolt ? .36*(1-THREE.MathUtils.smoothstep(u,.48,.92)) : commander ? .31*(1-THREE.MathUtils.smoothstep(u,.3,.55)) : raisedPusher ? .28 : p.rangerCabin ? .33 : shapedCabin ? (highWing ? .3 : .19)*(1-THREE.MathUtils.smoothstep(u,.37,.71)) : 0;
         return [R * section.width * Math.cos(angle) * (1+bulge*Math.sin(angle)**2),
             H * section.center + H * section.height * Math.sin(angle) +
             crownRise(u) * Math.max(0, Math.sin(angle)) ** 3, L * (0.5 - u)];
@@ -239,12 +317,12 @@ export function buildAircraft(input) {
         return mesh(name, geometry, mat, parent);
     }
 
-    const body = surface(bodyRows, bodyColumns, (u, v) => bodyPoint(u, v * Math.PI * 2));
+    const body = surface(bodyRows, bodyColumns, (u, v) => bodyPoint(hornet ? Math.min(u,.927) : u, v * Math.PI * 2));
     // Material bands follow the actual skin, so changing the body never detaches the livery.
     const paintIndices = [], accentIndices = [];
     for (let i = 0; i < bodyRows; i++) for (let j = 0; j < bodyColumns; j++) {
         const height = Math.sin((j + 0.5) / bodyColumns * Math.PI * 2);
-        const colored = airline?.belly ? height < airline.belly[0] : p.livery === "british" ? height < -0.53 : p.livery === "belly" ? height < -0.25 : !shapedCabin && p.livery === "stripe" && height > -0.15 && height < 0.13;
+        const colored = p.pinstripes && p.livery === "belly" ? height < -.10 : airline?.belly ? height < airline.belly[0] : p.livery === "british" ? height < -0.53 : p.livery === "belly" ? height < -0.25 : !shapedCabin && p.livery === "stripe" && height > -0.15 && height < 0.13;
         const destination = colored ? accentIndices : paintIndices;
         for (let k = 0; k < 6; k++) destination.push(body.index.array[(i * bodyColumns + j) * 6 + k]);
     }
@@ -263,7 +341,9 @@ export function buildAircraft(input) {
         const halfWidth = Math.asin(p.cockpitWidth / 100);
         const start = Math.max(0.008, center - length / 2), end = Math.min(0.95, center + length / 2);
         const canopy = usesCanopy(p);
-        if (canopy) {
+        if (canopy && thunderbolt) {
+            thunderboltCanopy(p,start,end,halfWidth,{mesh,surface,bodyPoint,material,paint,dark});
+        } else if (canopy) {
             // The perimeter follows the skin even while sliding along a tapered nose.
             // A raised surface avoids the old ellipsoid's exposed or buried edges.
             const canopyPoint = (u, v) => {
@@ -271,13 +351,70 @@ export function buildAircraft(input) {
                 point[1] += H * p.canopyHeight * Math.pow(Math.sin(Math.PI * u) * Math.sin(Math.PI * v), 0.8);
                 return point;
             };
-            mesh("Cockpit canopy", surface(32, 24, canopyPoint), glass);
+            if (hornet) {
+                const glazing = material("Smoke glass","#90a9b9",{transparent:true,opacity:.53,roughness:.23,depthWrite:false,side:THREE.DoubleSide});
+                mesh("Cockpit canopy",surface(48,32,canopyPoint),glazing);
+                mesh("Cockpit sill",surface(40,24,(u,v) =>
+                    bodyPoint(mix(start,end,u),Math.PI/2+(v*2-1)*halfWidth,R*.009)),accent);
+                for (const t of [.398,.691]) {
+                    const [,y,z] = canopyPoint(t,.5);
+                    const headrest = mesh("Headrest",new THREE.BoxGeometry(R*.39,H*.304,L*.012),dark);
+                    headrest.position.set(0,y-H*.321,z);
+                    headrest.rotation.x = -.21;
+                    const seat = mesh("Seat",new THREE.BoxGeometry(R*.68,H*.52,L*.015),dark);
+                    seat.position.set(0,y-H*.649,z);
+                    seat.rotation.x = -.21;
+                }
+                for (const side of [-1,1]) {
+                    const line = (s,t) => {
+                        const u = mix(start*.48,.626,s);
+                        const w = mix(.53,1.145,THREE.MathUtils.smoothstep(s,0,.26))*(1-THREE.MathUtils.smoothstep(s,.52,1));
+                        return bodyPoint(u, Math.PI/2+side*w*t,R*.006);
+                    };
+                    mesh("Spine stripe",surface(80,12,(s,t)=>line(s,t),side<0),marking("#384958"));
+                    for(const [n,offset] of [[0,0],[1,.012]]) {
+                        mesh("Diagonal trim",surface(32,3,(a,b) =>
+                            bodyPoint(.226+.075*a+offset+.005*b,Math.PI/2+side*(1.07+1.27*a),R*.014)),
+                            marking(n ? "#c5a849" : "#25343d"));
+                    }
+                }
+            } else mesh("Cockpit canopy", surface(32, 24, canopyPoint), glass);
             const bows = {none: [], front: [0.25], tandem: [0.22, 0.57], cage: [0.20, 0.48, 0.76]}[p.canopyFrame];
             for (const u of bows) for (let j = 0; j < 24; j++)
-                rod("Canopy frame", canopyPoint(u, j / 24), canopyPoint(u, (j + 1) / 24), p.cockpitPillar / 200, paint);
+                rod("Canopy frame", canopyPoint(u, j / 24), canopyPoint(u, (j + 1) / 24), p.cockpitPillar / 200, hornet ? accent : paint);
         } else if (wraparound) {
             for (const side of [1,-1]) openings.push({name:`Windshield ${side}`, material:glass,
                 outline:wraparoundPane(p,side,start,end,halfWidth)});
+        } else if (commander && p.cockpitStyle === "transport" && p.cockpitPanes === 4) {
+            // The center post follows the sloping crown. Keep the sill and header
+            // nearly level as they wrap around to the vertical rear post.
+            const at = t => station(center + length*(t-.62)/.31);
+            const gap = Math.min(.12,p.cockpitPillar/(200*R));
+            const trim = gap*R/Math.max(.01,L*nose);
+            for (const side of [1,-1]) {
+                const joint = h => mix(commander690 ? .783 : .724,commander690 ? .852 : .818,h) + (p.cockpitSetback-5)/100;
+                const sill = h => commander690 ? mix(.15,.674,h) : mix(.233,.701,h);
+                const height = v => .5 + (v-.5)*p.cockpitHeight;
+                mesh("Windshield front "+side,surface(24,16,(a,b) => {
+                    const h = height(b), mid = at(commander690 ? mix(.592,.746,h) : mix(.58,.737,h)), edge = at(joint(h)-trim);
+                    const end = bodySection(edge);
+                    const arc = Math.acos(THREE.MathUtils.clamp((sill(h)-end.center)/end.height,-1,1));
+                    const angle = mix(gap,arc,a)*p.cockpitWidth/98;
+                    // Near the ridge the height falls quadratically with angle.
+                    const u = mix(mid,edge,a*a);
+                    return bodyPoint(u,Math.PI/2-side*angle,R*.014);
+                }),cabinGlass);
+                mesh("Windshield side "+side,surface(16,16,(a,b) => {
+                    const h = height(b);
+                    const t = mix(joint(h)+trim,.984-.006*h,a);
+                    const y = sill(h)-.037*a + (1-2*b)*.05*a**10;
+                    const section = bodySection(at(t));
+                    const angle = Math.acos(THREE.MathUtils.clamp((y-section.center)/section.height,-1,1));
+                    return bodyPoint(at(t),Math.PI/2-side*angle*p.cockpitWidth/98,R*.014);
+                }),cabinGlass);
+                if (p.cockpitEyebrows) mesh("Upper cockpit pane "+side,surface(10,8,(a,b) =>
+                    sidePoint(at(.852+.103*a+.014*b),H*((commander690 ? .749 : .759)+.121*b-.014*a),side,R*.012)),glass);
+            }
         } else if (usesAirlinerWindscreen(p)) {
             // One wraparound band, divided at shared edges into three panes per
             // side. Every edge uses the same nose coordinates and deformation,
@@ -407,13 +544,23 @@ export function buildAircraft(input) {
             const u = start + spacing * (i + 0.5);
             if (p.doors && exits.some(exit => Math.abs(u - exit) * L < (overwing ? 0.41 : 0.65))) continue;
             for (const side of [1, -1]) {
+                if (p.rangerCabin) {
+                    mesh("Cabin side pane",surface(16,16,(a,b) => {
+                        const corner = Math.min(a,1-a);
+                        const rounding = .14-Math.sqrt(.14**2-Math.max(0,.14-corner)**2);
+                        const level = b-.5+(1-2*b)*rounding;
+                        return sidePoint(u+(a-.5)*width/L,H*p.windowLevel+p.windowHeight*level,side,R*.012);
+                    }),cabinGlass);
+                    continue;
+                }
                 if (cabin) {
                     const section = bodySection(u);
                     const angle = sign => Math.asin(THREE.MathUtils.clamp(
                         (p.windowLevel - section.center + sign*p.windowHeight/(2*H))/Math.max(.01,section.height),-.94,.94));
                     const top = angle(1), bottom = angle(-1);
                     if (top <= bottom) continue;
-                    const outline = cabinWindow(p,i,side,u,width,bottom,top);
+                    const rear = p.asymmetricPanes && i === p.windowCount-1;
+                    const outline = cabinWindow(p,i,side,u+(rear ? spacing*.16 : 0),rear ? spacing*L*1.19 : commander && i===1 ? width*.64 : width,bottom,top);
                     openings.push({name:`Cabin window ${side} ${i + 1}`,material:cabinGlass,outline});
                     continue;
                 }
@@ -474,6 +621,50 @@ export function buildAircraft(input) {
         const geometry = new THREE.BufferGeometry(); geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
         geometry.setIndex(indices); geometry.computeVertexNormals(); mesh(name, geometry, mat);
     }
+    if (raisedPusher) {
+        const joint = marking("#78838d");
+        for (const u of [.223,.315,.663,.767,.928]) {
+            mesh("Body joint",surface(2,48,(s,t)=>bodyPoint(u+s*.0013,2*Math.PI*t,R*.005)),joint);
+        }
+        for (const side of [-1,1]) {
+            // The crease runs below the raised crown, along the wing root.
+            const chine = Array.from({length:65},(_,i)=>[.012+i*.014,-.10*H]);
+            skinStrokes("Fuselage seam",[chine,[[.306,-.09],[.306,.15],[.40,.15],[.40,-.09],[.306,-.09]]],.009,side,joint);
+            ellipsoid("Wing root fillet",side*R*.68,-H*.017,L*.016,R*.3,H*.321,L*.129,paint);
+            ellipsoid("Gear bay lip",side*R*.574,-H*.692,-L*.09,R*.188,H*.134,L*.12,accent);
+        }
+        const [,crown,z] = bodyPoint(.319,Math.PI/2);
+        rod("Dorsal mount",[0,crown-.04,z],[0,crown+H*.202,z],R*.095,paint);
+        ellipsoid("Dorsal cap",0,crown+H*.24,z,R*.19,H*.097,L*.021,paint);
+        for (const u of [.366,.675]) {
+            const [,y,f]=bodyPoint(u,Math.PI/2);
+            foil("Spine blade",H*.247,L*.011,.44,19,0,.18,0,[0,y-.02,f],paint,true);
+        }
+    }
+    if (hornet) {
+        const high = bodyPoint(.58,Math.PI/2)[1];
+        foil("Dorsal blade",H*.425,H*.384,.27,36,0,.13,0,[0,high-.025,-L*.08],paint,true);
+        for (const u of [.153,.318]) {
+            const start = bodyPoint(u,-Math.PI/2);
+            const end = [start[0],start[1]-H*.331,start[2]-L*.011];
+            rod("Ventral blade",start,end,R*.046,paint);
+        }
+        for (const side of [1,-1]) {
+            const v = (u,h) => sidePoint(u,H*h,side,R*.015);
+            panel("Nose trim",[[.073,.091],[.145,.198],[.145,.251],[.073,.123]],v,marking("#e2ce81"));
+            panel("Panel seam",[[.089,-.437],[.09,-.437],[.09,.252],[.089,.252]],v,marking("#596875"));
+        }
+    }
+    if (thunderbolt) thunderboltTrim(p,{mesh,surface,bodyPoint,sidePoint,marking,paint,rod,skinStrokes});
+    if (p.forebody) {
+        mesh("Nose finish",surface(32,64,(t,v) => bodyPoint(t*p.forebody/100,v*Math.PI*2,R*.003)),accent);
+    }
+    if (p.pinstripes && p.livery === "belly") for (const side of [1,-1]) {
+        for (const offset of [-.07,-.025]) mesh("Waist pinstripe", surface(bodyRows,2,(t,v) => {
+            const theta = offset + v*.021;
+            return bodyPoint(.05+t*.926, side>0 ? theta : Math.PI-theta,R*.005);
+        }),marking("#c59955"));
+    }
     if (shapedCabin) {
         const line = material("Access panels","#707b84",{roughness:.66,side:THREE.DoubleSide});
         for (const side of [1,-1]) {
@@ -501,6 +692,22 @@ export function buildAircraft(input) {
             if (wraparound) {
                 const sill = u+du*.98;
                 skinStrokes(`Canopy outline ${side}`,[trace([[sill,.048],[sill-.014,-.115],[u+.011,-.115]])],.007,side,line);
+                continue;
+            }
+            if (commander690) {
+                if (side<0) continue;
+                // Door outlines follow the skin even if the cabin section changes.
+                const hatch = (center,level,width,height) => {
+                    const path = [];
+                    for (let i=0;i<=64;i++) {
+                        const a = i*Math.PI/32, corner = v => Math.sign(v)*Math.abs(v)**.27;
+                        path.push([center+width*corner(Math.cos(a))/(2*L),level+height*corner(Math.sin(a))/2]);
+                    }
+                    return path;
+                };
+                skinStrokes("Entry door",[hatch(u+du*.5,0,.67,1.19)],.01,side,line);
+                skinStrokes("Baggage door",[hatch(.545,-.22*H,.5,.61)],.009,side,line);
+                ellipsoid("Cabin door handle",...sidePoint(u+.81*du,-H*.083,side,.013),.016,.014,.058,metal);
                 continue;
             }
             const edge = highWing ? u-.026 : u+.003;
@@ -539,6 +746,23 @@ export function buildAircraft(input) {
             skinStrokes(`${name} outline ${side}`, [outline, [[u-0.1/L, level], [u+0.1/L, level]]], 0.018, side, seam);
             panel(`${name} window ${side}`, [[u-0.12/L,paneY-0.17],[u+0.12/L,paneY-0.17],
                 [u+0.12/L,paneY+0.17],[u-0.12/L,paneY+0.17]], (u, y) => sidePoint(u,y,side,R*0.013), glass);
+        }
+    }
+    const demo = p.demoBands && p.livery === "tail";
+    const sunBands = ["#cf3f44","#ee8530","#e7b443"];
+    if (demo) {
+        for (const side of [-1,1]) {
+            const paths = airlineLettering("AIRBUS A340",.246,-H*.21,H*.392,L,side,1.06);
+            skinStrokes("Demonstrator titles",paths,H*.073,side,accent);
+        }
+        let start = .826;
+        for (const [i,color] of [p.accentColor,...sunBands].entries()) {
+            const width = i===0 ? .095 : .009;
+            mesh("Tail wrap",surface(18,64,(u,v) => {
+                const angle = v*Math.PI*2;
+                return bodyPoint(start+width*u+.025*Math.sin(angle),angle,R*.005);
+            }),marking(color));
+            start += width;
         }
     }
     if (airline) for (const side of [1,-1]) {
@@ -585,30 +809,84 @@ export function buildAircraft(input) {
     const wingGrids = {};
     function foil(name, span, chord, taper, sweep, dihedral, thickness, twist, origin, mat, vertical = false, side = 1, cranked = false, attachRoot = false) {
         const ogee = cranked === "ogival";
-        const rows = ogee ? 48 : 10;
+        const hornetTail = hornet && name === "Tailplane "+side;
+        const commanderWing = commanderPanel && name === "Wing "+side;
+        const levelCenter = thunderbolt && name === "Wing "+side;
+        const endplate = thunderbolt && name === "Vertical fin "+side;
+        const commanderFin = commander690 && vertical && name === "Vertical fin "+side;
+        const rows = ogee || commanderWing || commanderFin ? 48 : hornetTail || endplate ? 32 : 10;
         const point = (s, t) => {
             const theta = t * Math.PI * 2;
             const fraction = (1 - Math.cos(theta)) / 2;
-            const c = chord * chordFactor(s, taper, cranked);
+            // The stabilizer has a broad inboard section, a swept outer edge
+            // and a clipped aft corner, visible in plan and rear views.
+            const run = commanderWing ? Math.max(0,(s-commanderBreak)/(1-commanderBreak)) : levelCenter ? Math.max(0,(s-1/3)*1.5) : hornetTail ? Math.max(0,(s-.28125)/.71875) : s;
+            const c = levelCenter || commanderWing || hornetTail ? chord*mix(1,taper,run) : chord * chordFactor(s, taper, cranked);
             const section = Math.sin(Math.PI * Math.pow(fraction, 0.7));
             const camber = vertical ? 0 : Math.sin(fraction * Math.PI) * c * 0.012;
             const dy = Math.sign(Math.sin(theta)) * section * c * thickness / 2 + camber;
             const dz = (0.25 - fraction) * c;
             const twistAngle = twist * s * rad;
-            const y = Math.tan(dihedral * rad) * span * s + dy * Math.cos(twistAngle) - dz * Math.sin(twistAngle);
-            const setback = Math.tan(sweep * rad) * span * (ogee ? ogivalSweep(s) : s);
+            const station = levelCenter ? Math.max(0,s-1/3) : commanderWing ? Math.max(0,s-commanderBreak) : s;
+            const tipDrop = levelCenter ? chord*.079*Math.max(0,(s-.965)/.035)**2 : 0;
+            const tipScale = levelCenter ? 1-.895*THREE.MathUtils.smoothstep(s,.965,1) : 1;
+            const y = Math.tan(dihedral * rad) * span * station - tipDrop + dy * tipScale * Math.cos(twistAngle) - dz * Math.sin(twistAngle);
+            const setback = Math.tan(sweep * rad) * span * (ogee ? ogivalSweep(s) : station);
             const dorsal = vertical && concorde ? .47*chord*(1-fraction)*(1-s)**5 : 0;
-            const z = -setback + (chord - c) / 4 + dz * Math.cos(twistAngle) + dy * Math.sin(twistAngle) + dorsal;
+            let z = -setback + (chord - c) / 4 + dz * Math.cos(twistAngle) + dy * Math.sin(twistAngle) + dorsal;
+            if (levelCenter && s>.955) {
+                const round = 1-Math.sqrt(Math.max(0,1-((s-.955)/.045)**2));
+                z -= .372*c*round*(1-fraction);
+            }
+            if (commanderWing && s>.976) {
+                const round = 1-Math.sqrt(Math.max(0,1-((s-.976)/.024)**2));
+                z += c*round*(.85*fraction-.19);
+            }
+            if (commanderFin) {
+                // A rounded leading corner and a raked rudder cap.
+                const tip = Math.max(0,(s-.956)/.044);
+                z -= .039*chord*tip**2*(1-fraction);
+                return [origin[0]-side*y,origin[1]+span*(s-.044*fraction*s**8),origin[2]+z];
+            }
+            if (endplate) {
+                const bottom = Math.max(0,1-s/.147);
+                const crown = Math.max(0,(s-.89)/.11);
+                z -= chord*(bottom**2*.19+crown**3*.107)*(1-fraction);
+                return [origin[0]-side*y*1.36,origin[1]+span*s+chord*.21*fraction*(1-s)**4,origin[2]+z];
+            }
+            if (hornetTail) {
+                const tip = Math.max(0,(s-.875)/.125);
+                const aft = -L*.5-origin[2]+chord*((1-taper)*.4*Math.max(0,1-run/.827)+.087*tip);
+                const leading = chord*.25-setback-.031*chord*tip-.109*chord*Math.max(0,1-s/.67);
+                z = mix(Math.max(leading,aft+.03*chord),aft,fraction);
+            }
             if (vertical === "down") return [origin[0] + side * y, origin[1] - span * s, origin[2] + z];
+            if (hornetTail && s<.28125) z += chord*(.32*(1-s/.28125))*fraction;
             return vertical ? [origin[0] - side * y, origin[1] + span * s, origin[2] + z]
                 : [origin[0] + side * span * s, origin[1] + y, origin[2] + z];
         };
         const mainWing = name === `Wing ${side}`;
         const detailed = mainWing && p.wingPanels;
         const walkway = cherokee && side < 0 && span > R*2.1 ? [R*.92/span,R*1.79/span] : null;
-        const finish = detailed ? wingFinish(point,side < 0,cabin || pusher,input.meshQuality,walkway) : null;
+        if (levelCenter && side===1) {
+            // A simple roundel conforms to the upper wing, including its dihedral.
+            thunderboltRoundel((x,y,lift)=>{
+                const pos=point(.755+x*.045,Math.acos(1-2*(.405+y*.164))/(Math.PI*2));
+                pos[1]+=lift*p.rootChord*.0015;
+                return pos;
+            },{mesh,surface,marking});
+        }
+        const finish = detailed ? wingFinish(point,side < 0,cabin || pusher,input.meshQuality,walkway,
+            commanderWing ? [commanderBreak,.976,.986,.993,.997,.999] : levelCenter ? [1/3,.955,.971,.98,.986,.993,.998] : []) : null;
         if (finish) wingGrids[side] = {stations:finish.stations, fractions:finish.fractions};
         const geometry = finish?.geometry ?? surface(rows, 40, point, side < 0);
+        if (mainWing && p.tipStripe > 0) {
+            mesh("Painted wingtip", surface(5,40,(s,t) => {
+                const v = point(1 - (1-s)*p.tipStripe/100,t);
+                v[1] += Math.sign(Math.sin(t*Math.PI*2))*chord*.002;
+                return v;
+            },side<0), accent);
+        }
         if (mainWing && (pusher || p.fairings || cabin || ogee)) {
             // Separate the forward lens from the flash unit further aft on
             // the same tip. Follow the actual twist and taper.
@@ -657,6 +935,64 @@ export function buildAircraft(input) {
 
     const wingY = H * p.wingHeight, wingZ = L * (0.5 - p.wingPosition / 100);
     const wingLamps = {}, tipLandings = {}, wingAft = {};
+    // Decorative silhouettes only. All proportions are artistic, relative to
+    // the local wing chord. The outer shapes are slimmer than the inner ones.
+    const podPaint = raisedPusher && p.podPairs ? material("Pod paint","#626d74",{roughness:.62}) : null;
+    function displayPod(x,y,z,chord,index) {
+        const inner = index === 0;
+        const radius = chord*(inner ? .096 : .068);
+        const half = chord*(inner ? .94 : 1.02);
+        const center = y-chord*(inner ? .33 : .285);
+        const profile = [[0,-1],[.68,-1],[.72,-.88],[1,-.66],[1,.58],[.96,.68],
+            [.82,.79],[.55,.905],[.3,.976],[0,1]];
+        const points = profile.map(([r,t])=>new THREE.Vector2(r*radius,t*half));
+        const pod = mesh("External pod",new THREE.LatheGeometry(points,segments(input,16)),inner ? podPaint : accent);
+        pod.rotation.x = Math.PI/2;
+        pod.position.set(x,center,z);
+        for (const [at,width,mat] of [[-.63,.055,metal],[.37,.032,paint],[.56,.046,dark]]) {
+            const stripe = mesh("Pod trim",new THREE.CylinderGeometry(radius*1.016,radius*1.016,half*width,16,1,true),mat);
+            stripe.rotation.x = Math.PI/2;
+            stripe.position.set(x,center,z+at*half);
+        }
+        const silhouette = new THREE.Shape();
+        silhouette.moveTo(-.96*half,.52*radius);
+        silhouette.lineTo(-.99*half,2.23*radius);
+        silhouette.lineTo(-.79*half,2.23*radius);
+        silhouette.lineTo(-.49*half,.52*radius);
+        silhouette.closePath();
+        const trim = new THREE.ExtrudeGeometry(silhouette,{depth:.12*radius,bevelEnabled:false});
+        trim.translate(0,0,-.06*radius);
+        trim.rotateY(-Math.PI/2);
+        for (let j=0;j<4;j++) {
+            const tab = mesh("Pod silhouette",trim,inner ? accent : podPaint);
+            tab.rotation.z = (j+.5)*Math.PI/2;
+            tab.position.set(x,center,z);
+        }
+        const fairing = mesh("Underwing fairing",new THREE.BoxGeometry(radius*.83,y-center,chord*.61),lowerPaint);
+        fairing.position.set(x,(y+center)/2,z);
+        const trimBar = mesh("Fairing trim",new THREE.BoxGeometry(radius*1.21,radius*.55,chord*.9),metal);
+        trimBar.position.set(x,center+radius,z);
+    }
+
+    if (p.displayTanks) {
+        const tankPaint = material("Tank paint","#303942",{roughness:.53});
+        const band = material("Tank stripe","#cca949");
+        for (const side of [-1,0,1]) {
+            const x = side*p.span*.174, y = -H*(side ? 1.33 : 1.875);
+            const z = wingZ + (side ? .006*L : L*.032);
+            const tank = (t,v,extra=0) => {
+                const r = R*(side ? .539 : .53)*Math.sin(Math.PI*t)**.53+extra;
+                return [x+r*Math.cos(v*2*Math.PI),y+r*Math.sin(v*2*Math.PI),z+L*(.141-.283*t)];
+            };
+            mesh("External tank",surface(32,20,tank),tankPaint);
+            for (const offset of [.216,.264]) mesh("Tank stripe",surface(3,20,(a,b) =>
+                tank(offset+.011*a+.052*Math.sin(2*Math.PI*b),b,.006*R)),band);
+            const top = side ? wingY+Math.tan(p.dihedral*rad)*Math.abs(x) : -H*.66;
+            mesh("Tank fairing",surface(4,20,(u,v) =>
+                [x+R*.111*Math.sin(v*2*Math.PI),mix(top,y,u),
+                    z+L*((.067-.017*u)*Math.cos(v*2*Math.PI)-.018*u)]),lowerPaint);
+        }
+    }
     let highWingLanding, highWingTaxi;
     if (p.wings) for (const side of [1, -1]) {
         if (p.wingPlanform === "flying") {
@@ -672,6 +1008,35 @@ export function buildAircraft(input) {
             mesh(`Wing ${side}`, geometry, wingMaterials(geometry,40));
         } else foil(`Wing ${side}`, p.span / 2, p.rootChord, p.taper, p.sweep, p.dihedral, p.thickness / 100, p.twist, [0, wingY, wingZ], wingPaint, false, side,
             ogival ? "ogival" : p.wingPlanform === "semi" ? "semi" : p.wingPlanform === "cranked");
+        if (thunderbolt) {
+            thunderboltWing(p,side,wingY,wingZ,{mesh,surface,wingPaint,lowerPaint,dark,metal,rod});
+        } else if (p.wheelBulges) {
+            const x = p.span*.143, y = wingY + x*Math.tan(p.dihedral*rad);
+            const z = wingZ - x*Math.tan(p.sweep*rad);
+            ellipsoid("Gear sponson",side*x,y-p.rootChord*.045,z,p.rootChord*.151,p.rootChord*.125,p.rootChord*.51,wingPaint);
+            if (!p.gear) ellipsoid("Wheel recess",side*x,y-p.rootChord*.146,z,p.rootChord*.07,p.rootChord*.033,p.rootChord*.13,dark);
+        }
+        for (let i=0; i<p.wingShoes; i++) {
+            const x = (.21+i*.146)*p.span/2;
+            const y = wingY + x*Math.tan(p.dihedral*rad);
+            const z = wingZ - x*Math.tan(p.sweep*rad);
+            ellipsoid("Wing shoe",side*x,y-p.rootChord*.081,z,p.rootChord*.034,p.rootChord*.093,p.rootChord*.31,lowerPaint);
+        }
+        // Simplified external fairings follow the local sweep and dihedral.
+        for (let i = 0; i < p.podPairs; i++) {
+            const fraction = .21 + i*.146, x = fraction*p.span/2;
+            const chord = p.rootChord*chordFactor(fraction,p.taper);
+            const y = wingY + x*Math.tan(p.dihedral*rad);
+            const z = wingZ - x*Math.tan(p.sweep*rad) + p.rootChord/4 - chord*.4;
+            if (raisedPusher) {
+                displayPod(side*x,y,z,chord,i);
+                continue;
+            }
+            const radius = chord*(i === 0 ? .145 : .105);
+            const mount = mesh("Underwing fairing",new THREE.BoxGeometry(radius*.52,chord*.28,chord*.57),wingPaint);
+            mount.position.set(side*x,y-chord*.14,z);
+            ellipsoid("External pod",side*x,y-chord*.31,z,radius,radius,chord*.74,paint);
+        }
         if (p.fairings && p.wingPlanform !== "flying") {
             // The fairing noses overlap the wing underside. Their tapered ends
             // project behind the trailing edge at three span stations.
@@ -683,11 +1048,69 @@ export function buildAircraft(input) {
                 ellipsoid("Flap track fairing", side * x, y - c * .035, z + c * .08, c * .035, c * .051, c * .32, lowerPaint);
             }
         }
-        if (p.wingGlove > 0) foil(`Wing root extension ${side}`, p.span * 0.18, p.wingGlove, 0.08, 58, 0, 0.06, 0,
+        if (hornet && p.wingGlove) {
+            // Broad strakes narrow rapidly just ahead of the windscreen.
+            const section = [[0,.034,.028,.02],[.12,.54,.17,.077],[.25,.79,.225,.089],
+                [.44,.978,.272,.109],[.63,1,.32,.126],[.82,.968,.29,.115],[1,.788,.16,.091]];
+            const leading = wingZ + p.rootChord*.25 + p.wingGlove*.489;
+            mesh("Wing shoulder",surface(56,40,(u,v) => {
+                const a = Math.PI*2*v, profile = sectionAt(section,u);
+                const taper = .49+.51*Math.cos(a);
+                return [side*p.span*.142*profile.width*taper,
+                    H*(profile.center+profile.height*Math.sin(a)) + wingY*.3,
+                    mix(leading,wingZ-p.rootChord*.64,u)];
+            },side<0),wingPaint);
+        } else if (p.blendedRoots) {
+            const reach = p.span*(p.wingGlove ? .223 : .19);
+            const front = wingZ + p.rootChord*.25 + p.wingGlove*.47;
+            mesh("Wing shoulder",surface(42,36,(s,t) => {
+                const a=t*Math.PI*2, f=(1-Math.cos(a))*.5;
+                const ramp = p.wingGlove ? THREE.MathUtils.smoothstep(s,.19,.96) : s;
+                const leading = mix(front,wingZ+p.rootChord*.25-reach*Math.tan(p.sweep*rad),ramp);
+                const trailing = mix(-L*.435,wingZ-p.rootChord*.44,s);
+                const bulge = H*(.71*(1-s)**1.4+.054)*Math.sin(a);
+                return [side*reach*s,wingY*(.76+.24*s)+bulge,mix(leading,trailing,f)];
+            },side<0),wingPaint);
+        } else if (p.wingGlove > 0) foil(`Wing root extension ${side}`, p.span * 0.18, p.wingGlove, 0.08, 58, 0, 0.06, 0,
             [0, wingY, wingZ + p.rootChord * 0.27], wingPaint, false, side);
-        const tipY = wingY + Math.tan(p.dihedral * rad) * p.span / 2;
-        const tipZ = wingZ - Math.tan(p.sweep * rad) * p.span / 2 + p.rootChord * (1 - p.taper) / 4;
-        if (p.winglet > 0 && ["blended", "split"].includes(p.wingletStyle)) {
+        const outerSpan = thunderbolt ? p.span/3 : p.span/2;
+        const tipY = wingY + Math.tan(p.dihedral * rad) * outerSpan - (thunderbolt ? p.rootChord*.061 : 0);
+        const tipZ = wingZ - Math.tan(p.sweep * rad) * outerSpan + p.rootChord * (1 - p.taper) / 4
+            - (thunderbolt ? .26*p.rootChord*p.taper : 0);
+        if (hornet) {
+            const half = p.rootChord*p.taper*.76;
+            const x=side*(p.span*.5-.105*R);
+            rod("Wingtip fairing",[x,tipY,tipZ-half*1.08],[x,tipY,tipZ+half*1.36],R*.097,paint);
+            ellipsoid("Tip end cap",x,tipY,tipZ+half*1.31,R*.096,R*.096,half*.247,accent);
+            rod("Tip trim",[x,tipY,tipZ+half*.79],[x,tipY,tipZ+half*.881],R*.102,metal);
+            for (const span of [.241,.312]) {
+                const at = span*p.span;
+                const y = wingY + at*Math.tan(p.dihedral*rad);
+                const z = wingZ - at*Math.tan(p.sweep*rad);
+                const h = H*(span<.26 ? 1.07 : .807);
+                if (p.displayTanks) {
+                    const cover = ellipsoid("Underwing cover",side*at,y-h,z+.53,R*.274,R*.245,
+                        p.rootChord*(span<.26 ? .34 : .284),span<.26 ? paint : lowerPaint);
+                    cover.rotation.y = side*.031;
+                    ellipsoid("Fairing end cap",side*at,y-h,z+.53+p.rootChord*(span<.26 ? .308 : .255),
+                        R*.128,R*.121,L*.013,accent);
+                }
+                mesh("Underwing fairing",surface(12,18,(u,v)=>{
+                    const c = Math.cos(v*2*Math.PI);
+                    return [side*(at+.026*u)+R*.131*Math.sin(v*2*Math.PI),y-h*u,
+                        z+.21+(.87-.29*u)*c-.14*u];
+                }),paint);
+            }
+        }
+        const tipFence = raisedPusher && p.wingletStyle==="fence";
+        if (tipFence && p.winglet>0) {
+            const chord=p.rootChord*p.taper;
+            for(const sign of [-1,1]) {
+                const h=p.winglet*(sign>0 ? 1 : .87);
+                foil(sign>0 ? "Tip fence upper" : "Tip fence lower",h,chord,.72,27,0,.052,0,
+                    [side*(p.span/2-.027*chord),tipY,tipZ],wingPaint,sign>0 ? true : "down",side);
+            }
+        } else if (p.winglet > 0 && ["blended", "split"].includes(p.wingletStyle)) {
             const chord = p.rootChord * p.taper, width = p.winglet * Math.tan(p.wingletCant * rad);
             const point = (s, t) => {
                 const c = chord * mix(1, 0.28, s), fraction = (1 - Math.cos(t * Math.PI * 2)) / 2;
@@ -710,7 +1133,7 @@ export function buildAircraft(input) {
                 [side * p.span / 2, tipY, tipZ], wingPaint, false, side);
         } else if (p.winglet > 0) foil(`Winglet ${side}`, p.winglet, p.rootChord * p.taper, 0.3, 24, -p.wingletCant, 0.06, 0,
             [side * p.span / 2, tipY, tipZ], p.livery === "solid" ? wingPaint : accent, true, side);
-        if (p.winglet > 0 && ["split", "fence"].includes(p.wingletStyle)) {
+        if (!tipFence && p.winglet > 0 && ["split", "fence"].includes(p.wingletStyle)) {
             const height = p.winglet * 0.58, chord = p.rootChord * p.taper * 0.8;
             const cant = p.wingletStyle === "split" ? 34 : 0;
             mesh(`Lower winglet ${side}`, surface(10, 24, (s, t) => {
@@ -742,17 +1165,19 @@ export function buildAircraft(input) {
     }
 
     const yTail = p.tailStyle === "y";
-    const tailZ = L * (0.5 - p.tailPosition / 100), tailY = H * (concorde ? .723 : yTail ? .14 : diamond ? -.16 : .38);
+    const tailZ = L * (0.5 - p.tailPosition / 100), tailY = H * (commander690 ? .949 : thunderbolt ? -.313 : p.rangerCabin ? .51 : concorde ? .723 : yTail ? .14 : diamond ? -.16 : .38);
+    const finZ = commander690 ? tailZ + p.finChord*.424 : tailZ;
     const tailPaint = (shapedCabin && p.livery === "stripe") || ["solid","british","airFrance","emirates","jal","klm"].includes(p.livery) ? paint : accent;
-    const finPaint = p.livery === "klm" ? marking("#f6f7f8") : tailPaint;
+    const finPaint = p.pinstripes ? paint : p.livery === "klm" ? marking("#f6f7f8") : tailPaint;
     if ((p.fairings || shapedCabin) && p.tailStyle === "conventional") {
-        const frontZ = tailZ + (shapedCabin ? .68 : .78) * p.finChord;
+        const frontZ = finZ + (commander690 ? .647 : shapedCabin ? .68 : .78) * p.finChord;
         const top = bodyPoint(.5 - frontZ / L, Math.PI / 2)[1];
-        const joinZ = tailZ + p.finChord * .16 - .29 * p.finHeight * Math.tan(p.finSweep * rad);
+        const joinZ = finZ + p.finChord * .16 - .29 * p.finHeight * Math.tan(p.finSweep * rad);
         mesh("Dorsal fillet", surface(16, 16, (u, v) => {
             const z = mix(frontZ, joinZ, u);
-            const y = mix(top * .93, tailY + p.finHeight * .29, u ** 1.6);
-            return [Math.sin(v * Math.PI * 2) * R * .14 * u, y * (.45 + .55 * Math.cos(v * Math.PI * 2)), z];
+            const y = mix(top * .93, tailY + p.finHeight * .29, u ** (commander690 ? 2.15 : 1.6));
+            const center = commander ? H * bodySection(.5-z/L).center : 0;
+            return [Math.sin(v * Math.PI * 2) * R * .14 * u, center+(y-center)*(.45+.55*Math.cos(v*Math.PI*2)), z];
         }, true), tailPaint);
     }
     let tailLight, finBeacon;
@@ -763,8 +1188,35 @@ export function buildAircraft(input) {
     } else if (!["v", "invertedv", "tailless"].includes(p.tailStyle) && !(p.rotorLayout === "single" && p.tailRotorStyle === "ducted")) {
         const fins = p.tailStyle === "quad" ? [1, -1, 0.38, -0.38] : ["twin", "twinnone", "boom"].includes(p.tailStyle) ? [1, -1] : [1];
         for (const side of fins) {
-            const fin = foil(`Vertical fin ${side}`, p.finHeight, p.finChord, diamond ? .79 : shapedCabin ? .482 : narrowBody ? .26 : 0.3, p.finSweep,
-                fins.length > 1 ? -p.finCant : 0, 0.09, 0, [fins.length > 1 ? side * p.tailSpan * 0.38 : 0, tailY, tailZ], finPaint, true, Math.sign(side), false, true);
+            const fin = foil(`Vertical fin ${side}`, p.finHeight, p.finChord, p.finTaper ?? (diamond ? .79 : shapedCabin ? .482 : narrowBody ? .26 : 0.3), p.finSweep,
+                fins.length > 1 ? -p.finCant : 0, commander690 ? .063 : .09, 0, [fins.length > 1 ? side * p.tailSpan * ((p.finSpacing ?? 76)/200) : 0, thunderbolt ? -H : p.finBase !== undefined ? H*p.finBase : tailY, thunderbolt ? tailZ+.012*L : hornet ? tailZ+.054*L : finZ], finPaint, true, Math.sign(side), false, !thunderbolt && p.finBase === undefined);
+            if (thunderbolt) for (const face of [-1,1]) {
+                const at = (s,t) => {
+                    const q = fin(s,face>0 ? t : 1-t);
+                    q[0] -= side*face*p.finChord*.003;
+                    return q;
+                };
+                mesh("Rudder seam",surface(20,2,(s,t)=>at(.045+.9*s,.319+.005*t)),marking("#68747d"));
+                mesh("Fin band",surface(3,24,(s,t)=>at(.916+.042*s,.5*t)),marking("#556976"));
+            }
+            if (p.finCap) for (const face of [-1,1]) {
+                const cap = p.pinstripes ? accent : marking(p.livery === "tail" ? "#e3bc57" : "#444f5c");
+                if (hornet) {
+                    const mark = (s,c) => {
+                        const t = Math.acos(1-2*c)/(2*Math.PI);
+                        const v = fin(s,face>0 ? t : 1-t);
+                        v[0] -= side*face*.005*p.finChord;
+                        return v;
+                    };
+                    for(const offset of [0,.127]) panel("Fin chevron",
+                        [[.18,.28+offset],[.77,.49+offset],[.77,.566+offset],[.18,.33+offset]],mark,marking("#bdc9cd"));
+                }
+                mesh("Fin cap",surface(6,32,(u,v) => {
+                    const point = fin(1-u*p.finCap/100,face>0 ? v*.5 : 1-v*.5);
+                    point[0] -= Math.sign(side)*face*.003*p.finChord;
+                    return point;
+                }),cap);
+            }
             if (shapedCabin && fins.length === 1) {
                 tailLight = fin(highWing ? .62 : .07,.498);
                 finBeacon = fin(.99,.399);
@@ -776,6 +1228,23 @@ export function buildAircraft(input) {
                             point[0] -= face*.003*p.finChord;
                             return point;
                         }),accent);
+                    }
+                }
+            }
+            if (demo) for (const face of [-1,1]) {
+                const onFin = (x,y) => {
+                    const a = Math.acos(1-2*THREE.MathUtils.clamp(x,.01,.99))/(2*Math.PI);
+                    const v = fin(y,face>0 ? a : 1-a);
+                    v[0] -= face*.006*p.finChord;
+                    return v;
+                };
+                sunBands.forEach((color,i) => mesh("Tail tricolor",surface(28,4,(u,v) =>
+                    onFin(.79+.065*(i+v),u)),marking(color)));
+                for (const path of airlineLettering("600",.56,0,.228,1,1,1.05)) {
+                    for (let j=1;j<path.length;j++) {
+                        const [x,y] = path[j-1], [a,b] = path[j];
+                        const label = (h,k) => onFin(.66-k*1.35,.12+h*.88);
+                        rod("Tail lettering",label(x,y),label(a,b),p.finChord*.019,marking("#ffffff"));
                     }
                 }
             }
@@ -802,13 +1271,47 @@ export function buildAircraft(input) {
         }
     }
     if (!["none", "twinnone", "tailless"].includes(p.tailStyle)) for (const side of [1, -1]) {
-        const y = p.tailStyle === "t" ? tailY + p.finHeight : tailY;
-        const z = p.tailStyle === "t" ? tailZ - Math.tan(p.finSweep * rad) * p.finHeight : tailZ;
-        foil(`Tailplane ${side}`, p.tailSpan / 2, p.tailChord, p.tailTaper, p.tailSweep, p.tailStyle === "v" ? (cabin ? p.tailDihedral : 38) : p.tailStyle === "invertedv" ? -38 : p.tailDihedral,
-            0.08, 0, [0, y, z], wingPaint, false, side, false, yTail || (shapedCabin && p.tailStyle !== "t"));
+        // On a JetRanger the stabilizers intersect the boom well ahead of the fin.
+        const boomStation = p.tailStyle === "conventional" && p.stabilizerPosition !== undefined
+            ? p.stabilizerPosition / 100 : null;
+        const y = boomStation !== null ? H * bodySection(boomStation).center
+            : p.tailStyle === "t" ? tailY + p.finHeight : hornet ? -H*.347 : tailY;
+        const z = boomStation !== null ? L * (.5 - boomStation)
+            : p.tailStyle === "t" ? tailZ - Math.tan(p.finSweep * rad) * p.finHeight : tailZ;
+        const tailSurface = foil(`Tailplane ${side}`, p.tailSpan / 2, p.tailChord, p.tailTaper, p.tailSweep, p.tailStyle === "v" ? (cabin ? p.tailDihedral : 38) : p.tailStyle === "invertedv" ? -38 : p.tailDihedral,
+            commander690 ? .115 : .08, 0, [0, y, z], wingPaint, false, side, false, yTail || (shapedCabin && p.tailStyle !== "t"));
+        if (raisedPusher && yTail) {
+            for(const sign of [-1,1]) {
+                const skin=(s,t)=>{
+                    const v=tailSurface(s,sign>0 ? t : 1-t);
+                    v[1]+=sign*.003;
+                    return v;
+                };
+                mesh("Tail tip band",surface(3,20,(s,t)=>skin(.938+s*.044,t*.5)),accent);
+                mesh("Tail hinge line",surface(22,2,(s,t)=>skin(.105+s*.831,.341+t*.004)),accent);
+            }
+        }
         if (p.tailStyle === "boom") {
             const x = side * p.tailSpan * 0.38;
             rod(`Tail boom ${side}`, [x, wingY, wingZ], [x, tailY, tailZ], R * 0.14, paint);
+        }
+    }
+    if (p.rangerCabin) {
+        foil("Lower boom fin",p.finHeight*.92,p.finChord,.62,23,0,.09,0,[0,tailY,tailZ],paint,"down");
+        const top = .90*H;
+        const cover = [[.185,.02,.02,0],[.221,.46,.21,0],[.295,.62,.33,0],[.405,.59,.30,0],[.499,.42,.16,0],[.568,.08,.01,0]];
+        mesh("Turbine cowling",surface(48,32,(t,v) => {
+            const u = mix(cover[0][0],cover.at(-1)[0],t);
+            const {width,height} = sectionAt(cover,u);
+            return [R*width*Math.cos(2*Math.PI*v),top + H*(height*(Math.sin(2*Math.PI*v)+.44)-.46*t*t), L*(.5-u)];
+        }),paint);
+        for (const side of [-1,1]) {
+            for (let i=0;i<5;i++) {
+                const vent = mesh("Cowling vent",new THREE.BoxGeometry(R*.04,H*.20,L*.012),dark);
+                vent.position.set(side*R*.592,H*.99,L*(.156-i*.018));
+            }
+            rod("Exhaust stack",[side*R*.36,H*.99,L*.116],[side*R*.51,H*1.28,L*.08],R*.157,metal);
+            ellipsoid("Stack opening",side*R*.51,H*1.28,L*.08,R*.145,R*.126,R*.066,dark);
         }
     }
     if (p.canards) for (const side of [1, -1]) foil(`Canard ${side}`, p.canardSpan / 2, p.rootChord * 0.24, 0.35,
@@ -824,13 +1327,22 @@ export function buildAircraft(input) {
         const cross = (radius, angle, z) => [Math.cos(angle) * radius, Math.max(Math.sin(angle), -1 + p.engineFlatness) * radius, z];
         // A continuous lip with a dark recessed inlet and a visible fan.
         const nacelleMesh = mesh("Nacelle", surface(20, 32, (u, v) => {
-            const radius = r * (0.82 + 0.18 * Math.sin(Math.PI * u)) * (u > 0.75 ? mix(1, 0.7, (u - 0.75) * 4) : 1);
+            const radius = thunderbolt ? r*(.91+.09*THREE.MathUtils.smoothstep(u,0,.095)-
+                .37*THREE.MathUtils.smoothstep(u,.721,.968)) : r * (0.82 + 0.18 * Math.sin(Math.PI * u)) * (u > 0.75 ? mix(1, 0.7, (u - 0.75) * 4) : 1);
             return cross(radius, v * Math.PI * 2, length * (0.5 - u));
         }), nacelle, group);
-        mesh("Intake rim", surface(10, 40, (u, v) => cross(r * (0.78 + 0.07 * Math.cos(u * Math.PI * 2)),
+        mesh("Intake rim", surface(10, 40, (u, v) => cross(r * (thunderbolt ? .84+.086*Math.cos(u*Math.PI*2) : .78 + .07*Math.cos(u*Math.PI*2)),
             v * Math.PI * 2, length / 2 + r * 0.07 * Math.sin(u * Math.PI * 2)), true), metal, group);
         mesh("Intake", surface(1, 40, (u, v) => cross(r * 0.745 * u, v * Math.PI * 2, length / 2 - r * 0.15)), dark, group);
         const nozzle = mesh("Exhaust", new THREE.CircleGeometry(r * 0.56, 24), dark, group); nozzle.position.z = -length / 2; nozzle.rotation.y = Math.PI;
+        if (thunderbolt) {
+            group.rotation.x = -.055;
+            for (const [at,radius] of [[.09,1],[.29,1],[.704,1],[.959,.631]]) {
+                mesh("Nacelle band",surface(1,40,(s,t) => cross(r*(radius+.006),t*2*Math.PI,
+                    length*(.5-at-s*.005))),marking("#66727e"),group);
+            }
+            ellipsoid("Exhaust cone",0,0,-length*.5,r*.364,r*.364,r*.171,metal,group);
+        }
         if (p.engineType === "jet") {
             thermalPartition(nacelleMesh, point => point.z < -length * .25, "hot_outlet");
             if (p.bodyStyle !== "jet" && (!p.rotorLayout || p.rotorLayout === "none")) {
@@ -879,7 +1391,7 @@ export function buildAircraft(input) {
         mesh("Spinner", surface(12, segments(input, 32), (u, v) => {
             const r = radius * Math.sqrt(u) * (1.45 - .45 * u);
             return [r * Math.cos(v * Math.PI * 2), r * Math.sin(v * Math.PI * 2), depth * (1 - 1.15 * u)];
-        }), nacelle, prop);
+        }), raisedPusher ? metal : nacelle, prop);
         const span = p.propDiameter / 2;
         for (let i = 0; i < p.propBlades; i++) {
             const blade = mesh("Propeller blade", surface(segments(input, 16), segments(input, 12), (u, v) => {
@@ -903,8 +1415,21 @@ export function buildAircraft(input) {
         const r = p.engineDiameter / 2, depth = Math.min(.058 * L, 1.8 * r);
         group.position.set(0, H * .17, -L / 2 + depth);
         const cowlZ = p.engineLength * .57;
-        ellipsoid("Engine fairing", 0, r * .66, cowlZ, r * .82, r, p.engineLength * .56, nacelle, group);
-        ellipsoid("Dorsal inlet", 0, r * 1.12, cowlZ + p.engineLength * .46, r * .56, r * .37, r * .14, dark, group);
+        if (raisedPusher) {
+            const shape=[[0,.481,.453,1.26],[.07,.707,.622,1.258],[.28,.822,.693,1.215],
+                [.57,.786,.742,.965],[.82,.612,.643,.635],[1,.085,.127,.363]];
+            mesh("Engine fairing",surface(36,28,(t,v)=>{
+                const s=sectionAt(shape,t), a=v*Math.PI*2;
+                return [r*s.width*Math.cos(a),r*(s.center+s.height*Math.sin(a)),p.engineLength*(1.139-t)];
+            }),nacelle,group);
+            ellipsoid("Dorsal inlet",0,r*1.26,p.engineLength*1.14,r*.48,r*.438,r*.076,dark,group);
+            for(const side of [-1,1]) {
+                for(let j=0;j<4;j++) ellipsoid("Cowl slit",side*r*.78,r*1.29,p.engineLength*(.68+.039*j),.017,r*.173,.023,accent,group);
+            }
+        } else {
+            ellipsoid("Engine fairing", 0, r * .66, cowlZ, r * .82, r, p.engineLength * .56, nacelle, group);
+            ellipsoid("Dorsal inlet", 0, r * 1.12, cowlZ + p.engineLength * .46, r * .56, r * .37, r * .14, dark, group);
+        }
         propeller(group, [0, 0, 0], r * .67, depth, true);
         thermalAnchors.push(addThermalOutlet(group, {position: [0, r * 1.36, cowlZ * .37], radius: r * .22,
             axis: [0, .5, -1], engineIndex: 0, zone: p.engineType === "prop" ? "piston_stack" : "jet_nozzle",
@@ -940,18 +1465,41 @@ export function buildAircraft(input) {
         for (let i=0; i<p.engineCount; i++) {
             const side = i%2 ? -1 : 1;
             const x = i === p.engineCount-1 && i%2===0 ? 0 : side * p.span/200 * (p.engineSpacing + Math.floor(i/2)*p.engineStep);
-            const axis = wingY + Math.tan(p.dihedral*rad)*Math.abs(x) + r*(.64-p.engineDrop);
-            const z = wingZ - Math.tan(p.sweep*rad)*Math.abs(x) + p.engineOffset;
+            const axis = wingY + wingRise(Math.abs(x)) + r*(.64-p.engineDrop);
+            const z = wingZ - Math.tan(p.sweep*rad)*panelRun(Math.abs(x)) + p.engineOffset;
             const group = new THREE.Group(); group.name = `Engine ${i+1}`; root.add(group);
             group.position.set(x,axis,z);
-            const nacelleShape = [[0,.36,.39,0],[.025,.82,.83,-.03],[.13,.99,1,-.1],[.37,1,.99,-.14],
+            const nacelleShape = commander690 ? [
+                [0,.63,.652,-.13],[.023,.726,.851,-.18],[.15,.815,1.095,-.085],
+                [.226,.84,1.237,.014],[.32,.87,1.23,.05],[.5,.94,.789,.037],[.72,.994,.444,.052],
+                [.892,1,.225,.035],[.969,.908,.107,.039],[1,.003,.004,0],
+            ] : [[0,.36,.39,0],[.025,.82,.83,-.03],[.13,.99,1,-.1],[.37,1,.99,-.14],
                 [.63,.88,.75,-.15],[.88,.62,.44,-.09],[1,.01,.01,0]];
-            const fairing = mesh("Nacelle",surface(segments(input,36),segments(input,24),(u,v) => {
+            const cowling = (u,v,lift=0) => {
                 const s = sectionAt(nacelleShape,u), angle = 2*Math.PI*v;
-                return [Math.cos(angle)*s.width*r,(Math.sin(angle)*s.height+s.center)*r,p.engineLength*(.5-u)];
-            }),nacelle,group);
+                return [Math.cos(angle)*(s.width+lift)*r,(Math.sin(angle)*(s.height+lift)+s.center)*r,p.engineLength*(.5-u)];
+            };
+            const fairing = mesh("Nacelle",surface(segments(input,36),segments(input,24),cowling),nacelle,group);
             fairing.userData.thermalEngineIndex = i;
-            propeller(group,[0,0,p.engineLength*.5+r*.06],r*.4,r*.85,false);
+            propeller(group,[0,0,p.engineLength*.5+r*.06],commander690 ? r*.48 : r*.4,commander690 ? r*1.23 : r*.85,false);
+            if (commander690 && !piston) {
+                const face = p.engineLength/2;
+                if (p.livery === "stripe") {
+                    for (const start of [.833,.896]) {
+                        mesh("Cowling trim",surface(3,32,(u,v) =>
+                            cowling(start+.018*u+.034*Math.sin(2*Math.PI*v),v,.019)),paint,group);
+                    }
+                }
+                ellipsoid("Cowling face",0,-r*.13,face,r*.63,r*.652,r*.04,nacelle,group);
+                ellipsoid("Intake lip",0,-r*.62,face,r*.46,r*.31,r*.088,metal,group);
+                ellipsoid("Inlet",0,-r*.62,face+r*.04,r*.398,r*.248,r*.065,dark,group);
+                const outlet = [side*r*1.26,-r*.66,-face*.29];
+                rod("Exhaust stack",[side*r*.66,-r*.425,face*.32],outlet,r*.269,metal,group);
+                ellipsoid("Stack opening",...outlet,r*.245,r*.245,r*.046,dark,group);
+                thermalAnchors.push(addThermalOutlet(group,{position:outlet,axis:[side*.23,-.08,-1],
+                    radius:r*.245,engineIndex:i,zone:"hot_outlet",cavityZone:"hot_outlet"}));
+                continue;
+            }
             for (const sign of [-1,1]) {
                 if (piston) ellipsoid("Cooling inlet",sign*r*.49,0,p.engineLength*.49,r*.25,r*.16,r*.13,dark,group);
                 else rod("Exhaust stack",[sign*r*.75,.22*r,p.engineLength*.25],[sign*r*1.24,.20*r,p.engineLength*.12],r*.16,metal,group);
@@ -973,24 +1521,31 @@ export function buildAircraft(input) {
         }
     } else if (p.engineType !== "none" && p.engineMount === "integrated") {
         for (let i = 0; i < p.engineCount; i++) {
-            const x = (i - (p.engineCount - 1) / 2) * p.engineDiameter * 1.08, r = p.engineDiameter / 2;
+            const x = (i - (p.engineCount - 1) / 2) * p.engineDiameter * (hornet ? 1.22 : p.blendedRoots ? 1.34 : 1.08), r = p.engineDiameter / 2;
             const y = -H * 0.1, nozzleLength = Math.min(p.engineLength * 0.3, L * 0.18);
-            const joinZ = -L / 2 + nozzleLength, frontZ = L * 0.02;
+            const exhaustZ = -L * (hornet ? .439 : .5);
+            const joinZ = exhaustZ + nozzleLength, frontZ = L * (p.blendedRoots ? .09 : .02);
             const ring = (angle, radius, z) => [x + Math.cos(angle) * radius, y + Math.sin(angle) * radius, z];
             mesh(`Integrated exhaust ${i + 1}`, surface(6, 32, (u, v) =>
                 ring(v * Math.PI * 2, r * mix(1, 0.85, u), joinZ - nozzleLength * u)), metal);
             mesh(`Engine fairing ${i + 1}`, surface(24, 32, (u, v) => {
                 const angle = v * Math.PI * 2, anchor = embedInBody(ring(angle, r, frontZ));
-                const point = ring(angle, r * (1 + 0.06 * Math.sin(Math.PI * u)), mix(frontZ, joinZ, u));
+                const point = ring(angle, r * (1 + (p.blendedRoots ? .21 : .06) * Math.sin(Math.PI * u)), mix(frontZ, joinZ, u));
                 const blend = THREE.MathUtils.smoothstep(u, 0, 0.4);
                 return [mix(anchor[0], point[0], blend), mix(anchor[1], point[1], blend), point[2]];
             }), paint);
+            if (hornet) {
+                mesh("Exhaust surround",surface(6,48,(u,v) => ring(v*2*Math.PI,
+                    r*mix(.89,.53,u),exhaustZ-.008+u*.01)),marking("#556069"));
+                mesh("Exhaust bevel",surface(4,48,(u,v) => ring(v*2*Math.PI,
+                    r*mix(.62,.52,u),exhaustZ-.009),true),metal);
+            }
             const outlet = mesh(`Exhaust opening ${i + 1}`, new THREE.CircleGeometry(r * 0.84, 24), dark);
-            outlet.position.set(x, -H * 0.1, -L / 2 + 0.005); outlet.rotation.y = Math.PI;
+            outlet.position.set(x, -H * 0.1, exhaustZ + 0.005); outlet.rotation.y = Math.PI;
             outlet.userData.thermalEngineIndex = i;
             thermalAnchors.push({parent: root, position: outlet.position.toArray(), axis: [0, 0, -1], radius: r * .84, engineIndex: i, cavity: outlet});
             mesh(`Exhaust rim ${i + 1}`, surface(1, 32, (u, v) =>
-                ring(v * Math.PI * 2, r * mix(0.85, 0.83, u), -L / 2 + u * 0.006), true), metal);
+                ring(v * Math.PI * 2, r * mix(0.85, 0.83, u), exhaustZ + u * 0.006), true), metal);
         }
     } else if (p.engineType !== "none" && p.engineMount === "pusher") {
         const group = engine(0, 0, -L / 2 + p.engineLength / 2 + p.engineDiameter * 0.46, 0); group.rotation.y = Math.PI;
@@ -1013,9 +1568,9 @@ export function buildAircraft(input) {
                 x=R+p.engineDiameter*0.32;y=wingY;z=wingZ+p.engineOffset;
                 attach=[side*R*0.75,y,z];
             } else {
-                x = R * (p.engineMount === "rear" ? 0.9 : 0.65) + p.engineDiameter * (0.58 + pair * 1.1);
-                y = H * 0.05; z = p.engineMount === "rear" ? -L * 0.28 + p.engineOffset : L * 0.27 + p.engineOffset;
-                attach = [side * R * bodyRadius(0.5 - z / L) * 0.8, y, z];
+                x = thunderbolt ? p.span*p.engineSpacing/200 : R * (p.engineMount === "rear" ? 0.9 : 0.65) + p.engineDiameter * (0.58 + pair * 1.1);
+                y = H * 0.05 + (p.rearEngineRise ?? 0); z = p.engineMount === "rear" ? -L * 0.28 + p.engineOffset : L * 0.27 + p.engineOffset;
+                attach = [side * R * bodyRadius(0.5 - z / L) * 0.8, p.rearEngineRise ? H*.32 : y, z];
             }
             if (["wing", "paired"].includes(p.engineMount)) {
                 const shape = [[attach[1], attach[2] + p.engineLength * 0.2], [y + p.engineDiameter * 0.3, z + p.engineLength * 0.3],
@@ -1025,6 +1580,13 @@ export function buildAircraft(input) {
                 const geometry = new THREE.BufferGeometry(); geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
                 geometry.setIndex([0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7]);
                 geometry.computeVertexNormals(); mesh(`Engine pylon ${index + 1}`, geometry, wingPaint);
+            } else if (p.rearEngineRise) {
+                const half = p.engineLength*(thunderbolt ? .491 : .35);
+                mesh("Nacelle shoulder",surface(8,24,(u,v) => {
+                    const angle = v*Math.PI*2;
+                    return [mix(attach[0],side*x,u),mix(attach[1],y,u)+.19*R*Math.sin(angle),
+                        z + half*(1-.24*u)*Math.cos(angle) - (thunderbolt ? half*.207*(1-u) : 0)];
+                },side<0),wingPaint);
             } else rod(`Engine pylon ${index + 1}`, attach, [side * x, y, z], Math.min(p.engineDiameter * 0.13, p.rootChord * 0.06), wingPaint);
             engine(side * x, y, z, index++);
         }
@@ -1038,20 +1600,37 @@ export function buildAircraft(input) {
     if (p.engineType !== "none" && p.intakeStyle !== "none") {
         const sides = p.intakeStyle === "side" ? [1, -1] : [0];
         for (const side of sides) {
-            const width = p.engineDiameter * 0.9, height = p.engineDiameter * 0.8;
-            const x = side * R * 0.9, y = p.intakeStyle === "chin" ? -H * 0.8 : p.intakeStyle === "top" ? H * 0.8 : -H * 0.12;
-            const z = p.intakeStyle === "nose" ? L * 0.493 : L * 0.16;
-            const depth = Math.min(p.engineDiameter * 2, L * 0.35);
-            const ring = (angle, scale, atZ) => [x + Math.cos(angle) * width * 0.70 * scale,
-                y + Math.sin(angle) * height * 0.75 * scale, atZ];
+            const width = p.engineDiameter * (hornet ? .62 : p.blendedRoots ? .77 : .9);
+            const height = p.engineDiameter * (hornet ? .711 : p.blendedRoots ? .61 : .8);
+            const x = side * R * (hornet ? .99 : p.blendedRoots ? 1.18 : .9), y = p.inletHeight !== undefined ? p.inletHeight*H : p.intakeStyle === "chin" ? -H * 0.8 : p.intakeStyle === "top" ? H * 0.8 : -H * 0.12;
+            const z = p.intakeStyle === "nose" ? L * 0.493 : L * (hornet ? .055 : p.blendedRoots ? p.wingGlove ? .096 : .176 : .16);
+            const depth = hornet ? L*.453 : p.blendedRoots ? L*.42 : Math.min(p.engineDiameter * 2, L * 0.35);
+            const corners = p.intakeCorners ?? 0;
+            const profile = v => corners ? Math.sign(v)*Math.abs(v)**(1-.8*corners) : v;
+            const ring = (angle, scale, atZ) => [x + profile(Math.cos(angle)) * width * 0.70 * scale +
+                (hornet ? side*.143*profile(Math.sin(angle))*scale : 0),
+                y + profile(Math.sin(angle)) * height * 0.75 * scale,
+                atZ + (p.blendedRoots ? height*.19*profile(Math.sin(angle)) : 0)];
             const inset = Math.min(p.engineDiameter * 0.08, depth * 0.2);
-            const inlet = mesh(`Integrated intake ${side}`, new THREE.CircleGeometry(1, 32), dark);
-            inlet.position.set(x, y, z - inset); inlet.scale.set(width * 0.70 * 0.93, height * 0.75 * 0.93, 1);
-            mesh(`Intake lip ${side}`, surface(2, 32, (u, v) => ring(v * Math.PI * 2, mix(1, 0.92, u), z - inset * u)), paint);
+            const face = new THREE.CircleGeometry(1,32);
+            if (corners) {
+                const position = face.getAttribute("position");
+                for (let i=1;i<position.count;i++) position.setXY(i,profile(position.getX(i)) + (hornet ? side*.28*profile(position.getY(i)) : 0),profile(position.getY(i)));
+            }
+            const inlet = mesh(`Integrated intake ${side}`, face, hornet ? marking("#29313b") : dark);
+            inlet.position.set(x, y, z - inset); inlet.scale.set(width * 0.70 * (hornet ? .81 : .93), height * 0.75 * (hornet ? .81 : .93), 1);
+            if (p.blendedRoots) inlet.rotation.x = Math.atan(.19/.75);
+            mesh(`Intake lip ${side}`, surface(2, 32, (u, v) => ring(v * Math.PI * 2, mix(1, hornet ? .79 : .92, u), z - inset * u)), hornet ? marking("#9ba5a6") : paint);
             mesh(`Intake fairing ${side}`, surface(16, 32, (u, v) => {
                 const angle = v * Math.PI * 2, scale = mix(1, 0.7, u);
                 const point = ring(angle, scale, z - u * depth), anchor = embedInBody(point);
-                const blend = THREE.MathUtils.smoothstep(u, 0.25, 1);
+                if (hornet) {
+                    const t = THREE.MathUtils.smoothstep(u,.04,.81);
+                    point[1] -= H*.082*Math.sin(Math.PI*u);
+                    point[1] += H*.106*t;
+                    point[0] -= side*R*.23*t;
+                }
+                const blend = THREE.MathUtils.smoothstep(u, hornet ? .78 : p.blendedRoots ? .57 : .25, 1);
                 return point.map((n, axis) => mix(n, anchor[axis], blend));
             }), paint);
         }
@@ -1064,7 +1643,7 @@ export function buildAircraft(input) {
             hub.userData.spinAxis = "y"; hub.userData.spinDirection = direction; propellers.push(hub);
             ellipsoid("Rotor hub", 0, 0, 0, diameter * 0.025, diameter * 0.013, diameter * 0.025, metal, hub);
             for (let i = 0; i < blades; i++) {
-                const blade = mesh("Rotor blade", new THREE.BoxGeometry(diameter * 0.46, diameter * 0.003, diameter * 0.027), dark, hub);
+                const blade = mesh("Rotor blade", new THREE.BoxGeometry(diameter * 0.46, diameter * 0.003, diameter * (p.rangerCabin ? .023 : .027)), dark, hub);
                 const angle = i * Math.PI * 2 / blades;
                 blade.position.set(Math.cos(angle) * diameter * 0.27, 0, -Math.sin(angle) * diameter * 0.27); blade.rotation.y = angle;
             }
@@ -1080,7 +1659,7 @@ export function buildAircraft(input) {
         } else {
             const locations = p.rotorLayout === "tandem" ? [[L * 0.31, 0], [-L * 0.33, p.rotorHeight * 0.65]] : [[rotorZ, 0]];
             for (const [z, rise] of locations) {
-                ellipsoid("Transmission housing", 0, H * 0.9 + rise, z, R * 0.65, p.rotorHeight * 0.7, R * 1.2, paint);
+                if (!p.rangerCabin) ellipsoid("Transmission housing", 0, H * 0.9 + rise, z, R * 0.65, p.rotorHeight * 0.7, R * 1.2, paint);
                 rod("Rotor mast", [0, H + rise, z], [0, mastY + rise, z], Math.max(0.06, R * 0.10), metal);
                 rotor("Main rotor", 0, mastY + rise, z, p.rotorDiameter, p.rotorBlades, p.rotorLayout === "tandem" && z < 0 ? -1 : 1);
             }
@@ -1092,9 +1671,13 @@ export function buildAircraft(input) {
             if (p.rotorLayout === "single") {
                 const mount = new THREE.Group(); mount.name = "Tail rotor mount";
                 const ducted=p.tailRotorStyle==="ducted", diameter=p.rotorDiameter*p.tailRotorRatio/100;
-                const y=H*0.4+p.finHeight*0.65,z=-L*0.43,r=diameter/2;
-                mount.position.set(ducted?0:R*0.25,y,z);mount.rotation.z=-Math.PI/2;root.add(mount);
-                rotor("Tail rotor",0,0,0,diameter,ducted?10:4,-1,mount);
+                const y=p.rangerCabin ? H*.51 : H*0.4+p.finHeight*0.65,z=-L*(p.rangerCabin ? .452 : .43),r=diameter/2;
+                mount.position.set(ducted?0:R*(p.rangerCabin ? .41 : .25),y,z);mount.rotation.z=-Math.PI/2;root.add(mount);
+                const tailRotor = rotor("Tail rotor",0,0,0,diameter,p.rangerCabin ? 2 : ducted?10:4,-1,mount);
+                if (p.rangerCabin) {
+                    rod("Tail rotor shaft",[0,y,z],[mount.position.x,y,z],R*.075,metal);
+                    tailRotor.rotation.y = .46;
+                }
                 if(ducted) {
                     const shroud=mesh("Tail rotor shroud",new THREE.TorusGeometry(r*1.09,r*0.12,8,40),paint);shroud.rotation.y=Math.PI/2;shroud.position.set(0,y,z);
                     const shape=new THREE.Shape();shape.moveTo(z+r*1.35,tailY);shape.lineTo(z-r*1.3,tailY);shape.lineTo(z-r*1.3,y+r*1.35);shape.lineTo(z+r*0.75,y+r*1.6);shape.lineTo(z+r*1.35,y+r*0.55);shape.closePath();
@@ -1122,7 +1705,7 @@ export function buildAircraft(input) {
             p.radarSize * 0.065, p.radarStyle === "disc" ? p.radarSize / 2 : p.radarSize / 2, paint);
     }
     if (p.sensorTurret && pusher) {
-        const u = p.noseLength * .005, [, belly, z] = bodyPoint(u, -Math.PI / 2);
+        const u = p.noseLength * (raisedPusher ? .0036 : .005), [, belly, z] = bodyPoint(u, -Math.PI / 2);
         ellipsoid("Camera fairing", 0, belly, z, R * .55, R * .25, R * .62, nacelle);
         ellipsoid("Camera housing", 0, belly - R * .24, z, R * .43, R * .43, R * .43, paint);
         ellipsoid("Camera lens", 0, belly - R * .34, z + R * .35, R * .21, R * .2, R * .1, glass);
@@ -1133,46 +1716,60 @@ export function buildAircraft(input) {
     if (p.refuelBoom) rod("Refuelling boom", [0, -H * 0.4, -L * 0.24], [0, -H * 1.1, -L * 0.49], R * 0.06, paint);
 
     const pair = pairedGear[p.gearStyle];
-    const mainStation = pair && p.gearWheelbase ? (pair.offset + p.gearWheelbase)/L : mainGearStation(p);
+    const mainStation = commander690 && p.gearWheelbase ? p.wingPosition/100+.014 : pair && p.gearWheelbase ? (pair.offset + p.gearWheelbase)/L : mainGearStation(p);
     const mainZ = p.gearStyle === "taildragger" ? wingZ + p.rootChord*.18 :
         mainStation !== null ? L*(.5-mainStation) : wingZ - p.rootChord*(pistonNose ? .52 : .4);
     const noseGearZ = p.gearWheelbase ? Math.min(L*.47, mainZ+p.gearWheelbase) : L*.31;
     if (p.gear && p.gearStyle === "skids") {
         for (const side of [1, -1]) {
             const x = side * R * 1.2, y = -H - p.gearHeight;
-            rod("Landing skid", [x, y, -L * 0.12], [x, y, L * 0.30], R * 0.065, metal);
-            for (const z of [-L * 0.03, L * 0.21]) rod("Skid support", [side * R * 0.5, -H * 0.7, z], [x, y, z], R * 0.045, metal);
+            const rear = p.rangerCabin ? .012 : -.12, front = p.rangerCabin ? .397 : .30;
+            rod("Landing skid", [x,y,L*rear], [x,y,L*front], R * 0.065, metal);
+            if (p.rangerCabin) rod("Skid toe",[x,y,L*front],[x,y+H*.132,L*.437],R*.065,metal);
+            for (const z of p.rangerCabin ? [L*.09,L*.31] : [-L*.03,L*.21]) rod("Skid support", [side * R * 0.5, -H * 0.7, z], [x, y, z], R * 0.045, metal);
         }
     } else if (p.gear && pair) {
         addPairedGear(p, mesh, rod, metal, paint, dark, mainZ, noseGearZ);
     } else if (p.gear) {
-        const wheelR = Math.max(0.12, Math.min(R * 0.28, p.gearHeight * 0.32));
-        const bottom = -H - p.gearHeight;
+        const wheelR = Math.max(0.12, Math.min(R * 0.28, p.gearHeight * 0.32)) * (p.tireScale ?? 100)/100;
+        const mainAnchorY = wingY + wingRise(p.gearTrack/2);
+        const bottom = (commander690 ? mainAnchorY : -H) - p.gearHeight;
         function gear(name, x, z, small = false) {
-            const radius = wheelR * (small ? (shapedCabin ? .83 : .65) : 1);
+            const radius = wheelR * (small ? (shapedCabin && !commander690 ? .83 : .65) : 1);
             const anchor = [x * 0.7, -H * bodyRadius(0.5 - z / L) * 0.75, z];
             if (pusher || cabin) {
                 anchor[0] = Math.sign(x) * R * .48;
-                if (small && pusher) anchor[2] -= L * .07;
+                if (small && pusher) anchor[2] -= L * (raisedPusher ? .044 : .07);
             }
             if (shapedCabin) {
-                if (small) anchor[2] -= highWing ? .012*L : diamond ? .046*L : p.cabinStyle==="cirrus" ? .084*L : .017*L;
+                if (small && commander) {
+                    anchor[2] += .35*radius;
+                    anchor[1] = H*bodySection(.5-anchor[2]/L).center;
+                } else if (small) anchor[2] -= highWing ? .012*L : diamond ? .046*L : p.cabinStyle==="cirrus" ? .084*L : .017*L;
                 else anchor[2] += highWing ? .021*L : .012*L;
             }
             if (!small && p.gearTrack && (p.engineMount === "inline" || cherokee || p.cabinStyle === "beech")) {
-                anchor[0] = x; anchor[1] = wingY + Math.tan(p.dihedral*rad)*Math.abs(x);
+                anchor[0] = x; anchor[1] = wingY + wingRise(Math.abs(x));
+                if (commander690) anchor[2] = z;
             }
             const tailwheel = p.gearStyle === "taildragger" && small && cabin;
             if (tailwheel) {anchor[1] = H*.17; anchor[2] += .025*L;}
             const axleY = tailwheel ? anchor[1]-wheelR : bottom - wheelR + radius;
-            const fork = small && diamond;
+            const fork = small && (diamond || raisedPusher || commander);
             const axle = [x,axleY,z];
             // A trailing nose-wheel fork is distinct from the straight
             // telescoping leg on the high-wing trainers.
             const knee = fork ? [x, mix(anchor[1],axleY,.35),anchor[2]] : axle;
             if (fork) {
                 const joint = [x,axleY+1.03*radius,z+.85*radius];
-                rod("Nose gear brace",knee,joint,radius*.21,metal);
+                rod("Nose gear brace",knee,joint,radius*(raisedPusher ? .33 : .21),metal);
+                if (commander) rod("Nose fork pin",[-radius*.4,joint[1],joint[2]],[radius*.4,joint[1],joint[2]],radius*.17,metal);
+                if (raisedPusher) {
+                    const pin = [0,mix(knee[1],joint[1],.75),joint[2]-.14];
+                    rod("Nose torque link",knee,pin,radius*.093,accent);
+                    rod("Nose torque link",pin,joint,radius*.093,accent);
+                    rod("Nose fork pin",[-radius*.4,joint[1],joint[2]],[radius*.4,joint[1],joint[2]],radius*.18,metal);
+                }
                 for (const sign of [-1,1]) {
                     const xx=sign*.37*radius;
                     rod("Nose fork",[xx,joint[1],joint[2]],[xx,axleY,z],radius*.115,metal);
@@ -1184,7 +1781,31 @@ export function buildAircraft(input) {
                 const lower = anchor.map((v,i)=>mix(v,knee[i],.66));
                 rod("Nose strut sleeve",anchor,lower,radius*.341,paint);
             }
-            if (pusher) rod(`${name} brace`, [anchor[0], anchor[1], anchor[2] - R * .66],
+            if (commander690 && !small) {
+                const joint = [x,axleY+radius*1.46,z];
+                rod("Gear sleeve",anchor,joint,radius*.276,paint);
+                rod("Drag brace",joint,[x,anchor[1]-.17,z-.88],radius*.091,metal);
+                const strutX = x-Math.sign(x)*radius*.48;
+                const doorX = x-Math.sign(x)*radius*.586;
+                ellipsoid("Inboard gear cover",doorX,axleY+.412*radius,z,radius*.082,radius*.67,radius*.37,paint);
+                rod("Axle support",[strutX,axleY,z],[strutX,joint[1],z],radius*.124,paint);
+                rod("Axle",axle,[strutX,axleY,z],radius*.133,metal);
+                rod("Torque link",joint,[strutX,joint[1],z],radius*.133,metal);
+                for (const h of [1.44,1.91,2.12]) {
+                    const y = axleY+radius*h;
+                    rod("Strut collar",[x,y,z],[x,y+radius*.126,z],radius*.324,metal);
+                }
+            }
+            if (raisedPusher) {
+                if (small) {
+                    rod("Nose strut sleeve",anchor,knee,radius*.65,paint);
+                    ellipsoid("Nose leg fairing",0,knee[1],knee[2],radius*.69,radius*.74,radius*1.76,paint);
+                } else {
+                    rod("Main strut sleeve",anchor,anchor.map((v,i)=>mix(v,knee[i],.83)),radius*.288,accent);
+                    const hub=ellipsoid("Wheel hub",x,axleY,z,radius*.352,radius*.544,radius*.544,paint);
+                    hub.position.x+=Math.sign(x)*radius*.07;
+                }
+            } else if (pusher) rod(`${name} brace`, [anchor[0], anchor[1], anchor[2] - R * .66],
                 anchor.map((n, i) => mix(n, [x, axleY, z][i], .55)), radius * .085, metal);
             if (p.wheelFairings && !tailwheel) {
                 // Wheel spats bulge near the tyre, taper to a raised trailing
@@ -1203,6 +1824,31 @@ export function buildAircraft(input) {
         gear(p.gearStyle === "taildragger" ? "Tail gear" : "Nose gear", 0, p.gearStyle === "taildragger" ? -L * 0.4 : noseGearZ, true);
     }
 
+    if (p.paintContrast) {
+        // The same continuous pattern runs over the upper fuselage, shoulders
+        // and wings. Preserve existing vertex tones for hinges and panel gaps.
+        const shaded = new Map();
+        function shade(mat) {
+            if (mat.vertexColors) return mat;
+            if (!shaded.has(mat)) shaded.set(mat,Object.assign(mat.clone(),{vertexColors:true}));
+            return shaded.get(mat);
+        }
+        for (const part of root.children) {
+            if (!/^(Fuselage$|Wing |Tailplane |Vertical fin |Engine fairing |Intake fairing )/.test(part.name) || !part.isMesh) continue;
+            const g = part.geometry;
+            const pos = g.getAttribute("position");
+            const color = g.getAttribute("color") ?? new THREE.Float32BufferAttribute(new Float32Array(pos.count*3).fill(1),3);
+            for (let i=0;i<pos.count;i++) {
+                const x = pos.getX(i)*2/p.span, z = pos.getZ(i)/L;
+                const pattern = Math.sin(8*x+13*z) + .69*Math.sin(17*x-31*z) + .55*Math.cos(29*x+19*z);
+                const top = THREE.MathUtils.smoothstep(pos.getY(i)/H,-.82,.05);
+                const tint = THREE.MathUtils.smoothstep(pattern,.12,.56)*top*p.paintContrast;
+                color.setXYZ(i,color.getX(i)*(1-tint),color.getY(i)*(1-.88*tint),color.getZ(i)*(1-.78*tint));
+            }
+            g.setAttribute("color",color);
+            part.material = Array.isArray(part.material) ? part.material.map(shade) : shade(part.material);
+        }
+    }
     root.updateMatrixWorld(true);
     const bounds = visibleVehicleBounds(root);
     const size = bounds.getSize(new THREE.Vector3());
@@ -1214,7 +1860,8 @@ export function buildAircraft(input) {
     let triangles = 0;
     root.traverse(object => { if (object.isMesh && !object.userData.thermalOnly) triangles += (object.geometry.index?.count ?? object.geometry.attributes.position.count) / 3; });
     // Scale the published gross reference area for the ogival planform.
-    const area = !p.wings ? 0 : ogival ? p.span*p.rootChord*(358.25/(25.56*27.66)+(p.taper-.06)/2) :
+    const area = !p.wings ? 0 : commanderPanel ?
+        p.span*p.rootChord*(commanderBreak+(1-commanderBreak)*(1+p.taper)/2) : thunderbolt ? p.span*p.rootChord*(2+p.taper)/3 : ogival ? p.span*p.rootChord*(358.25/(25.56*27.66)+(p.taper-.06)/2) :
         p.wingPlanform === "flying" ? p.span * L * 0.48 : (p.biplane ? 2 : 1) * p.span * p.rootChord / 2 *
         (p.wingPlanform === "cranked" ? 1.65 * 0.34 + (0.65 + p.taper) * 0.66 : p.wingPlanform === "semi" ? 1.5 + p.taper / 2 : 1 + p.taper);
     const wingLight = side => {
@@ -1229,13 +1876,14 @@ export function buildAircraft(input) {
     };
     const landing = side => {
         const x = Math.min(p.span * 0.3, Math.max(R * 1.15, p.span * 0.07));
-        const sweepX = ogival ? p.span/2*ogivalSweep(x*2/p.span) : x;
-        return [side*x, wingY+Math.tan(p.dihedral*rad)*x, wingZ+p.rootChord/4-Math.tan(p.sweep*rad)*sweepX];
+        const sweepX = ogival ? p.span/2*ogivalSweep(x*2/p.span) : thunderbolt ? Math.max(0,x-p.span/6) : panelRun(x);
+        return [side*x, wingY+Math.tan(p.dihedral*rad)*(thunderbolt || commanderPanel ? sweepX : x), wingZ+p.rootChord/4-Math.tan(p.sweep*rad)*sweepX];
     };
     const lightAnchors = {leftWing: wingLight(1),rightWing: wingLight(-1), wingLamps, tipLandings, wingAft, highWingLanding, highWingTaxi,
-        cabinLeft: sidePoint(0.24,H*0.1,1,R*0.025),cabinRight: sidePoint(0.24,H*0.1,-1,R*0.025),
+        cabinLeft: p.rangerCabin ? sidePoint(.413,-.18*H,1,.014) : sidePoint(.24,H*.1,1,R*.025),
+        cabinRight: p.rangerCabin ? sidePoint(.413,-.18*H,-1,.014) : sidePoint(.24,H*.1,-1,R*.025),
         tail: tailLight ?? bodyPoint(0.993,Math.PI/2,R*0.01),upper:finBeacon ?? bodyPoint(0.44,Math.PI/2,R*0.025),lower:bodyPoint(0.50,-Math.PI/2,R*0.025),
-        nose:bodyPoint(p.cabinStyle==="cirrus" ? .059 : .08,-Math.PI/2,R*0.025),gear:[0,-H-p.gearHeight*0.65,noseGearZ],leftLanding:landing(1),rightLanding:landing(-1)};
+        nose:bodyPoint(p.cabinStyle==="cirrus" ? .059 : .08,-Math.PI/2,R*0.025),gear:[0,commander690 ? -.85*H : -H-p.gearHeight*0.65,noseGearZ],leftLanding:landing(1),rightLanding:landing(-1)};
     return {root, propellers, bounds, thermalAnchors, lightAnchors, wingGrids, brandSurface:(u,level,side)=>sidePoint(THREE.MathUtils.clamp(u,0.02,0.98),H*level,side,R*0.012), stats: {triangles, size, wingspan, area, aspectRatio: area ? p.span ** 2 / area : 0}};
 }
 

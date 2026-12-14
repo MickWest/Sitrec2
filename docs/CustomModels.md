@@ -50,6 +50,12 @@ In **Model**, select a tile such as **737 MAX 8 BA** and click **Use this object
 
 ### Procedural Custom Objects
 
+Choose **Designs → All object types → Legacy** to see editable versions of the built-in models. Each also appears under its object type. In the preview, **A · Model** shows the original GLB and **B · Design** shows the editable version. Use **View** beside A/B to compare the top, front, back, side or diagonal view. Orbit or zoom on either side. **Use this object** applies the side you see. You can switch back and forth without losing edits to the pair.
+
+Expand **Sources and dimensions** in the Design tab or Customize to see the preset's reference measurements and sources. The preview gives the size of the current object, which can change as you edit it.
+
+Legacy designs generate their shapes and paint from editable parameters. You can use and export them independently of the original files. Real aircraft and ships use published dimensions where available. The saucer and triangular craft have illustrative dimensions. The point light preview shows a glow.
+
 **Designs** includes aircraft, helicopters, road vehicles, drones, balloons, sky lanterns, kites, birds, ships and ground objects. Select a preset and click **Customize…** to edit its parts. **Back** keeps the draft in the picker, where you can adjust its material and thermal settings. **Apply to object** applies the draft directly. **Freeze as GLB** in the object's folder stores the generated model with the sitch and retains the editable design.
 
 **Save to My models** keeps a personal copy in this browser. **Export design** creates a design file that you can bring back with **Import design…**. If your design uses an imported model, drop that model into the receiving sitch first. To build a preset and export a GLB outside a sitch, use **Sitrec → Extra Tools → Object Designer**. See the [Object Designer guide](https://github.com/MickWest/Sitrec2/blob/main/tools/vehicles/README.md).
@@ -66,7 +72,9 @@ With **Animate moving parts** on, propellers, rotors and wheels turn as the sitc
 
 #### Ships
 
-Choose **Ships** under **Object type**. The catalog includes a Flight IIA Arleigh Burke-class destroyer, an Independence-class littoral combat ship, a Nimitz-class carrier, a container ship, a ferry and a harbor tug. Set a ship track to mean sea level to place the waterline at the track altitude. The bow points along local +Z. **Customize…** lets you edit length, beam, hull draft, deck height and paint.
+Choose **Ships** under **Object type**. The catalog includes a Flight IIA Arleigh Burke-class destroyer, a Nimitz-class carrier, a container ship, a ferry and a harbor tug. Search for **LCS** to see the Freedom-class monohull and the Independence-class trimaran. **USS Independence (LCS-2) · Legacy** is paired with the original LCS model for A/B comparison.
+
+Set a ship track to mean sea level to place the waterline at the track altitude. The bow points along local +Z. **Customize…** lets you edit length, beam, hull draft, deck height and paint. On Freedom, turn off **Angular camouflage** for plain paint. Set the hull number to zero to hide it.
 
 #### Ground objects
 

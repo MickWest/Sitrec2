@@ -4,8 +4,13 @@ const designs = [
     {style: "burke", name: "Arleigh Burke-class destroyer · Flight IIA", navy: true,
         length: 155.29, beam: 20.1168, draft: 9.4488, freeboard: 4,
         description: "USS John Finn (DDG-113) belongs to this class. The model shows the stepped bridge, paired funnels, aft hangar and helicopter deck."},
-    {style: "independence", name: "Independence-class littoral combat ship", navy: true,
-        length: 127.6, beam: 31.6, draft: 4.26, freeboard: 10.67,
+    {style: "freedom", name: "LCS · Freedom-class monohull", navy: true,
+        length: 118.1, beam: 17.6, draft: 4.3, freeboard: 6.2,
+        finish: {hullNumber:1, hullColor:"#637487", houseColor:"#909fae", deckColor:"#50565c", disruptivePaint:true},
+        description: "USS Freedom (LCS 1), with a single flared hull, stepped deckhouse and the angular paint scheme seen in 2013. Class dimensions, estimated heights."},
+    {style: "independence", name: "LCS · Independence-class trimaran", navy: true,
+        length: 127.6, beam: 31.6, draft: 4.3, freeboard: 10.67,
+        finish: {hullNumber:2, trimaranDetails:true, hullColor:"#899199", houseColor:"#a1a8ac", deckColor:"#555961"},
         description: "A trimaran with slender side hulls, a faceted deckhouse and a broad stern flight deck."},
     {style: "nimitz", name: "Nimitz-class aircraft carrier", navy: true,
         length: 332.85, beam: 76.8, draft: 11.3, freeboard: 18,
@@ -33,12 +38,12 @@ export const SHIP_GROUP = {name: "Hull and decks", open: true, fields: [
     paint("deckColor", "Deck surface", "#545e60"),
 ]};
 
-export const SHIP_PRESETS = designs.map(({style, name, navy, length, beam, draft, freeboard, description}) => ({
+export const SHIP_PRESETS = designs.map(({style, name, navy, length, beam, draft, freeboard, description, finish}) => ({
     id: "ship-" + style, name, military: Boolean(navy), region: navy ? "US" : "civil",
     category: navy ? "US Navy ships" : "Civil ships",
     reference: {length, wingspan: beam, spanLabel: "overall beam", quality: navy ? "Class silhouette" : "Representative dimensions",
         description},
     parameters: {vehicleType: "ship", shipStyle: style, length, beam, draft, freeboard,
-        ...(navy ? {} : {hullColor: style === "tug" ? "#263b45" : "#274d60",
+        ...(navy ? finish : {hullColor: style === "tug" ? "#263b45" : "#274d60",
             houseColor: style === "tug" ? "#dc9355" : "#e2e2db", deckColor: "#586862"})},
 }));

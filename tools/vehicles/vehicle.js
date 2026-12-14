@@ -1,3 +1,4 @@
+import {buildLegacyVehicle} from "./legacyVehicle.js";
 import {buildAircraft, disposeAircraft} from "./aircraft.js";
 import {buildRoadVehicle} from "./roadVehicle.js";
 import {isRoad, isMultirotor, isBalloon, isKite, isBird, isGroundObject, normalizeParameters} from "./vehicleSchema.js";
@@ -18,16 +19,16 @@ export function buildVehicle(input) {
 }
 
 function buildModel(input) {
-    const p = normalizeParameters(input), ground = isGroundObject(p), plain = ground || isShip(p) || isKite(p) || isBird(p);
+    const p = normalizeParameters(input), ground = isGroundObject(p), plain = !!p.craftStyle || ground || isShip(p) || isKite(p) || isBird(p);
     const styled = p.brandLivery === "sitrec" && !plain ? {...p,bodyColor:"#f1f5f7",wingColor:"#e3eaed",wingLowerColor:"#d8dfe2",cargoColor:"#f1f5f7",trimColor:p.brandColor,accentColor:p.brandColor,engineColor:p.brandColor,livery:"tail",sideStripe:false,...(isBalloon(p)?{balloonPattern:"solid"}:{})} : p;
-    const model = isShip(p) ? buildShip(p) : ground ? buildGroundObject(p) : isKite(p)?buildKite(p):isBird(p)?buildBird(p):isMultirotor(p)?buildMultirotor(styled):isBalloon(p)?buildBalloon(styled):isRoad(p) ? buildRoadVehicle(styled) : buildAircraft(styled);
+    const model = p.craftStyle ? buildLegacyVehicle(p) : isShip(p) ? buildShip(p) : ground ? buildGroundObject(p) : isKite(p)?buildKite(p):isBird(p)?buildBird(p):isMultirotor(p)?buildMultirotor(styled):isBalloon(p)?buildBalloon(styled):isRoad(p) ? buildRoadVehicle(styled) : buildAircraft(styled);
     model.root.userData.parameters = p;
     model.root.userData.generator = "Sitrec Vehicle Designer";
     model.root.userData.units = "metres";
     model.root.userData.up = "+Y";
     model.root.userData.forward = "+Z";
     if (!plain) addVehicleLivery(model,p);
-    if ((!ground && !isShip(p)) || model.obstructionLamps) addVehicleLights(model, p);
+    if (!p.craftStyle && ((!ground && !isShip(p)) || model.obstructionLamps)) addVehicleLights(model, p);
     model.root.traverse(object => {if (object.isMesh) tagThermalMesh(object, p);});
     const scale = p.overallScale;
     if (scale !== 1) {

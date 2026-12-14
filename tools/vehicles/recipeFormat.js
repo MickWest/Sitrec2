@@ -1,8 +1,18 @@
-// Small, dependency-free envelope shared by Sitrec and the standalone designer.
+import {hasAirframeDetails} from "./legacyParameters.js";
+
+// Small envelope shared by Sitrec and the standalone designer.
 // Increment the generator revision when a geometry change alters saved designs.
 export const VEHICLE_GENERATOR = "sitrec-vehicle";
 export const SHIP_GENERATOR_REVISION = 11;
-export const VEHICLE_GENERATOR_REVISION = 12;
+export const LEGACY_GENERATOR_REVISION = 13;
+const LITTORAL_SHIP_REVISION = 14;
+const AIRFRAME_REVISION = 15;
+const COMMANDER_REVISION = 16;
+export const VEHICLE_GENERATOR_REVISION = COMMANDER_REVISION;
+export const shipRevision = p => p.shipStyle === "freedom" || p.trimaranDetails ? LITTORAL_SHIP_REVISION : SHIP_GENERATOR_REVISION;
+export const legacyRevision = p => p.commanderAirframe ? COMMANDER_REVISION :
+    p.thunderboltDetails || p.pusherDetails || p.commanderCabin || p.hornetDetails || p.displayTanks ? AIRFRAME_REVISION :
+    (p.craftStyle || hasAirframeDetails(p)) ? LEGACY_GENERATOR_REVISION : undefined;
 export function vehicleFileStem(name, maxLength = 80) {
     return String(name || "vehicle").replace(/[^a-z0-9_-]+/gi,"-").replace(/^-|-$/g,"").slice(0,maxLength) || "vehicle";
 }
@@ -16,7 +26,8 @@ export function copyVehicleRecipe(value, {allowFuture = false} = {}) {
         throw new Error(`Vehicle generator revision ${revision} is not supported. Use its frozen GLB or a compatible Sitrec version.`);
     // Early ship designs used revision 8. Older generators read those ships as aircraft.
     // Update the minimum revision when copying a saved design, including a frozen model's recipe.
-    if (value.parameters.vehicleType === "ship") revision = Math.max(revision, SHIP_GENERATOR_REVISION);
+    if (value.parameters.vehicleType === "ship") revision = Math.max(revision, shipRevision(value.parameters));
+    revision = Math.max(revision, legacyRevision(value.parameters) ?? 1);
     const entries = Object.entries(value.parameters);
     if (entries.length > 400 || entries.some(([key, v]) => key.length > 80 ||
         !["number", "string", "boolean"].includes(typeof v) ||

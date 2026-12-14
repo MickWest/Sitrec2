@@ -22,7 +22,7 @@ jest.mock("../src/procedural/VehicleLibrary", () => ({
 }));
 jest.mock("../tools/vehicles/vehicleParameters.js", () => {
     const actual = jest.requireActual("../tools/vehicles/vehicleParameters.js");
-    const ids = ["ship-ferry", "737", "737-300", "737-max-7", "737-max-8"];
+    const ids = ["ship-ferry", "737", "737-300", "737-max-7", "737-max-8", "legacy-pa28"];
     const presets = ids.map(id => actual.PRESETS.find(item => item.id === id));
     // Keep the real catalog order for the family-switching test.
     return {...actual, PRESETS:[...presets, ...actual.PRESETS.filter(item => item.id.startsWith("757-"))]};
@@ -172,6 +172,30 @@ test("model details show the file and leave size controls in Size and rotation",
     expect($("#mainControls .lil-gui")).toBeNull();
     $('[data-page="transform"]').click();
     expect(Number($("#transformControls input").value)).toBe(12);
+});
+
+test("A/B keeps the original and edited draft separate until Apply", async () => {
+    original = readObjectDesign({model:"PA-28-181",modelLengthSI:12});
+    await open();
+    expect($("#compare").hidden).toBe(false);
+    $("#compareDesign").click();
+    await settle();
+    expect(preview.select.mock.calls.at(-1)[2]).toBe("compare");
+    expect($("#edit").hidden).toBe(false);
+    $('[data-page="transform"]').click();
+    edit("#transformControls input", 9);
+    $("#compareModel").click();
+    await settle();
+    expect(Number($("#transformControls input").value)).toBe(12);
+    expect($("#mainTab").textContent).toBe("Model");
+    $("#compareDesign").click();
+    await settle();
+    expect(Number($("#transformControls input").value)).toBe(9);
+    expect(onApply).not.toHaveBeenCalled();
+    $("#apply").click();
+    expect(onApply.mock.calls[0][0]).toMatchObject({
+        source:{kind:"procedural",recipe:{presetId:"legacy-pa28"}},transform:{lengthM:9},
+    });
 });
 
 test("a late model cannot replace a newer shape or apply a cancelled double-click", async () => {

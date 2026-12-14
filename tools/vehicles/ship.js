@@ -3,6 +3,7 @@ import {
     MeshStandardMaterial, RingGeometry, SphereGeometry, Quaternion, Vector3,
 } from "three";
 import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
+import {buildLittoralShip} from "./littoralShip.js";
 import {buildNavalShip} from "./navalShip.js";
 import {buildCivilShip} from "./civilShip.js";
 import {makeShipHull} from "./shipHull.js";
@@ -117,14 +118,16 @@ export function buildShip(p) {
         const geometry = new SphereGeometry(radius * beam, 12, 6, 0, 2*Math.PI, 0, Math.PI/2);
         part("Radome",geometry,"#c9ccca",x*beam,level(base),z*length);
     }
-    function landingMark(z, diameter) {
+    function landingMark(z, diameter, height=freeboard+.025) {
         const radius = diameter * beam / 2;
         const ring = new RingGeometry(radius*.965, radius, 48);
         ring.rotateX(-Math.PI / 2);
-        part("Landing circle", ring, "#c2c4b5", 0, freeboard+.025, z*length);
+        part("Landing circle", ring, "#c2c4b5", 0, height, z*length);
     }
     const helpers = {hull, loft, house, box, part, detail, rod, rail, mast, dome, stack, landingMark, level};
-    if (["burke","independence","nimitz"].includes(p.shipStyle)) {
+    if (p.shipStyle === "freedom" || (p.shipStyle === "independence" && p.trimaranDetails)) {
+        buildLittoralShip(p,helpers);
+    } else if (["burke","independence","nimitz"].includes(p.shipStyle)) {
         buildNavalShip(p,helpers);
     } else {
         const deck = hull({name:"Main hull",wlBeam:.94});
