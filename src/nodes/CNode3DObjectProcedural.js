@@ -130,7 +130,9 @@ export const proceduralObjectMethods = {
             if (stale()) return;
             this._vehicleLoadFailed = true;
             this.vehicleStatus = `Could not load: ${error.message}`;
-            console.error("Object load failed", label, error);
+            // No label: a design name can be text that the user typed, and the console goes
+            // into Help > Export Debug Log.
+            console.error("Object load failed", error);
         }).finally(() => {
             Globals.pendingActions--;
             if (!stale()) {this.updateVehicleControls(); setRenderOne(true);}

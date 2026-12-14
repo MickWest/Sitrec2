@@ -9,6 +9,54 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.219.0 (2026-12-13)
+
+### New Features
+- **Ship models** (Object Designer): six ship designs, including an Arleigh Burke destroyer, a Nimitz-class carrier, a container ship, a ferry and a tug. Their sizes are in meters and the hull sits at the waterline.
+- **Fast physical IR preview**: a physical infrared view now draws a simplified infrared image while you drag the timeline or move the camera, and restores the full image when you stop. Captures always use the full renderer.
+- **Building types** (Add → Building Type): the right-click ground menu adds a building from seven presets (arched hangar with four bays or one bay, office block, banded office, apartment block, warehouse, aircraft hangar) at the point, at its preset size, in edit mode. Drag the handles to fit the footprint and heights. The **Building Type** control in a building's menu changes its kind, the **Design** folder holds its bays, stories, windows and colors, and Material Type, opacity, Transparent and Wireframe apply to it.
+- **Cockpit and passenger views** (Camera Position Offset → Aircraft view): put the camera in a pilot or passenger seat of the aircraft on the track, with a choice of seats.
+- **Reduce jitter (s)**: smooths noise in a flight track, with **Use ground speed** to guide the fit by recorded ground speeds and **Max fix shift** to show the largest change.
+- **Smooth (timed cubic)** (Smoothing → Smoothing Method): a smoothing method that keeps speed and acceleration continuous through waypoints.
+- New delivery drones, houses and separate garages in Object Designer. Building size can be set from the number of stories and the story height.
+- The API can now change the type of a building.
+- **Object Designer**: one place to choose an object and edit its dimensions, materials and thermal settings. The object menu also shows its main dimensions. Objects in older sitches convert when they load.
+- **Speed (est.)**: shown for moving objects, from the speed range and cruise speed of each type.
+- **AGEMA 1000 class · 8–12 µm (estimated)**: a long-wave scanner preset for the physical thermal view, which now supports both the 3–5 and 8–12 µm windows.
+- **Video blur**: a control that blurs the thermal video output, as a recording would.
+- **Sky/ground reflection** (Object Designer): aircraft can reflect the cold sky and the warmer ground.
+- **Render Video** (Video → Render Video): one live preview for video and still exports. Choose the viewport, a single view or the source video, scrub and play with the timebar or keyboard, then export a video or still image. Cancel restores the original frame.
+- **Legacy** designs (Object Designer): each of the 20 built-in models now has an editable design, also in its usual category. **A/B** compares the original and the design from five views without losing edits, and the source panel shows reference dimensions and their sources.
+- Freedom-class ship design.
+- A video view can now play two clips in one pane, with the first clip taking priority where they overlap. The setting is saved.
+
+### Improvements
+- Physical infrared playback is faster, and small heat sources stay visible in scenes with large terrain.
+- Object Designer groups related models and improves their shapes, lights, paint and thermal previews.
+- Cameras on the same track use one aircraft, and motion through uneven track points is smoother.
+- The Concorde model has the correct size and shape, wings, landing gear and engine positions.
+- The physical thermal view uses the terrain image to estimate ground temperature, and keeps the Look view full as the camera zooms.
+- Viewport and fullscreen video exports of physical thermal views are faster: each view uses its **Fast physical IR preview** setting and draws every frame.
+- **Background loading**: video export now has No wait, Balanced (the default) and Wait for all. Balanced lets each view load its main 3D tiles before the video advances, and Wait for all is faster. The preview opens while tiles load and updates as they arrive.
+- Floating and docked Camera panels show the selected camera number, affect only that camera, and keep their place when you switch cameras. Camera Data shows "No data loaded for this camera." when there is none.
+- Simulated phone lenses: positive values now give barrel distortion and all presets start at 0.015. Saved sitches keep their lens direction.
+- Corrected the Bell 206 stabilizer, the AC690 windows and gear, and the outlines of the A-10, F/A-18F and MQ-9.
+
+### Bug Fixes
+- Fixed following cameras that did not update on every exported video frame, and live playback that could move the camera while the video encoder waited.
+- Fixed undo for edits to buildings and cloud layers that came from a saved sitch.
+- Fixed the project length changing when a second video has a lower frame rate or missing frames.
+- Fixed a duplicate video entry when a clip from a transport stream could not be restored from its direct link.
+- Fixed the saved model length changing when a file loads or the units change.
+- Fixed a black thermal image when the view points toward the ground.
+- Fixed jet engine covers that became colder as power increased.
+- Fixed a failure that could stop the thermal image near the horizon at a specific range.
+- Fixed repeated clicks opening more than one export dialog, and Cancel or Escape starting a render or moving the playhead.
+- Fixed Abort not stopping a render during loading, and Enough making an empty video.
+- Fixed browser recordings losing their proportions when the sharing bar resized the tab.
+- Fixed fullscreen export after a denied request, and it no longer closes an existing fullscreen session.
+- Fixed the simulated phone camera moving while a paused preview loaded more detail.
+
 ## Version 2.218.1 (2026-12-12)
 
 ### Improvements

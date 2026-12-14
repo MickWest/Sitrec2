@@ -806,7 +806,8 @@ export class VideoExportManager {
         const frame = heldFrame ?? par.frame;
         const plan = fadePlanForSettings(this, Sit, frame);
 
-        console.log(`Starting fade export: ${plan.totalFrames} frames, ${plan.totalSeconds.toFixed(2)}s at ${plan.fps} fps, ${this.fadeCount} fade(s) starting on ${this.fadeStartView}, ${plan.holdFrame ? `holding frame ${frame}` : `playing ${Sit.aFrame}-${Sit.bFrame}`}, ${this.fadeViewport ? "whole viewport" : viewId}`);
+        // The console goes into Help > Export Debug Log, so log no control values here.
+        console.log("Starting fade export");
 
         // Both compositing passes skip overlays that are not effectively visible, so a fade asked
         // for with the overlay hidden would silently render no fade. Force it visible here - the

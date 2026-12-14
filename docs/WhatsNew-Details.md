@@ -9,6 +9,57 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.219.0 (2026-12-13)
+
+### New Features
+- Six procedural ship presets (`navalShip.js`, `civilShip.js`, `ship.js`, `shipHull.js`) in the vehicle catalog, with thumbnails and a "Ships" section in the Custom Models docs. Dimensions are in meters and the hull is placed at the waterline. (9422d96e; tools/vehicles/navalShip.js, tools/vehicles/civilShip.js, docs/CustomModels.md)
+- New "Fast physical IR preview" option and a simplified scrub renderer (`ThermalScrubRenderer`, `ThermalCameraInteraction`) that draws a cheaper infrared image during timeline drags and camera adjustments, then restores the physical image when the interaction ends. Timeline drags use cached video frames or keyframes (`VideoScrubPreview`) so the decoder keeps up. (9422d96e; src/rendering/ThermalScrubRenderer.js, src/rendering/ThermalCameraInteraction.js, src/VideoScrubPreview.js)
+- Object Designer can now make procedural buildings of three kinds (arched hangar, office block, warehouse) with seven presets. The ground menu has an Add → Building Type folder that places a preset at the point in edit mode, at the full size of its preset. `CNodeSynthBuildingProcedural` draws the design in the building's volume and saves its type and parameter changes; plain box buildings save as before. Its materials come from the building's `createMaterial` in the design's colors, so Material Type, opacity and flags apply, and the box-only controls (Wall Color, Roof Color, Ridgeline Inset, Roof Eaves) are hidden while a design is in use. `createSynthBuilding` and `createSynthBuildings` take `buildingType` and `buildingParameters`. (d720bf42, 76e51309, 90a7b939; src/nodes/CNodeSynthBuildingProcedural.js, tools/vehicles/buildings.js, src/CustomManagerMenus.js)
+- Cockpit and passenger views: `CameraAircraft`, `AircraftSeat` and `AircraftCameraMotion` mount the camera at a seat of the track's aircraft, with cabin layouts for airliners and light aircraft. (8b421327; src/CameraAircraft.js, src/procedural/AircraftSeat.js, docs/CameraAndTarget.md)
+- Track jitter reduction with an optional ground-speed guide and a reported maximum fix shift (`TrackJitterFilter`), and a timed cubic smoothing method (`TimedSpline`). (8b421327; src/TrackJitterFilter.js, src/TimedSpline.js, src/nodes/CNodeSmoothedPositionTrack.js, docs/Tracks.md)
+- Delivery drones, houses and garages in the designer; buildings use story count and story height for their dimensions. (8b421327; tools/vehicles/, docs/CustomModels.md)
+- `updateSynthElement` accepts `buildingType` and `buildingParameters` and refuses an unknown type before it changes anything; its undo snapshot names the type. Undo of a Building Type change restores the old type with its Design changes. (90a7b939; src/CSitrecAPI.js, src/C3DSynthManager.js)
+- Object Designer replaces the separate shape, model and custom design controls (`ObjectDesign`, `ObjectMaterial`, `ObjectCatalog`, `ObjectInspector`, `ObjectPreview`); `CNode3DObject` loses most of its menu code. Older sitches convert on load. (5565fd9e; src/ObjectDesign.js, src/procedural/VehicleBrowser.js, src/nodes/CNode3DObject.js, docs/CustomModels.md)
+- Speed (est.) for moving objects, using per-type speed range and cruise speed. (5565fd9e; tests/VehiclePerformanceDisplay.test.js)
+- Long-wave preset `AGEMA1000` and 8–12 µm support in the atmosphere and sensor model; render mode renamed "Physical thermal". (16c62024; tools/thermal/sensorPresets.js, tools/thermal/atmosphere.js, src/i18n/en.js)
+- `videoBlurPx` Gaussian blur after clipping and polarity, before zoom. (16c62024; tools/thermal/ThermalPipeline.js)
+- Per-object sky/ground mirror reflection. (16c62024; src/rendering/ThermalSceneAdapters.js, tools/thermal/shaders.js)
+- `RenderPreview` and `RenderControls` replace the old Video Render & Export folder; camera icons open the same preview with their view selected. Stills work without a video encoder. (b734bedf; src/RenderPreview.js, src/videoFilters/RenderControls.js, src/videoFilters/VideoFilterDialog.js, docs/Video.md)
+- Twenty legacy presets (`legacyPresets.js`, `legacyVehicle.js`), A/B preview in `ObjectPreview`, and reference records (`presetReferences.js`). New `littoralShip.js` gives Freedom and Independence designs. (a5b3b648; tools/vehicles/legacyPresets.js, src/procedural/ObjectPreview.js, tools/vehicles/littoralShip.js)
+- Saved option to share one video pane between clips, with buffering, audio and export handled for both. (4267ce29; src/nodes/CNodeVideoView.js, src/CustomSupport.js)
+
+### Improvements
+- Speed up physical infrared playback, and keep small heat sources when the scene has large terrain meshes (terrain bounds, sea visibility and detector optics modules in `tools/thermal/`). (9422d96e; tools/thermal/ThermalPipeline.js, tools/thermal/terrainBounds.js, tools/thermal/detectorOptics.js)
+- The designer groups model families into expandable groups and improves shapes, lights, paint and thermal previews. (8b421327; src/procedural/VehicleBrowser.js)
+- One aircraft serves all cameras on a track; motion through uneven track points is improved (`TrackMotion`). (8b421327; src/TrackMotion.js, src/CameraAircraft.js)
+- All cameras on a flight use the aircraft and paint of the track object (`CameraAircraftTrack`, `TrackAircraftExterior`); each camera keeps its own seat, aim, zoom, offsets and window settings. Older sitches use the track model. Rear seats move inward where the fuselage narrows. Part of the new cockpit and passenger views. (0a8d2d1d; src/CameraAircraftTrack.js, src/procedural/TrackAircraftExterior.js, tools/vehicles/cabinLayout.js)
+- Concorde preset rebuilt (`concorde.js`). (16c62024; tools/vehicles/concorde.js, tools/vehicles/aircraftGear.js)
+- Terrain temperature from terrain imagery; automatic optics widen to cover the Look pane at any zoom. (16c62024; src/rendering/ThermalViewAdapter.js)
+- Fast physical IR preview now also reuses sea reflections and air path data during playback at the selected detector resolution, and recomputes the image on pause. Part of the new fast preview. (a14246b9; tools/thermal/interactiveSea.js, tools/thermal/interactiveRange.js, tools/thermal/atmosphere.js)
+- Video exports use each pane's thermal playback setting and draw every requested frame at the selected detector resolution, without GPU pacing or held images. Turn off Fast physical IR preview for reference settings. (925e3d85; src/VideoCaptureFrame.js, src/rendering/ThermalViewAdapter.js, tools/thermal/ThermalPipeline.js, docs/Video.md)
+- The "Wait for background loading" switch becomes a three-way Background loading choice, default Balanced (`ExportFrameSettler`, tile budgets in `CNodeBuildings3DTiles`). Wait for all no longer redraws every view on each update. (6e768c4d, e23abc66; src/ExportFrameSettler.js, src/nodes/CNodeBuildings3DTiles.js, src/VideoExporter.js)
+- Detached camera folders bind to the selected camera and save one layout per title, including nested folders. (de0dc06c; src/lil-gui-extras.js, src/LookViews.js, src/nodes/CNodeCameraState.js)
+- Lens distortion sign flipped to barrel-positive with a migration for saved sitches. (b734bedf; src/videoFilters/VideoFilterSettings.js, src/videoFilters/screenGeometry.js)
+- Model corrections from drawings and photos. (a5b3b648; tools/vehicles/aircraft.js, tools/vehicles/thunderbolt.js)
+
+### Bug Fixes
+- Following cameras now update on every exported frame, and live playback no longer moves the camera while the encoder waits. (8b421327; src/VideoCaptureFrame.js, src/VideoExporter.js)
+- After a sitch loaded, an edit to one of its buildings or cloud layers could not be undone. `C3DSynthManager.deserialize` now calls `bindElementControls`, and undo restores a control by its own `_undoKey`. (90a7b939; src/C3DSynthManager.js)
+- Keep the project length with a lower frame-rate or incomplete second video, and restore a transport-stream clip in its saved slot when the direct link fails. (5565fd9e; src/nodes/CNodeVideoWebCodecView.js, src/nodes/CNodeVideoView.js)
+- Keep the saved model length on load and on a units change. (5565fd9e; src/ModelLoader.js)
+- Black image when looking down toward the ground; engine covers cooling with power. (16c62024; tools/thermal/ThermalPipeline.js, tools/thermal/signatures.js)
+- The thermal image could stop near the horizon when the refraction calculation changed at a specific range. (a14246b9; tools/thermal/atmosphere.js)
+- Preview dialog opens once; Cancel and Escape close it without rendering. Abort works during loading, and Enough saves only completed frames. (6e768c4d; src/videoFilters/VideoFilterDialog.js, src/VideoExporter.js)
+- The Camera Position Offset panel shows the selected camera and stays in place on a camera switch; saved layouts keep one position for it. The full-viewport preview (`ViewportCapture`) is part of the new Render Video preview. (a1aa5ccc; src/CameraAircraft.js, src/LookViews.js, src/ViewportCapture.js)
+- Browser capture follows the tab after the sharing bar changes its height (`BrowserVideoCapture`); fullscreen handles a denied request; handheld camera holds still on tile redraws. (b734bedf; src/BrowserVideoCapture.js, src/ExportImageSet.js)
+
+### Security
+- The console goes into Help > Export Debug Log, so two log lines now carry less. The fade-export start line no longer lists frame counts, views and other control values, and the object load error no longer prints the design label, which can be text that the user typed. The egress allowlist gets entries for reference links. (src/VideoExporter.js, src/nodes/CNode3DObjectProcedural.js, scripts/egress-allowlist.json)
+
+### Documentation
+- The Objects and Custom Objects docs describe building types; the time editor and keyboard docs use the correct labels. (90a7b939; docs/SceneObjects.md, docs/CustomModels.md, docs/TimeAndSync.md, docs/KeyboardShortcuts.md)
+- New illustrated guide "Cockpit and Passenger Views": choosing a seat, adjusting the view, window cleanliness, and two cameras on one flight. Linked from Help and the camera, track and model docs. (448fefd2; docs/AircraftViews.md, src/docsRegistry.js)
+
 ## Version 2.218.1 (2026-12-12)
 
 ### Improvements
