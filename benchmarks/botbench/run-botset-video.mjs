@@ -21,6 +21,7 @@ const {values: args} = parseArgs({options: {
     resume: {type: "boolean", default: false}, 'software-renderer': {type: "boolean", default: false},
     'video-filter': {type: "string"},
     name: {type: "string"},
+    plan: {type: "string"},
 }});
 const outputDir = path.resolve(args.out || path.join(root, "results", "video"));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "botbench-video-"));
@@ -35,7 +36,13 @@ try {
         }}]});
     const {generateVideoScenarios, muxVideoKlv, setSit} = require(outfile);
     setSit({name: "botbench-video", frames: 10000, fps: 10, simSpeed: 1, lat: 37.244358, lon: -120.738187});
-    const scenarios = generateVideoScenarios({count: args.count === undefined ? undefined : Number(args.count), set: args.set,
+    // --plan reads ready-made plans (one plan, or an array) from another generator,
+    // for example a set of platforms that share one target track at different times.
+    // They go through the same recording, import and round-trip checks.
+    // --scenario then selects one plan by name.
+    const scenarios = args.plan !== undefined ? [JSON.parse(fs.readFileSync(path.resolve(args.plan), "utf8"))].flat()
+        .filter(plan => args.scenario === undefined || plan.name === args.scenario)
+        : generateVideoScenarios({count: args.count === undefined ? undefined : Number(args.count), set: args.set,
         durationSeconds: args.duration === undefined ? undefined : Number(args.duration),
         zoomFactor: args['zoom-factor'] === undefined ? undefined : Number(args['zoom-factor']),
         wobbleSeed: args['wobble-seed'] === undefined ? undefined : Number(args['wobble-seed']),
@@ -109,7 +116,8 @@ try {
                 console.log(JSON.stringify(setup));
                 const firstFrame = await page.evaluate(() => window._botBenchVideo.preview());
                 fs.writeFileSync(path.join(outputDir, `${scenario.name}.first.jpg`), Buffer.from(firstFrame.split(",")[1], "base64"));
-                const download = page.waitForEvent("download", {timeout: 900000});
+                // At least 15 minutes, and one second per frame for long clips.
+                const download = page.waitForEvent("download", {timeout: Math.max(900000, scenario.frames * 1000)});
                 const render = page.evaluate(() => window._botBenchVideo.record());
                 const progress = setInterval(async () => {
                     try { console.log(`${scenario.name}: frame ${await page.evaluate(() => window._botBenchVideo.progress)}/${scenario.frames}`); } catch {}
