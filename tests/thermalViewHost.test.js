@@ -10,7 +10,7 @@ import {thermalSeaDistance} from "../tools/thermal/atmosphere.js";
 import {integrateTurbulence} from "../tools/thermal/turbulence.js";
 
 jest.mock("../src/Globals", () => ({Globals: {equatorRadius: 6371000, polarRadius: 6371000},
-    GlobalDateTimeNode: {dateNow: new Date("2014-11-11T16:55:00Z")},
+    GlobalDateTimeNode: {dateNow: new Date("2014-11-11T16:55:00Z")}, guiMenus: {},
     NodeMan: {get: jest.fn(), iterate: jest.fn()}, Sit: {fps: 30, lat: 0, lon: 0}, markSitchDirty: jest.fn(), setRenderOne: jest.fn()}));
 jest.mock("../src/EGM96Geoid", () => ({meanSeaLevelOffset: () => 0}));
 jest.mock("../src/par", () => ({par: {frame: 0, trackToTrackStopAt: 0}}));
@@ -130,18 +130,30 @@ test("a timeline drag follows the bound camera and cannot replace a captured fra
     const context = jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({});
     const draw = jest.spyOn(ThermalScrubRenderer.prototype, "render").mockImplementation(() => {});
     const scene = new Scene(), previous = Globals.inMainViewRender;
+    const clock = jest.spyOn(performance, "now").mockReturnValue(0);
+    const refresh = jest.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
     try {
         Globals.inMainViewRender = true;
         adapter.render(scene, 0);
         expect(adapter.pipeline.fastPhysicalPreview).toBe(true);
         nodes.FrameSlider.scrubbing = true;
         view.cameraNode = {cameraIndex: 2, thermalSensor: sensor(3)};
+        for (const end of [251, 501, 752, 1003]) {
+            expect(adapter.prepareCameraPreview()).toBe(false);
+            expect(adapter.wantsScrub()).toBe(false);
+            adapter.render(scene, 1);
+            clock.mockReturnValue(end);
+            refresh.mock.calls.at(-1)[0]();
+        }
+        expect(draw).not.toHaveBeenCalled();
+        expect(physical).toHaveBeenCalledTimes(5);
         expect(adapter.prepareCameraPreview()).toBe(true);
+        expect(adapter.wantsScrub()).toBe(true);
         adapter.render(scene, 1);
         expect(draw.mock.calls[0][3]).toMatchObject({polarity: "whiteHot", digitalZoom: 3});
         adapter.render(scene, 2, 30);
         expect(draw.mock.calls[1][3].polarity).toBe("blackHot");
-        expect(physical).toHaveBeenCalledTimes(1);
+        expect(physical).toHaveBeenCalledTimes(5);
 
         // A capture renders outside the main loop even if a pointer is still down.
         Globals.inMainViewRender = false;
@@ -151,13 +163,90 @@ test("a timeline drag follows the bound camera and cannot replace a captured fra
         expect(adapter.scrubFrame).toBeNull();
         expect(adapter.scrubCanvas.hidden).toBe(true);
         expect(adapter.pipeline.fastPhysicalPreview).toBe(false);
-        expect(physical).toHaveBeenCalledTimes(2);
-        expect(draw.mock.calls[1][3].focalLengthM).toBe(physical.mock.calls[1][0].settings.focalLengthM);
+        expect(physical).toHaveBeenCalledTimes(6);
+        expect(draw.mock.calls[1][3].focalLengthM).toBe(physical.mock.calls.at(-1)[0].settings.focalLengthM);
+
+        Globals.inMainViewRender = true;
+        nodes.FrameSlider.scrubbing = false;
+        expect(adapter.prepareCameraPreview()).toBe(false);
+        nodes.FrameSlider.scrubbing = true;
+        expect(adapter.prepareCameraPreview()).toBe(false);
+        expect(adapter.wantsScrub()).toBe(false);
     } finally {
+        refresh.mockRestore();
+        clock.mockRestore();
         Globals.inMainViewRender = previous;
         draw.mockRestore();
         context.mockRestore();
         adapter.dispose();
+    }
+});
+
+test.each(["timeline", "second camera"])("two slow display updates switch all thermal panes together during a %s drag", gesture => {
+    const slider = {scrubbing: false};
+    NodeMan.get.mockImplementation(id => id === "FrameSlider" ? slider : null);
+    const views = [1, 2].map(cameraIndex => {
+        const div = document.createElement("div"), canvas = document.createElement("canvas");
+        div.append(canvas);
+        document.body.append(div);
+        const camera = new PerspectiveCamera();
+        camera.position.x = Globals.equatorRadius + 1000;
+        return {div, canvas, camera, cameraNode: {cameraIndex, thermalSensor: {turbulenceMode: "manual"}},
+            renderer: {}, renderMode: "physicalThermal"};
+    });
+    const panes = views.map(view => createThermalViewAdapter(view));
+    const clock = jest.spyOn(performance, "now");
+    const refresh = jest.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
+    const previous = Globals.inMainViewRender, start = Globals.viewRenderStart;
+    const frame = par.frame, paused = par.paused;
+    const prepare = () => panes.map(pane => pane.prepareCameraPreview());
+    try {
+        Globals.inMainViewRender = true;
+        expect(prepare()).toEqual([false, false]);
+        if (gesture === "timeline") slider.scrubbing = true;
+        else {
+            for (const type of ["pointerdown", "pointermove"])
+                views[1].canvas.dispatchEvent(new MouseEvent(type, {bubbles: true, buttons: 1}));
+            views[1].camera.rotation.y += .01;
+        }
+        for (const time of [0, 300]) {
+            Globals.viewRenderStart = time;
+            clock.mockReturnValue(time + 180);
+            expect(prepare()).toEqual([false, false]);
+            expect(refresh).toHaveBeenCalledTimes(1);
+            clock.mockReturnValue(time + 300);
+            refresh.mock.calls[0][0]();
+            refresh.mockClear();
+        }
+        expect(prepare()).toEqual([true, true]);
+        expect(panes.map(pane => pane.wantsScrub())).toEqual([gesture === "timeline", gesture === "timeline"]);
+        panes[1].pipeline.synchronous = true;
+        expect(prepare()).toEqual([true, false]);
+        panes[1].pipeline.synchronous = false;
+        slider.scrubbing = false;
+        views[1].canvas.dispatchEvent(new MouseEvent("pointerup", {bubbles: true}));
+        expect(prepare()).toEqual([false, false]);
+
+        // A moving camera track during normal playback is not a camera gesture,
+        // even when earlier panes alone take longer than 250 ms to draw.
+        par.paused = false;
+        for (let i = 1; i <= 4; i++) {
+            par.frame = frame + i;
+            for (const view of views) view.camera.rotation.y += .02;
+            Globals.viewRenderStart = i * 1000;
+            clock.mockReturnValue(Globals.viewRenderStart + 500);
+            expect(prepare()).toEqual([false, false]);
+            expect(refresh).not.toHaveBeenCalled();
+        }
+    } finally {
+        par.frame = frame;
+        par.paused = paused;
+        Globals.inMainViewRender = previous;
+        Globals.viewRenderStart = start;
+        panes.forEach(pane => pane.dispose());
+        views.forEach(view => view.div.remove());
+        clock.mockRestore();
+        refresh.mockRestore();
     }
 });
 

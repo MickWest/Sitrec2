@@ -7,6 +7,7 @@ import {copyProceduralModel, copyVehicleRecipe, vehicleFileStem} from "../../too
 import {exportProceduralVehicle, loadProceduralVehicle, openVehicleBrowser} from "../procedural/VehicleLoader";
 import {refreshVehicleBakeUsage} from "../procedural/VehicleBakeAssets";
 import {collectVehicleSpinners, poseVehicleSpinners} from "../procedural/VehicleAnimation";
+import {createExhaustMotion} from "../procedural/ExhaustMotion";
 import {prepareModelSkinning} from "../rendering/ModelSkinning";
 import {applyVehicleLightOverrides, captureVehicleLightOverrides, vehicleLightState} from "../procedural/VehicleLightState";
 import {KITE_LED_PATTERN_FIELDS, KITE_LED_TAIL_PATTERN_FIELDS} from "../../tools/vehicles/kiteParameters.js";
@@ -153,6 +154,7 @@ export const proceduralObjectMethods = {
             }
         }
         this._vehicleSpinParts = collectVehicleSpinners(this.model);
+        this._exhaustMotion = createExhaustMotion(this.model);
         if (this.proceduralModel) {
             this.updateModelSkinning = prepareModelSkinning(this.model);
             this._vehicleLightBaseline = Object.fromEntries(this.lights.map(light => [light.light.name,vehicleLightState(light)]));
@@ -202,6 +204,7 @@ export const proceduralObjectMethods = {
     // `offset` is in seconds. A flock uses it to show its birds at different moments of the motion.
     updateVehicleAnimation(frame, offset = 0) {
         const seconds = frame * (Sit?.simSpeed ?? 1) / (Sit?.fps || 30) + offset;
+        if (this._exhaustMotion && this.group.visible) this._exhaustMotion(this.vehicleAnimation ? seconds : 0);
         // On a kite track, the tails of a kite move with the wind at the kite.
         const flow = this.getSourceTrack?.()?.kiteAirAt?.(frame);
         poseVehicleSpinners(this._vehicleSpinParts, seconds, this.vehicleAnimation, flow);

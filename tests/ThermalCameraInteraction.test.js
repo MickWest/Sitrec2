@@ -1,8 +1,8 @@
 /** @jest-environment jsdom */
 import {Object3D, PerspectiveCamera} from "three";
-import {ThermalCameraInteraction} from "../src/rendering/ThermalCameraInteraction";
+import {ThermalCameraInteraction, ThermalPreview} from "../src/rendering/ThermalCameraInteraction";
 
-let menu, view, parent, preview, redraw;
+let menu, view, parent, preview, redraw, shared;
 function pointer(target, type, id = 1) {
     const event = new MouseEvent(type, {bubbles: true, buttons: type === "pointerup" ? 0 : 1});
     Object.defineProperty(event, "pointerId", {value: id});
@@ -21,12 +21,13 @@ beforeEach(() => {
     parent = new Object3D();
     parent.add(view.camera);
     redraw = jest.fn();
-    preview = new ThermalCameraInteraction(view, () => menu, redraw);
+    shared = new ThermalPreview();
+    preview = new ThermalCameraInteraction(view, () => menu, redraw, shared);
     observe();
 });
 afterEach(() => { preview.dispose(); jest.useRealTimers(); });
 
-test.each(["FOV", "position", "heading", "roll", "pan", "zoom"])("%s at a fixed playhead previews the first change and refines at rest", kind => {
+test.each(["FOV", "position", "heading", "roll", "pan", "zoom"])("%s at a fixed playhead starts monitoring on the first change and settles at rest", kind => {
     const camera = view.camera;
     if (kind === "FOV") camera.fov -= 1;
     if (kind === "position") parent.position.x += 10;
@@ -36,9 +37,61 @@ test.each(["FOV", "position", "heading", "roll", "pan", "zoom"])("%s at a fixed 
     if (kind === "zoom") camera.zoom += .2;
     camera.updateProjectionMatrix();
     expect(observe()).toBe(true);
+    expect(shared.simplified).toBe(false);
     jest.advanceTimersByTime(180);
     expect(observe()).toBe(false);
     expect(redraw).toHaveBeenCalledTimes(1);
+});
+
+test("camera fallback needs two consecutive slow refreshes in one gesture", () => {
+    const clock = jest.spyOn(performance, "now");
+    let time = 0;
+    const draw = ms => {
+        clock.mockReturnValue(time);
+        view.camera.position.x++;
+        observe();
+        time += ms;
+        clock.mockReturnValue(time);
+        jest.advanceTimersToNextFrame();
+        return shared.simplified;
+    };
+    try {
+        pointer(view.canvas, "pointerdown");
+        pointer(view.canvas, "pointermove");
+        expect(draw(400)).toBe(false);
+        expect(draw(250)).toBe(false);
+        expect(draw(251)).toBe(false);
+        time += 1000; // Holding still between quick draws is not lag.
+        expect(draw(16)).toBe(false);
+        expect(draw(251)).toBe(false);
+        expect(draw(251)).toBe(true);
+        expect(draw(16)).toBe(true);
+        pointer(view.canvas, "pointerup");
+        expect(shared.simplified).toBe(false);
+        pointer(view.canvas, "pointerdown");
+        pointer(view.canvas, "pointermove");
+        expect(draw(400)).toBe(false);
+    } finally {
+        clock.mockRestore();
+    }
+});
+
+test("resuming playback clears a settling camera in another pane before the first draw", () => {
+    const other = new ThermalCameraInteraction({camera: new PerspectiveCamera()}, () => menu, redraw, shared);
+    try {
+        other.observe(5, true, false);
+        other.view.camera.position.x++;
+        for (let i = 0; i < 2; i++) {
+            other.observe(5, true, false, performance.now() - 300);
+            jest.advanceTimersToNextFrame();
+        }
+        expect(shared.simplified).toBe(true);
+        observe(6, false);
+        expect(shared.simplified).toBe(false);
+        expect(other.active).toBe(false);
+    } finally {
+        other.dispose();
+    }
 });
 
 test("playback and a completed timeline seek keep exact rendering", () => {

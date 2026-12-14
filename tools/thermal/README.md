@@ -1422,7 +1422,10 @@ requested frame, even when the GPU is busy. On repeated draws for background
 loading, the scene key keeps the temporal filter on the same step.
 A pause rebuilds the background without the playback grid or linear height
 interpolation. Single-view captures, stills, comparisons and analysis retain
-their usual rendering paths. Timeline drags use the separate scrub preview.
+their usual rendering paths. During timeline drags and camera adjustments,
+all physical thermal views switch to the simplified preview together after
+two consecutive viewport draws each take more than 250 ms to reach the next
+display refresh. All return to physical rendering when the gesture ends.
 
 Live views compute automatic and plateau gain on the GPU when float blending is
 available (`EXT_float_blend`), from each frame's own counts, as analysis renders do,

@@ -1470,6 +1470,7 @@ ${trackPlacemark}    </Document>
         this.updateModelSkinning = undefined;
         this.installedModel = undefined;
         this._vehicleSpinParts = [];
+        this._exhaustMotion = undefined;
         this._vehicleLightBaseline = undefined;
         this._solarSurfacePatches?.dispose();
         this._solarSurfacePatches = null;

@@ -510,6 +510,8 @@ export function renderMain(elapsed) {
     // Only render viewports if not in XR mode
     // When in XR mode, the XR animation loop handles rendering
     if (!xrActive) {
+        // A drag in a later pane also waits for the earlier panes to draw.
+        Globals.viewRenderStart = performance.now();
         ViewMan.iterate((key, view) => {
             // In video analysis mode, only render the video viewport
             if (Globals.justVideoAnalysis && key !== "video") {

@@ -1,12 +1,62 @@
 import {Matrix4} from "three";
 
 const SETTLE_MS = 160;
+const LAG_MS = 250;
 const navigationKeys = new Set(["w", "a", "s", "d", "PageUp", "PageDown", "-", "=", "+"]);
+
+// The panes draw in sequence, but the browser presents them together. Keep
+// one lag measurement per refresh and share the decision across thermal panes.
+export class ThermalPreview {
+    cameras = new Set();
+    slowFrames = 0;
+    timelineDrag = false;
+
+    observe(interaction, paused, timelineDrag, drawStart) {
+        if (timelineDrag !== this.timelineDrag) this.resetLag();
+        this.timelineDrag = timelineDrag;
+        if (interaction.active) this.cameras.add(interaction);
+        // Playback can resume before a paused pose edit's settle timer fires.
+        // Clear it before the first pane draws, even if it came from a later pane.
+        if (!paused) {
+            for (const camera of this.cameras) {
+                if (!camera.inputPulse && !camera.holdingCamera()) camera.finish();
+            }
+        }
+        if (timelineDrag || this.cameras.size) this.measureLag(drawStart);
+    }
+
+    finish(interaction) {
+        this.cameras.delete(interaction);
+        if (!this.cameras.size) this.resetLag();
+    }
+
+    get simplified() {
+        return this.slowFrames >= 2 && (this.timelineDrag || this.cameras.size > 0);
+    }
+
+    // Time the draw through the next display refresh. Measuring until the next
+    // input instead would count a motionless pointer as a slow frame. Once the
+    // preview takes over, keep it until release so its fast draws don't cause
+    // repeated switches back to the expensive renderer.
+    measureLag(start = performance.now()) {
+        if (this.simplified || this.lagRequest != null) return;
+        this.lagRequest = requestAnimationFrame(() => {
+            this.lagRequest = null;
+            this.slowFrames = performance.now() - start > LAG_MS ? this.slowFrames + 1 : 0;
+        });
+    }
+
+    resetLag() {
+        if (this.lagRequest != null) cancelAnimationFrame(this.lagRequest);
+        this.lagRequest = null;
+        this.slowFrames = 0;
+    }
+}
 
 // Sample the camera actually used to draw the image, after parent transforms, PTZ offsets,
 // video pan and zoom. This also covers editors that move the camera through a track.
 export class ThermalCameraInteraction {
-    constructor(view, cameraMenu, requestRender) {
+    constructor(view, cameraMenu, requestRender, preview = new ThermalPreview()) {
         this.view = view;
         this.world = new Matrix4();
         this.projection = new Matrix4();
@@ -14,6 +64,7 @@ export class ThermalCameraInteraction {
         this.keys = new Set();
         this.requestRender = requestRender;
         this.active = false;
+        this.preview = preview;
         const win = view.canvas?.ownerDocument?.defaultView;
         if (!win) return;
         this.listeners = new win.AbortController();
@@ -65,7 +116,7 @@ export class ThermalCameraInteraction {
         });
     }
 
-    observe(frame, paused, timelineDrag) {
+    observe(frame, paused, timelineDrag, drawStart) {
         const camera = this.view.camera;
         camera.updateWorldMatrix(true, false);
         const changed = camera.matrixWorld.elements.some((value, i) =>
@@ -86,6 +137,7 @@ export class ThermalCameraInteraction {
             if (!held && !this.inputPulse) this.settle();
         }
         this.released = false;
+        this.preview.observe(this, paused, timelineDrag, drawStart);
     }
 
     holdingCamera() {
@@ -104,6 +156,7 @@ export class ThermalCameraInteraction {
 
     finish() {
         clearTimeout(this.timer);
+        this.preview.finish(this);
         this.inputPulse = false;
         this.released = true;
         if (!this.active) return;
@@ -113,6 +166,7 @@ export class ThermalCameraInteraction {
 
     dispose() {
         this.listeners?.abort();
+        this.preview.finish(this);
         clearTimeout(this.timer);
     }
 }

@@ -7,7 +7,7 @@ import {normalizeSettings, settingsForPreset, THERMAL_PARAMETERS} from "../../to
 import {SENSOR_PRESETS} from "../../tools/thermal/sensorPresets.js";
 import {integrateTurbulence} from "../../tools/thermal/turbulence.js";
 import {GROUND_SUN_LAG_H, resolveGroundClasses} from "../../tools/thermal/groundMaterials.js";
-import {ThermalCameraInteraction} from "./ThermalCameraInteraction";
+import {ThermalCameraInteraction, ThermalPreview} from "./ThermalCameraInteraction";
 import {ThermalScrubRenderer} from "./ThermalScrubRenderer";
 import {ThermalGroundMask} from "./ThermalGroundMask";
 import {integrationTime} from "../../tools/thermal/sensorMath.js";
@@ -268,6 +268,8 @@ export function thermalGeometry(camera, target, geoidHeight = meanSeaLevelOffset
             elevationRad: Math.asin(targetSine)} : null};
 }
 
+const preview = new ThermalPreview();
+
 // reuseBudgetMs: the CPU time a paused frame's reuse key may take (see below).
 export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
     // Unit-mass kernel L1 error bounds radiance error by 0.1% of maximum scene contrast. Retaining this certified
@@ -275,7 +277,7 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
     const pipeline = new ThermalPipeline(view.renderer, {analysis: false, opticsToleranceL1: .001, onReady: () => setRenderOne(true),
         createAtmosphereWorker: () => import("./ThermalWorkerFactory.js").then(module => module.createAtmosphereWorker())});
     let scrubRenderer;
-    const cameraInteraction = new ThermalCameraInteraction(view, () => guiMenus.camera?.domElement, () => setRenderOne(true));
+    const cameraInteraction = new ThermalCameraInteraction(view, () => guiMenus.camera?.domElement, () => setRenderOne(true), preview);
     let controls, lastSettings, mapping, geometry, turbulence, turbulenceKey, comparisonPipeline, comparison;
     let atmosphere, atmosphereKey, vehicles = [], solar, groundClasses = null, groundMask = null, groundMaskState = null;
     const soundingIds = new WeakMap();
@@ -370,11 +372,11 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
     const interactive = () => Globals.inMainViewRender && Globals.viewportVideoDraw?.view !== view &&
         !pipeline.synchronous && !comparisonPipeline;
     const timelineDrag = () => NodeMan.get("FrameSlider", false)?.scrubbing === true;
-    const wantsScrub = () => interactive() && timelineDrag();
-    const wantsPreview = () => interactive() && (cameraInteraction.active || timelineDrag());
+    const wantsPreview = () => interactive() && preview.simplified;
+    const wantsScrub = () => wantsPreview() && timelineDrag();
     return {pipeline, set, wantsScrub,
         prepareCameraPreview() {
-            if (interactive()) cameraInteraction.observe(par.frame, par.paused, timelineDrag());
+            if (interactive()) cameraInteraction.observe(par.frame, par.paused, timelineDrag(), Globals.viewRenderStart);
             return wantsPreview();
         },
         get scrubCanvas() { return scrubRenderer?.canvas; },
