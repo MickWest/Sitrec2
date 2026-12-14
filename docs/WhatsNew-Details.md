@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.219.3 (2026-12-13)
+
+### Bug Fixes
+- Object Designer thumbnails (shapes, stock models, the imported-model icon and designs) now resolve against the application entry, not the build's own asset tree. Production serves each build's bundles from `builds/<id>/`, which holds no `tools/vehicles/`, so the thumbnail URLs were 404s. A new `appEntryURL()` in `src/release/assetURL.js` uses `window.__SITREC_APP_BASE__`, and `VehicleBrowser.js` uses it for the preset base; a test covers it. (src/procedural/VehicleBrowser.js; src/release/assetURL.js; tests/ObjectDesigner.test.js)
+
 ## Version 2.219.2 (2026-12-13)
 
 ### Improvements

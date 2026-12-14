@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.219.3 (2026-12-13)
+
+### Bug Fixes
+- **Object Designer**: Fixed the thumbnails of shapes, models and designs, which did not load on the production site.
+
 ## Version 2.219.2 (2026-12-13)
 
 ### Improvements

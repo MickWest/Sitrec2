@@ -146,6 +146,25 @@ test("opening a family previews its first visible variant without applying it", 
     expect(onApply.mock.calls[0][0].source.recipe.presetId).toBe("737-max-7");
 });
 
+test("thumbnails load from the application entry, not from the build's own asset tree", async () => {
+    // Production serves each build's bundles from builds/<id>/. That tree holds no
+    // tools/vehicles/, so a thumbnail URL inside it is a 404.
+    window.__SITREC_ASSET_BASE__ = "https://example.org/sitrec/builds/shipped-1/";
+    window.__SITREC_APP_BASE__ = "https://example.org/sitrec/";
+    try {
+        await open();
+        showDesigns();
+        const images = [...root.querySelectorAll(".family img")];
+        expect(images.length).toBeGreaterThan(0);
+        for (const image of images) {
+            expect(image.src.startsWith("https://example.org/sitrec/tools/vehicles/thumbnails/")).toBe(true);
+        }
+    } finally {
+        delete window.__SITREC_ASSET_BASE__;
+        delete window.__SITREC_APP_BASE__;
+    }
+});
+
 test("switching to Boeing 757 selects and previews the 757-200 with original tips", async () => {
     await open();
     showDesigns();

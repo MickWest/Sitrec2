@@ -7,7 +7,7 @@ import galleryCss from "../../tools/vehicles/presetGallery.css?raw";
 import {createVehicleRecipe, readVehicleRecipe} from "../../tools/vehicles/recipe.js";
 import {guiStylesheet} from "../js/lil-gui.esm";
 import {FileManager} from "../Globals";
-import {buildAssetURL} from "../release/assetURL";
+import {appEntryURL} from "../release/assetURL";
 import {designName} from "../ObjectDesign";
 import {copyDesign, importDesign, objectCatalog, portableDesign, savedEntry, selectDesign, sourceKey} from "./ObjectCatalog";
 import {createObjectInspector} from "./ObjectInspector";
@@ -117,7 +117,7 @@ export async function openVehicleBrowserDialog({initialDesign,models,object,edit
     let disposed = false, selected, design, preview, inspector, editor, request, editorRequest = 0, myModels = [];
     let section = initialDesign.source.kind, previewFrame, resizeShape = false, ready = false, queuedApply = false;
     const preferences = readVehiclePreferences();
-    const presetBase = new URL(buildAssetURL("tools/vehicles/"), document.baseURI);
+    const presetBase = new URL(appEntryURL("tools/vehicles/"), document.baseURI);
     const catalog = objectCatalog(models, FileManager.list, PRESETS, presetBase);
     let comparison;
     function comparePair(source) {
