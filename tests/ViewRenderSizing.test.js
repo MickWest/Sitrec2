@@ -79,3 +79,45 @@ test("separately toggled overlays cannot render inside a hidden parent div", () 
     parent._evComputed = overlay._evComputed = false;
     expect(manager._computeEV(overlay)).toBe(false);
 });
+
+test("a relative panel stays above its host when created first or moved between equal-sized panes", () => {
+    const pane = () => ({in: {}, widthPx: 640, heightPx: 480, div: document.createElement("div")});
+    const first = pane(), second = pane(), panel = pane(), tool = pane();
+    const shared = {overlayView: second, div: second.div};
+    tool.alwaysOnTop = true;
+    tool.in.relativeTo = first;
+    const views = [first, panel, second, shared, tool];
+    const manager = {iterate: fn => views.forEach(v => fn(v.id, v))};
+    const check = (...expected) => {
+        ViewMan.updateZOrder.call(manager);
+        expected.forEach((v, i) => {
+            expect(v.zIndex).toBe(i + 1);
+            expect(v.div.style.zIndex).toBe(String(i + 1));
+        });
+        expect(shared.zIndex).toBe(second.zIndex);
+    };
+    panel.in.relativeTo = second;
+    check(first, second, panel, tool);
+    panel.in.relativeTo = first;
+    check(first, panel, second, tool);
+    first.scriptZ = 2;
+    second.scriptZ = 1;
+    check(second, first, panel, tool);
+});
+
+test("showing a camera panel closes only visible members of its own group", () => {
+    const group = () => {
+        const panels = [true, false].map(visible => ({
+            visible, setVisible: CNodeView.prototype.setVisible,
+            setVisibleRaw(value) { this.visible = value; },
+        }));
+        for (const panel of panels) panel.exclusiveViews = panels;
+        return panels;
+    };
+    const first = group(), second = group();
+    second[1].setVisible(true);
+    expect(second.map(p => p.visible)).toEqual([false, true]);
+    expect(first.map(p => p.visible)).toEqual([true, false]);
+    second[1].setVisible(false);
+    expect(second.map(p => p.visible)).toEqual([false, false]);
+});

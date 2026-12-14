@@ -139,7 +139,7 @@ export class CNodeVideoWebCodecView extends CNodeVideoView {
 
 
 
-    async uploadFile(file, autoAdd = false) {
+    async uploadFile(file, autoAdd = false, {fromTransport = false} = {}) {
         const hasExistingVideo = this.videoData !== null && this.videoData !== undefined;
 
         // Same reasoning as the image path in CNodeVideoView.makeImageVideo: a mask belongs to
@@ -183,10 +183,13 @@ export class CNodeVideoWebCodecView extends CNodeVideoView {
         const index = autoAdd && this.videoData?.error ? this.videoData._restoreIndex : undefined;
         const retry = index !== undefined && index === this.pendingVideoRestore?.loadingIndex
             && this.videos[index]?.fileName === file.name && !this.videos[index].videoData;
-        await this._doUploadFile(file, retry ? index : undefined);
+        await this._doUploadFile(file, retry ? index : undefined, fromTransport);
     }
 
-    async _doUploadFile(file, restoreIndex) {
+    async _doUploadFile(file, restoreIndex, fromTransport) {
+        // Capture restore intent before the asynchronous header read. A saved
+        // clip may finish after the scene has left deserialization.
+        const fresh = !Globals.deserializing && restoreIndex === undefined && !this.pendingVideoRestore;
         this.fileName = file.name;
         this.staticURL = undefined;
         EventManager.dispatchEvent("videoImportStarted", {viewId: this.id, fileName: file.name});
@@ -226,7 +229,7 @@ export class CNodeVideoWebCodecView extends CNodeVideoView {
         // it to CVideoH264Data. Works regardless of file extension, so a .mpg
         // that is actually TS loads transparently.
         if (detection && detection.format === "MPEG-TS") {
-            await this._loadTsFileAsVideo(file, restoreIndex);
+            await this._loadTsFileAsVideo(file, restoreIndex, fresh);
             return;
         }
 
@@ -254,7 +257,8 @@ export class CNodeVideoWebCodecView extends CNodeVideoView {
                 this.loadedCallback.bind(this), this.errorCallback.bind(this));
         }
 
-        this._finishUploadSetup(file, restoreIndex);
+        // A file-manager import has already split the container into streams.
+        this._finishUploadSetup(file, restoreIndex, fresh && fromTransport);
     }
 
     /**
@@ -262,7 +266,8 @@ export class CNodeVideoWebCodecView extends CNodeVideoView {
      * load with VideoLoadingManager, stamp _loadingId so the pending-actions
      * diagnostic can track it, and add the video entry to the menu.
      */
-    _finishUploadSetup(file, restoreIndex) {
+    _finishUploadSetup(file, restoreIndex, newTransport = false) {
+        if (newTransport) this.videoData._newTransport = true;
         if (shouldAnalyzeTemplateMedia(Sit, {primary: this.id === "video", image: false,
             audio: this.videoData instanceof CVideoAudioOnly,
             restoring: Globals.deserializing || !!this.pendingVideoRestore})) {
@@ -329,7 +334,7 @@ export class CNodeVideoWebCodecView extends CNodeVideoView {
      * .ts files — we reuse it here so .mpg-with-TS-inside (common from some
      * cameras/recorders) loads transparently instead of hanging MP4Box.
      */
-    async _loadTsFileAsVideo(file, restoreIndex) {
+    async _loadTsFileAsVideo(file, restoreIndex, fresh) {
         console.log(`[Upload] Auto-extracting H.264 from MPEG-TS container "${file.name}"`);
         try {
             const buffer = await file.arrayBuffer();
@@ -377,7 +382,7 @@ export class CNodeVideoWebCodecView extends CNodeVideoView {
                 ownsTimeline: this.ownsTimeline,
             }, this.loadedCallback.bind(this), this.errorCallback.bind(this));
 
-            this._finishUploadSetup(file, restoreIndex);
+            this._finishUploadSetup(file, restoreIndex, fresh);
         } catch (err) {
             console.error(`[Upload] MPEG-TS extraction failed for "${file.name}":`, err);
             showError(

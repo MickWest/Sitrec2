@@ -184,7 +184,7 @@ Move the mouse to the top edge of a view and, after a moment, a thin header bar 
 The name on the left is a menu, and it holds the controls that only affect *that* view:
 
 - **Main** — Measurements, Labels, Pins, Lines of Sight, Current LOS, Camera Frustum, Lat/Lon Grid, Show Tracks, Extend Tracks to Ground, Compass, Time Display, Object Scale, Field of View, Y-Compress, and a Night Sky group (satellites, star names, only label planets, equatorial grid).
-- **Look** — Free Look, Measurements, Labels, Pins, All Tracks, Lat/Lon Grid, Show Tracks, Extend Tracks to Ground, Compass, Time Display, Readout, North Up, Y-Compress, a Night Sky group (satellites, star names, only label planets, equatorial grid, celestial vectors), and a Video Overlay group (transparency, color key, ground video).
+- **Look** — Free Look, Measurements, Labels, Pins, All Tracks, Lat/Lon Grid, Show Tracks, Extend Tracks to Ground, Compass, Time Display, Readout, North Up, Y-Compress, a Night Sky group (satellites, star names, only label planets, equatorial grid, celestial vectors), and an Overlay group (camera overlay, transparency, color key, ground video).
 - **Video** — Zoom %, Rotation, Readout, Grid, Annotations, EXIF / Metadata, Remove Video, an Adjustments group (effects, brightness, contrast) and a Masking group.
 
 A **readout** is the panel of figures drawn over a view — whichever of the date, time, frame number, timecode, speeds and altitudes you have switched on. Each view has its own: the look view's is the **Look View Readout** and the video view's is the **Video Readout** (Show → Look View Readout and Video → Video Readout, where you choose which figures appear). Switching one on before you have chosen anything gives you something to see — the frame number on the video, the UTC clock on the look view — placed top right. In a view's own menu the row is just **Readout**, because the menu you opened already says which view it is.
@@ -251,7 +251,11 @@ In the **look view** a track appears only when its own **Show in look view** is 
 
 ### Video overlay
 
-The **video overlay** button — a frame with a half-filled frame over it — is the look view's video overlay. Click it to switch the overlay off, and again to bring it back at the transparency it had. Hover over it and a slider for the transparency drops down under it; the slider fades away a moment after the pointer leaves both the button and the slider. It is the same setting as **Transparency %** in the Look menu's Video Overlay group and **Vid Overlay Trans %** in the View menu, so moving any one of them moves the others. On a touch screen, where there is no hover, the button switches the overlay on and off, and the transparency is in the Look menu.
+In **Look → Overlay**, select **MQ9**, **Wescam MX**, **ATFLIR**, **Milliradian Reticle**, or **None**. Each camera has its own selection. If you move a camera to another Look pane, its selection follows it. **Show → Views** controls the same overlays. Choosing **None** leaves the video controls and **Ground Video** unchanged.
+
+Importing a transport stream (TS) video selects **MQ9** by default. When you sync several TS recordings and add matching Look views, each camera starts with MQ9. Syncing the same recordings again or reopening a saved scene keeps your choices.
+
+The **video overlay** button looks like two overlapping frames. Click to hide the video or restore it at its previous transparency. Hover over the button to adjust the slider. You can also use **Look → Overlay → Transparency %** or **View → Vid Overlay Trans %**. All three controls share the same setting. On a touch screen, tap the button to toggle the video and use the Look menu to adjust transparency.
 
 ## The left toolbar and object movement
 

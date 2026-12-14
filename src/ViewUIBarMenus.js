@@ -31,6 +31,7 @@
 import "./MenuMirror";       // installs Controller.shareAs / GUI.addMirror
 import {t} from "./i18n";
 import {CustomManager} from "./Globals";
+import {LOOK_OVERLAYS} from "./LookOverlayControls";
 
 // Mirror key for one slot of one view. Namespaced so view-menu keys can never collide with the
 // hand-written keys used elsewhere (e.g. "chatModel").
@@ -72,7 +73,7 @@ export function viewControlLabel(viewId, thing) {
 // title lives in one place and the i18n key (`viewMenus.folders.<id>`) is a plain identifier.
 export const VIEW_UIBAR_FOLDERS = {
     nightSky: "Night Sky",
-    videoOverlay: "Video Overlay",
+    videoOverlay: "Overlay",
     adjustments: "Adjustments",
     masking: "Masking",
 };
@@ -80,8 +81,7 @@ export const VIEW_UIBAR_FOLDERS = {
 // Tooltips for those sub-folders. Each row inside keeps the tooltip of the control it mirrors.
 const VIEW_UIBAR_FOLDER_TIPS = {
     nightSky: "Night sky controls for this view: satellites, star and planet labels, and sky grids.",
-    videoOverlay: "The video drawn over this view: its opacity, the color key that lets chosen colors show through it, "
-        + "and the video projected on the ground.",
+    videoOverlay: "Choose overlays for this camera and adjust how the video appears over the view or on the ground.",
     adjustments: "Brightness and contrast for this video, and the switch that turns all the video adjustments on or off.",
     masking: "Mask out parts of this video: turn the mask on, show it, and edit it.",
 };
@@ -157,6 +157,7 @@ export const VIEW_UIBAR_MENUS = {
         {slot: "horizonCompass", name: "Horizon Compass", folder: "nightSky"},
         {slot: "ridgeline", name: "Ridgeline", folder: "nightSky"},
         {slot: "celestialVectors", name: "Celestial Vectors", folder: "nightSky"},
+        ...LOOK_OVERLAYS.map(item => ({...item, folder: "videoOverlay", radio: true})),
         {slot: "overlayTransparency", name: "Transparency %", folder: "videoOverlay"},
         {slot: "overlayKeyColor", name: "Key Color", folder: "videoOverlay"},
         {slot: "overlayKeyTolerance", name: "Key Tolerance %", folder: "videoOverlay"},
@@ -217,6 +218,7 @@ export function populateViewUIBarMenu(view) {
     if (!items || !menu) return 0;
 
     const folders = new Map();
+    let overlayGroup;
     items.forEach((item, index) => {
         const folder = item.folder ? folderFor(menu, folders, item.folder, index) : null;
         (folder ?? menu).addMirror(keyForItem(view.id, item), {
@@ -224,11 +226,49 @@ export function populateViewUIBarMenu(view) {
             onMirror: (twin) => {
                 folder?.show();          // reveal the group now it has something in it
                 placeInOrder(twin.domElement, index);
+                if (item.radio) {
+                    overlayGroup ??= overlayRadios(folder);
+                    overlayGroup(twin);
+                }
             },
         });
     });
     return items.length;
 }
+
+// Keep the mirrored boolean controllers and their native label/keyboard
+// behavior. The radio group belongs to this menu, even when two panes share
+// a camera. Read the live controllers because a camera change replaces them.
+function overlayRadios(folder) {
+    const name = "look-overlay-" + (++overlayGroupId);
+    const selected = () => folder.controllers.find(c => c !== none && c.$input?.name === name && c.getValue());
+    let none;
+    none = folder.add({
+        get off() { return !selected(); },
+        set off(value) { if (value) selected()?.setValue(false); },
+    }, "off").name(t("lookOverlayNone", {defaultValue: "None"})).listen()
+        .tooltip("Hide the camera overlay. Video settings are unchanged.");
+    placeInOrder(none.domElement, -1);
+    const radio = controller => {
+        const input = controller.$input;
+        input.type = "radio";
+        input.name = name;
+        input.style.width = input.style.height = "var(--checkbox-size)";
+        input.style.accentColor = "var(--number-color)";
+        // Native radios uncheck their siblings without sending change events.
+        // The checkbox controller's cached value can therefore be stale even
+        // after a full refresh. Read the selected row from the model instead.
+        controller.updateDisplay = function () {
+            const active = (selected() ?? none).$input;
+            if (!active.checked) active.checked = true;
+            return this;
+        };
+        controller.updateDisplay();
+    };
+    radio(none);
+    return radio;
+}
+let overlayGroupId = 0;
 
 // --- header ICONS ---------------------------------------------------------------------------
 //
@@ -429,6 +469,7 @@ const ICON_ZOOM_100 = `<span style="font:600 11px/1 sans-serif; letter-spacing:0
 // declutters what it actually has — the look view has no camera frustum to hide, and only the
 // view that hosts a readout can turn one off.
 const DECLUTTER_SLOTS = [
+    ...LOOK_OVERLAYS.map(item => item.slot),
     "labels", "features", "measurements", "vbMeasure", "showTracks", "starNames",
     "compass", "timeDisplay", "simInfo", "videoInfo", "los", "frustum", "latLonGrid",
 ];
@@ -655,7 +696,7 @@ function itemLabel(item) {
 
 // Sub-folders are created UP FRONT so they keep their registry position whenever their contents
 // arrive, but HIDDEN, because a slot whose source never registers must not leave an empty group
-// behind — "Video Overlay" with nothing in it is worse than no heading at all.
+// behind when the view has no matching controls.
 function folderFor(menu, folders, id, index) {
     let folder = folders.get(id);
     if (!folder) {

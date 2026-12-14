@@ -28,6 +28,7 @@ import {intersectSurface} from "../threeExt";
 import {ECEFToLLAVD_radii} from "../LLA-ECEF-ENU";
 import {degrees, radians} from "../utils";
 import {GlobalDateTimeNode, NodeMan} from "../Globals";
+import {cameraNode, videoForCamera} from "../CameraContext";
 import {airframeHeadingFromVelocity} from "../AirframeHeading";
 import {meanSeaLevelOffset} from "../EGM96Geoid";
 import {getHUDColor} from "../HUDColor";
@@ -242,7 +243,7 @@ export class CNodeWescamMXUI extends CNodeViewUI {
     // when it is not 1. Otherwise the dimmed placeholder mode and a focal
     // length from the vertical FOV, as a 35mm-equivalent value.
     updateCameraTexts(frame, vFOV) {
-        const cameraState = NodeMan.get("cameraState", false);
+        const cameraState = cameraNode("cameraState", this.in?.camera?.cameraIndex);
         const state = cameraState?.stateAt(frame) ?? null;
         if (state) {
             this.modeText.text = state.mode;
@@ -327,10 +328,7 @@ export class CNodeWescamMXUI extends CNodeViewUI {
         // Match the grid to the video rectangle, exactly as CNodeMQ9UI does, so
         // the OSD sits on the picture rather than on the whole view.
         let boxX = 0, boxY = 0, boxW = this.widthPx, boxH = this.heightPx;
-        let videoView = NodeMan.get("mirrorVideo", false);
-        if (!videoView) {
-            videoView = NodeMan.get("video", false);
-        }
+        const videoView = videoForCamera(this.in.camera.cameraIndex, true);
         if (videoView && videoView.getSourceAndDestCoords) {
             videoView.getSourceAndDestCoords();
             boxX = videoView.dx;

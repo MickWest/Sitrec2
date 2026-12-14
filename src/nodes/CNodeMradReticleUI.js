@@ -8,7 +8,8 @@
 // measured from 1280x960 stills of a 640x480 sensor. Sizes below are in those
 // 1280x960 image pixels and are scaled to the video image on screen.
 import {CNodeViewUI} from "./CNodeViewUI";
-import {GlobalDateTimeNode, Globals, guiMenus, NodeMan, setRenderOne} from "../Globals";
+import {GlobalDateTimeNode, Globals, guiMenus, setRenderOne} from "../Globals";
+import {videoForCamera} from "../CameraContext";
 import {getHUDImageRect} from "../HUDImageRect";
 import {formatReticleClock, parseReticleClock} from "../ReticleClock";
 import {pixelsPerMrad, reticleForImage} from "../ReticleScale";
@@ -48,7 +49,9 @@ export class CNodeMradReticleUI extends CNodeViewUI {
 
     setupMenu() {
         if (!guiMenus.view) return;
-        const menu = this.menu = guiMenus.view.addFolder(t("mradReticle.folder")).close()
+        const index = this.in.camera.cameraIndex;
+        const title = t("mradReticle.folder") + (index > 1 ? ` (Camera ${index})` : "");
+        const menu = this.menu = guiMenus.view.addFolder(title).close()
             .tooltip(t("mradReticle.folderTooltip"));
         menu.add(this, "showClock").name(t("mradReticle.showClock.label")).listen().onChange(() => setRenderOne(true))
             .tooltip(t("mradReticle.showClock.tooltip"));
@@ -79,7 +82,7 @@ export class CNodeMradReticleUI extends CNodeViewUI {
 
         const camera = this.in.camera.camera;
         const rect = getHUDImageRect(this.widthPx, this.heightPx,
-            NodeMan.get("mirrorVideo", false) ?? NodeMan.get("video", false), 4 / 3);
+            videoForCamera(this.in.camera.cameraIndex, true), 4 / 3);
         const k = rect.height / REF_HEIGHT;   // screen pixels per reference image pixel
 
         // The reticle center is the boresight, which is the center of the view. The look

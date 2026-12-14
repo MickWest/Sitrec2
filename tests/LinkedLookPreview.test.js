@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import {installLookViews} from "../src/LookViews";
+import {ViewMan} from "../src/CViewManager";
 import {createLookCamera} from "../src/LookCamera";
 import {Globals, NodeMan, guiMenus} from "../src/Globals";
 import {CGuiMenuBar} from "../src/lil-gui-extras";
@@ -18,7 +19,7 @@ jest.mock("../src/Globals", () => ({
     ...jest.requireActual("../src/Globals"),
     NodeMan: {get: jest.fn(), add: jest.fn()}, guiMenus: {}, markSitchDirty: jest.fn(), setRenderOne: jest.fn(),
 }));
-jest.mock("../src/ViewUIBarMenus", () => ({}));
+jest.mock("../src/ViewUIBarMenus", () => ({viewMenuKey: (id, slot) => `view:${id}:${slot}`}));
 jest.mock("../src/CameraFOVControls", () => ({updateCameraFOVControls: jest.fn()}));
 jest.mock("../src/LookCamera", () => ({watchCameraSources: jest.fn(), createLookCamera: jest.fn()}));
 jest.mock("../src/ViewTerrain", () => ({}));
@@ -63,7 +64,7 @@ test("linked Look panes copy the fast IR preview setting at creation and on each
 });
 
 describe("Camera submenus", () => {
-    let bar, style, system, primary;
+    let bar, style, system, primary, nodes;
 
     beforeEach(() => {
         bar = Globals.menuBar = new CGuiMenuBar();
@@ -90,7 +91,7 @@ describe("Camera submenus", () => {
             return camera;
         };
         const lookView = {id: "lookView", controls: {}};
-        const nodes = {lookView, mainView: {}, lookCamera: makeCamera(1), fixedCameraPosition: {}};
+        nodes = {lookView, mainView: {}, lookCamera: makeCamera(1), fixedCameraPosition: {}};
         NodeMan.get.mockImplementation(id => nodes[id]);
         createLookCamera.mockImplementation(makeCamera);
         installLookViews({});
@@ -102,6 +103,54 @@ describe("Camera submenus", () => {
         bar.destroy();
         hideRightSidebar();
         style.remove();
+    });
+
+    test("a checked camera panel follows its camera and hides while no pane shows it", () => {
+        const first = Object.assign(nodes.lookView, {visible: true, in: {}});
+        const panel = nodes.MQ9UI2 = {
+            visible: true, in: {relativeTo: first}, showHideController: {tooltip: jest.fn(), shareAs: jest.fn()},
+            removeInput(key) { delete this.in[key]; },
+            addInput(key, host) { this.in[key] = host; },
+            updateWH: jest.fn(),
+        };
+        const isShown = () => {
+            panel._evComputed = false;
+            return ViewMan._computeEV(panel);
+        };
+        const camera = system.addCamera();
+        expect(isShown()).toBe(false);
+        const second = {id: "lookView2", controls: {}, visible: true, in: {}};
+        system.views.push(second);
+        system.bind(second, camera.id);
+        expect(isShown()).toBe(true);
+        expect(panel.in.relativeTo).toBe(second);
+        expect(panel.showHideController.shareAs).toHaveBeenLastCalledWith("view:lookView2:MQ9UI");
+        expect(panel.showHideController.tooltip).toHaveBeenLastCalledWith(expect.stringContaining("Look 2"));
+        system.bind(second, primary.id);
+        expect(isShown()).toBe(false);
+        expect(panel.visible).toBe(true);
+        system.bind(first, camera.id);
+        expect(isShown()).toBe(true);
+        expect(panel.in.relativeTo).toBe(first);
+        expect(panel.showHideController.shareAs).toHaveBeenLastCalledWith("view:lookView:MQ9UI");
+        expect(panel.showHideController.tooltip).toHaveBeenLastCalledWith(expect.stringContaining("Look 1"));
+    });
+
+    test("a new TS defaults once on each matching camera and a re-sync respects manual changes", () => {
+        const second = system.addCamera();
+        nodes.MQ9UI = {setVisible: jest.fn()};
+        nodes.MQ9UI2 = {setVisible: jest.fn()};
+        const entry = {};
+        system.transportImported("video", entry);
+        expect(nodes.MQ9UI.setVisible).toHaveBeenCalledWith(true);
+        expect(nodes.MQ9UI2.setVisible).not.toHaveBeenCalled();
+        system.applyTransportDefault(second, entry);
+        expect(nodes.MQ9UI2.setVisible).toHaveBeenCalledWith(true);
+        system.applyTransportDefault(second, entry);
+        system.applyTransportDefault(primary, entry);
+        system.applyTransportDefault(primary, {}); // restored entry
+        expect(nodes.MQ9UI.setVisible).toHaveBeenCalledTimes(1);
+        expect(nodes.MQ9UI2.setVisible).toHaveBeenCalledTimes(1);
     });
 
     test("a floating offset panel stays in place and edits only the selected camera", () => {

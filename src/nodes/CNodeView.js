@@ -676,7 +676,7 @@ class CNodeView extends CNode {
 
     // A view's HUD companions — the compass, the MQ-9 / Wescam OSD frames, the video-info
     // panel — are separate views positioned `relativeTo` this one: SIBLING divs with a higher
-    // z-index (updateZOrder stacks by area, and they are the same size). The header lives
+    // z-index (updateZOrder groups them with their host). The header lives
     // inside THIS view's stacking context, so no z-index on the bar can climb above them, and
     // they paint over the header and its open menu. They are already pointer-transparent, so
     // the header still receives the clicks — this is purely about what you can see.
@@ -1464,6 +1464,14 @@ class CNodeView extends CNode {
     }
 
     setVisible(visible) {
+        // Exclusive panels can be shown from a header, Show > Views or a saved
+        // layout. Keep this out of setVisibleRaw, used for temporary render passes.
+        if (visible && this.exclusiveViews) {
+            for (const peer of this.exclusiveViews) {
+                if (peer !== this && peer.visible) peer.setVisible(false);
+            }
+        }
+
         // A view shown WHILE another is fullscreen is a deliberate reveal on top of it - lift
         // its fullscreen suppression, or it stays invisible despite the action that showed it
         // (the Show/Views checkbox, setViewPosition({visible:true}), Notes opening, the
@@ -1492,6 +1500,9 @@ class CNodeView extends CNode {
         }
 
         this.setVisibleRaw(visible);
+        // Keep the whole radio group current even if a restore or API edit
+        // changes the selection twice between GUI listener polls.
+        if (this.exclusiveViews) this.showHideController?.updateDisplay();
     }
 
     // Set the visible flag with NO intent semantics: no fullscreen un-suppression, no

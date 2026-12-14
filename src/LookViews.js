@@ -1,7 +1,9 @@
 import {viewMenuKey} from "./ViewUIBarMenus";
+import {LOOK_OVERLAYS} from "./LookOverlayControls";
 import {updateCameraFOVControls} from "./CameraFOVControls";
 import {Globals, GlobalURLParams, guiMenus, markSitchDirty, NodeMan, setRenderOne} from "./Globals";
-import {cameraNode, videoForCamera} from "./CameraContext";
+import {cameraId, cameraNode, videoForCamera} from "./CameraContext";
+import {EventManager} from "./CEventManager";
 import {videoViews} from "./VideoTiming";
 import {createLookCamera, watchCameraSources} from "./LookCamera";
 import {CNodeView3D} from "./nodes/CNodeView3D";
@@ -13,6 +15,14 @@ const displayFields = ["effectsEnabled", "modelLightSize", "modelLightGain", "at
 const copyFields = (obj, keys) => Object.fromEntries(keys.map(k => [k, obj[k]]));
 const changed = () => { markSitchDirty(); setRenderOne(true); };
 const cameraLabel = camera => "Camera " + camera.cameraIndex;
+
+// Re-publishing replaces the previous camera's mirror, including its onChange
+// handler. Show > Views and the header always edit the same visibility flag.
+export function publishLookOverlays(viewId, index) {
+    for (const {slot} of LOOK_OVERLAYS) {
+        cameraNode(slot, index)?.showHideController?.shareAs(viewMenuKey(viewId, slot));
+    }
+}
 
 // Scope only rows created for the camera. Shared commands and the permanent
 // Location, Heading, FOV and Tweaks folders stay mounted, keeping their open
@@ -55,6 +65,7 @@ class LookSystem {
         this.views = [];
         this.selectors = [];
         this.controls = new Map();
+        this.transportDefaults = new WeakMap();
         this.selected = "lookCamera";
         const menu = guiMenus.camera;
         NodeMan.get("fixedCameraPosition").cameraIndex = 1;
@@ -119,16 +130,36 @@ class LookSystem {
         NodeMan.get(camera.id + "_Frustum", false)?.recalculate();
     }
 
+    // An import is initially in one video pane. UTC sync can later move that
+    // same entry to a different camera. Apply the default once per pairing,
+    // so re-syncing or opening a save respects the user's overlay choice.
+    transportImported(viewId, entry) {
+        this.transportDefaults.set(entry, new Set());
+        for (const camera of this.cameras) {
+            if (viewId === cameraId("video", camera.videoIndex ?? camera.cameraIndex)) {
+                this.applyTransportDefault(camera, entry);
+            }
+        }
+    }
+
+    applyTransportDefault(camera, entry) {
+        const applied = this.transportDefaults.get(entry);
+        if (!applied || applied.has(camera)) return;
+        applied.add(camera);
+        cameraNode("MQ9UI", camera.cameraIndex)?.setVisible(true);
+    }
+
     // One camera and one Look per recording. Reuse numbered panes on a
     // second sync rather than accumulating cameras or sharing controllers.
     matchRecordings(clips) {
         const selected = this.selected;
-        const panes = clips.map(({track}, i) => {
+        const panes = clips.map(({track, entry}, i) => {
             const index = i + 1;
             const camera = this.cameras[i] ?? this.addCamera({videoIndex: index});
             this.setReferenceVideo(camera, index);
             const view = this.views[i] ?? this.addView({cameraID: camera.id});
             this.bind(view, camera.id);
+            this.applyTransportDefault(camera, entry);
             for (const [name, choice] of [
                 ["cameraTrackSwitch", track.shortName],
                 ["CameraLOSController", track.anglesController.id],
@@ -193,6 +224,7 @@ class LookSystem {
         }
         if (index === 2) this.controls.set("lookCamera", paired);
         this.cameras.push(node);
+        this.syncCameraPanels();
         this.selected = node.id;
         const choices = this.choices();
         for (const control of [this.selector, ...this.selectors]) control.options(choices);
@@ -210,17 +242,32 @@ class LookSystem {
         node.freeLookController?.shareAs(viewMenuKey(view.id, "freeLook"));
         node.yCompressController?.shareAs(viewMenuKey(view.id, "yCompress"));
         NodeMan.get(node.id + "_Frustum", false)?.groundVideoController?.shareAs(viewMenuKey(view.id, "groundVideo"));
-        for (const camera of this.cameras) {
-            const hud = cameraNode("MQ9UI", camera.cameraIndex);
-            const host = this.views.find(v => v.cameraNode === camera);
-            if (!hud || !host || hud.in.relativeTo === host) continue;
-            hud.removeInput("relativeTo");
-            hud.addInput("relativeTo", host);
-            hud.updateWH();
-        }
+        this.syncCameraPanels();
+        publishLookOverlays(view.id, node.cameraIndex);
         const buildings = NodeMan.get("TerrainModel", false)?.UI?.buildingsNode;
         if (buildings) buildings.updateWhilePaused = true;
         setRenderOne(true);
+    }
+
+    syncCameraPanels() {
+        for (const camera of this.cameras) {
+            const index = this.views.findIndex(v => v.cameraNode === camera);
+            const host = this.views[index];
+            const tip = host
+                ? `Show the overlay for ${cameraLabel(camera)} in Look ${index + 1}. It follows the camera.`
+                : `Select ${cameraLabel(camera)} in a Look pane to see its overlay.`;
+            for (const {slot} of LOOK_OVERLAYS) {
+                const hud = cameraNode(slot, camera.cameraIndex);
+                if (!hud) continue;
+                // Keep the checkbox state when the camera temporarily has no pane.
+                hud.waitingForHost = !host;
+                hud.showHideController?.tooltip(tip);
+                if (!host || hud.in.relativeTo === host) continue;
+                hud.removeInput("relativeTo");
+                hud.addInput("relativeTo", host);
+                hud.updateWH();
+            }
+        }
     }
 
     register(view, id) {
@@ -312,5 +359,8 @@ class LookSystem {
 
 export function installLookViews(setup) {
     const system = new LookSystem(setup);
+    EventManager.addEventListener("videoTimelineReady", ({viewId, transportEntry}) => {
+        if (transportEntry) system.transportImported(viewId, transportEntry);
+    });
     if (GlobalURLParams?.get("look2") === "1") system.addView();
 }

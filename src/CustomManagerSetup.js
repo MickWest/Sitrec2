@@ -72,7 +72,7 @@ import {CNodeFitCameraPoints} from "./nodes/CNodeFitCameraPoints";
 import {CNodeMatchSkyline} from "./nodes/CNodeMatchSkyline";
 import {CNodeLensGhost} from "./nodes/CNodeLensGhost";
 import {CNodeCloudLayers} from "./nodes/CNodeCloudLayers";
-import {installLookViews} from "./LookViews";
+import {installLookViews, publishLookOverlays} from "./LookViews";
 import {makeBespoke3DView} from "./BespokeView";
 import {getCelestialDirection} from "./CelestialMath";
 import * as LAYER from "./LayerMasks";
@@ -2437,13 +2437,9 @@ export const setupMethods = {
 
         this.setupMainTimeDisplay();
 
-        this.setupWescamMXUI();
-
         this.setupCameraState();
-
-        this.setupATFLIRUI();
-
-        this.setupMradReticleUI();
+        this.setupLookOverlays();
+        publishLookOverlays("lookView", 1);
 
         this.setupOSDDataSeriesController();
 

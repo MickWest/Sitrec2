@@ -953,7 +953,12 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         if (importedVideoSelected) Object.assign(this.videoData, importActions);
         // After the wrap decision: what other nodes can rely on for the video's frame
         // numbers (an MP4 sends videoLoaded earlier, before that decision).
-        EventManager.dispatchEvent("videoTimelineReady", {videoData: this.videoData, viewId: this.id});
+        // A batch can finish out of selection order. Identify the actual clip
+        // after wrapping, so the default follows it into a matching Look pane.
+        const transportEntry = videoData._newTransport && !Globals.deserializing
+            ? this.videos.find(entry => entry.videoData === vd) : undefined;
+        delete videoData._newTransport;
+        EventManager.dispatchEvent("videoTimelineReady", {videoData: this.videoData, viewId: this.id, transportEntry});
     }
 
     // Put `to` in place of `from`, in this view and in its list of videos.

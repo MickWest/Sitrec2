@@ -4868,6 +4868,7 @@ const en = {
     // already names the view: "Measurements in Look" is just "Measurements" under Look. The
     // tooltip is inherited from the original control, so the full explanation is still there.
     // Keys are slot names from VIEW_UIBAR_MENUS, shared across views where the meaning is.
+    lookOverlayNone: "None",
     viewMenus: {
         freeLook: "Free Look",
         measurements: "Measurements",
@@ -4900,6 +4901,10 @@ const en = {
         ridgeline: "Ridgeline",
         latLonGrid: "Lat/Lon Grid",
         celestialVectors: "Celestial Vectors",
+        MQ9UI: "MQ9",
+        WescamMXUI: "Wescam MX",
+        ATFLIRUI: "ATFLIR",
+        MradReticleUI: "Milliradian Reticle",
         overlayTransparency: "Transparency %",
         overlayKeyColor: "Key Color",
         overlayKeyTolerance: "Key Tolerance %",
@@ -4921,7 +4926,7 @@ const en = {
         maskShow: "Show Mask",
         folders: {
             nightSky: "Night Sky",
-            videoOverlay: "Video Overlay",
+            videoOverlay: "Overlay",
             adjustments: "Adjustments",
             masking: "Masking",
         },

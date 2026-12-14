@@ -136,9 +136,9 @@ class CViewManager extends CManager {
             effective = effective && this._computeEV(view.overlayView);
         }
 
-        // RelativeTo children inherit parent visibility
+        // A camera panel can keep its last layout while no pane shows that camera.
         if (view.in.relativeTo) {
-            effective = effective && this._computeEV(view.in.relativeTo);
+            effective = effective && !view.waitingForHost && this._computeEV(view.in.relativeTo);
         }
 
         // Fullscreen: hide the views fullscreen covered at entry. Views shown DURING
@@ -324,12 +324,29 @@ class CViewManager extends CManager {
             return areaB - areaA;
         });
         
-        let zIndex = 1;
+        // A relative panel has its own div and can be created before its host.
+        // Stack it with that host even when another pane has the same area or
+        // a script changes the pane order. Floating tools keep their own layer.
+        const roots = [];
+        const companions = new Map();
         for (const view of nonOverlayViews) {
+            const host = view.in?.relativeTo;
+            if (!host || view.alwaysOnTop || !nonOverlayViews.includes(host)) {
+                roots.push(view);
+                continue;
+            }
+            if (!companions.has(host)) companions.set(host, []);
+            companions.get(host).push(view);
+        }
+
+        let zIndex = 1;
+        const stack = view => {
             view.div.style.zIndex = zIndex;
             view.zIndex = zIndex;
             zIndex++;
-        }
+            companions.get(view)?.forEach(stack);
+        };
+        roots.forEach(stack);
         
         for (const view of overlayViews) {
             const parentZ = view.overlayView?.zIndex || 1;

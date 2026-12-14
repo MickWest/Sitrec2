@@ -56,6 +56,7 @@ function deferredClip() {
     const restore = viewMethods("CNodeVideoView", ["continueVideoRestore", "_finalizeVideoRestore"]);
     const context = {
         Globals: {deserializing:true, pendingActions:0}, Sit:{}, EventManager:{dispatchEvent:jest.fn()},
+        NodeMan: {get: () => undefined},
         VideoLoadingManager:{registerLoading:jest.fn()}, shouldAnalyzeTemplateMedia:()=>false,
         isAudioOnlyFormat:()=>false, detectVideoContainer:()=>({format:"Raw H.264 (Annex-B)"}),
         CVideoAudioOnly:class {}, CVideoH264Data:class {constructor(options) {this.id = options.id;}},
@@ -70,8 +71,21 @@ function deferredClip() {
         selectVideo:jest.fn(), ensureVideoSelectorUpdated:jest.fn(),
     });
     const file = {name:slot.fileName,slice:()=>({arrayBuffer:async()=>new ArrayBuffer(16)})};
-    return {view,file};
+    return {view,file,globals:context.Globals};
 }
+
+test.each([
+    ["new transport stream", true, false, true],
+    ["standalone H.264", false, false, false],
+    ["saved transport stream", true, true, false],
+])("%s applies the overlay default only on import", async (_, fromTransport, restoring, expected) => {
+    const {view,file,globals} = deferredClip();
+    globals.deserializing = restoring;
+    delete view.pendingVideoRestore;
+    view.videoData = null;
+    await view.uploadFile(file, true, {fromTransport});
+    expect(!!view.videoData._newTransport).toBe(expected);
+});
 
 test("the fallback clip completes the saved restore slot without adding the video twice", async () => {
     const {view,file} = deferredClip();

@@ -1,5 +1,6 @@
 import {scopeTrackObjects} from "./TrackObjectVisibility";
 import {cameraId, cameraNode} from "./CameraContext";
+import {LOOK_OVERLAYS} from "./LookOverlayControls";
 /**
  * Module: custom sitch and mod support.
  *
@@ -105,6 +106,7 @@ import {CNodeAutoTrackLOS} from "./nodes/CNodeAutoTrackLOS";
 import {CNodeVideoInfoUI} from "./nodes/CNodeVideoInfoUI";
 import {CNodeSimInfoUI} from "./nodes/CNodeSimInfoUI";
 import {CNodeWescamMXUI} from "./nodes/CNodeWescamMXUI";
+import {CNodeMQ9UI} from "./nodes/CNodeMQ9UI";
 import {CNodeCameraState} from "./nodes/CNodeCameraState";
 import {CNodeATFLIRUI} from "./nodes/CNodeATFLIRUI";
 import {CNodeMradReticleUI} from "./nodes/CNodeMradReticleUI";
@@ -1426,27 +1428,6 @@ export class CCustomManager {
         overlay.setVisible(true);
     }
 
-    // Wescam MX gimbal OSD overlay on the look view. Created here rather than
-    // in the SitCustom definition so sitches saved before it existed get it too.
-    // relativeTo (not overlayView) keeps it in the Views menu, matching MQ9UI.
-    //
-    // Note this runs for every canMod sitch, not just Custom, and it runs BEFORE
-    // Sit.setup() — so sitches that build their tracks there (SitAguadilla's
-    // jetTrack) have none yet. The node therefore resolves its camera track
-    // lazily on first render rather than being gated on one here.
-    setupWescamMXUI() {
-        if (NodeMan.exists("WescamMXUI")) return;
-        if (!NodeMan.exists("lookView") || !NodeMan.exists("lookCamera")) return;
-
-        new CNodeWescamMXUI({
-            id: "WescamMXUI",
-            camera: "lookCamera",
-            relativeTo: "lookView",
-            visible: false,
-            passThrough: true,
-        });
-    }
-
     // Per-frame camera state (mode, focal length, digital zoom, polarity) from a
     // dropped camera data CSV, read by the MX overlay and the look view. Made
     // empty here, for every canMod sitch like the overlay above, so it exists
@@ -1458,36 +1439,32 @@ export class CCustomManager {
         new CNodeCameraState({id: "cameraState"});
     }
 
-    // Register here so older saved custom sitches also get the optional view.
-    setupATFLIRUI() {
-        if (NodeMan.exists("ATFLIRUI")) return;
-        if (!NodeMan.exists("lookView") || !NodeMan.exists("lookCamera")) return;
-
-        new CNodeATFLIRUI({
-            id: "ATFLIRUI",
-            camera: "lookCamera",
-            relativeTo: "lookView",
-            visible: false,
-            passThrough: true,
-            defaultFontSize: 3.5,
-            defaultFontColor: "hud",
-        });
-    }
-
-    // Milliradian reticle and clock of a handheld thermal imager. Registered here,
-    // like the ATFLIR display, so older saved custom sitches also get the view.
-    setupMradReticleUI() {
-        if (NodeMan.exists("MradReticleUI")) return;
-        if (!NodeMan.exists("lookView") || !NodeMan.exists("lookCamera")) return;
-
-        new CNodeMradReticleUI({
-            id: "MradReticleUI",
-            menuName: t("mradReticle.menuName"),
-            camera: "lookCamera",
-            relativeTo: "lookView",
-            visible: false,
-            passThrough: true,
-        });
+    // Build the panels before saved view settings are applied. Keep the original
+    // IDs and menu names for camera 1, including any sitch-defined panels.
+    setupLookOverlays(index = 1) {
+        const camera = cameraId("lookCamera", index);
+        if (!NodeMan.exists("lookView") || !NodeMan.exists(camera)) return;
+        const classes = {MQ9UI: CNodeMQ9UI, WescamMXUI: CNodeWescamMXUI,
+            ATFLIRUI: CNodeATFLIRUI, MradReticleUI: CNodeMradReticleUI};
+        const panels = [];
+        for (const {slot, name} of LOOK_OVERLAYS) {
+            const id = cameraId(slot, index);
+            if (NodeMan.exists(id)) {
+                panels.push(NodeMan.get(id));
+                continue;
+            }
+            // MQ9 is supplied by the sitch for the first camera.
+            if (slot === "MQ9UI" && (index === 1 || !NodeMan.exists(slot))) continue;
+            const options = {id, camera, relativeTo: "lookView", visible: false, passThrough: true};
+            if (index > 1) options.menuName = `${name} (Camera ${index})`;
+            if (slot === "MradReticleUI" && index === 1) options.menuName = t("mradReticle.menuName");
+            if (slot === "ATFLIRUI") Object.assign(options, {defaultFontSize: 3.5, defaultFontColor: "hud"});
+            if (index > 1 && (slot === "WescamMXUI" || slot === "ATFLIRUI")) {
+                options.cameraTrack = cameraId("cameraTrackSwitchSmooth", index);
+            }
+            panels.push(new classes[slot]({...Sit[slot], ...options}));
+        }
+        for (const panel of panels) panel.exclusiveViews = panels;
     }
 
     setupOSDDataSeriesController() {

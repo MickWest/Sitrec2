@@ -975,7 +975,7 @@ export const parseMethods = {
                     console.log("H.264 stream detected, attempting to load with specialized handler");
                     const blob = new Blob([parsedFile], { type: 'video/h264' });
                     const file = new File([blob], filename, { type: 'video/h264' });
-                    videoNode.uploadFile(file, true);
+                    videoNode.uploadFile(file, true, {fromTransport: !!fileManagerEntry.tsParentFilename});
                 } else if (isAudioOnlyFormat(filename) && fileExt !== "webm") {
                     // Every audio-only container the app accepts, not just m4a/mp3. A
                     // DROPPED audio file never reaches here — importDroppedFile hands it

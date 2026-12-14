@@ -1,5 +1,6 @@
 // ATFLIR symbology, shared by the legacy jet sitches and the optional custom HUD.
 import {NodeMan, Sit} from "../Globals";
+import {cameraNode, videoForCamera} from "../CameraContext";
 import {par} from "../par";
 import {abs, degrees, floor, m2f, pad, radians} from "../utils";
 import {CNodeViewUI} from "./CNodeViewUI";
@@ -229,7 +230,7 @@ export class   CNodeATFLIRUI extends CNodeViewUI {
     }
 
     updateCameraMode(frame) {
-        const state = NodeMan.get("cameraState", false);
+        const state = cameraNode("cameraState", this.in?.camera?.cameraIndex);
         const mode = state?.effectiveModeAt?.(frame) ?? state?.stateAt(frame)?.mode;
         // ATFLIR names its visible channel TV. Do not infer optical field or
         // electronic zoom from a mode label or camera FOV.
@@ -244,7 +245,7 @@ export class   CNodeATFLIRUI extends CNodeViewUI {
         if (this.trackDriven) {
             this.updateTrackReadouts(frame);
             this.hudRect = getHUDImageRect(this.widthPx, this.heightPx,
-                NodeMan.get("mirrorVideo", false) ?? NodeMan.get("video", false), 1);
+                videoForCamera(this.in.camera.cameraIndex, true), 1);
         } else {
             const track = this.in.cameraTrack ?? NodeMan.get("jetTrack", false);
             this.updateAirData(frame, track, track ? getTrackMISBRow(track, frame) : null, this.in.jetAltitude?.v0);

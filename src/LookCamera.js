@@ -8,7 +8,6 @@ import {meanSeaLevelOffset} from "./EGM96Geoid";
 import {CNodeCameraState} from "./nodes/CNodeCameraState";
 import {CNodeFitCameraPoints} from "./nodes/CNodeFitCameraPoints";
 import {CNodeMatchSkyline} from "./nodes/CNodeMatchSkyline";
-import {CNodeMQ9UI} from "./nodes/CNodeMQ9UI";
 import {CNodeCamera} from "./nodes/CNodeCamera";
 import {CNodeControllerCustomAzEl, CNodeControllerPTZUI} from "./nodes/CNodeControllerPTZUI";
 import {CNodeControllerObjectTilt} from "./nodes/CNodeControllerObjectTilt";
@@ -72,10 +71,7 @@ export function createLookCamera(index, source, setup, saved) {
         new CNodeMatchSkyline({id: id("matchSkyline"), cameraIndex: index, overlayView: video});
     }
     new CNodeCameraState({id: id("cameraState")});
-    if (NodeMan.exists("MQ9UI")) {
-        new CNodeMQ9UI({...Sit.MQ9UI, id: id("MQ9UI"), camera: camera.id, relativeTo: "lookView",
-            menuName: `MQ9 (Camera ${index})`, visible: false, passThrough: true});
-    }
+    setup.setupLookOverlays(index);
 
     setup.setupCameraHeading(index);
     setup.setupCameraSourceSync(index);

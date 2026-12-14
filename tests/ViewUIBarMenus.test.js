@@ -33,6 +33,7 @@ import {CUIBar} from "../src/CUIBar";
 import {CustomManager, setCustomManager} from "../src/Globals";
 import en from "../src/i18n/en";
 import {VIDEO_CONTROL_DEFINITIONS} from "../src/VideoControlDefinitions";
+import {LOOK_OVERLAYS} from "../src/LookOverlayControls";
 
 const SRC_DIR = path.resolve(__dirname, "..", "src");
 
@@ -134,6 +135,10 @@ function collectRegistrations() {
         }
     };
     walk(SRC_DIR);
+    // publishLookOverlays registers each available panel by its node ID.
+    for (const {slot} of LOOK_OVERLAYS) {
+        calls.push({file: "LookViews.js", view: "lookView", slot, shared: false});
+    }
     // Video controls publish their slots from data; the setup integration test also
     // checks that these definitions produce usable mirrors at runtime.
     for (const definition of VIDEO_CONTROL_DEFINITIONS) {
@@ -281,15 +286,40 @@ describe("populateViewUIBarMenu", () => {
 
         const byTitle = Object.fromEntries(menu.folders.map(f => [f._title, f]));
         expect(rowNames(byTitle["Night Sky"])).toEqual(["Star/Planet Names"]);
-        expect(rowNames(byTitle["Video Overlay"])).toEqual(["Transparency %"]);
+        expect(rowNames(byTitle.Overlay)).toEqual(["Transparency %"]);
         expect(byTitle["Night Sky"]._hidden).toBe(false);
-        expect(byTitle["Video Overlay"]._hidden).toBe(false);
+        expect(byTitle.Overlay._hidden).toBe(false);
 
         // Nothing registered for the main view, so its Night Sky group must not show up empty.
         const main = fakeView("mainView");
         populateViewUIBarMenu(main);
         expect(main.uiBar.titleMenu.controllers).toHaveLength(0);
         for (const f of main.uiBar.titleMenu.folders) expect(f._hidden).toBe(true);
+    });
+
+    test("Look overlay radios follow late registration and camera changes without affecting Ground Video", () => {
+        const look = fakeView("lookView2");
+        populateViewUIBarMenu(look);
+        const folder = look.uiBar.titleMenu.folders.find(f => f._title === "Overlay");
+        const state = {ground: true, first: true, second: false};
+        source_shared(look.id, "groundVideo", source(state, "ground"));
+        source_shared(look.id, "MQ9UI", source(state, "first"));
+        expect(rowNames(folder)).toEqual(["None", "MQ9", "Ground Video"]);
+        const radios = () => [...folder.$children.querySelectorAll("input[type=radio]")];
+        expect(radios().map(r => r.checked)).toEqual([false, true]);
+        radios()[0].click();
+        expect(state.first).toBe(false);
+        const second = source_shared(look.id, "MQ9UI", source(state, "second"));
+        expect(radios()).toHaveLength(2);
+        radios()[1].click();
+        expect(state).toEqual({ground: true, first: false, second: true});
+        expect(radios().map(r => r.checked)).toEqual([false, true]);
+        second.setValue(false);
+        expect(radios().map(r => r.checked)).toEqual([true, false]);
+        second.setValue(true);
+        second.setValue(false);
+        expect(radios().map(r => r.checked)).toEqual([true, false]);
+        expect(folder.$children.querySelector("input[type=checkbox]").checked).toBe(true);
     });
 
     test("the same slot in two views mirrors two different controllers", () => {
