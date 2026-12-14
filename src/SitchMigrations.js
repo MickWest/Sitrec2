@@ -385,3 +385,13 @@ export function migrateChapterEventsToMarkers(obj) {
     if (current?.length) obj.timelineMarkers = current.map(marker => ({...marker}));
     else if (current) delete obj.timelineMarkers;
 }
+
+// Before pixel zoom was opt-in, an unused, checked pixelZoomNode changed
+// camera projection as soon as the user enabled the master effects switch.
+// Preserve scenes already using that projection and all explicit new choices.
+export function migratePixelZoom(scene) {
+    const zoom = scene?.lookView?.effects?.pixelZoom;
+    if (scene?.name !== "custom" || zoom?.id !== "pixelZoomNode" || zoom.enabled !== undefined) return;
+    zoom.enabled = !!scene.mods?.lookView?.effectsEnabled;
+    if (!zoom.enabled && scene.mods?.pixelZoomNode) scene.mods.pixelZoomNode.enabled = false;
+}

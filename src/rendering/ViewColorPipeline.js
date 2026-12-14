@@ -32,3 +32,17 @@ export function migrateViewColorSettings(saved, atmosphereEnabled, sceneExposure
         legacySkyExposure: true,
     };
 }
+
+// Even an identity pass can quantize HDR data or change texture filtering.
+export function neutralEffect(name, u) {
+    switch (name) {
+        case "hBlur": return u.h.value === 0;
+        case "vBlur": return u.v.value === 0;
+        case "StaticNoise":
+        case "JPEGArtifacts": return u.amount.value === 0;
+        case "Levels": return u.inputBlack.value === 0 && u.inputWhite.value === 1 &&
+            u.gamma.value === 1 && u.outputBlack.value === 0 && u.outputWhite.value === 1;
+        case "pixelZoom": return u.magnifyFactor.value === 1;
+        default: return false;
+    }
+}

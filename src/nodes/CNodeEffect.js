@@ -1,7 +1,7 @@
 import {CNode} from "./CNode";
 import {FLIRShader} from "../shaders/FLIRShader";
-import {HorizontalBlurShader} from "three/addons/shaders/HorizontalBlurShader.js";
-import {VerticalBlurShader} from "three/addons/shaders/VerticalBlurShader.js";
+import {neutralEffect} from "../rendering/ViewColorPipeline";
+import {defocusShader} from "../shaders/DefocusShader";
 import {ZoomShader} from "../shaders/ZoomShader";
 import {Pixelate2x2Shader, PixelateNxNShader} from "../shaders/Pixelate2x2Shader";
 import {ShaderPass} from "three/addons/postprocessing/ShaderPass.js";
@@ -27,8 +27,8 @@ export class CNodeEffect extends CNode {
     // this is perhaps something we could extract, like in registerNodes
     effectLookup = {
         "FLIRShader": FLIRShader,
-        "hBlur": HorizontalBlurShader,
-        "vBlur": VerticalBlurShader,
+        "hBlur": defocusShader("h"),
+        "vBlur": defocusShader("v"),
         "pixelZoom": ZoomShader,
         "digitalZoom": ZoomShader,
         "Pixelate2x2": Pixelate2x2Shader,
@@ -171,6 +171,9 @@ export class CNodeEffect extends CNode {
             }
         }
 
+        if (uniforms.pixel && (this.effectName === "hBlur" || this.effectName === "vBlur")) {
+            uniforms.pixel.value = 1 / (this.effectName === "hBlur" ? view.canvas.width : view.canvas.height);
+        }
         if (uniforms.resolution !== undefined) {
             uniforms.resolution.value.set(view.canvas.width, view.canvas.height);
         }
@@ -224,7 +227,7 @@ export class CNodeEffect extends CNode {
     /** True when this pass has everything it needs to draw. The glare pass with no imported
      *  PSF must be SKIPPED, not run - running it would blit a black frame over the render. */
     canRender() {
-        if (!this.pass.isCustomPass) return true;
+        if (!this.pass.isCustomPass) return !neutralEffect(this.effectName, this.pass.uniforms);
         return !!this.pass.psf && this.pass.psfPixels > 0.5;
     }
 

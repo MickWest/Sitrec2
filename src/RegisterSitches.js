@@ -5,7 +5,7 @@ import {rememberSitchText} from './release/sitchSource';
 import {checkForModding} from "./utils";
 import {showError} from "./showError";
 import {isServerless} from "./configUtils";
-import {migrateCameraHeadingReorg, migrateFovSwitchLabel, migrateCameraMenuFolders, migrateCameraEditorLayers,
+import {migratePixelZoom, migrateCameraHeadingReorg, migrateFovSwitchLabel, migrateCameraMenuFolders, migrateCameraEditorLayers,
     migrateMaskOverlayId, migrateLegacyMeasurements, migrateChapterEventsToMarkers} from "./SitchMigrations";
 
 //////////////////////////////////////////////////////////////////////////////////////
@@ -124,6 +124,7 @@ export function textSitchToObject(text, canMod = true) {
         // Flatten the legacy two-switch camera-heading model before the object is
         // used to build nodes or apply mods. Idempotent / no-op on new saves.
         migrateCameraHeadingReorg(obj);
+        migratePixelZoom(obj);
         // Relabel the Camera FOV switch's "userFOV" option as "Manual" (display only).
         migrateFovSwitchLabel(obj);
         migrateCameraEditorLayers(obj);

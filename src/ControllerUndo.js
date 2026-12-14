@@ -37,15 +37,15 @@ export function listenForControllerEdit(surface, source) {
 export function beginControllerEdit(source) {
     source = source._undoSource ?? source;
     const binding = source._undoBinding;
-    if (!binding || source._pendingUndo?.changed || undoManager.isUndoing || undoManager.isRedoing) return;
-    source._pendingUndo = {before: binding.capture(), changed: false};
+    if ((!binding && !source._timelineChange) || source._pendingUndo?.changed || undoManager.isUndoing || undoManager.isRedoing) return;
+    source._pendingUndo = {before: binding?.capture(), changed: false};
 }
 
 export function finishControllerEdit(source) {
     source = source._undoSource ?? source;
     const pending = source._pendingUndo;
     source._pendingUndo = null;
-    if (!pending?.changed) return;
+    if (!pending?.changed || source._timelineChange?.(true) || !source._undoBinding) return;
     const {capture, restore} = source._undoBinding;
     undoManager.recordState(source._name || source.property, pending.before, capture(), restore);
 }

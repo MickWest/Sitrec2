@@ -39,6 +39,8 @@ export class CNode3DLight extends CNode3D {
                 uCandela: {value: this.peakCandela},
                 uAdaptationLux: {value: 1e-8},
                 uViewHeight: {value: 1},
+                uHaloScale: {value: 1},
+                uLampGain: {value: 1},
                 uFlash: {value: new Vector3(0, 1, 0)},
                 uDirection: {value: new Vector3(0, 0, -1)},
                 uCone: {value: new Vector2(-2, -2)},
@@ -47,6 +49,7 @@ export class CNode3DLight extends CNode3D {
             vertexShader: modelLightVertexShader,
             fragmentShader: `
         uniform vec3 uColor;
+        uniform float uLampGain;
         varying float vGain;
         uniform float uRadius;
         uniform float nearPlane; // these are set in sharedUniforms
@@ -75,7 +78,7 @@ export class CNode3DLight extends CNode3D {
                 gl_FragDepthEXT = z * 0.5 + 0.5;
             }
 
-            gl_FragColor = vec4(uColor, vGain * alpha);
+            gl_FragColor = vec4(uColor * max(1.0, uLampGain), vGain * alpha * min(1.0, uLampGain));
         }
     `,
             transparent: true,
@@ -439,6 +442,8 @@ export class CNode3DLight extends CNode3D {
         // Display adaptation, not a measured camera response. At full daylight a
         // source needs much more illuminance for the same contrast than at dusk.
         uniforms.uAdaptationLux.value = modelLightAdaptationLux(sky);
+        uniforms.uHaloScale.value = view.effectsEnabled ? (view.modelLightSize ?? 1) : 1;
+        uniforms.uLampGain.value = view.effectsEnabled ? (view.modelLightGain ?? 1) : 1;
         uniforms.uViewHeight.value = Math.max(1, view.heightPx || 1);
         this.updateVisibility();
         this.updateFlockIllumination(camera);

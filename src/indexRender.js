@@ -18,6 +18,7 @@ import {
     setRenderOne,
     Sit,
 } from "./Globals";
+import {applyTimeline} from "./timeline/MenuTimeline";
 import {par} from "./par";
 import {updateVideoFormatLayer} from "./videoFilters/VideoFormatLayer";
 import {arModeManager} from "./ARMode";
@@ -329,6 +330,7 @@ export function renderMain(elapsed) {
     }
 
 
+    applyTimeline();
     DragDropHandler.checkDropQueue();
 
     // early out if paused, but first check if any nodes are flagged to run their update function

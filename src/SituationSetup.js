@@ -172,6 +172,8 @@ export async function SituationSetupFromData(sitData, runDeferred) {
 
         // _data should be immutable, as we want to use it again
         const _data = sitDataExpanded[key];
+        // Track descriptors are menu data, never anonymous node definitions.
+        if (key === "parameterTimeline") continue;
 
         // we can have undefined values in sitData, so skip them
         // this normally occurs when we have a base situation, and then override some values

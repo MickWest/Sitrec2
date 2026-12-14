@@ -269,6 +269,18 @@ Note in a situation like this, the target is often darker than anticipated. To m
 
 You can also drag in an image (for example JPG, PNG, GIF, WebP, BMP or TIFF) and it will act like a video. The current number of frames will not be changed. 
 
+### Animate a menu control
+
+Right-click a slider or checkbox and choose **Add to Animation timeline**. Sitrec records its current value at the playhead. Move to another frame and change the menu value to create a second key. A blue label marks an animated control. You can also open **View → Animation Timeline** and search with **+ Parameter**.
+
+- Click the arrow beside a track to expand its graph. Double-click to add a key, drag a diamond to move it, or right-click to delete it. The value field sets an exact value at the current frame. Use **Remove** to delete the track and restore the original setting.
+- Choose **linear** for a constant rate, **smooth** to ease in and out of each key, or **hold** to switch at the next key. Checkboxes use hold. Beyond the first and last keys the value stays at the nearest key.
+- Drag the ruler to scrub. Scroll over a graph to zoom, Shift-scroll to pan, or click **Fit** for the full clip. Drag the top edge to resize. **Float** frees the editor inside Sitrec and **Window** opens a separate window. Closing the editor keeps the animation running.
+- Clear **Enable** beside a track to restore its original menu value and keep all its keys. Check it again to resume animation at the current frame. This works with the graph open or closed.
+- Saving a custom sitch saves the tracks and their **Enable** settings. A shared sitch may require you to check **Enable** before a track can control a menu.
+
+For a focus change, turn on **Effects → Rendering Effects** and animate **Defocus**. Under **Effects On/Off**, enable both blur passes. For **TV Gamma**, enable the Levels pass. **Model light gain** changes lamp brightness in the look view and **Model light size** changes the glow diameter before blur. These controls leave flash timing unchanged. The pixel zoom pass is optional and can change the apparent size of lamps.
+
 ## Complex Tracks and Video
 
 Some platforms, like DJI or other drones, or commercial and military cameras, encode additional data besides the camera position. Typically, this will include the direction the camera is pointing, possibly a track of the ground positions below the center cross-hairs, the field of view, and other things.

@@ -83,6 +83,7 @@ import {deserializeHorizonExtractor, serializeHorizonExtractor} from "./CHorizon
 import {deserializeScriptedVideo, serializeScriptedVideo} from "./CScriptedVideo";
 import {sitrecAPI} from "./CSitrecAPI";
 import {ScenarioManager} from "./CScenarioManager";
+import {serializeTimeline, loadTimeline, timelineView} from "./timeline/MenuTimeline";
 import {deserializeLongExposure, serializeLongExposure} from "./LongExposure";
 import {deserializeVideoFormatEffects, serializeVideoFormatEffects} from "./videoFilters/VideoFormatLayer";
 import {getCursorPositionFromTopView} from "./mouseMoveView";
@@ -800,6 +801,9 @@ export const serializeMethods = {
         // Falls back to Sit.scriptedVideoScript (from a previous load) if the
         // editor holds nothing save-worthy (e.g. the unmodified demo script).
         out.scriptedVideoScript = serializeScriptedVideo() ?? Sit.scriptedVideoScript ?? null
+
+        out.parameterTimeline = serializeTimeline();
+        out.parameterTimelineView = out.parameterTimeline ? timelineView() : undefined;
 
         // Current exposure/stacking settings, including an intentional reset
         // to defaults. A loaded snapshot must not replace that reset.
@@ -2054,6 +2058,7 @@ export const serializeMethods = {
             Globals.scriptedVideo.groundClearance = 3;
         }
 
+        loadTimeline(sitchData.parameterTimeline, sitchData.parameterTimelineView);
         deserializeLongExposure(sitchData.longExposure);
         deserializeVideoFormatEffects(sitchData.videoFormatEffects);
 

@@ -241,6 +241,24 @@ The client chooses the appropriate `sitrec_*` tools automatically. Use
 fails, and `sitrec_guide` when you need the full tool and workflow reference.
 Keep the Sitrec tab open in Chrome while using the tools.
 
+### Edit an animation through SitrecBridge
+
+Use `sitrec_api_call` with `findTimelineControls` and a query such as `Defocus`. Pass the returned menu and path to `setParameterTrack`. This example moves from sharp to soft and back over 60 frames.
+
+```json
+{
+  "fn": "setParameterTrack",
+  "args": {
+    "menu": "effects",
+    "path": "Rendering Effects/Defocus",
+    "keys": [[0, 0], [30, 3.5], [60, 0]],
+    "interpolation": "smooth"
+  }
+}
+```
+
+Include the selected tab ID in each call. Frames start at zero. This replaces one curve. Use `listParameterTracks` to read back all keys and `removeParameterTrack` with the same menu and path to restore the original value. Check the master effect switch and the relevant effect passes before comparing renders. See [Animate a menu control](CustomSitchTool.md#animate-a-menu-control).
+
 ## 6. Install or update Local Compute
 
 Local Compute is optional. With it, the full-range analysis of Motion Analysis

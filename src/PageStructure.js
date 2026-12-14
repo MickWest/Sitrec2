@@ -50,6 +50,11 @@ export function refreshSidebarVisibility() {
 export function setupPageStructure() {
     if (setupDone) return;
     setupDone = true;
+    const timelineStyle = document.createElement("style");
+    timelineStyle.textContent = `
+        .controller.keyframed .name { color: #64cdfb; }
+    `;
+    document.head.appendChild(timelineStyle);
 
     // Set body background to black to match the application theme
     document.body.style.backgroundColor = '#000000';
@@ -62,7 +67,7 @@ export function setupPageStructure() {
         // full screen minus controls at bottom (controls height + 10px offset from bottom + 4px padding)
         container.style.position = 'absolute';
         container.style.width = '100%';
-        container.style.height = `calc(100% - ${CONTROLS_HEIGHT + 10 + 4}px)`;
+        container.style.height = `calc(100% - ${CONTROLS_HEIGHT + 10 + 4}px - var(--timeline-height, 0px))`;
         container.style.overflow = 'hidden';
 
         // disable touch actions to prevent scrolling
@@ -108,7 +113,7 @@ export function setupPageStructure() {
     container.id = "Content";
     container.style.position = 'absolute';
     container.style.width = '100%';
-    container.style.height = 'calc(100% - ' + (2 * getEnv("BANNER_HEIGHT", process.env.BANNER_HEIGHT) + CONTROLS_HEIGHT + 10 + 4) + 'px)';
+    container.style.height = 'calc(100% - ' + (2 * getEnv("BANNER_HEIGHT", process.env.BANNER_HEIGHT) + CONTROLS_HEIGHT + 10 + 4) + 'px - var(--timeline-height, 0px))';
     container.style.top = getEnv("BANNER_HEIGHT", process.env.BANNER_HEIGHT) + 'px';
     container.style.overflow = 'hidden';
     document.body.append(container)
@@ -169,16 +174,16 @@ export function toggleControlsVisibility() {
     if (controlsHidden) {
         // Hide controls and expand content to full screen
         controlsBottom.style.display = 'none';
-        content.style.height = '100%';
+        content.style.height = 'calc(100% - var(--timeline-height, 0px))';
     } else {
         // Show controls and restore content height
         controlsBottom.style.display = 'block';
         
         // Restore original height based on whether banner is active (accounting for 10px offset + 4px padding)
         if (!getEnvBool("BANNER_ACTIVE", process.env.BANNER_ACTIVE)) {
-            content.style.height = `calc(100% - ${CONTROLS_HEIGHT + 10 + 4}px)`;
+            content.style.height = `calc(100% - ${CONTROLS_HEIGHT + 10 + 4}px - var(--timeline-height, 0px))`;
         } else {
-            content.style.height = 'calc(100% - ' + (2 * getEnv("BANNER_HEIGHT", process.env.BANNER_HEIGHT) + CONTROLS_HEIGHT + 10 + 4) + 'px)';
+            content.style.height = 'calc(100% - ' + (2 * getEnv("BANNER_HEIGHT", process.env.BANNER_HEIGHT) + CONTROLS_HEIGHT + 10 + 4) + 'px - var(--timeline-height, 0px))';
         }
     }
 }

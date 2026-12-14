@@ -7,7 +7,7 @@ import {CNodeView3D} from "./nodes/CNodeView3D";
 import {CNodeDisplaySkyOverlay} from "./nodes/CNodeDisplaySkyOverlay";
 import {beginViewTerrain, selectPanoramaTerrain} from "./ViewTerrain";
 
-const displayFields = ["effectsEnabled", "atmosphereEnabled", "atmosphereHaze", "atmosphereVisibilityKm",
+const displayFields = ["effectsEnabled", "modelLightSize", "modelLightGain", "atmosphereEnabled", "atmosphereHaze", "atmosphereVisibilityKm",
     "toneMappingEnabled", "skyGradient", "viewExposure", "opticsBeforeSensor", "shadowsEnabled", "renderMode", "fastPhysicalPreview"];
 const copyFields = (obj, keys) => Object.fromEntries(keys.map(k => [k, obj[k]]));
 const changed = () => { markSitchDirty(); setRenderOne(true); };
@@ -172,7 +172,6 @@ class LookSystem {
         node.freeLookController?.shareAs(viewMenuKey(view.id, "freeLook"));
         node.yCompressController?.shareAs(viewMenuKey(view.id, "yCompress"));
         NodeMan.get(node.id + "_Frustum", false)?.groundVideoController?.shareAs(viewMenuKey(view.id, "groundVideo"));
-        view.needUpdate = true;
         for (const camera of this.cameras) {
             const hud = cameraNode("MQ9UI", camera.cameraIndex);
             const host = this.views.find(v => v.cameraNode === camera);

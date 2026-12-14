@@ -110,6 +110,8 @@ import {
     SITREC_SERVER
 } from "./configUtils"
 import {SituationSetup, startLoadingInlineAssets} from "./SituationSetup";
+import {setupControlContextMenus} from "./lil-gui-slider-settings";
+import {setupTimeline, timeline, disposeTimeline} from "./timeline/MenuTimeline";
 import {sitrecAPI} from "./CSitrecAPI";
 import {registerSitrecWebMCP} from "./WebMCP";
 import {CUnits} from "./CUnits";
@@ -2035,6 +2037,9 @@ async function initializeOnce() {
     addTranslatedGUIMenu("view", "menus.view.title")
         .tooltip(t("menus.view.tooltip"));
     setupHUDColor(guiMenus.view);
+    sitrecAPI.timeline = timeline;
+    setupTimeline();
+    setupControlContextMenus();
 
     // Reset Layout: snap the open views back into a clean default grid (Main on the left, the
     // rest stacked on the right), ignoring their current positions — recovery for a layout that
@@ -3563,6 +3568,7 @@ function disposeEverything() {
     console.log("");
 
     Globals.disposing = true;
+    disposeTimeline();
     disposeVideoFormatLayer();
     disposeRefractionTool();
     disposeDopplerGeolocation();

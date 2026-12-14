@@ -68,6 +68,7 @@ class Controller {
          * @type {HTMLElement}
          */
         this.domElement = document.createElement( elementType );
+        this.domElement._sitrecController = this;
         this.domElement.classList.add( 'controller' );
         this.domElement.classList.add( className );
 
@@ -178,6 +179,7 @@ class Controller {
         setRenderOne(true);
 
 
+        if (this._pendingUndo) this._timelineChange?.(false);
         this._changed = true;
         notifyUIRecordingObserver(this);
 

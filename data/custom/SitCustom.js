@@ -235,6 +235,7 @@ sitch = {
             // this has no "gui" as it is controlled by the Video Zoom node
             pixelZoom: {
                 id: "pixelZoomNode",
+                enabled: false,
                 inputs: {
                     magnifyFactor: {
                         id: "pixelZoom",

@@ -248,6 +248,8 @@ const TRANSIENT_CALLS = new Set([
     "getSitchState",
     "exportSitchState",
     "listTimelineMarkers",
+    "listParameterTracks",
+    "findTimelineControls",
 ]);
 
 // The same list read as a SECURITY question: "is this safe to run, unattended, on behalf
@@ -307,6 +309,8 @@ export const CHAT_MODEL_RESULT_CALLS = new Set([
     "getNearbyWeatherBalloons",
     "compareSondeTrajectory",
     "listTimelineMarkers",
+    "listParameterTracks",
+    "findTimelineControls",
 ]);
 
 class CSitrecAPI {
@@ -911,6 +915,36 @@ class CSitrecAPI {
                         note: "Real-world current date/time. Distinct from the simulation time.",
                     };
                 }
+            },
+
+            findTimelineControls: {
+                doc: "Find editable scene parameters by text. Use the exact returned menu and path for setParameterTrack. Returns up to 100 results.",
+                llmCallable: false,
+                params: {query: "Part of a label, path or node ID"},
+                fn: v => this.timeline.targets(v?.query).slice(0, 100),
+            },
+            listParameterTracks: {
+                doc: "List parameter tracks with their [frame, value] keys, interpolation, mute and lock state.",
+                llmCallable: false,
+                fn: () => this.timeline.get(),
+            },
+            setParameterTrack: {
+                doc: "Create or replace one parameter timeline track. Keys hold outside their range. Enable Rendering Effects and the corresponding pass for effect parameters.",
+                llmCallable: false,
+                params: {
+                    menu: "Menu id from findTimelineControls",
+                    path: "Exact control path, e.g. Rendering Effects/Defocus",
+                    keys: "Array of [frame, value] pairs, zero-based",
+                    interpolation: "linear, smooth or hold. Switches, text and options use hold",
+                    muted: "Optional boolean, true to restore the original value and suspend the track",
+                },
+                fn: v => this.timeline.set(v),
+            },
+            removeParameterTrack: {
+                doc: "Remove one parameter track and restore its base value.",
+                llmCallable: false,
+                params: {menu: "Menu id", path: "Exact control path"},
+                fn: v => ({removed: this.timeline.remove(v)}),
             },
 
             listTimelineMarkers: {

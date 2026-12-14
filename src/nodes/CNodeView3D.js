@@ -2857,10 +2857,11 @@ export class CNodeView3D extends CNodeViewCanvas {
             : {optical: [], sensor: []};
         const drawEffect = effectNode => {
             const effectPass = effectNode.pass;
+            // Evaluate after zoom and target sizing, even on the first frame of a seek.
+            effectNode.updateUniforms?.(par.frame, this);
+            if (effectNode.canRender && !effectNode.canRender()) return;
             const target = currentRenderTarget === this.renderTargetA ? this.renderTargetB : this.renderTargetA;
             if (effectPass.isCustomPass) {
-                effectNode.updateCustomPass(par.frame, this, effectPass);
-                if (effectNode.canRender && !effectNode.canRender()) return;
                 effectPass.render(this.renderer, target, currentRenderTarget, effectPass.psfPixels);
             } else {
                 forceFilterChange(currentRenderTarget.texture,
@@ -3275,6 +3276,17 @@ export class CNodeView3D extends CNodeViewCanvas {
                 setRenderOne(true)
             }).tooltip(t("view3d.effects.tooltip"))
 
+            if (this.id === "lookView" && Sit?.isCustom && guiMenus.renderingEffects) {
+                for (const [key, label, tip] of [
+                    ["modelLightGain", "Model light gain", "Brightness of visible model lamps. Leaves illumination and flash timing unchanged."],
+                    ["modelLightSize", "Model light size", "Diameter multiplier for the glow around each model lamp, before defocus."]
+                ]) {
+                    this[key] ??= 1;
+                    this.addSimpleSerial(key);
+                    guiMenus.renderingEffects.add(this, key, 0, 4, 0.01).name(label).listen()
+                        .onChange(() => setRenderOne(true)).tooltip(tip);
+                }
+            }
             this.effects = effects;
 
             // we are createing an array of CNodeEffect objects
@@ -3317,21 +3329,6 @@ export class CNodeView3D extends CNodeViewCanvas {
         super.updateWH();
         this.recalculate()
     }
-
-    recalculate() {
-        super.recalculate();
-        this.needUpdate = true;
-    }
-
-
-    updateEffects(f) {
-        // Go through the effect passes and update their uniforms and anything else needed
-        for (let effectName in this.effectPasses) {
-            let effectNode = this.effectPasses[effectName];
-            effectNode.updateUniforms(f, this)
-        }
-    }
-
 
     // Top-left "Y-compress=N.Nx" overlay, shown only when compression is active.
     // A DOM child of the view div (not a WebGL draw), so it's independent of the
@@ -3703,14 +3700,6 @@ export class CNodeView3D extends CNodeViewCanvas {
         this.updateIsIR();
 
         super.renderCanvas(frame)
-
-        // Profile: Update Effects
-        if (globalProfiler) globalProfiler.push('#ff7f0e', 'updateEffects');
-        if (this.needUpdate || (this.lookSystem?.views.length > 1 && this.effectsEnabled)) {
-            this.updateEffects(frame);
-            this.needUpdate = false;
-        }
-        if (globalProfiler) globalProfiler.pop();
 
         // Profile: Camera Setup
         if (globalProfiler) globalProfiler.push('#1f77b4', 'cameraSetup');

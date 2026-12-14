@@ -1,3 +1,4 @@
+import {listenForControllerEdit} from "./ControllerUndo";
 import {ControlAdapter} from "./ControlAdapter";
 import {registerGUIRoot, unregisterGUIRoot} from "./GUIRootRegistry";
 import {releaseKeyToScene, routeNativeKeys} from "./NativeKeyRouting";
@@ -94,7 +95,11 @@ export function createNativeControlGroup(container, {beforeEdit, onChange} = {})
 
 export function mirrorControl(source, group, options = {}) {
     if (!source || !group || group.disposed) return null;
-    return bindControl(new ControlAdapter(source, options), group, options);
+    const row = bindControl(new ControlAdapter(source, options), group, options);
+    // The mirror edits the same animation and undo history as the original.
+    row.domElement._sitrecController = source;
+    listenForControllerEdit(row, source);
+    return row;
 }
 
 // The renderer accepts the control contract, not a particular legacy class.

@@ -36,6 +36,7 @@ export const modelLightVertexShader = `
     uniform float uCandela;
     uniform float uAdaptationLux;
     uniform float uViewHeight;
+    uniform float uHaloScale;
     uniform vec3 uFlash;  // end phase, pulse width and frame duration, in cycles
     uniform vec3 uDirection;
     uniform vec2 uCone;   // outer/inner cosines, or -2 for an omnidirectional light
@@ -72,7 +73,7 @@ export const modelLightVertexShader = `
         float haloPx = min(18.0, 3.0 + 2.0 * log2(1.0 + contrast));
         gl_Position = applyTerrestrialRefraction_clip(center);
         float pixelSpan = 2.0 * gl_Position.w / (projectionMatrix[1][1] * uViewHeight);
-        float diameter = max(0.10, haloPx * pixelSpan);
+        float diameter = max(0.10, haloPx * uHaloScale * pixelSpan);
         gl_Position.xy += position.xy * diameter * vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
         vUv = uv;
         vDepth = gl_Position.w;

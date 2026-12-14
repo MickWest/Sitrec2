@@ -50,6 +50,7 @@
 // Whole-folder copies (GUI.mirrorFolderFrom — object edit popups) promote the twin of a toggle
 // in the copy, and MenuMirror's buildTwin carries the exemption to every twin.
 
+import {beginControllerEdit} from "./ControllerUndo";
 import {Controller} from "./js/lil-gui.esm";
 
 const STYLE_ID = "lil-folder-toggle-style";
@@ -152,9 +153,11 @@ Controller.prototype.asFolderToggle = function ({fadeOnlyMarked = false, paired 
         folder.domElement.classList.add("lil-has-folder-toggle-pair");
     } else {
         box.type = "checkbox";
+        box._sitrecController = this;
         box.className = "lil-folder-toggle";
         box.setAttribute("aria-label", this._name ?? this.property);
         box.addEventListener("change", () => {
+            beginControllerEdit(this);
             this.setValue(box.checked);
             this._callOnFinishChange?.();
         });

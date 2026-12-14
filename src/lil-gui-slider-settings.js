@@ -10,37 +10,46 @@ import {beginControllerEdit} from "./ControllerUndo";
 
 import {GUI, NumberController} from "./js/lil-gui.esm";
 import {Globals} from "./Globals";
+import {animationTarget, addAnimationTrack} from "./timeline/MenuTimeline";
 import {armBigSlider} from "./BigSlider";
 
 const textWidths = {};
 
-function openSliderSettingsMenu(controller, event) {
-    if (!Globals.menuBar) return;
+// Use the same popup for slider settings, checkboxes and folder-title
+// switches. A mirrored menu edits the source control, which survives dismissal.
+export function setupControlContextMenus() {
+    document.addEventListener("mousedown", event => {
+        if (event.button !== 2 || !Globals.menuBar) return;
+        const anchor = event.target.closest?.(".controller, .lil-folder-toggle, .native-control");
+        const controller = anchor?._sitrecController;
+        if (!controller || controller._disabled) return;
+        const slider = controller instanceof NumberController && controller.$slider &&
+            !controller.parent.root._standaloneContainer;
+        if (!slider && !anchor.matches(".number, .boolean, .lil-folder-toggle, .native-control-number, .native-control-boolean")) return;
+        const target = animationTarget(controller._undoSource ?? controller);
+        if (!slider && !target) return;
+        if (!slider && !["boolean", "number"].includes(target.kind)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        openControlSettingsMenu(controller, anchor, slider, target);
+    }, true);
+}
 
-    // For log sliders, convert from log space back to real space for display/editing
-    const isLogSlider = controller._isLog;
-    // Current min/max (what the slider is currently set to)
-    const currentMin = isLogSlider ? Math.pow(10, controller._min) : controller._min;
-    const currentMax = isLogSlider ? Math.pow(10, controller._max) : controller._max;
-    const currentStep = controller._step;
-    // Original min/max (never changes, used for slider range)
-    const originalMin = isLogSlider ? Math.pow(10, controller._originalMin) : controller._originalMin;
-    const originalMax = isLogSlider ? Math.pow(10, controller._originalMax) : controller._originalMax;
-    const originalStep = controller._step;
+function openControlSettingsMenu(controller, anchor, slider, target) {
 
     // Highlight the controller being edited
-    const originalBackground = controller.domElement.style.backgroundColor;
-    controller.domElement.style.backgroundColor = 'yellow';
+    const originalBackground = anchor.style.backgroundColor;
+    anchor.style.backgroundColor = 'yellow';
 
     const restoreBackground = () => {
-        controller.domElement.style.backgroundColor = originalBackground;
+        anchor.style.backgroundColor = originalBackground;
     };
 
     // Calculate position: prefer right side of parent menu, fallback to left
-    const controllerRect = controller.domElement.getBoundingClientRect();
+    const controllerRect = anchor.getBoundingClientRect();
     const parentRect = controller.parent.root.domElement.getBoundingClientRect();
     const menuWidth = 240; // Default lil-gui width
-    const menuHeight = 180; // Approximate height for slider settings menu
+    const menuHeight = slider ? 210 : 86;
     const padding = 5;
 
     let x, y;
@@ -70,7 +79,7 @@ function openSliderSettingsMenu(controller, event) {
         controller._name,
         x,
         y,
-        false
+        !slider, true
     );
 
     if (!menu) {
@@ -87,6 +96,29 @@ function openSliderSettingsMenu(controller, event) {
         restoreBackground();
         originalDestroy();
     };
+
+    if (target) {
+        menu.add({animate() {
+            menu.destroy();
+            addAnimationTrack(target);
+        }}, "animate").name("Add to Animation timeline")
+            .tooltip("Key the current value at this frame or show the existing track.");
+    }
+    if (!slider) {
+        menu.add({done: () => menu.destroy()}, "done").name("Done").setDoubleClickAction();
+        return;
+    }
+
+    // For log sliders, convert from log space back to real space for display/editing
+    const isLogSlider = controller._isLog;
+    // Current min/max (what the slider is currently set to)
+    const currentMin = isLogSlider ? Math.pow(10, controller._min) : controller._min;
+    const currentMax = isLogSlider ? Math.pow(10, controller._max) : controller._max;
+    const currentStep = controller._step;
+    // Original min/max (never changes, used for slider range)
+    const originalMin = isLogSlider ? Math.pow(10, controller._originalMin) : controller._originalMin;
+    const originalMax = isLogSlider ? Math.pow(10, controller._originalMax) : controller._originalMax;
+    const originalStep = controller._step;
 
     const settings = {
         min: currentMin,
@@ -205,16 +237,6 @@ NumberController.prototype._initSlider = function() {
     originalInitSlider.call(this);
     this._defaultValue = this.object[this.property];
 
-    const handleRightClick = (e) => {
-        if (e.button === 2) {
-            e.preventDefault();
-            e.stopPropagation();
-            // Don't open slider settings for sliders inside a standalone menu (like the slider settings menu itself)
-            if (this.parent.root._standaloneContainer) return;
-            openSliderSettingsMenu(this, e);
-        }
-    };
-
     const resetToDefault = (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -224,14 +246,12 @@ NumberController.prototype._initSlider = function() {
     const suppressContextMenu = (e) => e.preventDefault();
 
     if (this.$slider) {
-        this.$slider.addEventListener('mousedown', handleRightClick);
         this.$slider.addEventListener('contextmenu', suppressContextMenu);
         // Resting on the slider for a few seconds brings up the full-width version.
         armBigSlider(this);
     }
 
-    // Also allow right-click on the name/label
-    this.$name.addEventListener('mousedown', handleRightClick);
+    // Double-click on the name restores the original value.
     this.$name.addEventListener('dblclick', resetToDefault);
     this.$name.addEventListener('contextmenu', suppressContextMenu);
 };
