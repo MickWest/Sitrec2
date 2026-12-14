@@ -840,6 +840,26 @@ export class CDisplayLine {
 
     }
 
+    // Move the two ends and keep the material. Terrestrial refraction reaches a
+    // new material only at the next scene sweep (every 500 ms), so a line that is
+    // made again each frame is drawn straight and bent in turn.
+    setEnds(A, B) {
+        this.A = A;
+        this.B = B;
+        // instanceStart and instanceEnd share this buffer: [Ax, Ay, Az, Bx, By, Bz]
+        const ends = this.geometry.attributes.instanceStart.data;
+        ends.array.set([A.x, A.y, A.z, B.x, B.y, B.z]);
+        ends.needsUpdate = true;
+        const distances = this.geometry.attributes.instanceDistanceStart?.data;
+        if (distances) {
+            distances.array[0] = 0;
+            distances.array[1] = A.distanceTo(B);
+            distances.needsUpdate = true;
+        }
+        this.geometry.computeBoundingBox();
+        this.geometry.computeBoundingSphere();
+    }
+
     dispose() {
         this.group.remove(this.line)
         this.material.dispose();

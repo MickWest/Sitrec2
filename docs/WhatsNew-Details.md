@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.219.1 (2026-12-13)
+
+### Bug Fixes
+- `CNodeDisplayTrackToTrack` made a new `CDisplayLine` on each frame. Terrestrial refraction reaches a new material only at its next scene sweep (every 500 ms), so the line was drawn straight and bent in turn. The node now keeps the line and calls the new `CDisplayLine.setEnds(A, B)` to move its ends, and makes a new line only when the color or width changes. (src/nodes/CNodeDisplayTrackToTrack.js; src/threeExt.js)
+
 ## Version 2.219.0 (2026-12-13)
 
 ### New Features

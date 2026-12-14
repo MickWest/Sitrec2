@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.219.1 (2026-12-13)
+
+### Bug Fixes
+- Fixed lines drawn between two tracks that flickered between straight and bent while terrestrial refraction was on.
+
 ## Version 2.219.0 (2026-12-13)
 
 ### New Features

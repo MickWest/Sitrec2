@@ -41,19 +41,20 @@ export class CNodeDisplayTrackToTrack extends CNode3DGroup {
 
 
     update(f) {
-        if (this.line) {
-            this.line.dispose();
+        const color = this.in.color.v(f);
+        const width = this.in.width.v(f);
+        const A = this.in.cameraTrack.p(f);
+        const B = this.in.targetTrack.p(f);
+        // Move the line when only its ends change. A new line has a new material,
+        // which terrestrial refraction reaches only at its next sweep.
+        const style = JSON.stringify([color?.isColor ? color.getHex() : color, width]);
+        if (this.line && this.lineStyle === style) {
+            this.line.setEnds(A, B);
+            return;
         }
-        this.line = new CDisplayLine({
-            color: this.in.color.v(f),
-            width: this.in.width.v(f),
-            A: this.in.cameraTrack.p(f),
-            B: this.in.targetTrack.p(f),
-            group: this.group,
-            layers: this.layers,
-        });
-
-
+        this.line?.dispose();
+        this.line = new CDisplayLine({color, width, A, B, group: this.group, layers: this.layers});
+        this.lineStyle = style;
     }
 
 
