@@ -36,6 +36,7 @@ function harness() {
         refreshTimeZoneBordersVisibility() {},
         restoreRefractionTool: async () => {},
         deserializeMotionAnalysis: jest.fn(async () => {}),
+        loadTimeline: jest.fn(),
         deserializeLongExposure() {}, deserializeVideoFormatEffects() {},
         deserializeVideoQPGraph: async () => {}, deserializeVideoTonalGraph: async () => {},
         deserializePointTrackFrequencyGraph: async () => {}, deserializeVideoNoisePattern: async () => {},
@@ -64,6 +65,13 @@ function harness() {
 
 // deserialize() starts its chain without returning it; let that chain run out.
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+test('the scene loader passes saved parameter tracks and the editor view to the timeline', async () => {
+    const {manager, context} = harness();
+    const tracks = [{menu: 'effects', path: 'Rendering Effects/Defocus', keys: [[0, 1]], muted: true}];
+    await manager.finishDeserialization({globals: {}, parameterTimeline: tracks, parameterTimelineView: 'dock'}, 1);
+    expect(context.loadTimeline).toHaveBeenCalledWith(tracks, 'dock');
+});
 
 describe('restoring a saved sitch\'s globals', () => {
     test('a shared sitch cannot replace Globals.settings or lifecycle state', async () => {

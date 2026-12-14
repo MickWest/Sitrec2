@@ -14,7 +14,7 @@ const declaration = parse(source, {sourceType: 'module'}).program.body
 const method = declaration.declaration.declarations[0].init.properties
     .find(node => node.key.name === 'getCustomSitchString');
 
-function save({local = false, custom = false, nodes = {}, sit = {}, savingTemplate, options} = {}) {
+function save({local = false, custom = false, nodes = {}, sit = {}, savingTemplate, options, tracks} = {}) {
     const empty = () => null;
     const manager = {serialize: empty};
     const bindings = {
@@ -34,6 +34,7 @@ function save({local = false, custom = false, nodes = {}, sit = {}, savingTempla
         FeatureManager: manager, TimelineMarkers: manager, CustomGraphManager: manager, MeasurementManager: manager,
         Synth3DManager: manager, LayoutMan: manager,
         serializeMotionAnalysis: empty, serializeAutoTracking: empty, serializeHorizonExtractor: empty,
+        serializeTimeline: () => tracks, timelineView: () => 'dock',
         serializeScriptedVideo: empty, serializeLongExposure: empty, serializeVideoFormatEffects: empty,
         serializeVideoQPGraph: empty, serializeVideoTonalGraph: empty, serializePointTrackFrequencyGraph: empty,
         serializeVideoNoisePattern: empty,
@@ -46,6 +47,14 @@ function save({local = false, custom = false, nodes = {}, sit = {}, savingTempla
         `return ({${source.slice(method.start, method.end)}}).getCustomSitchString`)(...Object.values(bindings));
     return JSON.parse(serializer.call({serializeFixedObjects: empty, serializeSubSitches: empty}, local, options));
 }
+
+test('custom saves include the timeline view only when there are tracks', () => {
+    const tracks = [{menu: 'effects', path: 'Rendering Effects/Defocus', keys: [[0, 1]], muted: true}];
+    expect(save({custom: true, tracks})).toMatchObject({parameterTimeline: tracks, parameterTimelineView: 'dock'});
+    const empty = save({custom: true});
+    expect(empty).not.toHaveProperty('parameterTimeline');
+    expect(empty).not.toHaveProperty('parameterTimelineView');
+});
 
 test('custom saves include camera assignments only when the look system has settings', () => {
     const setup = {selected: 'lookCamera2', views: [{cameraID: 'lookCamera2'}, {cameraID: 'lookCamera'}]};
