@@ -69,7 +69,9 @@ To work on the Bridge itself from a Sitrec checkout, see [Development Setup](#de
 | `sitrec_reload_tab` | Reload a Sitrec tab, so that a new build is running |
 | `sitrec_guide` | Return the full Sitrec MCP agent guide |
 
-Most tools accept an optional `tab` parameter to target a specific Sitrec tab (by URL substring like `"build2"` or numeric Chrome tab ID). If you omit it, the extension looks at the tabs that this server can use (see `SITREC_BRIDGE_PAIRED_ORIGIN`). It takes the tab whose build directory equals the server's working directory, or else the first of those tabs. With several tabs open, pass `tab`.
+**Keep the same tab until the user asks to switch.** Record its numeric ID from `sitrec_list_tabs`. Before every tab-specific call, verify that ID in a fresh list and pass it as `tab`, even if only one tab is open. Keep it across turns, reloads and reconnects. If the ID disappears or the choice is unclear, ask before using or opening another tab.
+
+For compatibility, the API still accepts URL substrings and an omitted `tab`. Either can select a different tab, including one with an identical URL. See the [agent guide](sitrec-mcp-guide.md#keep-the-same-tab-until-the-user-asks-to-switch).
 
 ## MCP Resources
 

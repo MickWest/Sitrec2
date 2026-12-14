@@ -5,6 +5,21 @@
  * (which binds a port on load).
  */
 
+// Optional 'tab' parameter added to tools that relay to extension.
+// Allows targeting a specific Sitrec tab by numeric ID or URL substring.
+export const TAB_PROPERTY = {
+    tab: {
+        type: ["string", "number"],
+        description:
+            "Pass the same numeric Chrome tab ID on every call. Verify it with sitrec_list_tabs " +
+            "first, even with one tab. Never select by URL or fall back to another tab.",
+    },
+    tabId: {
+        type: ["string", "number"],
+        description: "Alias for `tab`. Use the same verified numeric ID from sitrec_list_tabs.",
+    },
+};
+
 /**
  * Resolve the tab-targeting argument before it reaches the extension.
  *
@@ -35,8 +50,8 @@ export function normalizeTabArgs(args) {
     const stray = Object.keys(out).filter(k => k !== "tab" && /^tab/i.test(k));
     if (stray.length > 0) {
         throw new Error(
-            `Unknown tab parameter(s): ${stray.join(", ")}. Use "tab" (or "tabId") with a URL ` +
-            `substring or a numeric id from sitrec_list_tabs. Refusing rather than silently ` +
+            `Unknown tab parameter(s): ${stray.join(", ")}. Use "tab" (or "tabId") with the verified ` +
+            `numeric ID from sitrec_list_tabs. Refusing rather than silently ` +
             `running against the default tab.`);
     }
 

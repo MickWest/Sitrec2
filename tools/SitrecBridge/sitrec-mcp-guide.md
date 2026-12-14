@@ -2,6 +2,15 @@
 
 Reference for AI agents interacting with Sitrec via the SitrecBridge MCP server.
 
+## Keep the same tab until the user asks to switch
+
+1. Call `sitrec_list_tabs` and record the selected tab's numeric `id` for this task. If the choice is unclear, ask the user.
+2. Before each tab-specific call, check that ID in a fresh `sitrec_list_tabs` result. Pass the exact ID as `tab` even if only one tab is open. This includes reads, screenshots, edits, saves and reloads. For Dev browser tools use `browser_tabs`.
+3. Keep the ID across turns, reloads and reconnects. A URL can change in the same tab, and two tabs can share a URL and title. Never select by URL, focus, list order or the default.
+4. If the ID disappears or a call reports a stale ID, stop tab-specific work and ask before using or opening a replacement. A reopened tab has a new ID. After an explicit switch, record and verify the new ID.
+
+For example, if the selected ID is `361294686`, pass `{"tab": 361294686}` to `sitrec_get_sitch`. The bridge accepts `tabId` as an alias and rejects misspelled keys such as `tabID` and `tab_id`.
+
 ## Architecture Overview
 
 Sitrec is a 3D situation recreation app built with Three.js. It uses a **node-based computational graph** where everything — tracks, cameras, effects, UI — is a node.
@@ -38,22 +47,6 @@ worker, which is what makes the bridge appear to drop out on its own.
 
 ### Deferred tool discovery
 Some Codex sessions expose only a subset of SitrecBridge tools at first. If `sitrec_eval`, `sitrec_api_call`, or another expected `sitrec_*` tool is missing from the callable namespace, run tool discovery/search for the missing tool name (for example, search `sitrec_bridge sitrec_eval sitrec_api_call`). The bridge may already advertise the tool, but Codex has not lazy-loaded its schema yet.
-
-### Multi-tab support within a paired origin
-Multiple Sitrec tabs at the *same* origin (e.g. two `localhost:8080` tabs) share one MCP server. Use `sitrec_list_tabs` to see all open Sitrec tabs with their IDs, URLs, and origins. Pass the `tab` parameter on any tool to target a specific tab:
-
-- **By URL substring:** `tab: "build2"` — matches the first tab whose URL contains "build2"
-- **By numeric tab ID:** `tab: 361294686` — targets an exact Chrome tab ID (`tabId` is accepted as an alias)
-- **Omit `tab`:** defaults to the first matching tab for this server's `pairedOrigin`
-
-**Pass `tab` whenever more than one tab is open.** Omitting it picks the first match, which is
-not necessarily the one you have been reading — including, if a production `www.metabunk.org`
-tab is open, one that has none of your local changes. Chrome tab IDs also go stale: a tab that
-is closed and reopened gets a new ID, and an ID captured earlier in a long session may no
-longer exist. Targeting a dead ID returns an explicit "tab N no longer exists" error rather
-than falling back to another tab, so re-run `sitrec_list_tabs` when you see it. Any misspelled
-tab key (`tabID`, `tab_id`, `tabTarget`) is refused for the same reason — silently running
-against the default tab yields normal-looking results describing the wrong page.
 
 ### Reloading a page after a build
 Use **`sitrec_reload_tab`**. A stale build looks like a fix that did not work, so confirm that

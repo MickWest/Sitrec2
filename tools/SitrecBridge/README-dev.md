@@ -31,7 +31,10 @@ from the application's automatic tools copy; it is packaged separately.
 Both the server and extension must be the Dev version. Browser commands fail
 explicitly against the standard extension. They work without a Sitrec tab open.
 Browser tools use exact numeric tab IDs and intentionally reach beyond a paired
-Sitrec origin. Existing `sitrec_*` tools retain their usual routing.
+Sitrec origin. Verify the same numeric ID with `browser_tabs` before each
+tab-specific call. Keep that ID across reloads and reconnects until the user
+asks to switch. If the ID disappears, ask before choosing a replacement,
+even if another tab has the same URL.
 
 ## Added tools
 

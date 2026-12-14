@@ -1,5 +1,5 @@
 // Browser-wide tools are advertised only by an explicitly enabled development server.
-const tab = {type: "integer", minimum: 1, description: "Exact Chrome tab ID from browser_tabs. Required; never defaults to another tab."};
+const tab = {type: "integer", minimum: 1, description: "Verify the same numeric Chrome tab ID with browser_tabs before every call. Ask before switching if it disappears."};
 const quality = {type: "integer", minimum: 1, maximum: 100, default: 75};
 const maxWidth = {type: "integer", minimum: 1, maximum: 8192, default: 1920};
 const tool = (name, description, properties = {}, required = []) => ({

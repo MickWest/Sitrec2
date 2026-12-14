@@ -47,7 +47,7 @@ import {
     shouldIdleExit,
     shouldReleasePort,
 } from "./lifecycle.js";
-import {normalizeTabArgs} from "./tab-target.js";
+import {normalizeTabArgs, TAB_PROPERTY} from "./tab-target.js";
 import {DEV_TOOLS} from "./dev-tools.js";
 import {SITMAP_TOOLS} from "./sitmap-tools.js";
 import {requestSitMap} from "./extension/sitmap.js";
@@ -1344,25 +1344,6 @@ async function start() {
 
 // ── MCP Tool Definitions ────────────────────────────────────────────────────
 
-// Optional 'tab' parameter added to tools that relay to extension.
-// Allows targeting a specific Sitrec tab by numeric ID or URL substring.
-const TAB_PROPERTY = {
-    tab: {
-        type: ["string", "number"],
-        description:
-            "Target a specific Sitrec tab. Pass a URL substring (e.g. 'build2', '/sitrec') " +
-            "or a numeric Chrome tab ID (alias: tabId). Omit to use the default (first) Sitrec " +
-            "tab — which is ambiguous when several are open, so pass this whenever more than one " +
-            "tab exists. Use sitrec_list_tabs to see available tabs and their IDs.",
-    },
-    tabId: {
-        type: ["string", "number"],
-        description: "Alias for `tab`. Accepted because sitrec_list_tabs reports tabs under `id` " +
-            "and chrome calls it tabId; passing it no longer silently targets the default tab.",
-    },
-};
-
-
 const TOOLS = [
     ...(DEV_MODE ? DEV_TOOLS : []),
     ...SITMAP_TOOLS,
@@ -1398,9 +1379,8 @@ const TOOLS = [
     {
         name: "sitrec_list_tabs",
         description:
-            "List all open Sitrec tabs in the browser. Returns each tab's numeric ID, URL, " +
-            "and title. Use the ID or a URL substring as the 'tab' parameter on other tools " +
-            "to target a specific Sitrec instance (e.g. 'build2' vs '/sitrec').",
+            "List Sitrec tabs with numeric IDs, URLs and titles. Verify the selected ID before " +
+            "each tab-specific call. If it disappears, ask the user before switching tabs.",
         inputSchema: { type: "object", properties: {}, required: [] },
     },
     {
@@ -1665,7 +1645,16 @@ const TOOLS = [
 
 const server = new Server(
     { name: "sitrec-bridge", version: "1.1.0" },
-    { capabilities: { tools: {}, resources: {} } }
+    {
+        capabilities: { tools: {}, resources: {} },
+        instructions:
+            "Keep using the same tab until the user explicitly asks to switch. Record its numeric ID " +
+            "and retain it across turns, reloads and reconnects. Before every tab-specific call, " +
+            "verify the ID with sitrec_list_tabs" + (DEV_MODE ? " or browser_tabs for browser tools" : "") +
+            " and pass that exact ID as tab, even if only one tab is open. Never rely on the URL, " +
+            "title, active tab or default selection. If the ID is missing or the intended tab is " +
+            "unclear, ask the user before using or opening a replacement.",
+    }
 );
 
 // ── Tool Handlers ───────────────────────────────────────────────────────────
