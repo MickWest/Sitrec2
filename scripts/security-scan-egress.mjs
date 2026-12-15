@@ -385,13 +385,23 @@ export function renderMarkdown(r, {range, inventory = false} = {}) {
         out.push('');
     };
 
-    list('Destinations not in the allow-list', r.unknownHosts,
-        it => `- \`${it.host}\` — ${loc(it)} \`${cell(it.snippet)}\``);
-    list('Server endpoints not in the allow-list', r.unknownEndpoints,
-        it => `- \`${it.endpoint}\` — ${loc(it)} \`${cell(it.snippet)}\``);
+    // One heading per contract to inspect. Keep each call site under it so
+    // the reviewer can distinguish different triggers or payloads at one host.
+    function destinations(title, entries, key) {
+        const groups = new Map();
+        for (const entry of entries) {
+            const label = key(entry);
+            if (!groups.has(label)) groups.set(label, []);
+            groups.get(label).push(entry);
+        }
+        list(title, [...groups], ([label, rows]) =>
+            '- ' + label + rows.map(it => `\n  - ${loc(it)} \`${cell(it.snippet)}\``).join(''));
+    }
+    destinations('Destinations not in the allow-list', r.unknownHosts, it => `\`${it.host}\``);
+    destinations('Server endpoints not in the allow-list', r.unknownEndpoints, it => `\`${it.endpoint}\``);
     list('New server-side files without an allow-list entry', r.newServerFiles, it => `- \`${it}\``);
-    list('Position sent to a destination whose contract has no position class', r.overBudget,
-        it => `- \`${it.destination}\` may receive only [${it.mayReceive.join(', ')}] — ${loc(it)} \`${cell(it.snippet)}\``);
+    destinations('Position sent to a destination whose contract has no position class', r.overBudget,
+        it => `\`${it.destination}\` may receive only [${it.mayReceive.join(', ')}]`);
 
     if (inventory) {
         const byKind = {};
@@ -509,7 +519,8 @@ function main() {
 
     console.error(`egress scan: ${result.verdict} — ${result.filesInScope.length} file(s) in scope, ` +
         `${result.sinks.length} sink(s) on added lines, ${result.unknownHosts.length} unlisted destination(s), ` +
-        `${result.unknownEndpoints.length} unlisted endpoint(s)`);
+        `${result.unknownEndpoints.length} unlisted endpoint(s), ` +
+        `${result.newServerFiles.length} unlisted server file(s), ${result.overBudget.length} over contract`);
     return (o.strict && result.verdict !== 'CLEAR') ? 1 : 0;
 }
 

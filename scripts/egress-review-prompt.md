@@ -10,7 +10,7 @@ Inputs, relative to the repository root. Read all four before anything else.
 
 - `.egress/scan.md` is the deterministic scan of this push: network calls and other data sinks on added lines, destinations and server endpoints compared against the allow-list, positions sent to destinations whose contract has no position class, and URLs that carry a position without naming their destination.
 - `scripts/egress-allowlist.json` is the allow-list. Every destination the application is designed to call has an entry with a purpose, what triggers the request, and `mayReceive`: the most revealing classes of data it is designed to receive, from this fixed vocabulary, least to most revealing: none, time, coarse-area (tile coordinates or a bounding box of the viewed area), precise-position (a specific latitude and longitude), identifier (an aircraft, satellite or object identifier the user looks up), user-text (text the user typed), user-file (a file the user explicitly chose to upload or share), user-audio, usage-stats (control names and counts, no content), video-frame, menu-summary (a summary of the current menu state, sent with a chat message), session-data (whatever the AI assistant reads through its tool calls: positions, times, identifiers, notes, file names, the serialized situation).
-- `.egress/push.diff` is the diff of the push for the files in scope.
+- Read the assigned part of the diff named at the end of this prompt. Use the full scan to follow callers and data across parts. Report every finding that involves a change in your part. Other parts have their own reviewers.
 - `scripts/egress-accepted-patterns.md` lists patterns the maintainer has already accepted after an
   earlier review, each with its limits, and patterns that were refused. A change that matches an
   accepted entry, within its limits, is not a finding: report it in one line,
@@ -41,6 +41,10 @@ Report format. The first line of your reply must be exactly one of these two lin
 Verdict: CLEAR
 Verdict: ATTENTION
 
-Then, for each finding, give: the file and line, which rule above it breaks, what data can leave, where it goes, how it is triggered, and a suggested fix, which should prefer sending less (round a position to the precision the destination needs, send an identifier instead of a track, wait for the user's action). Keep each finding under 120 words.
+For each finding write one line starting with `Finding: ` followed by a JSON object. Use this shape.
 
-If there are no findings, follow the verdict line with one sentence stating what you examined (the number of files and the number of network calls or sinks) and stop. Do not pad the report. Use plain text and Markdown only.
+    Finding: {"rule":5,"data":"precise-position (lat/lon)","destination":"exported debug log","trigger":"open track","limit":"no coordinates in debug log","location":"src/Example.js:42","fix":"Log the track count only."}
+
+Use a rule number from 1 to 5. Give the exact recipient or storage location, data class and precision, actual trigger, contract limit crossed, file and line, and a fix that sends less. Use the acceptance ID in the limit when one applies. Use the same short names for the same behavior at every location. Give each location its own line. Keep distinct recipients, triggers, payloads and limits separate. Use plain text in the fields. Keep findings under 120 words each. Do not copy the example.
+
+If there are no findings, give any accepted pattern lines and one sentence with the number of files and calls or sinks examined. Do not pad the report.

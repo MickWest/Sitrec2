@@ -108,25 +108,7 @@ jobs:
           node scripts/security-scan-egress.mjs --range "$BASE..$HEAD" --out-dir .egress > /dev/null
           IN_SCOPE="$(node -e "console.log(require('./.egress/scan.json').filesInScope.length)")"
           echo "in_scope=$IN_SCOPE" >> "$GITHUB_OUTPUT"
-          # The diff the reviewer reads: normal context, in-scope files only, bounded in size.
-          # Written to a file first and truncated from there: piping git into head would
-          # give git SIGPIPE on a large diff, and under pipefail that aborts the step.
-          : > .egress/push.diff
-          if [ "$IN_SCOPE" != "0" ]; then
-            tr '\n' '\0' < .egress/files.txt \
-              | xargs -0 git diff --no-color --no-ext-diff --unified=3 "$BASE" "$HEAD" -- > .egress/push.full.diff
-            FULL="$(wc -c < .egress/push.full.diff)"
-            head -c 400000 .egress/push.full.diff > .egress/push.diff
-            if [ "$FULL" -gt 400000 ]; then
-              printf '\n\n[diff truncated at 400,000 of %s bytes]\n' "$FULL" >> .egress/push.diff
-            fi
-            rm -f .egress/push.full.diff
-          fi
-          # The review's own rules are outside the scan. Their change goes on the public
-          # record of this push, so that every newly accepted pattern is visible there.
-          git diff --no-color --no-ext-diff --unified=3 "$BASE" "$HEAD" -- \
-            scripts/egress-accepted-patterns.md scripts/egress-review-prompt.md \
-            scripts/egress-allowlist.json > .egress/rules.diff
+          node scripts/egress-review.mjs prepare "$BASE" "$HEAD"
           echo "Files in scope: $IN_SCOPE"
           cat .egress/scan.md
 
@@ -158,29 +140,8 @@ jobs:
           BASE: ${{ steps.range.outputs.base }}
           HEAD: ${{ steps.range.outputs.head }}
         run: |
-          set -uo pipefail
-          PROMPT="$(cat scripts/egress-review-prompt.md)"
-          PROMPT+=$'\n\n'"Push range: $BASE..$HEAD"
-          copilot -s -p "$PROMPT" \
-            --model="$COPILOT_MODEL_NAME" \
-            --max-ai-credits="$MAX_AI_CREDITS" \
-            --no-ask-user \
-            --deny-tool=write \
-            --deny-tool='shell(git push)' \
-            --deny-tool='shell(curl:*)' \
-            --deny-tool='shell(wget:*)' \
-            --share=.egress/transcript.md \
-            > .egress/review.md 2> .egress/review.stderr
-          EXIT=$?
-          echo "$EXIT" > .egress/review.exit
-          echo "copilot exit code: $EXIT"
-          echo "--- review ---"
-          cat .egress/review.md
-          if [ -s .egress/review.stderr ]; then
-            echo "--- stderr (first 2000 bytes) ---"
-            head -c 2000 .egress/review.stderr
-          fi
-          exit 0
+          set -euo pipefail
+          node scripts/egress-review.mjs run "$BASE" "$HEAD"
 
       - name: compose the record
         id: record
@@ -192,7 +153,7 @@ jobs:
           HEAD: ${{ steps.range.outputs.head }}
         run: |
           set -euo pipefail
-          node scripts/egress-check-record.mjs --dir .egress \
+          node scripts/egress-check-record.mjs --require-parts --dir .egress \
             --model "$COPILOT_MODEL_NAME" --max-credits "$MAX_AI_CREDITS" \
             --run-url "$RUN_URL" --repo-url "$REPO_URL" --range "$BASE..$HEAD"
           echo "verdict=$(cat .egress/verdict.txt)" >> "$GITHUB_OUTPUT"

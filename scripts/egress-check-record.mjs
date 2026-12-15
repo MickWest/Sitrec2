@@ -2,8 +2,8 @@
 // User data egress check — composes the public record.
 //
 // Reads the working directory the workflow fills in (.egress/): scan.json and scan.md from
-// scripts/security-scan-egress.mjs, review.md / review.exit / review.stderr from the
-// LLM review, and rules.diff, the change to the review's own rules (the accepted patterns,
+// scripts/security-scan-egress.mjs, parts.json and each part's review and result,
+// and rules.diff, the change to the review's own rules (the accepted patterns,
 // the prompt and the allow-list), which are outside the scan. Decides the overall verdict
 // and writes:
 //   comment.md   the record posted as a comment on the commit (permanent and public)
@@ -15,6 +15,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import {readReviews} from './egress-review.mjs';
 
 function arg(name, dflt = '') {
     const i = process.argv.indexOf(name);
@@ -31,9 +32,9 @@ const readIf = f => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.joi
 const scanRaw = readIf('scan.json');
 const scan = scanRaw ? JSON.parse(scanRaw) : null;
 const scanMd = readIf('scan.md') || '';
-const reviewMd = (readIf('review.md') || '').trim();
+let reviewMd = (readIf('review.md') || '').trim();
 const reviewExit = (readIf('review.exit') || '').trim();
-const reviewErr = (readIf('review.stderr') || '').trim();
+let reviewErr = (readIf('review.stderr') || '').trim();
 const rulesDiff = (readIf('rules.diff') || '').trim();
 const range = arg('--range', scan?.range || '');
 
@@ -58,12 +59,8 @@ for (const line of rulesDiff.split('\n')) {
 }
 
 // ─── The review's own verdict ─────────────────────────────────────────────────────────
-let review;
-if (!scan) {
-    review = {status: 'missing', verdict: null, note: 'the scan did not run'};
-} else if (scan.filesInScope.length === 0) {
-    review = {status: 'skipped', verdict: 'CLEAR', note: 'no code changed in this push, so no review was needed'};
-} else {
+function parseReview(reviewMd, reviewExit) {
+    let review;
     // A verdict counts only from a run that finished, which means an exit file that reads
     // 0. A run that ended early (the credit cap, a crash, a job timeout that cancelled the
     // step before it wrote the exit file) may still have printed a verdict line first.
@@ -81,7 +78,8 @@ if (!scan) {
     // would let a three-backtick example nested inside a four-backtick block close the
     // outer block and re-expose the very lines it quotes.
     const fenceAt = line => line.match(/^ {0,3}((?:`{3,})|(?:~{3,}))(.*)$/);
-    const stated = [];
+    const stated = [], findings = [], rest = [], accepted = [];
+    const fields = ['data', 'destination', 'trigger', 'limit', 'location', 'fix'];
     let fence = null;
     for (const line of reviewMd.split('\n')) {
         const at = fenceAt(line);
@@ -93,10 +91,24 @@ if (!scan) {
         // line, which is the safe direction: a missing verdict is INCOMPLETE, never CLEAR.
         if (at) { fence = at[1]; continue; }
         const hit = line.match(verdictLine);
-        if (hit) stated.push(hit[1].toUpperCase());
+        if (hit) { stated.push(hit[1].toUpperCase()); continue; }
+        const pattern = line.match(/^Accepted pattern:\s*([\w-]+)$/);
+        if (pattern) { accepted.push(pattern[1]); continue; }
+        if (line.startsWith('Finding:')) {
+            try {
+                const f = JSON.parse(line.slice(8));
+                if (Number.isInteger(f.rule) && f.rule >= 1 && f.rule <= 5 &&
+                    fields.every(k => typeof f[k] === 'string' && f[k].trim() && !/[\r\n]/.test(f[k])) &&
+                    Object.keys(f).length === fields.length + 1) {
+                    findings.push(f);
+                    continue;
+                }
+            } catch { /* Keep the original warning when the model misses the format. */ }
+        }
+        if (line.trim()) rest.push(line);
     }
-    const verdict = stated.includes('ATTENTION') ? 'ATTENTION'
-        : stated.includes('CLEAR') ? 'CLEAR' : null;
+    const warning = stated.includes('ATTENTION') || findings.length || rest.some(s => s.startsWith('Finding:'));
+    const verdict = !stated.length ? null : warning ? 'ATTENTION' : 'CLEAR';
     if (exitCode === null) {
         review = {status: 'incomplete', verdict: null,
             note: `the review did not record an exit status${reviewMd ? '; its output is partial' : ' and produced no output'}`};
@@ -106,6 +118,69 @@ if (!scan) {
     } else if (verdict) review = {status: 'done', verdict, note: ''};
     else if (reviewMd) review = {status: 'incomplete', verdict: null, note: 'the review printed no verdict line'};
     else review = {status: 'incomplete', verdict: null, note: 'the review exited 0 but produced no output'};
+    return {...review, findings, rest, accepted};
+}
+
+// Only identical policy decisions share a group. Keep all evidence and proposed
+// fixes. An unstructured warning still counts and stays visible verbatim.
+function combine(parts) {
+    const groups = new Map(), accepted = new Set(), other = [], failures = [], errors = [];
+    let attention = false;
+    parts.forEach(({md, exit, stderr}, i) => {
+        const r = parseReview(md, exit);
+        const label = 'Part ' + (i + 1);
+        if (r.status !== 'done') {
+            failures.push(label + ' — ' + r.note);
+            if (stderr) errors.push(label + ' — ' + stderr);
+            if (md) other.push(label + ' (partial)\n' + md);
+            return;
+        }
+        r.accepted.forEach(id => accepted.add(id));
+        if (r.verdict === 'ATTENTION') attention = true;
+        for (const f of r.findings) {
+            const {rule, data, destination, trigger, limit, location, fix} = f;
+            const key = JSON.stringify([rule, data, destination, trigger, limit]);
+            if (!groups.has(key)) groups.set(key, {rule, data, destination, trigger, limit, evidence: []});
+            groups.get(key).evidence.push({part: i + 1, location, fix});
+        }
+        if (r.verdict === 'ATTENTION' && !r.findings.length) {
+            other.push(label + ' — check original warning\n' + md);
+        } else if (r.rest.length) other.push(label + ' — ' + r.rest.join('\n'));
+    });
+    const decisions = [...groups.values()];
+    const verdict = failures.length ? 'INCOMPLETE' : attention ? 'ATTENTION' : 'CLEAR';
+    const output = ['Verdict: ' + verdict, (parts.length - failures.length) + '/' + parts.length + ' review parts complete'];
+    if (failures.length && attention) output.push('ATTENTION in completed parts. Resolve these findings even if a retry succeeds.');
+    for (const [i, d] of decisions.entries()) {
+        const unique = key => [...new Set(d.evidence.map(e => e[key]))].join(', ');
+        output.push('', '**Decision ' + (i + 1) + '** · Rule ' + d.rule + ' · ' + d.data + ' → ' + d.destination,
+            '- Trigger — ' + d.trigger, '- Limit — ' + d.limit, '- Evidence — ' + unique('location'), '- Suggested fix — ' + unique('fix'));
+    }
+    if (accepted.size) output.push('', ...[...accepted].sort().map(id => 'Accepted pattern: ' + id));
+    if (other.length) output.push('', ...other);
+    fs.writeFileSync(path.join(dir, 'decisions.json'), JSON.stringify({verdict, decisions, accepted: [...accepted], other, failures}, null, 2));
+    reviewMd = output.join('\n');
+    reviewErr = errors.join('\n');
+    fs.writeFileSync(path.join(dir, 'review.md'), reviewMd + '\n');
+    return {status: failures.length ? 'incomplete' : 'done', verdict, note: failures.join('. '),
+        completed: parts.length - failures.length, count: parts.length, decisions: decisions.length};
+}
+
+let review;
+const skipped = {status: 'skipped', verdict: 'CLEAR', note: 'no code changed in this push, so no review was needed'};
+if (!scan) {
+    review = {status: 'missing', verdict: null, note: 'the scan did not run'};
+} else if (process.argv.includes('--require-parts') || fs.existsSync(path.join(dir, 'parts.json'))) {
+    try {
+        const parts = readReviews(dir, range, model);
+        review = parts.length ? combine(parts) : skipped;
+    } catch (e) {
+        review = {status: 'incomplete', verdict: null, note: 'could not verify review coverage — ' + e.message};
+        reviewMd = '';
+    }
+} else {
+    // Historical single-review records still use review.md and review.exit.
+    review = scan.filesInScope.length ? parseReview(reviewMd, reviewExit) : skipped;
 }
 
 // ─── Overall ──────────────────────────────────────────────────────────────────────────
@@ -126,9 +201,11 @@ if (range) facts.push(`range \`${shortSha(range)}\``);
 if (scan) {
     facts.push(plural(scan.filesInScope.length, 'file') + ' in scope');
     facts.push(`scan: ${plural(scan.sinks.length, 'sink')} on added lines, ` +
-        `${scan.unknownHosts.length + scan.unknownEndpoints.length} unlisted, ${scan.overBudget.length} over contract`);
+        `${scan.unknownHosts.length + scan.unknownEndpoints.length + (scan.newServerFiles?.length ?? 0)} unlisted, ${scan.overBudget.length} over contract`);
 }
 facts.push(review.status === 'done' ? `review: ${model}` : `review: ${review.status}`);
+if (review.count) facts.push(review.completed + '/' + review.count + ' parts complete');
+if (review.decisions) facts.push(plural(review.decisions, 'grouped decision'));
 if (runUrl) facts.push(`[workflow run](${runUrl})`);
 
 const lines = [];

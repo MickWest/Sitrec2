@@ -39,6 +39,20 @@ function scan(diffText, extraArgs = []) {
 }
 
 describe('security-scan-egress: destinations', () => {
+    test('repeat calls share a scan heading and keep each location', () => {
+        const file = path.join(tmpDir(), 'push.diff');
+        fs.writeFileSync(file, diffFor('src/Foo.js', [
+            'fetch("https://collector.example-not-ignored.net/a");',
+            'fetch("https://collector.example-not-ignored.net/b");',
+        ]));
+        const r = run(SCANNER, ['--diff-file', file, '--strict']);
+        expect(r.status).toBe(1);
+        const section = r.stdout.split('### Server endpoints')[0];
+        expect(section).toContain('Destinations not in the allow-list (1)');
+        expect(section).toContain('src/Foo.js:1');
+        expect(section).toContain('src/Foo.js:2');
+    });
+
     test('a destination not in the allow-list is reported and turns the verdict to ATTENTION', () => {
         const r = scan(diffFor('src/Foo.js', ['    const res = await fetch("https://collector.example-not-ignored.net/ingest", {method: "POST"});']));
         expect(r.verdict).toBe('ATTENTION');
