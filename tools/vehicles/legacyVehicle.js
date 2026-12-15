@@ -1,3 +1,4 @@
+import {buildLightFixture} from "./lightFixture.js";
 import {BufferGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, LatheGeometry,
     Mesh, MeshBasicMaterial, MeshStandardMaterial, PointLight, SphereGeometry, Vector2} from "three";
 
@@ -21,6 +22,7 @@ function loft(sections, steps, point, closed = true) {
 }
 
 export function buildLegacyVehicle(p) {
+    if (p.craftStyle === "light" && p.lightType) return buildLightFixture(p);
     const root = new Group();
     root.name = "Procedural " + p.craftStyle;
     const paint = (color,metalness=.12,roughness=p.roughness) =>

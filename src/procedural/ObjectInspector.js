@@ -5,6 +5,9 @@ import {commonMaterialParams, commonParams, gTypes, materialTypes} from "../node
 import {materialNames, materialParameters} from "../ObjectDesign";
 import {addField, addLengthControl, parameterLabel} from "../ObjectDesignControls";
 import {setupObjectThermalMenu} from "../rendering/ThermalLoader";
+import {addFixtureControls} from "./FixtureControls";
+import {FIXTURE_PRESETS} from "../../tools/vehicles/fixtureParameters.js";
+import {createVehicleRecipe} from "../../tools/vehicles/recipe.js";
 
 function shapeControls(gui, source) {
     const fields = Object.entries(gTypes[source.shape].params);
@@ -108,6 +111,32 @@ export function createObjectInspector($, object, design, preview, onChange) {
         return gui;
     }
     if (source.kind === "geometry") shapeControls(panel("mainControls").onChange(onChange), source);
+    if (source.kind === "procedural" && source.recipe.parameters.craftStyle === "light") {
+        // A Legacy point source stays a marker until an explicit edit.
+        const {parameters:p} = source.recipe;
+        const old = source.lightOverrides?.[""];
+        const draft = p.lightType ? {...p} : {...p, lightType:"point", illuminates:old?.illuminates ?? false,
+            intensity:old?.intensity ?? p.intensity, lampColor:old?.color ?? p.lampColor, sourceSize:.1, lightRange:0};
+        addFixtureControls(panel("mainControls"), draft, {canChangeType:true,change(key) {
+            let {name,presetId} = source.recipe;
+            if (key === "lightType") {
+                const preset = FIXTURE_PRESETS.find(item => item.parameters.lightType === draft.lightType);
+                if (!source.recipe.parameters.lightType) {
+                    // Selecting an emitter on a legacy marker opts into illumination.
+                    draft.illuminates = true;
+                    if (draft.intensity === 900) delete draft.intensity;
+                }
+                if (name === "Point Light · Legacy" || FIXTURE_PRESETS.some(item => item.name === name)) name = preset.name;
+                presetId = preset.id;
+            }
+            source.recipe = createVehicleRecipe(draft, name, presetId);
+            Object.assign(draft,source.recipe.parameters);
+            source.mode = "procedural";
+            source.lightOverrides = {};
+            delete source.file;
+            onChange({object:draft,fixture:true});
+        }});
+    }
     if (source.kind === "procedural" && !["ground", "ship", "fictional", "light"].includes(source.recipe.parameters.vehicleType)) {
         panel("mainControls").onChange(onChange).add(source, "animation").name("Animate moving parts")
             .tooltip("Turn propellers, rotors and wheels, move kite tails and animate wingbeats as time runs.");

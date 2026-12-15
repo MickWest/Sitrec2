@@ -1,5 +1,6 @@
 import {Color, ShaderMaterial, UniformsLib, UniformsUtils, Vector3} from "three";
 import {sharedUniforms} from "./SharedUniforms";
+import {groundLightsGLSL, localPositionGLSL} from "../../../rendering/LocalLighting";
 import {waterShadeGLSL, waterUniformsGLSL} from "../../../water/WaterShading.glsl.js";
 import {Globals} from "../../../Globals";
 import {glintUniforms, glintVertexDeclarations, glintFragmentDeclarations, glintFragmentHighlight, installGlintVariant} from "./TerrainGlints";
@@ -76,6 +77,7 @@ export function createTerrainDayNightMaterial(texture, terrainShadingStrength = 
         fog: true,
         lights: true,
         vertexShader: `
+            ${localPositionGLSL}
             varying vec2 vUv;
             varying vec3 vNormal;
             varying vec3 vWorldPosition;
@@ -100,6 +102,9 @@ export function createTerrainDayNightMaterial(texture, terrainShadingStrength = 
 
                 // Calculate position for depth
                 vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                #ifdef SITREC_LOCAL_LIGHTS
+                    vLocalLightPosition = mvPosition.xyz;
+                #endif
                 #ifdef SITREC_GLINTS
                 vGlintViewPosition = mvPosition.xyz;
                 // Three colors on the indexed PlaneGeometry grid: each
@@ -168,6 +173,7 @@ export function createTerrainDayNightMaterial(texture, terrainShadingStrength = 
             #include <packing>
             #include <fog_pars_fragment>
             #include <lights_pars_begin>
+            ${groundLightsGLSL}
             #include <shadowmap_pars_fragment>
             #include <shadowmask_pars_fragment>
             ${glintFragmentDeclarations}
@@ -232,6 +238,10 @@ export function createTerrainDayNightMaterial(texture, terrainShadingStrength = 
                 vec4 finalColor;
                 if (useDayNight) {
                     finalColor = mix(nightColor, dayColor, blendFactor);
+                    #ifdef SITREC_LOCAL_LIGHTS
+                        vec3 terrainNormalVS = normalize(mat3(viewMatrix) * vNormal);
+                        finalColor.rgb += textureColor.rgb * groundDiffuse(vLocalLightPosition,terrainNormalVS);
+                    #endif
                 } else {
                     // When day/night is disabled (noMainLighting mode), use plain texture
                     // with no lighting calculations at all for true debugging

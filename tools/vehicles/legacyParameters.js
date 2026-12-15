@@ -1,3 +1,5 @@
+import {fixtureFields,isFixture} from "./fixtureParameters.js";
+
 // Optional details on conventional aircraft. Older designs keep the original
 // defaults and carry no extra fields in their serialized recipes.
 const number = (key,label,min,max,step,value) => ({key,label,min,max,step,value,type:"number"});
@@ -47,7 +49,9 @@ const features = {
     orbiter:[number("cant","Outward fin cant · °",0,45,.5,30), number("shield","Dark belly · % height",12,50,1,30)],
     delta:[number("tipHeight","Tip fin height · % height",20,100,1,94)],
 };
-export function legacyGroups({craftStyle:style}) {
+export function legacyGroups(p) {
+    const style = p.craftStyle;
+    if (isFixture(p)) return [{name:"Light",open:true,fields:fixtureFields(p.lightType)}];
     if (style === "light") return [{name:"Point light",open:true,fields:lamps}];
     const disc = style === "saucer";
     return [{name:"Dimensions",open:true,fields:[

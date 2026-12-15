@@ -1,6 +1,7 @@
 // The scene and Object Designer both start from these materials. Only the
 // scene uses the shared depth and atmospheric uniforms and linear output patch.
 import {Color, MeshBasicMaterial, MeshLambertMaterial, NearestFilter, ShaderMaterial, Vector3} from "three";
+import {addAreaLightSupport} from "./rendering/LocalLighting";
 import {createCheckerboardTexture, createGradientTexture, gradientFragmentShader, gradientVertexShader,
     materialTypes} from "./nodes/CNode3DObjectGeometry";
 
@@ -224,7 +225,7 @@ export const objectMaterialMethods = {
         material.userData ??= {};
         material.userData.sitrecOwnedModelOverride = true;
         material.userData.sitrecLightingOnly = true;
-        return material;
+        return addAreaLightSupport(material);
     },
 
     createLambertMaterial(sourceMaterial) {
@@ -247,7 +248,7 @@ export const objectMaterialMethods = {
         material.name = `${sourceMaterial?.name ?? "material"}_sitrecLambert`;
         material.userData ??= {};
         material.userData.sitrecOwnedModelOverride = true;
-        return material;
+        return addAreaLightSupport(material);
     },
 
     getModelDisplayMode() {

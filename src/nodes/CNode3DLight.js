@@ -22,7 +22,7 @@ export class CNode3DLight extends CNode3D {
 
         // Initialize visibility control variables
         this.lightVisible = true;
-        this.lightIlluminates = false;
+        this.lightIlluminates = this.light.userData?.designerLight === true && this.light.userData.illuminates === true;
         this.deterministicStrobe = this.light.userData?.vehicleLight === true;
 
         this.relativeMatrix = new Matrix4();
@@ -253,9 +253,14 @@ export class CNode3DLight extends CNode3D {
     updateVisibility() {
         const on = this.lightVisible && this.light.intensity > 0;
         const singleOn = on && !this.flockBillboard && this.flashAt(0) > 1e-6;
-        if (this._object) this._object.visible = singleOn && !this.suppressBillboard;
+        const showSource = !this.light.userData?.designerLight || this.light.userData.showSource;
+        if (this._object) this._object.visible = singleOn && !this.suppressBillboard && showSource;
+        if (this.fixtureLens) {
+            this.fixtureLens.visible = !!showSource;
+            this.fixtureLens.material.color.copy(this.light.color).multiplyScalar(singleOn ? Math.min(1,this.light.intensity) : 0);
+        }
         this.light.visible = singleOn && this.lightIlluminates;
-        if (this.flockBillboard) this.flockBillboard.visible = on && !this.suppressBillboard;
+        if (this.flockBillboard) this.flockBillboard.visible = on && !this.suppressBillboard && showSource;
     }
 
     setFlockBillboard(mesh) {
@@ -274,7 +279,13 @@ export class CNode3DLight extends CNode3D {
     }
 
     get peakCandela() {
-        return peakCandela(this.light.intensity, this.strobeEvery, this.strobeLength);
+        // RectAreaLight intensity is luminance in cd/m². The display and
+        // distant-light sampler need on-axis intensity in cd.
+        const area = this.light.isRectAreaLight ? this.light.width * this.light.height : 1;
+        // Designer values already use photometric units. Only older models
+        // need the existing display-unit calibration.
+        if (this.light.userData?.designerLight) return this.light.intensity * area;
+        return peakCandela(this.light.intensity * area, this.strobeEvery, this.strobeLength);
     }
 
     get memberCount() {
@@ -288,7 +299,8 @@ export class CNode3DLight extends CNode3D {
     }
 
     candelaToward(member, observer, position) {
-        if (!this.light.isSpotLight) return this.peakCandela;
+        if (this.light.userData?.designerLight && !this.light.userData.showSource) return 0;
+        if (!this.light.isSpotLight && !this.light.isRectAreaLight) return this.peakCandela;
         const mesh = this.flockBillboard;
         if (mesh) {
             mesh.getMatrixAt(member, this.lampMatrix);
@@ -299,6 +311,7 @@ export class CNode3DLight extends CNode3D {
         const uniforms = this._object.material.uniforms;
         this.beamDirection.copy(uniforms.uDirection.value).transformDirection(this.lampMatrix);
         const cosine = this.beamDirection.dot(this.targetPosition.subVectors(observer, position).normalize());
+        if (this.light.isRectAreaLight) return this.peakCandela * Math.max(0,cosine);
         const cone = uniforms.uCone.value;
         return this.peakCandela * MathUtils.smoothstep(cosine, cone.x, cone.y);
     }
@@ -412,7 +425,15 @@ export class CNode3DLight extends CNode3D {
             lamp.layers.mask = mesh.layers.mask;
             lamp.intensity = this.light.intensity * this.flashAt(member);
             lamp.visible = lamp.intensity > 1e-6;
+            if (lamp.isRectAreaLight) {
+                lamp.quaternion.setFromRotationMatrix(this.relativeMatrix.extractRotation(this.lampMatrix));
+                lamp.width = this.light.width;
+                lamp.height = this.light.height;
+            }
+            if (lamp.isPointLight || lamp.isSpotLight) lamp.distance = this.light.distance;
             if (lamp.target) {
+                lamp.angle = this.light.angle;
+                lamp.penumbra = this.light.penumbra;
                 lamp.target.position.copy(uniforms.uDirection.value).applyMatrix4(this.lampMatrix);
                 lamp.target.updateMatrixWorld();
             }
@@ -431,7 +452,10 @@ export class CNode3DLight extends CNode3D {
         this.relativeMatrix.copy(this.scene.matrixWorld).invert().multiply(this.light.matrixWorld);
         this.relativeMatrix.decompose(billboard.position, billboard.quaternion, billboard.scale);
         billboard.updateMatrixWorld();
-        if (this.light.isSpotLight) {
+        if (this.light.isRectAreaLight) {
+            uniforms.uDirection.value.set(0,0,-1);
+            uniforms.uCone.value.set(0,0); // projected area, not a spotlight
+        } else if (this.light.isSpotLight) {
             this.light.target.getWorldPosition(this.targetPosition);
             this.light.worldToLocal(this.targetPosition);
             uniforms.uDirection.value.copy(this.targetPosition).normalize();

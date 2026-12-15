@@ -23,7 +23,7 @@ import {meanSeaLevelOffset} from "../EGM96Geoid";
 import * as LAYER from "../LayerMasks";
 import {fastComputeVertexNormals} from "../FastComputeVertexNormals";
 import {
-    Color, CubeCamera, EdgesGeometry, HalfFloatType, Matrix3, Mesh, Vector3, WebGLCubeRenderTarget, WireframeGeometry
+    Color, CubeCamera, EdgesGeometry, HalfFloatType, Matrix3, Mesh, Sphere, Vector3, WebGLCubeRenderTarget, WireframeGeometry
 } from "three";
 import {CustomManager, GlobalDateTimeNode, Globals, guiMenus, markShadowCastersDirty, markSitchDirty, NodeMan, setRenderOne, Sit, TrackManager, Units} from "../Globals";
 import {isUserMadeObjectId, savedObjectName} from "../UserObjects";
@@ -44,7 +44,7 @@ import {sharedUniforms} from "../js/map33/material/SharedUniforms";
 import {par} from "../par";
 import {t} from "../i18n";
 import {
-    computeCenterToLowestPoint, computeGroupBoundingSphere, computeLocalBoundingBox, getBoundingBoxCorners, gTypes,
+    computeLocalBoundingBox, getBoundingBoxCorners, gTypes,
 } from "./CNode3DObjectGeometry";
 import {reflectionMethods} from "./CNode3DObjectReflection";
 import {proceduralObjectMethods} from "./CNode3DObjectProcedural";
@@ -1267,7 +1267,7 @@ ${trackPlacemark}    </Document>
     // model is a THREE.Scene loaded from a GLTF
     // it will have children which are lights
     // we detect them and turn them off
-    extractLightsFromModel(model) {
+    extractLightsFromModel(model, hasFixture = false) {
         this.destroyLights();
         
         // First pass: collect all lights that are not ignored
@@ -1306,7 +1306,9 @@ ${trackPlacemark}    </Document>
                 // Create a folder for this specific light
                 // A kite's fixed LED array has shared pattern controls, rather
                 // than hundreds of individual intensity/color GUI nodes.
-                const lightFolder = child.userData.kiteLED ? undefined : this.lightsFolder.addFolder(child.name).close();
+                // A standalone fixture exposes its parameters directly under Lights.
+                const fixture = child.userData.designerLight && hasFixture;
+                const lightFolder = child.userData.kiteLED || fixture ? undefined : this.lightsFolder.addFolder(child.name || "Point light").close();
 
                 const light = new CNode3DLight({
                     id: this.id + "_" + child.name,
@@ -1871,25 +1873,12 @@ ${trackPlacemark}    </Document>
             });
         }
 
-        this.extractLightsFromModel(this.model);
+        this.extractLightsFromModel(this.model, !!modelAsset.updateFixture);
         this.configureVehicleModel(modelAsset);
 
         this.group.add(this.model);
 
-        // Cache the bounding sphere in local coordinates for efficient camera collision detection
-        this.cachedBoundingSphere = computeGroupBoundingSphere(this.model);
-        console.log("Cached bounding sphere for model:", label, "radius:", this.cachedBoundingSphere.radius);
-
-        // Cache half extents of the local bounding box for gradient mapping
-        const modelBox = computeLocalBoundingBox(this.model);
-        this.cachedModelBox = modelBox;
-        this.cachedModelLength = modelBox.max.z - modelBox.min.z;
-        this.cachedHalfHeight = (modelBox.max.y - modelBox.min.y) / 2;
-        this.cachedHalfLength = (modelBox.max.z - modelBox.min.z) / 2;
-
-        // Cache the height from center to lowest point for ground clamping
-        this.cachedCenterToLowestPoint = computeCenterToLowestPoint(this.model);
-        console.log("Cached center to lowest point for model:", label, "height:", this.cachedCenterToLowestPoint);
+        this.cacheModelBounds();
 
         this.propagateLayerMask()
         this.recalculate()
@@ -1900,6 +1889,17 @@ ${trackPlacemark}    </Document>
         this.noteShadowCasterState("model-loaded");
         scheduleTrackObjectLinksRefresh();
         setRenderOne(true);
+    }
+
+    // Collision, gradients and ground clamping use the same unscaled box.
+    // Movable fixtures can change these bounds without replacing the model.
+    cacheModelBounds() {
+        const box = this.cachedModelBox = computeLocalBoundingBox(this.model);
+        this.cachedBoundingSphere = box.getBoundingSphere(new Sphere());
+        this.cachedModelLength = box.max.z - box.min.z;
+        this.cachedHalfHeight = (box.max.y - box.min.y) / 2;
+        this.cachedHalfLength = this.cachedModelLength / 2;
+        this.cachedCenterToLowestPoint = -box.min.y;
     }
 
     getModelLengthScale() {

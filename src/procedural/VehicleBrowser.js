@@ -191,7 +191,9 @@ export async function openVehicleBrowserDialog({initialDesign,models,object,edit
         const meters = n => Number(n.toPrecision(4)).toLocaleString(undefined, {maximumFractionDigits:4}) + " m";
         const {shape, parameters} = design.source;
         const native = !design.transform.lengthM;
-        if (lightOnly) {
+        if (design.source.recipe?.parameters.lightType) {
+            $("dimensions").textContent = "Preview · 1 m tiles · 3 m above the floor";
+        } else if (lightOnly) {
             $("dimensions").textContent = "Light only · adjust intensity and color under Lights";
         } else if (native && (shape === "sphere" || shape === "circle" || shape === "ellipsoid")) {
             // A tessellated sphere can have a narrower mesh bounding box than
@@ -212,8 +214,16 @@ export async function openVehicleBrowserDialog({initialDesign,models,object,edit
             : material.type === "envMap" ? "The preview reflects studio lighting. In the sitch this surface reflects the scene." : "";
     }
 
-    function change({object: target}) {
+    function change({object: target, fixture}) {
         if (!ready) return;
+        if (fixture && sourceKey(design.source) !== selected.key) {
+            const item = catalog.find(entry => entry.key === sourceKey(design.source));
+            if (item) {
+                selected = item;
+                comparison = undefined;
+                describe(item, design);
+            }
+        }
         resizeShape ||= target === design.source.parameters;
         if (previewFrame) return;
         previewFrame = requestAnimationFrame(() => {

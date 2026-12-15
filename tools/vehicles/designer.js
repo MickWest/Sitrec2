@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import {fixtureView} from "./lightStage.js";
 import {PRESETS, parameterGroups, isRoad, isMultirotor, isBalloon, isKite, isBird, isGroundObject, normalizeParameters, vehiclePerformance} from "./vehicleParameters.js";
 import {kiteFlightProperties, kiteLiftingArea, kiteMinimumWind} from "./kiteFlight.js";
 import {setupCabinPreview,seatedView} from "./cabinPreview.js";
@@ -133,7 +134,7 @@ function updateName() {
     $("presetReference").hidden = !reference;
     if (reference) {
         $("presetDescription").textContent = reference.description;
-        $("presetDimensions").textContent = params.craftStyle==="light" ? "Point source" :
+        $("presetDimensions").textContent = params.lightType ? "Preview · 1 m tiles · 3 m above floor" : params.craftStyle==="light" ? "Point source" :
             `${reference.quality ?? "Preset reference"} · ${reference.length.toFixed(2)} m ${reference.lengthLabel ?? "long"} · ${reference.wingspan.toFixed(2)} m ${reference.spanLabel ?? "span"}`;
         showReferenceRecord($("presetReferences"),preset,options.presetBase ?? document.baseURI);
         $("presetSource").hidden = !reference.source;
@@ -209,7 +210,7 @@ function updateCockpitControls() {
 // the base-10 logarithm of the value, so equal moves of the slider multiply the value equally.
 function show(control, key) {
     if (control.type === "checkbox") control.checked = params[key];
-    else control.value = control.dataset.log ? Math.log10(params[key]) : params[key];
+    else control.value = control.dataset.log ? Math.log10(params[key] + Number(control.dataset.bias)) : params[key];
 }
 
 function updateFields() {
@@ -236,8 +237,17 @@ function changed(field, value, source) {
             designName = $("designName").value = airlineName(preset.name,value,preset.parameters.livery);
         }
     }
+    if (field.key === "lightType") {
+        const previous = PRESETS.find(p => p.id === activePreset);
+        const preset = PRESETS.find(p => p.parameters.lightType === next.lightType);
+        if (preset) {
+            if (designName === previous?.name) designName = $("designName").value = preset.name;
+            activePreset = preset.id;
+            updatePresetList();
+        }
+    }
     params = next;
-    if (field.key === "engineType") buildFields();
+    if (field.key === "engineType" || field.key === "lightType") buildFields();
     for (const [key, controls] of fieldControls) for (const control of controls) {
         if (control === source && (typed || value===next[field.key])) continue;
         show(control, key);
@@ -275,12 +285,16 @@ for (const group of parameterGroups(params)) {
             if (Math.abs(ticks-Math.round(ticks)) > 1e-7) input.step = "any";
             if (field.log) {
                 // The slider moves by ratio (see show). Its values have three significant digits, so the box takes any number.
-                range.dataset.log = "1"; range.min = Math.log10(field.min); range.max = Math.log10(field.max); range.step = 0.01; input.step = "any";
+                // log10(1+x) lets the left edge turn a lamp fully off.
+                const bias = field.min === 0 ? 1 : 0;
+                range.dataset.log = "1"; range.dataset.bias = String(bias);
+                range.min = Math.log10(field.min + bias); range.max = Math.log10(field.max + bias); range.step = 0.01; input.step = "any";
             }
             input.addEventListener("input", () => { if (Number.isFinite(input.valueAsNumber)) changed(field, input.valueAsNumber, input); });
             input.addEventListener("change", () => { input.value = params[field.key]; });
             // input fires during the drag; change only fires when the thumb is released.
-            range.addEventListener("input", () => changed(field, field.log ? Number((10 ** range.valueAsNumber).toPrecision(3)) : range.valueAsNumber, range));
+            range.addEventListener("input", () => changed(field, field.log ?
+                Number((10 ** range.valueAsNumber - Number(range.dataset.bias)).toPrecision(3)) : range.valueAsNumber, range));
             row.append(label, range, input); elements.push(range);
         } else {
             row.append(label, input);
@@ -410,7 +424,9 @@ function rebuild() {
     const clearance = ground || ship ? .002 : bird ? params.length * .1 : road ? .025 :
         aerial ? Math.min(params.width, params.height) * .1 : Math.max(params.diameter * .15, .15);
     const lowest = (model.sweepBounds ?? model.bounds).min.y;
-    const lift = new THREE.Vector3(0, clearance * scale - lowest, 0);
+    const lift = new THREE.Vector3(0, model.updateFixture ? 0 : clearance * scale - lowest, 0);
+    grid.visible = !model.updateFixture && $("showGrid").checked;
+    $("showGrid").parentElement.hidden = !!model.updateFixture;
     model.root.position.add(lift);
     model.root.updateMatrixWorld(true);
     model.bounds.translate(lift);
@@ -461,7 +477,7 @@ function fit() {
     if (!model) return;
     if (cabin.active) {cabin.center();return;}
     const view = currentView === "perspective" && (params.ledEnabled || params.ledTailEnabled) ? "underside" : currentView;
-    const direction = view !== "perspective" ? undefined :
+    const direction = view !== "perspective" ? undefined : model.updateFixture ? fixtureView :
         ["pylon", "radioTower"].includes(params.groundKind) ? transmissionViewDirection :
         ["house", "garage"].includes(params.groundKind) ? residentialViewDirection : undefined;
     studio.fit(model.sweepBounds ?? model.bounds,{view,direction,paddingX:1.15,paddingY:1.22});
@@ -502,7 +518,7 @@ function setNightPreview(night) {
 }
 // Choose a useful starting light when a design opens; manual Night changes survive edits.
 function setDesignNight() {
-    setNightPreview(!!(params.ledEnabled || params.ledTailEnabled || (params.groundKind === "radioTower" && params.lightsEnabled)));
+    setNightPreview(!!(params.lightType || params.ledEnabled || params.ledTailEnabled || (params.groundKind === "radioTower" && params.lightsEnabled)));
 }
 $("nightPreview").addEventListener("change", () => setNightPreview($("nightPreview").checked));
 $("animateLights").addEventListener("change", () => {animateVehicleLights(model,0,false,$("nightPreview").checked);renderDirty=true;});

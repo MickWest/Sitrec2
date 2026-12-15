@@ -1,4 +1,5 @@
 import {SceneLine, SceneLineSegments} from "./SceneLines";
+import {addAreaLightSupport} from "./rendering/LocalLighting";
 // threeExt.js - Mick's extensions to THREE.js
 import {
     ArrowHelper,
@@ -44,6 +45,7 @@ import {intersectSphere2, makeMatrix4PointYAt, V3} from "./threeUtils";
 // sRGBTransferEOTF at the end of the fragment shader so the round-trip
 // (sRGB output → linearize here → copy shader encodes) preserves the original colors.
 export function patchMaterialForLinearOutput(material) {
+    addAreaLightSupport(material);
     const origOBC = material.onBeforeCompile;
     material.onBeforeCompile = function(shader, renderer) {
         if (origOBC) origOBC.call(this, shader, renderer);

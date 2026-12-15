@@ -1,6 +1,7 @@
 import {PARAMETER_GROUPS as AIRCRAFT_GROUPS, normalizeParameters as normalizeAircraft, readParameterFile as readAircraftFile} from "./aircraftSchema.js";
 import {VEHICLE_THERMAL_GROUP, vehicleThermalDefaults} from "./thermalTags.js";
 import {LIGHT_GROUP} from "./vehicleLights.js";
+import {lightTypes} from "./fixtureParameters.js";
 import {BRAND_GROUP} from "./vehicleLivery.js";
 import {DRONE_GROUPS, BALLOON_GROUPS, isMultirotor, isBalloon} from "./aerialParameters.js";
 import {KITE_GROUPS, isKite} from "./kiteParameters.js";
@@ -126,6 +127,10 @@ export function normalizeParameters(input = {}) {
         if (p.vehicleType === "drone") p.droneStyle = "fixedwing";
         if (["fictional","light"].includes(p.vehicleType))
             Object.assign(p,{thermalProfile:"unpowered",thermalPower:0,thermalMach:0});
+        if (craftStyle === "light" && input.lightType !== undefined) {
+            if (typeof input.lightType !== "string" || !Object.hasOwn(lightTypes,input.lightType)) throw new Error("Unknown light type.");
+            p.lightType = input.lightType;
+        }
         return normalizeFields(input,parameterGroups(p),p);
     }
     if (isShip(input)) return normalizeFields(input, parameterGroups(input), {

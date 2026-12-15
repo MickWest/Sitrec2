@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {withSRGBInputs} from "./designColors.js";
+import {createLightStage} from "./lightStage.js";
 
 const directions = {perspective:[-1.6,.7,1],front:[0,0,1],rear:[0,0,-1],side:[-1,0,0],top:[0,1,.0001],underside:[0,-1,.4]};
 export const transmissionViewDirection = [-.38,.2,1];
@@ -81,7 +82,8 @@ export function createVehicleStudio(mount, {background="#dfe9f0",fov=36,damping=
     const controls = new OrbitControls(camera,renderer.domElement);
     controls.enableDamping = damping; controls.dampingFactor = .1; controls.autoRotateSpeed = .65;
     controls.addEventListener("change",onChange);
-    let lastWidth, lastHeight, radius;
+    let lastWidth, lastHeight, radius, lightStage;
+    let nightMode = false;
     const boundsSphere = new THREE.Sphere();
     let thermal, thermalLoad, disposed = false, mode = "visible", model, frame = 0;
     const studio = {renderer,scene,camera,controls,
@@ -89,6 +91,15 @@ export function createVehicleStudio(mount, {background="#dfe9f0",fov=36,damping=
         get thermal() {return thermal;},
         setModel(value) {
             model = value;
+            if (model?.updateFixture) {
+                if (!lightStage) {
+                    lightStage = createLightStage();
+                    scene.add(lightStage.root);
+                }
+                model.sweepBounds = lightStage.bounds.clone().union(model.bounds);
+            }
+            if (lightStage) lightStage.root.visible = !!model?.updateFixture;
+            if (nightMode) ambient.intensity = model?.updateFixture ? .34 : .15;
             radius = (model?.sweepBounds ?? model?.bounds)?.getBoundingSphere(boundsSphere).radius;
         },
         async loadThermal(options) {
@@ -121,6 +132,7 @@ export function createVehicleStudio(mount, {background="#dfe9f0",fov=36,damping=
         render({mode: drawMode = mode, frame: nextFrame = frame, showCounts = true, interactive = false, exactRange = false} = {}) {
             if (disposed) return;
             frame = nextFrame;
+            if (lightStage) lightStage.root.visible = !!model?.updateFixture && drawMode === "visible";
             if (controls.enabled && radius) {
                 const near = previewNear(camera.position.distanceTo(controls.target),radius);
                 if (Math.abs(near-camera.near)>near*.01) {
@@ -151,15 +163,17 @@ export function createVehicleStudio(mount, {background="#dfe9f0",fov=36,damping=
             camera.aspect = width/height; camera.updateProjectionMatrix(); return true;
         },
         setNight(night) {
+            nightMode = night;
             renderer.setClearColor(night ? "#081421" : background);
-            ambient.intensity = night ? .15 : 1.6; key.intensity = night ? .10 : 2.3; fill.intensity = night ? .08 : .85;
+            ambient.intensity = night ? (model?.updateFixture ? .34 : .15) : 1.6;
+            key.intensity = night ? .10 : 2.3; fill.intensity = night ? .08 : .85;
         },
         thumbnail() {
             const savedMode = mode;
             try {mode = "visible"; studio.resize(); studio.render({mode:"visible"}); return captureVehicleThumbnail(renderer.domElement);}
             finally {mode = savedMode; studio.resize(); if (mode === "ir") studio.render();}
         },
-        dispose() {disposed = true; thermal?.dispose(); controls.dispose(); renderer.dispose(); renderer.domElement.remove();},
+        dispose() {disposed = true; lightStage?.dispose(); thermal?.dispose(); controls.dispose(); renderer.dispose(); renderer.domElement.remove();},
     };
     return studio;
 }

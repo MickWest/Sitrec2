@@ -2,7 +2,7 @@
 
 An object in Sitrec can be a simple geometric shape such as a sphere or a box, a built-in model such as an aircraft, a drone or a ship, a preset vehicle such as a balloon or a tethered aerostat, a 3D model that you import, or a flock of birds. This page explains each one, the model file formats that Sitrec accepts, and how to prepare a model in Blender. To add an object to a sitch, see [Adding Objects and Tracks](SceneObjects.md).
 
-- [Object Designer](#object-designer), [Geometry](#geometry) and [Material and thermal settings](#material-and-thermal-settings)
+- [Object Designer](#object-designer), [Lights](#lights), [Geometry](#geometry) and [Material and thermal settings](#material-and-thermal-settings)
 - [Built-in Models](#built-in-models) and [Procedural Custom Objects](#procedural-custom-objects)
 - [Ground objects](#ground-objects), including transmission towers, utility poles, trees and boulders, and [Buildings](#buildings)
 - [Dimensions](#dimensions)
@@ -21,6 +21,23 @@ In **Objects**, open the folder for the object you want to change and click **Ob
 Older sitches open with their geometry, models and custom designs converted automatically. The saved file changes only when you save the sitch again.
 
 The object's folder also holds **Name** and the controls for positioning and showing the object. **On Track** opens the associated track. Objects you create have **Delete Object** at the end of the folder. To experiment with lighting and size, open **Sitrec → Model Inspector**. Its red, green and blue lines mark the axes and the yellow arrow points toward the sun.
+
+### Lights
+
+In **Object Designer → Designs**, set **All object types** to **Lights**. The preview shows a wall and a floor with 1 m tiles. The lamp starts 3 m above the floor. Only the fixture goes into your scene.
+
+| Preset | Use | Controls |
+| --- | --- | --- |
+| Point light | A bare bulb shining in all directions | Brightness in candela, diameter and range |
+| Spotlight | A beam you can aim | Full beam angle, edge softness, range, diameter, pan and tilt |
+| Area light | A rectangular panel that lights one side | Brightness in cd/m², width, height, pan, tilt and roll |
+| Strip light | A long, narrow panel | The same controls as Area light |
+
+For a wall light, put the object on the wall. Choose **Area light**, aim **Pan** away from the wall, set **Tilt** to −90° and increase **Arm length** to spread the light farther down the wall. Pan turns right at positive angles. Tilt is 0° straight ahead and 90° straight up. Roll turns the panel about its beam. A larger panel at the same brightness sends out more light.
+
+Click **Use this object**. Open **Objects → [object name] → Lights** for live changes to the same settings. **Illuminate surfaces** controls light on nearby objects, terrain and ground overlays. **Show source** controls the fixture and its visible glow independently. A range of 0 on a point light or spotlight removes the distance cutoff. Brightness still falls with distance.
+
+The original **Point Light · Legacy** keeps its saved glow and illumination settings. Choose one of the new presets to replace it. A frozen GLB retains the editable light in Sitrec. Other GLB viewers see a broad spotlight in place of a rectangular panel.
 
 ### Geometry
 
@@ -54,7 +71,7 @@ Choose **Designs → All object types → Legacy** to see editable versions of t
 
 Expand **Sources and dimensions** in the Design tab or Customize to see the preset's reference measurements and sources. The preview gives the size of the current object, which can change as you edit it.
 
-Legacy designs generate their shapes and paint from editable parameters. You can use and export them independently of the original files. Real aircraft and ships use published dimensions where available. The saucer and triangular craft have illustrative dimensions. The point light preview shows a glow.
+Legacy designs generate their shapes and paint from editable parameters. You can use and export them independently of the original files. Real aircraft and ships use published dimensions where available. The saucer and triangular craft have illustrative dimensions. The legacy point light preview shows a glow.
 
 **Designs** includes aircraft, helicopters, road vehicles, drones, balloons, sky lanterns, kites, birds, ships and ground objects. Select a preset and click **Customize…** to edit its parts. **Back** keeps the draft in the picker, where you can adjust its material and thermal settings. **Apply to object** applies the draft directly. **Freeze as GLB** in the object's folder stores the generated model with the sitch and retains the editable design.
 

@@ -10,6 +10,7 @@ import {getInteractionRouter} from "../InteractionRouter";
  * - Load overlay textures from local files, URLs, and Sitrec object references.
  */
 import {CNode3DGroup} from "./CNode3DGroup";
+import {groundLightsGLSL, localPositionGLSL} from "../rendering/LocalLighting";
 import {showConfirm} from "../showError";
 import {
     BufferGeometry,
@@ -23,6 +24,8 @@ import {
     SphereGeometry,
     SRGBColorSpace,
     TextureLoader,
+    UniformsLib,
+    UniformsUtils,
     Vector3
 } from "three";
 import {Line2} from "three/addons/lines/Line2.js";
@@ -131,22 +134,32 @@ export class CNodeGroundOverlay extends CNode3DGroup {
         const depthBias = -0.00001;
         
         this.overlayMaterial = new ShaderMaterial({
+            lights: true,
             uniforms: {
+                ...UniformsUtils.clone(UniformsLib.lights),
                 map: { value: this.texture },
                 opacity: { value: this.opacity },
                 depthBias: { value: depthBias },
                 ...sharedUniforms,
             },
             vertexShader: `
+                ${localPositionGLSL}
                 varying vec2 vUv;
                 varying float vDepth;
                 void main() {
                     vUv = uv;
-                    gl_Position = applyTerrestrialRefraction_clip(modelViewMatrix * vec4(position, 1.0));
+                    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                    #ifdef SITREC_LOCAL_LIGHTS
+                        vLocalLightPosition = mvPosition.xyz;
+                    #endif
+                    gl_Position = applyTerrestrialRefraction_clip(mvPosition);
                     vDepth = gl_Position.w;
                 }
             `,
             fragmentShader: `
+                #include <common>
+                #include <lights_pars_begin>
+                ${groundLightsGLSL}
                 uniform sampler2D map;
                 uniform float opacity;
                 uniform float depthBias;
@@ -159,6 +172,11 @@ export class CNodeGroundOverlay extends CNode3DGroup {
                         discard;
                     }
                     vec4 texColor = texture2D(map, vUv);
+                    #ifdef SITREC_LOCAL_LIGHTS
+                        // Drapes inherit the slope of each terrain triangle.
+                        vec3 normalVS = normalize(cross(dFdx(vLocalLightPosition), dFdy(vLocalLightPosition)));
+                        texColor.rgb *= 1.0 + groundDiffuse(vLocalLightPosition,normalVS);
+                    #endif
                     gl_FragColor = vec4(texColor.rgb, texColor.a * opacity);
                     
                     // Orthographic projection makes vDepth a constant 1.0, collapsing

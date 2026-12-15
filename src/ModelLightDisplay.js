@@ -62,7 +62,7 @@ export const modelLightVertexShader = `
         float beam = 1.0;
         if (uCone.x > -1.0) {
             float cosine = dot(normalize(mat3(lampToView) * uDirection), normalize(-center.xyz));
-            beam = smoothstep(uCone.x, uCone.y, cosine);
+            beam = uCone.x == uCone.y ? max(0.0, cosine) : smoothstep(uCone.x, uCone.y, cosine);
         }
         float lux = duty * beam * uCandela / max(1.0, dot(center.xyz, center.xyz));
         float contrast = lux / uAdaptationLux;

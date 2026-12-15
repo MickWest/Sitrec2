@@ -13,7 +13,7 @@ import {withSRGBInputs} from "./designColors.js";
 import {addVehicleLights} from "./vehicleLights.js";
 import {addVehicleLivery} from "./vehicleLivery.js";
 import {visibleVehicleBounds, tagThermalMesh} from "./thermalTags.js";
-import {Group, Vector3} from "three";
+import {Box3, Group, Vector3} from "three";
 export function buildVehicle(input) {
     return withSRGBInputs(() => buildModel(input));
 }
@@ -51,7 +51,8 @@ function buildModel(input) {
         for (const key of ["area", "wingArea"]) if (Number.isFinite(model.stats[key])) model.stats[key] *= scale * scale;
     }
     model.root.updateMatrixWorld(true);
-    model.bounds = visibleVehicleBounds(model.root);
+    // A hidden emitter still has dimensions and an editable mounting point.
+    model.bounds = model.updateFixture ? new Box3().setFromObject(model.root) : visibleVehicleBounds(model.root);
     // Lamp lenses, lettering and payloads can extend beyond the original rotor sweep.
     model.sweepBounds?.union(model.bounds);
     model.stats.size = (isMultirotor(p) ? model.sweepBounds : model.bounds).getSize(new Vector3());

@@ -14,6 +14,8 @@ import {applyVehicleLightOverrides, captureVehicleLightOverrides, vehicleLightSt
 import {KITE_LED_PATTERN_FIELDS, KITE_LED_TAIL_PATTERN_FIELDS} from "../../tools/vehicles/kiteParameters.js";
 import {refreshPowerLinks, syncPowerLinkFolder} from "../PowerObjectLinkControls";
 import {par} from "../par";
+import {addFixtureControls} from "../procedural/FixtureControls";
+import {bindControllerUndo} from "../ControllerUndo";
 
 export const proceduralObjectMethods = {
     setupVehicleControls() {
@@ -169,7 +171,50 @@ export const proceduralObjectMethods = {
             if (light) light.vehicleLens = part;
         });
         this.configureKiteLEDControls();
+        if (asset.updateFixture && this.proceduralModel) {
+            const node = this.lights.find(node => node.light.userData.designerLight);
+            if (node) {
+                node.updateFixture = asset.updateFixture;
+                node.fixtureLens = asset.fixtureLens;
+                const {id} = this;
+                const p = this.proceduralModel.recipe.parameters;
+                if (this.proceduralModel.mode === "frozen") {
+                    node.updateFixture(p);
+                    node.lightIlluminates = p.illuminates;
+                    node.updateVisibility();
+                }
+                // The model arrives after the rest of the menu. Keep quick
+                // edits next to Object Designer and Delete Object last.
+                const folder = this.lightsFolder;
+                this.vehicleControls.browse.domElement.after(folder.domElement);
+                folder.tooltip("Edit the light here or in Object Designer. Both use the same settings.");
+                addFixtureControls(folder.open(), p, {
+                    change:(k,v) => this.changeFixtureParameter(k,v),
+                    bindUndo:(row,k) => bindControllerUndo(row, () => p[k],
+                        value => NodeMan.get(id,false)?.changeFixtureParameter(k,value)),
+                });
+            }
+        }
         this.updateVehicleControls();
+    },
+
+    changeFixtureParameter(key,value) {
+        const node = this.lights.find(node => node.updateFixture);
+        const p = this.proceduralModel?.recipe.parameters;
+        if (!node || !p || this.currentModel !== this.installedModel || !Object.hasOwn(p,key)) return;
+        p[key] = value;
+        node.updateFixture(p);
+        node.lightIlluminates = p.illuminates;
+        node.updateVisibility();
+        if (["sourceWidth","sourceHeight","sourceSize","lightPan","lightTilt","panelRoll","wallOffset"].includes(key)) {
+            this.cacheModelBounds();
+            this.rebuildBoundingBox();
+        }
+        // The saved recipe is authoritative. Do not reinstall the same light
+        // and destroy a slider during a drag or on the next unrelated edit.
+        this.currentModel.vehicleKey = JSON.stringify(this.proceduralModel);
+        markSitchDirty();
+        setRenderOne(true);
     },
 
     configureKiteLEDControls() {

@@ -9,9 +9,10 @@ const LITTORAL_SHIP_REVISION = 14;
 const AIRFRAME_REVISION = 15;
 const COMMANDER_REVISION = 16;
 export const EXHAUST_REVISION = 17;
-export const VEHICLE_GENERATOR_REVISION = EXHAUST_REVISION;
+export const FIXTURE_REVISION = 18;
+export const VEHICLE_GENERATOR_REVISION = FIXTURE_REVISION;
 export const shipRevision = p => p.shipStyle === "freedom" || p.trimaranDetails ? LITTORAL_SHIP_REVISION : SHIP_GENERATOR_REVISION;
-export const legacyRevision = p => p.commanderAirframe ? COMMANDER_REVISION :
+export const legacyRevision = p => p.craftStyle === "light" && p.lightType ? FIXTURE_REVISION : p.commanderAirframe ? COMMANDER_REVISION :
     p.thunderboltDetails || p.pusherDetails || p.commanderCabin || p.hornetDetails || p.displayTanks ? AIRFRAME_REVISION :
     (p.craftStyle || hasAirframeDetails(p)) ? LEGACY_GENERATOR_REVISION : undefined;
 export function vehicleFileStem(name, maxLength = 80) {

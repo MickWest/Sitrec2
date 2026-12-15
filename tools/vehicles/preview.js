@@ -1,3 +1,4 @@
+import {fixtureView} from "./lightStage.js";
 import {generateDisplayVehicle} from "./generator.js";
 import {disposeVehicle} from "./vehicle.js";
 import {animateVehicleLights} from "./vehicleLights.js";
@@ -13,7 +14,10 @@ export function createVehiclePreview(mount) {
     function render() {if (!disposed) studio.render({mode:"visible"});}
     let direction = [-1.6,.75,1];
     // A bird has `sweepBounds`: all the space that its wings move through.
-    function frame() {studio.fit(model.sweepBounds ?? model.bounds,{direction});}
+    function frame() {
+        const options = model.updateFixture ? {direction,paddingX:1.07,paddingY:1.075} : {direction};
+        studio.fit(model.sweepBounds ?? model.bounds,options);
+    }
     // A kite's tails move as in a steady 12-knot wind, and a bird's wings beat. Other models are drawn once.
     function animate(now) {
         if (disposed || !model?.recipe || model.animation === false || !(model.waves?.length || model.recipe.parameters.ledEnabled || model.recipe.parameters.ledTailEnabled ||
@@ -60,14 +64,14 @@ export function createVehiclePreview(mount) {
             const next = generateDisplayVehicle(recipe);
             const parameters = next.recipe.parameters;
             const led = parameters.ledEnabled || parameters.ledTailEnabled;
-            const view = parameters.craftStyle === "triangle" ? [-.65,-.8,1] :
+            const view = next.updateFixture ? fixtureView : parameters.craftStyle === "triangle" ? [-.65,-.8,1] :
                 ["pylon", "radioTower"].includes(parameters.groundKind) ? transmissionViewDirection :
                 ["house","garage"].includes(parameters.groundKind) ? residentialViewDirection :
                 parameters.shipStyle === "independence" ? [-1.30,.55,-1.15] :
                 parameters.shipStyle === "nimitz" ? [-1.25,1.50,-.55] :
                 led ? [0,-1,0.4] : parameters.wingTip === "membrane" ? [-.8,.7,-.65] : [-1.6,.75,1];
             animateVehicleLights(next,0,false,false);
-            replace(next, view, !!led || !!(next.obstructionLamps && next.lamps.length), keepView);
+            replace(next, view, !!next.updateFixture || !!led || !!(next.obstructionLamps && next.lamps.length), keepView);
             return model.stats.size;
         },
         // A kite's thumbnail has its tails at one fixed moment of that motion. A bird's thumbnail

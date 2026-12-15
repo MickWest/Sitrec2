@@ -922,11 +922,17 @@ function parseGLBModel(data, filename) {
             gltf.scene.userData ??= {};
             gltf.scene.userData.sitrecModelFormat = "glb";
 
-            resolve({
+            const asset = {
                 scene: gltf.scene,
                 format: "glb",
                 source: gltf,
-            });
+            };
+            const fixture = gltf.scene.children.find(part => part.userData.sitrecVehicleRecipe?.parameters?.lightType &&
+                part.children.some(child => child.userData.fixtureMount));
+            if (fixture) {
+                resolve(import(/* webpackChunkName: "fixture-loader" */ "./procedural/FrozenFixture")
+                    .then(({restoreFrozenFixture}) => restoreFrozenFixture(asset,fixture)));
+            } else resolve(asset);
         }, (error) => {
             reject(error);
         });

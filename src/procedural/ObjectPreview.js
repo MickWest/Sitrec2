@@ -6,6 +6,7 @@ import {RoomEnvironment} from "three/addons/environments/RoomEnvironment.js";
 import {createVehiclePreview} from "../../tools/vehicles/preview.js";
 import {disposeVehicle} from "../../tools/vehicles/vehicle.js";
 import {withSRGBInputs} from "../../tools/vehicles/designColors.js";
+import {isFixture} from "../../tools/vehicles/fixtureParameters.js";
 import {FileManager} from "../Globals";
 import {parseModelData} from "../ModelLoader";
 import {buildAssetURL} from "../release/assetURL";
@@ -113,6 +114,17 @@ export function createObjectPreview(mount, models) {
     function update(design, {fit = false, geometry = false, keepOrbit = false} = {}) {
         const {source, transform, material} = design;
         const shape = source.kind === "geometry";
+        const p = source.recipe?.parameters;
+        if (source.mode === "procedural" && isFixture(p)) {
+            const current = preview.model;
+            if (!current?.updateFixture || current.recipe.parameters.lightType !== p.lightType) {
+                preview.set(source.recipe, {keepView:!!current?.updateFixture});
+                rest = preview.model.root.quaternion.clone();
+            } else {
+                current.updateFixture(p);
+                current.bounds.setFromObject(current.root);
+            }
+        }
         if (shape && geometry) {
             const flat = ["circle","ring","torus"].includes(source.shape);
             const direction = source.shape === "tetrahedron" ? [-1,.25,.4] : flat ? [-.45,.45,1] : [-1.2,.8,1.5];
@@ -156,14 +168,19 @@ export function createObjectPreview(mount, models) {
             const {camera,controls} = studio;
             const direction = camera.position.clone().sub(controls.target).normalize().toArray();
             const previous = keepView === "compare" && preview.model && studio.framing(direction);
-            if (source.kind === "model" || source.mode === "frozen") {
+            if (isFixture(source.recipe?.parameters)) {
+                // A frozen fixture's editable settings can differ from its
+                // GLB snapshot. Preview the same settings as the live object.
+                resetMaterial();
+                preview.set(source.recipe,{keepView});
+            } else if (source.kind === "model" || source.mode === "frozen") {
                 const asset = await previewAsset(source, models, signal);
                 if (signal.aborted) {disposeVehicle(asset.scene); return;}
                 const model = prepareAsset(asset, models[source.name]?.file === "data/models/point-light.glb");
                 resetMaterial();
                 const underside = source.name === "TR-3B" || source.name === "TR-3B (lit)";
                 preview.setObject(model, {night:model.lightOnly, keepView, direction:underside ? [-.65,-.8,1] : undefined});
-            } else if (source.recipe?.parameters.vehicleType === "light") {
+            } else if (source.recipe?.parameters.vehicleType === "light" && !isFixture(source.recipe.parameters)) {
                 resetMaterial();
                 const model = prepareAsset({scene:new Group()},true);
                 const {lampColor,intensity} = source.recipe.parameters;

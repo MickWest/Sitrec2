@@ -1,5 +1,6 @@
 export * from "./vehicleSchema.js";
 import {LEGACY_PRESETS} from "./legacyPresets.js";
+import {FIXTURE_PRESETS} from "./fixtureParameters.js";
 import {performanceForPreset} from "./performance.js";
 import {normalizeParameters, vehicleKind, isMultirotor} from "./vehicleSchema.js";
 import {PRESETS as AIRCRAFT_PRESETS} from "./parameters.js";
@@ -12,7 +13,7 @@ import {SHIP_PRESETS} from "./shipParameters.js";
 import {GROUND_PRESETS} from "./groundParameters.js";
 import {droneMotorLayout} from "./aerialParameters.js";
 
-export const PRESETS = [...AIRCRAFT_PRESETS, ...HELICOPTER_PRESETS, ...ROAD_PRESETS,...DRONE_PRESETS,...BALLOON_PRESETS,...KITE_PRESETS,...BIRD_PRESETS,...GROUND_PRESETS,...SHIP_PRESETS,...LEGACY_PRESETS].map(p => {
+export const PRESETS = [...AIRCRAFT_PRESETS, ...HELICOPTER_PRESETS, ...ROAD_PRESETS,...DRONE_PRESETS,...BALLOON_PRESETS,...KITE_PRESETS,...BIRD_PRESETS,...GROUND_PRESETS,...SHIP_PRESETS,...FIXTURE_PRESETS,...LEGACY_PRESETS].map(p => {
     const parameters = normalizeParameters(p.role==="Drone"&&p.parameters.vehicleType!=="drone"?{...p.parameters,vehicleType:"drone",droneStyle:"fixedwing"}:p.parameters);
     let reference=p.reference;
     if(isMultirotor(parameters) && parameters.deliveryLoad === "none") {
