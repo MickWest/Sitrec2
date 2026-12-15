@@ -184,7 +184,7 @@ export function pendingVideoFrame(nodeMan, frame) {
 // A viewport with timed clips needs silence between recordings and the
 // correct source offset when exporting only part of a recording.
 export function timedAudio(views, sit, firstFrame, duration, gaps = []) {
-    if (!gaps.length && !views.some(v => v?.startOffsetSeconds || v?.timelineClip?.head || v?.timelineClip?.tail)) return null;
+    if (views.length < 2 && !gaps.length && !views.some(v => v?.lockToInFrame || v?.startOffsetSeconds || v?.timelineClip?.head || v?.timelineClip?.tail)) return null;
     const clips = [];
     for (const view of views) {
         const handler = view?.videoData?.audioHandler;

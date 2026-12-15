@@ -11,7 +11,8 @@ import {SoftDepthPass} from "../rendering/SoftDepth";
 import {captureRidgeline, refractRidgeline, renderRidgeline} from "../rendering/RidgelinePass";
 import {setLineViewHeight} from "../SceneLineMaterial";
 import {par} from "../par";
-import {playbackVideoGaps, timedAudio, videoViews} from "../VideoTiming";
+import {playbackVideoGaps} from "../VideoTiming";
+import {exportAudioOptions} from "../ExportAudio";
 import {requestCameraFocusSync} from "../CameraFocusUI";
 import {updateLockTrack} from "../updateLockTrack";
 import {showError} from "../showError";
@@ -578,35 +579,9 @@ export class CNodeView3D extends CNodeViewCanvas {
         
         const videoStartDate = GlobalDateTimeNode ? GlobalDateTimeNode.frameToDate(startFrame) : null;
         
-        let audioBuffer = null;
-        let audioStartTime = 0;
-        let audioDuration = null;
-        let originalFps = plan.fps;
-        
-        const canIncludeAudio = includeAudio && plan.playbackSpeed === 1 && !plan.pingPong && plan.loops === 1 && plan.skippedDuplicateFrames === 0;
-        const timedClips = canIncludeAudio ? timedAudio(
-            videoViews(NodeMan), Sit, startFrame, plan.totalFrames / plan.fps, plan.gaps
-        ) : null;
-        if (canIncludeAudio && !timedClips) {
-            for (const entry of Object.values(NodeMan.list)) {
-                const node = entry.data;
-                if (node.videoData && node.videoData.audioHandler && 
-                    node.videoData.audioHandler.decodingComplete) {
-                    const exportAudioBuffer = node.videoData.audioHandler.getAudioBufferForExport();
-                    if (exportAudioBuffer) {
-                        audioBuffer = exportAudioBuffer;
-                        originalFps = node.videoData.audioHandler.originalFps || plan.fps;
-                        audioStartTime = startFrame / originalFps;
-                        audioDuration = plan.totalFrames / plan.fps;
-                        console.log(`Found audio: ${audioBuffer.duration.toFixed(2)}s, using ${audioDuration.toFixed(2)}s from ${audioStartTime.toFixed(2)}s`);
-                        break;
-                    }
-                }
-            }
-        } else if (includeAudio && !canIncludeAudio) {
-            console.log("Audio export skipped: playback speed, A-B pingpong, loops, or unique-frame export would desync from video");
-        }
-        
+        const audio = exportAudioOptions(NodeMan, Sit, plan, startFrame,
+            includeAudio && options.videoFilter?.audioSources);
+
         // Render Fade drives the video overlay's opacity per output frame instead of, or as well
         // as, the frame number. The compositing pass below reads childView.transparency, so
         // setting it is all that is needed here; forcing the overlay visible and restoring it
@@ -632,11 +607,7 @@ export class CNodeView3D extends CNodeViewCanvas {
                 videoFilter: options.videoFilter ?? null,
                 misbView: this,
                 videoStartDate,
-                audioBuffer,
-                audioChunks: timedClips?.chunks,
-                audioStartTime,
-                audioDuration,
-                originalFps,
+                ...audio,
                 hardwareAcceleration: bestFormat.hardwareAcceleration,
             });
             

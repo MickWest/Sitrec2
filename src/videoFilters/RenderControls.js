@@ -192,7 +192,15 @@ export function renderControls({header, scroll, preview, canEncode, update}) {
     wait.title = tip("waitForLoading");
     const retina = flag(general, "retinaExport", "retinaExport", update);
     const loops = range(general, "loops", "videoExportLoops", 1, 20, 1, 0, replan);
-    const audio = flag(general, "includeAudio", "exportAudio", () => {});
+    const audio = part(general, "audio");
+    audio.setAttribute("role", "group");
+    audio.setAttribute("aria-label", label("includeAudio"));
+    part(audio, "name", label("includeAudio"));
+    const audioHint = part(audio, "hint");
+    const recordings = (preview.audioSources ?? []).map(choice => {
+        const {input} = checkbox(audio, choice.label, choice, "selected", () => {});
+        return {input, choice};
+    });
     const unique = flag(general, "uniqueFramesOnly", "uniqueFramesOnly", () => sync());
     const threshold = range(general, "uniqueFrameThreshold", "uniqueFrameMeanAbsDiffThreshold", 0, 5, 0.05, 2, () => {});
     const note = part(general, "hint");
@@ -218,12 +226,21 @@ export function renderControls({header, scroll, preview, canEncode, update}) {
         wait.parentElement.hidden = !scene;
         retina.parentElement.hidden = !scene || target === "browser" || (!preview.wholeViewport && !!preview.view?.exportVideo);
         general.parentElement.hidden = !scene && !ordinaryVideo;
-        loops.hidden = audio.parentElement.hidden = unique.parentElement.hidden = !ordinaryVideo;
+        loops.hidden = unique.parentElement.hidden = !ordinaryVideo;
         threshold.hidden = !ordinaryVideo || !options.uniqueFramesOnly;
-        audio.disabled = options.videoExportLoops > 1 || preview.plan.pingPong || preview.plan.playbackSpeed !== 1;
+        const audioDisabled = options.videoExportLoops > 1 || preview.plan.pingPong || preview.plan.playbackSpeed !== 1;
+        const sourceOnly = target === "source";
+        audio.hidden = !ordinaryVideo || !recordings.some(({choice}) => !sourceOnly || choice.primary);
+        audioHint.textContent = audioDisabled ? "Audio needs one forward pass at 1× speed."
+            : sourceOnly ? "Select the source to include its audio."
+            : "Only checked recordings are mixed, even if muted or hidden during playback.";
+        for (const {input, choice} of recordings) {
+            input.parentElement.hidden = sourceOnly && !choice.primary;
+            input.disabled = audioDisabled || input.parentElement.hidden;
+        }
         note.textContent = ordinaryVideo && options.uniqueFramesOnly
             ? "Duplicate frames are removed during export. Preview includes every frame."
-            : ordinaryVideo && audio.disabled ? "Audio needs one forward pass at 1× speed." : "";
+            : "";
         note.hidden = !note.textContent;
     }
     return sync;

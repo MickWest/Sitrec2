@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.221.1 (2026-12-15)
+
+### Improvements
+- Each `RenderPreview` starts with all **Include Audio** checkboxes clear so hidden or muted recordings can no longer enter an export automatically. `selectedAudio` binds each choice to the recording’s audio handler, so replacing a recording clears its eligibility. `exportAudioOptions` uses only selected recordings with decoded audio and never falls back to another recording. `timedAudio` mixes multiple selections even when they have no timing offsets, while **Source Video** allows only its own audio. (src/ExportAudio.js, src/RenderPreview.js, src/videoFilters/RenderControls.js, src/VideoTiming.js)
+
 ## Version 2.221.0 (2026-12-15)
 
 ### New Features

@@ -663,6 +663,25 @@ entry here: an id, what the code does, where the data goes, the release, and its
   provider, saved result, raw image or video frame is covered. A larger response,
   wider trigger or field outside these limits is a finding.
 
+### `saved-video-restore` — accepted 2.221.0
+- **Trigger and destination** — Opening a saved sitch can restore additional
+  recordings in `src/VideoSlots.js` through `loadVideoFromEntry` or `newVideo`
+  in `src/nodes/CNodeVideoView.js`. This includes slots after the first two.
+  The browser can request the saved video URL from its specified host, including
+  a third-party host, with the path and query needed to fetch the media.
+- **Limits** — Only the saved media reference or its resolved fetch URL.
+  This does not cover adding scene data, forwarding credentials from the app,
+  loading a script, or using an arbitrary URL parameter to choose a host.
+
+### `restored-video-debug-url` — accepted 2.221.0
+- **Trigger and destination** — When restoring a recording from saved video
+  entries or a videoFile field, `src/nodes/CNodeVideoView.js` can log the
+  media reference and resolved URL, including the full path and query.
+  `src/DebugLog.js` includes these console lines in the local text file
+  when the user chooses Export Debug Log.
+- **Limits** — Only the restored media URLs and names in this local log.
+  No automatic transmission, other file contents, settings or audio.
+
 ## Refused — never covered by an entry
 
 - **A URL parameter that can name any host** for the application to load (2.172.0,

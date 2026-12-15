@@ -1,4 +1,5 @@
-import {clipRange, GAP_REPLAY_SECONDS, playbackVideoGaps, timedAudio, videoGapLabel, videoViews, waitForClipFrame} from "./VideoTiming";
+import {clipRange, GAP_REPLAY_SECONDS, playbackVideoGaps, videoGapLabel, waitForClipFrame} from "./VideoTiming";
+import {exportAudioOptions, selectedAudio} from "./ExportAudio";
 import {MediabunnyExporter} from "./MediabunnyExporter";
 import {placeVideoMenuItem} from "./VideoMenu";
 import {createVideoFrameSettler, waitForExportFrameSettled} from "./ExportFrameSettler";
@@ -726,7 +727,9 @@ export class VideoExportManager {
             Object.assign(this, draft);
             if (settings.encoding?.formatId) this.videoFormat = settings.encoding.formatId;
             if (preview.viewChanged) this.videoExportView = preview.viewId;
-            return {...settings, target: preview.target, viewId: preview.viewId, fadeFrame: preview.fadeFrame};
+            // Keep the selection out of saved filter preferences and later renders.
+            return {...settings, target: preview.target, viewId: preview.viewId, fadeFrame: preview.fadeFrame,
+                audioSources: selectedAudio(preview.audioSources, preview.target)};
         } catch (error) {
             showError(`Render preview failed: ${error.message}`);
             return null;
@@ -910,19 +913,8 @@ export class VideoExportManager {
         const formatId = bestFormat.formatId;
         const extension = getVideoExtension(formatId);
 
-        let audioBuffer = null;
-        let audioStartTime = 0;
-        let audioDuration = null;
-        let originalFps = plan.fps;
-        const canIncludeAudio = this.exportAudio && plan.playbackSpeed === 1 && !plan.pingPong && plan.loops === 1 && plan.skippedDuplicateFrames === 0;
-        if (canIncludeAudio && videoData.audioHandler && videoData.audioHandler.decodingComplete) {
-            audioBuffer = videoData.audioHandler.getAudioBufferForExport();
-            originalFps = videoData.audioHandler.originalFps || plan.fps;
-            audioStartTime = startFrame / originalFps;
-            audioDuration = plan.totalFrames / plan.fps;
-        } else if (this.exportAudio && !canIncludeAudio) {
-            console.log("Audio export skipped: playback speed, A-B pingpong, loops, or unique-frame export would desync from source audio");
-        }
+        const audio = exportAudioOptions(NodeMan, Sit, plan, startFrame,
+            this.exportAudio && videoFilter?.audioSources, true);
 
         const speedInfo = getVideoExportSpeedInfo(plan);
         console.log(`Starting source video render (${formatId}): ${plan.totalFrames} output frames from ${plan.totalSourceFrames} source (${startFrame}-${endFrame}) at ${plan.fps} fps${speedInfo}, ${width}x${height}`);
@@ -942,10 +934,7 @@ export class VideoExportManager {
                 misbSourceVideo: true,
                 videoFilter,
                 videoStartDate,
-                audioBuffer,
-                audioStartTime,
-                audioDuration,
-                originalFps,
+                ...audio,
                 hardwareAcceleration: bestFormat.hardwareAcceleration,
             });
 
@@ -1109,37 +1098,8 @@ export class VideoExportManager {
 
         const videoStartDate = GlobalDateTimeNode ? GlobalDateTimeNode.frameToDate(startFrame) : null;
 
-        let audioBuffer = null;
-        let audioStartTime = 0;
-        let audioDuration = null;
-        let originalFps = plan.fps;
-
-        const wantAudio = includeAudio ?? this.exportAudio;
-        const canIncludeAudio = wantAudio && plan.playbackSpeed === 1 && !plan.pingPong && plan.loops === 1 && plan.skippedDuplicateFrames === 0;
-        const timedClips = canIncludeAudio ? timedAudio(
-            exportView?.videoData && !exportView.sharedVideo?.()
-                ? [exportView] : videoViews(NodeMan),
-            Sit, startFrame, plan.totalFrames / plan.fps, plan.gaps
-        ) : null;
-        if (canIncludeAudio && !timedClips) {
-            for (const entry of Object.values(NodeMan.list)) {
-                const node = entry.data;
-                if (node.videoData && node.videoData.audioHandler &&
-                    node.videoData.audioHandler.decodingComplete) {
-                    const exportAudioBuffer = node.videoData.audioHandler.getAudioBufferForExport();
-                    if (exportAudioBuffer) {
-                        audioBuffer = exportAudioBuffer;
-                        originalFps = node.videoData.audioHandler.originalFps || plan.fps;
-                        audioStartTime = startFrame / originalFps;
-                        audioDuration = plan.totalFrames / plan.fps;
-                        console.log(`Found audio: ${audioBuffer.duration.toFixed(2)}s, using ${audioDuration.toFixed(2)}s from ${audioStartTime.toFixed(2)}s`);
-                        break;
-                    }
-                }
-            }
-        } else if (wantAudio && !canIncludeAudio) {
-            console.log("Audio export skipped: playback speed, A-B pingpong, loops, or unique-frame export would desync from video");
-        }
+        const audio = exportAudioOptions(NodeMan, Sit, plan, startFrame,
+            (includeAudio ?? this.exportAudio) && videoFilter?.audioSources);
 
         let capture, endCapture, exporter;
         try {
@@ -1160,11 +1120,7 @@ export class VideoExportManager {
                 misbView: exportView,
                 misbSourceVideo: !!exportView?.videoData,
                 videoStartDate,
-                audioChunks: timedClips?.chunks,
-                audioBuffer,
-                audioStartTime,
-                audioDuration,
-                originalFps,
+                ...audio,
                 hardwareAcceleration: bestFormat.hardwareAcceleration,
             });
 
@@ -1375,33 +1331,8 @@ export class VideoExportManager {
 
         const videoStartDate = GlobalDateTimeNode ? GlobalDateTimeNode.frameToDate(startFrame) : null;
 
-        let audioBuffer = null;
-        let audioStartTime = 0;
-        let audioDuration = null;
-        let originalFps = plan.fps;
-
-        const canIncludeAudio = this.exportAudio && plan.playbackSpeed === 1 && !plan.pingPong && plan.loops === 1 && plan.skippedDuplicateFrames === 0;
-        const timedClips = canIncludeAudio ? timedAudio(
-            videoViews(NodeMan), Sit, startFrame, plan.totalFrames / plan.fps, plan.gaps
-        ) : null;
-        if (canIncludeAudio && !timedClips) {
-            for (const entry of Object.values(NodeMan.list)) {
-                const node = entry.data;
-                if (node.videoData && node.videoData.audioHandler &&
-                    node.videoData.audioHandler.decodingComplete) {
-                    const exportAudioBuffer = node.videoData.audioHandler.getAudioBufferForExport();
-                    if (exportAudioBuffer) {
-                        audioBuffer = exportAudioBuffer;
-                        originalFps = node.videoData.audioHandler.originalFps || plan.fps;
-                        audioStartTime = startFrame / originalFps;
-                        audioDuration = plan.totalFrames / plan.fps;
-                        break;
-                    }
-                }
-            }
-        } else if (this.exportAudio && !canIncludeAudio) {
-            console.log("Audio export skipped: playback speed, A-B pingpong, loops, or unique-frame export would desync from video");
-        }
+        const audio = exportAudioOptions(NodeMan, Sit, plan, startFrame,
+            this.exportAudio && videoFilter?.audioSources);
 
         const waitForPaint = () => new Promise(resolve => {
             requestAnimationFrame(() => {
@@ -1423,11 +1354,7 @@ export class VideoExportManager {
                 keyFrameInterval: 30,
                 videoFilter,
                 videoStartDate,
-                audioChunks: timedClips?.chunks,
-                audioBuffer,
-                audioStartTime,
-                audioDuration,
-                originalFps,
+                ...audio,
                 hardwareAcceleration: bestFormat.hardwareAcceleration,
             });
 

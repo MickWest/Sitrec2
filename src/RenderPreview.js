@@ -5,6 +5,7 @@ import {createSingleViewCapture} from "./SingleViewCapture";
 import {createViewportCapture, viewportCaptureLayout} from "./ViewportCapture";
 import {drawCaptureView, prepareCaptureFrame} from "./VideoCaptureFrame";
 import {waitForExportFrameSettled} from "./ExportFrameSettler";
+import {audioChoices} from "./ExportAudio";
 import {playbackVideoGaps} from "./VideoTiming";
 import {
     createVideoExportFramePlan, drawSourceVideoFrame, drawVideoGapNotice, fadePlanForSettings,
@@ -19,6 +20,7 @@ export class RenderPreview {
             throw new Error("Another render or analysis is controlling playback.");
         }
         this.options = options;
+        this.audioSources = audioChoices(NodeMan);
         this.fixed = fixed;
         this.video = NodeMan.get("video", false);
         this.source = this.video?.videoData && this.video.drawAdjustedSourceFrame

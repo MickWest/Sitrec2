@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.221.1 (2026-12-15)
+
+### Improvements
+- Each new render preview starts with no recordings selected under **Include Audio**. Check the recordings you want to hear in the export, even if they’re hidden or muted during playback.
+
 ## Version 2.221.0 (2026-12-15)
 
 ### New Features

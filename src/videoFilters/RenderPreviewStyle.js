@@ -46,6 +46,8 @@ export const renderPreviewStyle = `
     display: flex; align-items: center; gap: 7px; margin-bottom: 5px; min-height: 24px;
 }
 [data-render-dialog] .rp-check { cursor: pointer; }
+[data-render-dialog] .rp-audio { margin: 8px 0; padding: 8px; background: #1d242d; border-radius: 6px; }
+[data-render-dialog] .rp-audio .rp-check .rp-name { overflow-wrap: anywhere; white-space: normal; }
 [data-render-dialog] .rp-name { color: #d8e0e7; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 [data-render-dialog] .rp-row select { flex: 1.3; width: 0; padding: 4px; background: #131a22; }
 [data-render-dialog] input[type=checkbox] { width: 15px; height: 15px; flex: none; }

@@ -1198,7 +1198,7 @@ const en = {
         },
         includeAudio: {
             label: "Include Audio",
-            tooltip: "Include audio track from source video if available",
+            tooltip: "Select the recordings to include in this export. Leave all unchecked for silent video.",
         },
         uniqueFramesOnly: {
             label: "Unique frames only",
