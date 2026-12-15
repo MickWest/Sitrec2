@@ -227,6 +227,7 @@ echo json_encode($s);`;
 {
     const file = 'src/WebMCP.js';
     const APPROVED_API_FUNCTIONS = [
+        'sampleTrack', 'sampleSightLines', 'pickWorldPoint', 'fitPointsStatus',
         'getCameraLLA',
         'getCurrentDateTime',
         'getCurrentSimTime',
@@ -249,6 +250,8 @@ echo json_encode($s);`;
         'togglePlayPause',
     ];
     const EXPECTED_TOOLS = [
+        'sitrec_find_capabilities', 'sitrec_sample_track', 'sitrec_sample_sight_lines',
+        'sitrec_pick_world_point', 'sitrec_fit_points_status',
         'sitrec_get_camera',
         'sitrec_get_state',
         'sitrec_get_track_position',

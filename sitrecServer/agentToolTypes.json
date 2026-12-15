@@ -1,0 +1,36 @@
+{
+  "specialists": {
+    "createWalker": "Create an animated object that follows geographic waypoints.",
+    "createSynthBuilding": "Create a procedural 3D building.",
+    "createSynthOverlay": "Create a georeferenced synthetic ground overlay.",
+    "createSynthClouds": "Create a procedural cloud layer.",
+    "matchSkylineConfigure": "Set skyline search bounds and lens constraints.",
+    "matchSkylineEdit": "Correct detected horizon pixels.",
+    "matchSkylineDetect": "Detect the image skyline.",
+    "matchSkylineRun": "Match a skyline against terrain.",
+    "matchSkylineSelect": "Apply a ranked skyline match.",
+    "matchSkylineClear": "Clear skyline matches.",
+    "fitPointsConfigure": "Configure landmark camera fitting.",
+    "fitPointsAdd": "Add a landmark pixel and world point.",
+    "fitPointsMove": "Correct a landmark.",
+    "fitPointsRemove": "Remove a landmark.",
+    "createSynthBuildings": "Create a group of buildings.",
+    "updateSynthElement": "Edit a synthetic element.",
+    "deleteSynthElements": "Remove a group of synthetic elements."
+  },
+  "fields": {
+    "matchSkylineEdit.points": {"type":"array","minItems":2,"items":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}},
+    "matchSkylineEdit.activate": {"type":"array","items":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}},
+    "matchSkylineEdit.deactivate": {"type":"array","items":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}},
+    "createWalker.waypoints": {"type":"array","minItems":2,"items":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":3}},
+    "createWalker.fractions": {"type":"array","items":{"type":"number","minimum":0,"maximum":1}},
+    "createSynthBuilding.cornerLatLons": {"type":"array","minItems":4,"maxItems":4,"items":{"type":"object","properties":{"lat":{"type":"number"},"lon":{"type":"number"}},"required":["lat","lon"]}},
+    "createSynthBuildings.buildings": {"type":"array","items":{"type":"object"}},
+    "addObjectsAtLLA.objects": {"type":"array","items":{"type":"object","properties":{"lat":{"type":"number"},"lon":{"type":"number"},"alt":{"type":"number"}},"required":["lat","lon"]}},
+    "setTimelineMarkers.markers": {"type":"array","items":{"type":"object","properties":{"frame":{"type":"integer","minimum":0},"label":{"type":"string"}},"required":["frame"]}},
+    "deleteSynthElements.elements": {"type":"array","items":{"type":"object","properties":{"type":{"type":"string"},"id":{"type":"string"}},"required":["type","id"]}},
+    "pickWorldPoint.fx": {"type":"number","minimum":0,"maximum":1},
+    "pickWorldPoint.fy": {"type":"number","minimum":0,"maximum":1}
+  },
+  "optional": ["pickWorldPoint.fx","pickWorldPoint.fy"]
+}

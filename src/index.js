@@ -2362,6 +2362,14 @@ async function initializeOnce() {
         .tooltip(t("menus.help.exportDebugLog.tooltip"))
         .perm();
 
+    const analysisTools = async () => {
+        const {openAnalysisInspector} = await import("./AnalysisInspector");
+        openAnalysisInspector(sitrecAPI);
+    };
+    document.addEventListener("sitrec-open-analysis", analysisTools);
+    guiMenus.help.add({analysisTools}, "analysisTools").name("Analysis tools")
+        .tooltip("Ctrl/Command + K. Find and run an analysis, inspect its settings and copy the results.").perm();
+
     setupHelpSearch(guiMenus.help);
 
     // legacy accessor variables. can also use guiMenus.physics, etc

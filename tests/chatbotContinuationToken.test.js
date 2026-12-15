@@ -79,6 +79,8 @@ const TEXT_REPLY = {choices: [{finish_reason: 'stop', message: {content: 'All se
         const source = fs.readFileSync(path.join(__dirname, '../sitrecServer/chatbot.php'), 'utf8');
         expect(source.split(OPENAI_URL)).toHaveLength(2);
         fs.writeFileSync(script, source.replace(OPENAI_URL, 'file://' + path.join(root, 'provider.json')));
+        fs.copyFileSync(path.join(__dirname, '../sitrecServer/agentToolTypes.json'),
+            path.join(root, 'sitrecServer/agentToolTypes.json'));
         fs.copyFileSync(path.join(__dirname, '../sitrecServer/chatbotSystemPrompt.txt'),
             path.join(root, 'sitrecServer/chatbotSystemPrompt.txt'));
         for (const [name, content] of Object.entries(STUBS)) {

@@ -374,3 +374,43 @@ The [SitrecBridge README](https://github.com/MickWest/Sitrec2/tree/main/tools/Si
 (also `README.md` in the Bridge folder) has the technical reference: how the Bridge is put
 together, the full list of tools and resources, configuration, and troubleshooting for a
 Bridge that does not connect or start.
+
+## Find an analysis
+
+Ask the agent to search for a task with `sitrec_find_capabilities`. With no tab this searches a local index. With the selected numeric tab it also checks the running build. Keep the same tab, verify its ID using `sitrec_list_tabs` before every scene call, and stop if it disappears. The resource `sitrec://capabilities` lists the task index and tool schemas. Menu-only results point to Help. For a function without a dedicated tool, pass its operation name as `fn` to `sitrec_api_call`.
+
+For example, ask “When were the camera and the other aircraft closest?” Use `listTracks` through the API to identify the two tracks and their roles. If those IDs are A and B, the following arguments compare the first 100 frames. Replace 123 with the verified tab ID.
+
+```json
+{"tab":123,"id":"A","otherId":"B","startFrame":0,"endFrame":99,"stride":1}
+```
+
+Call `sitrec_sample_track` with these arguments. Read `closest.rangeM`, its frame and UTC, and the skipped frames. The distance is a straight three-dimensional chord. The altitude is metres above the ellipsoid. Interval speed is metres per simulation second. Sitrec may interpolate or hold track positions. A stride above one can miss a closer pass. For an exact frame minimum, compare consecutive batches at stride one. Frames start at zero and the end is inclusive.
+
+| Question | Tool and evidence |
+|---|---|
+| How well does the horizon match? | `sitrec_match_skyline_status` reads progress and ranked candidates. Check pixel error and position spread before accepting the best match. |
+| Did brightness or compression change? | Open Tonal Range or QP Graph, then call `sitrec_sample_video_statistics` over the interval. Inspect completion and missing fields. Brightness codes do not measure temperature. |
+| What is the infrared radiance? | `sitrec_thermal_radiance` integrates an ideal blackbody. Use `{"temperatureK":300,"minUm":8,"maxUm":12}` for about 38.50 W/(m² sr). The same JSON file works with the offline command `run thermalRadiance`. |
+| Does the camera fit my landmarks? | `sitrec_fit_points_status` returns residuals. Inspect seeded points and the fit frame before interpreting the errors. |
+| Which direction does that pixel represent? | `sitrec_project_video_pixel` takes a primary video frame and original pixel x and y. It uses a rectilinear projection. For 3D view fractions use `sitrec_pick_world_point`. |
+| Is the target stationary? | `sitrec_sample_sight_lines` reads the traverse input. `sitrec_compare_sight_lines` compares a fixed point and fixed direction. Check the baseline and independent origin of the measurements. |
+| Which satellite fits? | `sitrec_compare_satellite` requests the dated low Earth orbit catalog. It scores at most 12 observed samples. Check the epoch, time, residual and gaps. The nearest candidate can be a poor match. |
+| What wind explains this flight? | `sitrec_estimate_track_wind` assumes constant airspeed. Read the direction from which the wind blows, speed in knots and fit cost. |
+| Does the video have gaps? | `sitrec_inspect_video_timing` summarizes source presentation timestamps. `sitrec_sample_point_track` without arguments lists pixel tracks. Add an ID and interval to inspect measurements and interpolation. |
+| Can I measure camera shake or identify stars? | `sitrec_start_analysis` accepts `kind` of `motion` or `stars`. Read the effects below before starting. |
+
+A star job runs on the current primary video frame. It replaces previous star analysis and can clear star stabilization. It does not apply the solved camera pose. Motion requires active Motion Analysis with Local Compute off. It drives playback over In/Out and restores the playhead afterwards. Use `sitrec_analysis_job_status` with the returned `jobId`. To stop a job, use `sitrec_cancel_analysis` and check for cancellation. Closing the inspector leaves the job running. Read `sitrec_star_fit_status` or `sitrec_sample_motion` for the measurements. The latest job belongs to the interface that started it and the same loaded video.
+
+### Offline calculations
+
+From the repository root with dependencies installed and Node 22 or later, run the following commands.
+
+```sh
+node scripts/sitrec-analysis.mjs list
+node scripts/sitrec-analysis.mjs find "match a ridgeline"
+node scripts/sitrec-analysis.mjs describe spectrum
+node scripts/sitrec-analysis.mjs run timing timestamps.json
+```
+
+The last command accepts an array of microsecond timestamps such as `[0,40000,80000]`. It returns a span of 0.08 seconds and two 0.04 second intervals. Other operations inspect a transport stream, convert ECEF positions, create track CSV, measure a frequency spectrum and trace a refracted ray. Use `describe` for input units. Operations that depend on an open scene remain in Sitrec.

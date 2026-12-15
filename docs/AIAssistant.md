@@ -5,8 +5,9 @@ operates it. Ask it to move the camera to a place, set the date and time, load t
 satellites that were up that night, point at Jupiter, or change a menu setting, and it does
 the thing rather than telling you where the control is.
 
-It cannot see your video or the 3D view. Give it the facts, such as the place, the time and the
-direction. It can then set up the scene, and you compare the result with your video.
+The assistant can read measurements from the open scene. Ask “When did these two tracks come closest?” or “How well do the landmarks fit?” Give the place, time and direction if they are missing. The assistant can request a star solve or motion estimates without receiving the video itself. Check the result against the image.
+
+**Help → Analysis tools** (Ctrl+K or Command+K) opens the same calculations for direct use. Search by task, select an operation, enter exact values and choose **Run**. **Copy results** includes the summary and tab-separated rows. For screen control, use the visible fields and result table. The Help menu search also recognizes terms such as “ridgeline” and “camera shake”. See [Find an analysis](MCPBridge.md#find-an-analysis) for inputs, units and limits.
 
 To use it, log in, or add your own key or server: see [Choosing a model](#choosing-a-model). You
 log in from **File → Server**, as [What the Server menu does](SavingAndLoading.md#what-the-server-menu-does)

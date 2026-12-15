@@ -1,3 +1,11 @@
+import {thermalRadiance} from "./AgentThermalRadiance";
+import {AnalysisJobs} from "./AgentAnalysisJobs";
+import {analysisTools, validateAnalysis} from "../tools/SitrecBridge/analysisTools.cjs";
+import {searchTasks} from "../tools/SitrecBridge/capabilities.cjs";
+import {
+    sampleVideoStatistics, analysisLOS, starFitStatus, samplePointTrack, sampleMotion, estimateTrackWind, projectVideoPixel,
+    sampleTrack, sampleSightLines, compareSightLines, compareSatellite, inspectVideoTiming,
+} from "./AgentAnalysis";
 import {selectedCameraNode} from "./CameraContext";
 import {beginControllerEdit, finishControllerEdit} from "./ControllerUndo";
 import {undoManager} from "./UndoManager";
@@ -201,6 +209,9 @@ function nearWord(a, b) {
 // Calls that do not change the sitch's serialized state. Used for two different
 // questions, which mostly coincide but not entirely — hence the second set below.
 const TRANSIENT_CALLS = new Set([
+    "thermalRadiance", "sampleVideoStatistics", "findCapabilities", "sampleTrack", "sampleSightLines", "samplePointTrack", "projectVideoPixel",
+    "inspectVideoTiming", "compareSightLines", "compareSatellite", "estimateTrackWind",
+    "starFitStatus", "sampleMotion", "analysisJobStatus", "matchSkylineStatus", "listTracks", "getTrackPosition",
     "getCameraLLA",
     "setCameraAltitude",
     "setDateTime",
@@ -252,21 +263,10 @@ const TRANSIENT_CALLS = new Set([
     "findTimelineControls",
 ]);
 
-// The same list read as a SECURITY question: "is this safe to run, unattended, on behalf
-// of a sitch whose contents a stranger wrote?" TRANSIENT_CALLS was written to answer "does
-// this dirty the sitch?", and the two questions diverge on exactly one entry.
-//
-// getShareLink is transient for serialization — it changes nothing locally — but it
-// UPLOADS the current state and returns a public link. Under an untrusted sitch that is
-// the propagation step: steer the model into sharing, and the victim's own browser mints
-// the artifact the attacker wanted. It is therefore treated as a write.
-//
-// The remaining entries were audited against the same question and stand: they are reads,
-// or view changes (camera, time, layout, playback) that are recoverable and carry nothing
-// off the machine. Gating those would tax the exact workflow this is meant to protect —
-// reading a shared recreation and asking the assistant about it.
+// Transient actions can still send data outside the page. Explicitly exclude
+// uploads, sounding imports and dated catalog requests on untrusted scenes.
 export const CHAT_READ_ONLY_CALLS = new Set(
-    [...TRANSIENT_CALLS].filter(fn => fn !== "getShareLink")
+    [...TRANSIENT_CALLS].filter(fn => !["getShareLink", "compareSondeTrajectory", "compareSatellite"].includes(fn))
 );
 
 // Calls whose return value has information the model must read before it can answer the
@@ -276,6 +276,8 @@ export const CHAT_READ_ONLY_CALLS = new Set(
 // money. Conversely getShareLink changes nothing locally but its returned URL must reach
 // the model. Keep this explicit so additions are auditable rather than guessed from a name.
 export const CHAT_MODEL_RESULT_CALLS = new Set([
+    ...Object.keys(analysisTools),
+    "matchSkylineStatus", "matchSkylineRun", "matchSkylineDetect", "matchSkylineEdit",
     "getGroundAltitude",
     "pickWorldPoint",
     "fitPointsStatus",
@@ -2916,6 +2918,48 @@ class CSitrecAPI {
 
         }
 
+        const jobs = new AnalysisJobs();
+        const analysis = {
+            startAnalysis: ({kind}, source) => jobs.start(kind, source),
+            analysisJobStatus: ({jobId}, source) => jobs.status(jobId, source),
+            cancelAnalysis: ({jobId}, source) => jobs.status(jobId, source, true),
+            sampleTrack, sampleSightLines, compareSightLines, compareSatellite, inspectVideoTiming,
+            thermalRadiance, sampleVideoStatistics, starFitStatus, samplePointTrack, sampleMotion, estimateTrackWind, projectVideoPixel,
+            findCapabilities: ({query}) => {
+                const matches = searchTasks(query);
+                const los = analysisLOS();
+                for (const m of matches) {
+                    const def = analysisTools[m.operation];
+                    if (def) m.required = def.inputSchema.required;
+                    if (["sampleSightLines","compareSightLines","compareSatellite"].includes(m.operation) && !los?.frames) {
+                        m.blocked = "Select the line of sight in Traverse Analysis.";
+                    }
+                    if (m.operation === "compareSatellite" && isServerless) m.blocked = "Requires the catalog server.";
+                }
+                const seen = new Set(matches.map(m => m.operation));
+                const needle = query.trim().toLowerCase();
+                for (const [name, entry] of Object.entries(this.api)) {
+                    if (matches.length >= 5) break;
+                    if (entry.llmCallable === false || seen.has(name)) continue;
+                    if (name.toLowerCase().includes(needle) || entry.doc?.toLowerCase().includes(needle)) {
+                        matches.push({operation:name, hint:entry.doc.slice(0,240)});
+                    }
+                }
+                return {matches, frames:Sit?.frames, hasTraverseLOS:!!los?.frames,
+                    next:matches.length ? "Check requirements before running. Menu-only matches have no direct call."
+                        : "Try a shorter keyword or search the manual."};
+            },
+        };
+        for (const [name, handler] of Object.entries(analysis)) {
+            const {description, inputSchema} = analysisTools[name];
+            const params = Object.fromEntries(Object.entries(inputSchema.properties).map(([key, field]) =>
+                [key, field.description + " (" + field.type + (inputSchema.required.includes(key) ? "" : ", optional") + ")"]));
+            this.api[name] = {doc:description, params, analysis:true, fn:(args = {}, source = "ui") => {
+                validateAnalysis(name, args);
+                return handler(args, source);
+            }};
+        }
+
         this._menuDocCache = null;
     }
 
@@ -4842,8 +4886,9 @@ class CSitrecAPI {
         const parent = Globals.errorDialogTarget;
         if (agent) Globals.errorDialogSinks.add(captured);
         try {
-            const args = this._coerceArgs(call.args, apiFn.params);
-            const result = await this._runAttributed(apiFn.fn, args, agent ? captured : null);
+            const args = apiFn.analysis ? call.args : this._coerceArgs(call.args, apiFn.params);
+            const invoke = apiFn.analysis ? input => apiFn.fn(input, source) : apiFn.fn;
+            const result = await this._runAttributed(invoke, args, agent ? captured : null);
             // A function that returned {success:false} failed, even though it did not
             // throw. Say so at the top level too. The MCP bridge hands this whole object
             // to the agent, and an outer success:true wrapping an inner failure reads as

@@ -1,3 +1,5 @@
+import {analysisTools, validateAnalysis} from "../tools/SitrecBridge/analysisTools.cjs";
+import {searchTasks} from "../tools/SitrecBridge/capabilities.cjs";
 // Curated WebMCP site tools for the top-level Sitrec page.
 //
 // This is deliberately a thin adapter over CSitrecAPI. It owns schemas, strict
@@ -19,6 +21,11 @@ import {looksLikeURL, sanitizeLabelForPrompt} from "./PromptSafety";
 export const SITREC_WEBMCP_SOURCE = "webmcp";
 
 export const SITREC_WEBMCP_TOOL_NAMES = Object.freeze([
+    "sitrec_find_capabilities",
+    "sitrec_sample_track",
+    "sitrec_sample_sight_lines",
+    "sitrec_pick_world_point",
+    "sitrec_fit_points_status",
     "sitrec_get_state",
     "sitrec_list_sitches",
     "sitrec_load_sitch",
@@ -560,7 +567,49 @@ export function createSitrecWebMCPTools(dependencyOverrides = {}) {
         additionalProperties: false,
     };
 
+    function analysisTool(fn, definition, execute) {
+        const {description, inputSchema} = analysisTools[fn];
+        return tool({...definition, description, inputSchema,
+            annotations:{readOnlyHint:true, untrustedContentHint:true}}, async (input, signal) => {
+            try { validateAnalysis(fn, input); }
+            catch (error) { return compactFailure("INVALID_INPUT", error.message); }
+            const notReady = requireReady(deps);
+            if (notReady) return notReady;
+            return execute(input, signal);
+        });
+    }
+
     return [
+        analysisTool("findCapabilities", {
+            name: "sitrec_find_capabilities", title:"Find a Sitrec analysis tool",
+        }, async ({query}) => ({success:true, matches:searchTasks(query,true)})),
+        analysisTool("sampleTrack", {
+            name: "sitrec_sample_track", title:"Measure tracks over an interval",
+        }, async (input, signal) => {
+            const tracks = await readTracks(deps, signal);
+            if (!tracks.success) return tracks;
+            for (const id of [input.id, input.otherId]) {
+                if (id !== undefined && !tracks.tracks.some(t => t.id === id)) {
+                    return compactFailure("TRACK_NOT_FOUND", "Choose an exact ID from sitrec_list_tracks.");
+                }
+            }
+            return callAPI(deps, "sampleTrack", input, signal);
+        }),
+        analysisTool("sampleSightLines", {
+            name: "sitrec_sample_sight_lines", title:"Read sight lines",
+        }, (input, signal) => callAPI(deps, "sampleSightLines", input, signal)),
+        analysisTool("pickWorldPoint", {
+            name: "sitrec_pick_world_point", title:"Locate a point in a rendered view",
+        }, (input, signal) => callAPI(deps, "pickWorldPoint", input, signal)),
+        analysisTool("fitPointsStatus", {
+            name: "sitrec_fit_points_status", title:"Inspect the landmark camera fit",
+        }, async (input, signal) => {
+            const response = await callAPI(deps, "fitPointsStatus", input, signal);
+            if (!response.success) return response;
+            const {camera, residual, fitFrame, points = [], enabled} = response.result;
+            return {success:true, camera, residual, fitFrame, enabled, count:points.length,
+                points:points.slice(0,100).map(({id,vx,vy,residual}) => ({id,vx,vy,residual}))};
+        }),
         tool({
             name: "sitrec_get_state",
             title: "Read Sitrec state",

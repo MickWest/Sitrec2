@@ -10,6 +10,10 @@ The goal is a tool that analyzes UAP/UFO videos and reports, and shares that ana
 - A [serverless copy on GitHub Pages](https://mickwest.github.io/Sitrec2/) has no server, and you need no key to use it. The files you load never leave your browser. With no action from you it contacts only the two map-tile providers and a public AI model price list; a sitch with no set position, such as Night Sky, also asks a location service for an approximate position. Other requests start when you use a feature, and some of those need your own key for that service. See [Deploying Sitrec on GitHub Pages](docs/dev/Deploying-on-GitHub-Pages.md) and [The User Data Egress Check](docs/UserDataEgressCheck.md).
 - To run your own copy, see [Run your own Sitrec](#run-your-own-sitrec) below.
 
+## Use Sitrec for analysis
+
+Before writing a new track, camera, video or satellite calculation, try **Help → Analysis tools** or ask the built-in assistant. External agents can [search the analysis catalog](docs/MCPBridge.md#find-an-analysis) through SitrecBridge or use [browser site tools](docs/WebMCP.md). From a checkout, run `node scripts/sitrec-analysis.mjs list` to see the offline operations.
+
 ## New to Sitrec? Start here
 
 If you have a video, a photo or a claim to check:

@@ -1453,3 +1453,16 @@ describe('OpenAI Responses function calling', () => {
         expect(fetch.mock.calls[0][0]).toBe('https://openrouter.ai/api/v1/chat/completions');
     });
 });
+
+test('keeps nested parameter descriptions and typed skyline pairs', () => {
+    const {tools, specialistTools} = buildToolSet({
+        pickWorldPoint:"Pick. Parameters: useTiles (Prefer tiles (roofs) over the surface (bool, optional)), fx (float)",
+        matchSkylineEdit:"Edit. Parameters: points (Polyline (array, optional))",
+    }, {});
+    const pick = tools.find(t => t.function.name === 'pickWorldPoint').function.parameters;
+    expect(Object.keys(pick.properties)).toEqual(['useTiles', 'fx']);
+    expect(pick.properties.useTiles.type).toBe('boolean');
+    expect(pick.required).toEqual([]);
+    expect(specialistTools.matchSkylineEdit.function.parameters.properties.points.items)
+        .toMatchObject({type:'array', items:{type:'number'}, minItems:2,maxItems:2});
+});

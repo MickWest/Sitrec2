@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import {spawnSync} from 'child_process';
-import {buildSystemPrompt, buildSystemPromptParts} from '../src/CDirectLLMClient';
+import {buildToolSet, buildSystemPrompt, buildSystemPromptParts} from '../src/CDirectLLMClient';
 
 const serverDir = path.resolve(__dirname, '../sitrecServer');
 const phpAvailable = spawnSync('php', ['-v']).status === 0;
@@ -37,4 +37,24 @@ const phpAvailable = spawnSync('php', ['-v']).status === 0;
     expect(parsed.prompt).toContain('Do not discuss anything unrelated to Sitrec');
     expect(parsed.prompt).not.toContain('You can discuss any topic');
     expect(parsed.prompt).not.toContain('{{topicScope}}');
+});
+
+(phpAvailable ? test : test.skip)('PHP and JS publish the same analysis and specialist inputs', () => {
+    const source = fs.readFileSync(path.join(serverDir,'chatbot.php'),'utf8');
+    const builder = source.slice(source.indexOf('function buildToolsFromDoc('),source.indexOf('function convertToolsForAnthropic('))
+        .replaceAll('__DIR__',JSON.stringify(serverDir));
+    const docs = {
+        sampleTrack:'Sample. Parameters: id (string)',
+        startAnalysis:'Start. Parameters: kind (string)',
+        matchSkylineEdit:'Edit. Parameters: points (Pairs (array, optional))',
+        pickWorldPoint:'Pick. Parameters: useTiles (Prefer tiles (roofs) over the surface (bool, optional)), fx (float)',
+    };
+    const php = spawnSync('php',['-r',builder + '\necho json_encode(buildToolsFromDoc(json_decode(stream_get_contents(STDIN),true), []));'],
+        {encoding:'utf8',input:JSON.stringify(docs)});
+    expect(php.stderr).toBe('');
+    const server = JSON.parse(php.stdout);
+    const direct = buildToolSet(docs,{});
+    const get = (set,name) => (set.specialistTools[name] ?? set.tools.find(t=>t.function.name===name)).function;
+    for (const name of Object.keys(docs)) expect(get(server,name)).toEqual(get(direct,name));
+    expect(get(server,'startAnalysis').parameters.properties.kind.enum).toContain('stars');
 });

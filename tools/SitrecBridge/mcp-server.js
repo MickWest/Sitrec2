@@ -48,6 +48,8 @@ import {
     shouldReleasePort,
 } from "./lifecycle.js";
 import {normalizeTabArgs, TAB_PROPERTY} from "./tab-target.js";
+import analysis from "./analysisTools.cjs";
+import catalog from "./capabilities.cjs";
 import {DEV_TOOLS} from "./dev-tools.js";
 import {SITMAP_TOOLS} from "./sitmap-tools.js";
 import {requestSitMap} from "./extension/sitmap.js";
@@ -1344,7 +1346,20 @@ async function start() {
 
 // ── MCP Tool Definitions ────────────────────────────────────────────────────
 
+const analysisRoutes = new Map();
+const analysisDefinitions = Object.entries(analysis.analysisTools).map(([fn, tool]) => {
+    analysisRoutes.set(tool.name, fn);
+    const offline = fn === "findCapabilities";
+    const {properties, required} = tool.inputSchema;
+    return {...tool, inputSchema:{...tool.inputSchema,
+        properties:{tab:{type:"integer", minimum:1, description:TAB_PROPERTY.tab.description}, ...properties},
+        required:offline ? required : ["tab", ...required]},
+        annotations:{readOnlyHint:!["startAnalysis","cancelAnalysis"].includes(fn), openWorldHint:["startAnalysis","compareSatellite"].includes(fn)},
+        outputSchema:{type:"object", properties:{success:{type:"boolean"}}, required:["success"]}};
+});
+
 const TOOLS = [
+    ...analysisDefinitions,
     ...(DEV_MODE ? DEV_TOOLS : []),
     ...SITMAP_TOOLS,
     {
@@ -1584,7 +1599,7 @@ const TOOLS = [
     {
         name: "sitrec_api_call",
         description:
-            "Call a Sitrec API function by name. These are the same functions available to the " +
+            "Call a Sitrec API function by name. The installed bridge includes functions beyond the " +
             "built-in AI chatbot. Use sitrec_api_list to see available functions and their parameters. " +
             "Common functions: gotoLLA, setDateTime, setFrame, play, pause, satellitesLoadCurrentStarlink, " +
             "addObjectAtLLA, setMenuValue, showView, hideView, setLayout, toggleFullscreen.",
@@ -1700,6 +1715,30 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         args = normalizeTabArgs(rawArgs);
     } catch (e) {
         return { content: [{ type: "text", text: `Error: ${e.message}` }], isError: true };
+    }
+
+    if (analysisRoutes.has(name)) {
+        const fn = analysisRoutes.get(name);
+        const {tab, ...input} = args ?? {};
+        try {
+            analysis.validateAnalysis(fn, input);
+            let result;
+            if (fn === "findCapabilities" && tab === undefined) {
+                result = {success:true, offline:true, matches:catalog.searchTasks(input.query),
+                    next:"Verify the current build and track IDs in the selected tab before running."};
+            } else {
+                if (!Number.isSafeInteger(tab) || tab < 1) throw new Error("Supply the numeric ID from sitrec_list_tabs.");
+                const tabs = await sendToExtension("sitrec_list_tabs", {});
+                if (!tabs.result?.some(t => t.id === tab)) throw new Error("Selected tab is unavailable. Check sitrec_list_tabs.");
+                const response = await sendToExtension("sitrec_api_call", {tab, fn, args:input});
+                if (response.error || !response.result?.success)
+                    throw new Error(response.error || response.result?.error || "Check the connected Sitrec build.");
+                result = response.result;
+            }
+            return {structuredContent:result, content:[{type:"text", text:JSON.stringify(result)}]};
+        } catch (error) {
+            return {isError:true, content:[{type:"text", text:error.message}]};
+        }
     }
 
     if (["sitmap_status", "sitmap_set_view", "sitmap_snapshot"].includes(name)) {
@@ -1958,6 +1997,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
 server.setRequestHandler(ListResourcesRequestSchema, async () => ({
     resources: [
+        {uri:"sitrec://capabilities", name:"Analysis catalog", description:"Offline Sitrec task index and typed operations", mimeType:"application/json"},
         {
             uri: "sitrec://sitch/current",
             name: "Current Sitch",
@@ -1985,6 +2025,12 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
         let action;
         let params = {};
 
+        if (uri === "sitrec://capabilities") {
+            return {contents:[{uri, mimeType:"application/json", text:JSON.stringify({
+                version:1, tasks:catalog.tasks.map(([menu,keywords,manual,operation,hint]) => ({menu,keywords,manual,operation,hint})),
+                tools:analysisDefinitions,
+            })}]};
+        }
         if (uri === "sitrec://guide") {
             return {
                 contents: [{ uri, mimeType: "text/markdown", text: agentGuide }],

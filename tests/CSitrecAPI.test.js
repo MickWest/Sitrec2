@@ -1920,3 +1920,23 @@ describe('CSitrecAPI setCameraToEyeLevel', () => {
         expect(mockSetRenderOne).not.toHaveBeenCalled();
     });
 });
+
+describe("Analysis discovery", () => {
+    test("returns an actionable prerequisite and hides restricted functions", async () => {
+        mockNodeGet.mockReturnValue(undefined);
+        const {result} = await sitrecAPI.handleAPICall({fn:"findCapabilities",args:{query:"satellite matches path"}},"chat");
+        expect(result.matches[0]).toMatchObject({operation:"compareSatellite",blocked:expect.stringMatching(/line of sight/)});
+        const denied = await sitrecAPI.handleAPICall({fn:"findCapabilities",args:{query:"setScriptedVideoScript"}},"chat");
+        expect(denied.result.matches).toEqual([]);
+        for (const fn of ["sampleTrack","matchSkylineStatus","matchSkylineRun","compareSatellite","analysisJobStatus"]) {
+            expect(sitrecAPI.callNeedsModelResult(fn)).toBe(true);
+        }
+    });
+    test("external scenes cannot start jobs or send a date without confirmation", async () => {
+        mockIsSitchExternal.mockReturnValue(true);
+        for (const fn of ["startAnalysis","compareSatellite","compareSondeTrajectory"]) {
+            expect((await sitrecAPI.handleAPICall({fn,args:{}},"chat")).success).toBe(false);
+        }
+        expect(mockShowChoice).toHaveBeenCalledTimes(3);
+    });
+});

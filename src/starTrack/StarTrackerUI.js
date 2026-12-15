@@ -2247,7 +2247,7 @@ export async function identifyStars(opts = {}) {
     // Freshness includes the VIDEO's identity: replacing the video in the same view does not
     // change the result object or the generation, and an identification of the old sky must
     // not attach to (or report status over) the new one.
-    const fresh = () => result === myResult
+    const fresh = () => !opts.signal?.aborted && result === myResult
         && Globals.loadGeneration === generation
         && videoView()?.videoData === myResult.videoData;
     try {
@@ -2755,7 +2755,7 @@ async function runStarTrackerAtResolution(opts) {
         })(),
         timing: clipTiming(view, Sit),
         applyAdjustments: !!params.applyAdjustments,
-        stale: () => aborted
+        stale: () => aborted || opts.signal?.aborted
             || Globals.loadGeneration !== generation
             || videoView() !== view
             || view.videoData !== videoData,
@@ -5187,6 +5187,27 @@ export function disposeStarTracker() {
 /** The last solve, for callers that want the star map or the classification. */
 export function getStarTrackerResult() {
     return result;
+}
+
+// Keep the video object, feature descriptors and full star catalog in the page.
+export async function solveStarFrame(signal) {
+    if (running || calibrationPending) throw new Error("Wait for the current star analysis to finish.");
+    const analysis = await runStarTracker({singleFrame:true, quiet:true, signal});
+    if (!analysis || signal.aborted) throw new Error("No star solution. Check the current video frame and star detection settings.");
+    await identifyStars({scoring:true, signal});
+    if (signal.aborted || result !== analysis) throw new Error("Star analysis changed or was stopped.");
+    return starAnalysisSummary();
+}
+
+export function starAnalysisSummary() {
+    const r = result?.videoData === videoView()?.videoData ? result : null;
+    if (!r) return {running, available:false, next:"Run Star Tracker Analysis on the primary video."};
+    const solution = r.identify?.solved;
+    return {running, available:true, startFrame:r.frame0, endFrame:r.frame1, stoppedEarly:r.stoppedEarly,
+        tracks:r.solved?.tracks?.length, identified:r.identify?.identified?.size ?? 0,
+        solved:!!solution?.ok, partial:!!r.identify?.partial, mirrored:!!solution?.mirrored,
+        rmsPx:solution?.rmsPx ?? null, vfovDeg:solution?.ok && solution.pxPerDeg > 0
+            ? starTrackVfovDeg(solution,r.videoH) : null};
 }
 
 export function autoAnalyzeStarImage({videoData, viewId}) {

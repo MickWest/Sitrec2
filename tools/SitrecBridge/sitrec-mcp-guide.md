@@ -11,6 +11,12 @@ Reference for AI agents interacting with Sitrec via the SitrecBridge MCP server.
 
 For example, if the selected ID is `361294686`, pass `{"tab": 361294686}` to `sitrec_get_sitch`. The bridge accepts `tabId` as an alias and rejects misspelled keys such as `tabID` and `tab_id`.
 
+## Find the calculation first
+
+Call `sitrec_find_capabilities` with a short question such as “closest approach”, “plate solve” or “camera shake”. Without a tab this reads the offline index. With the verified numeric tab it checks the live API. For all typed schemas read `sitrec://capabilities`. A menu-only match points to the manual. Prefer a dedicated tool or `sitrec_api_call` to writing code against internal objects.
+
+For example, call `listTracks` via `sitrec_api_call` and use the returned IDs with `sitrec_sample_track`. Pass `id`, `otherId`, `startFrame`, `endFrame` and optional `stride`. The closest range is the minimum over the sampled frames. Use consecutive batches of 100 at stride 1 to check every frame. See SETUP.md for the complete analysis workflow.
+
 ## Recreate a video
 
 Read `sitrec_read_doc` with `file: "docs/VideoReconstruction"` for the workflow and examples.

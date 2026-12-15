@@ -44,6 +44,8 @@ function recordDailyStats(...$args) {}
         }
         script = path.join(root, 'sitrecServer/chatbot.php');
         fs.copyFileSync(path.join(__dirname, '../sitrecServer/chatbot.php'), script);
+        fs.copyFileSync(path.join(__dirname, '../sitrecServer/agentToolTypes.json'),
+            path.join(root, 'sitrecServer/agentToolTypes.json'));
         fs.copyFileSync(path.join(__dirname, '../sitrecServer/chatbotSystemPrompt.txt'),
             path.join(root, 'sitrecServer/chatbotSystemPrompt.txt'));
         for (const [name, content] of Object.entries(STUBS)) {

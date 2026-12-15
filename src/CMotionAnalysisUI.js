@@ -3081,6 +3081,40 @@ export function getMotionAnalysisOverlays() {
     };
 }
 
+export async function analyzeMotionInterval(signal, report) {
+    if (analysisInProgress) throw new Error("Motion Analysis is already running.");
+    if (!motionAnalyzer?.active) throw new Error("Enable Motion Analysis on the primary video first.");
+    if (motionAnalyzer.videoView?.videoData !== NodeMan.get("video", false)?.videoData) {
+        throw new Error("Select the primary video for Motion Analysis.");
+    }
+    if (useLocalCompute) throw new Error("Use the Motion Analysis menu for external Local Compute jobs.");
+    beginPanoJob();
+    const stop = () => { panoCancelRequested = true; };
+    signal.addEventListener("abort", stop, {once:true});
+    try {
+        const done = await analyzeAllFrames((p,total) => report(typeof p === "number"
+            ? {current:p,total} : {phase:p.phase,current:p.current,total:p.total,pct:p.pct}));
+        if (!done) throw new Error("Motion Analysis stopped before completing the interval.");
+    } finally {
+        signal.removeEventListener("abort", stop);
+    }
+}
+
+export function motionSamples(frames) {
+    if (!motionAnalyzer) throw new Error("Enable Motion Analysis and analyze the selected interval first.");
+    const rows = frames.map(frame => {
+        const cache = motionAnalyzer.resultCache.get(frame);
+        const flow = cache?.flowData, c = flow?.consensus;
+        if (!c || cache.incomplete) return {frame, available:false};
+        return {frame, available:true, dx:c.dx, dy:c.dy, confidence:c.confidence, inlierCount:c.inlierCount,
+            good:!!flow.isGoodFrame, duplicate:!!(flow.duplicateFrame || motionAnalyzer.duplicateFrameCache.get(frame)?.isDuplicate),
+            synthetic:!!flow.syntheticFrame};
+    });
+    return {running:!!analysisInProgress, valid:rows.filter(r => r.available).length, rows,
+        frameSkip:motionAnalyzer.params.frameSkip, maskEnabled:motionAnalyzer.maskEnabled,
+        basis:"Cached motion consensus in analysis pixels. Missing frames have no completed estimate."};
+}
+
 export function getMotionAnalyzerForTesting() {
     return motionAnalyzer;
 }

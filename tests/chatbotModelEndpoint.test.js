@@ -33,7 +33,7 @@ const HOSTED_URLS = {
 
 // The real model table and everything it loads, so the model list is tested as it runs.
 const REAL_FILES = ['ai_models.php', 'ai_endpoint.php', 'curlGetRequest.php', 'audit.php',
-    'chatbotSystemPrompt.txt'];
+    'agentToolTypes.json', 'chatbotSystemPrompt.txt'];
 
 const STUBS = {
     'config.php': '<?php\n',

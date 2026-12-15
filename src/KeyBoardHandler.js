@@ -340,6 +340,12 @@ export function initKeyboard() {
             }
         }
 
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && keyCode === 'KeyK') {
+            e.preventDefault();
+            document.dispatchEvent(new Event("sitrec-open-analysis"));
+            return;
+        }
+
         if ((e.ctrlKey || e.metaKey) && keyCode === 'KeyS') {
             e.preventDefault();
             if (FileManager && FileManager.handleSaveShortcut) {

@@ -52,6 +52,11 @@ Sitrec gives the agent these tools:
 
 | Tool | What it does |
 |---|---|
+| `sitrec_find_capabilities` | Search by task. Results distinguish callable site tools from features in the menus. |
+| `sitrec_sample_track` | Read up to 100 frames of a loaded track with UTC, coordinates and interval speed. Supply a second ID for sampled closest approach. |
+| `sitrec_sample_sight_lines` | Read the traverse observer and direction, azimuth and elevation over an interval. |
+| `sitrec_pick_world_point` | Locate a point on a 3D view using fractions from the left and top. |
+| `sitrec_fit_points_status` | Inspect the current camera fit and up to 100 landmark residuals without changing the fit. |
 | `sitrec_get_state` | Reads the current sitch, frame, playback, simulation time, camera, and loading state. |
 | `sitrec_list_sitches` | Searches Sitrec's built-in sitches and your own saved sitches. Sign in to see saved sitches. |
 | `sitrec_load_sitch` | Loads a sitch returned by the catalog tool. It does not accept a URL or file path. Some built-in sitches, including Gimbal, GoFast, Agua, and Nightsky, cannot load this way, and the tool returns an error. Open these yourself. |
@@ -99,7 +104,7 @@ SitrecBridge remains the appropriate route for Codex CLI/IDE, Claude Code/Deskto
 
 The production registration lives in `src/WebMCP.js` and is imported by the normal top-level `src/index.js` bundle. Unsupported browsers simply skip registration.
 
-Every site-tool operation passes through `CSitrecAPI.handleAPICall(..., "webmcp")`. Sitrec classifies `webmcp` with the untrusted `chat` source for non-LLM-callable functions, external URL blocking, and external-sitch write confirmation. Result fencing covers only `getNotes`, which no site tool calls. Site-tool labels pass through `sanitizeLabelForPrompt`, and the tools that read sitch text set `untrustedContentHint`. The installed/developer `mcp` source used by SitrecBridge retains its existing trust model.
+Task search reads a static index. Each operation on the scene passes through `CSitrecAPI.handleAPICall(..., "webmcp")`. Sitrec classifies `webmcp` with the untrusted `chat` source for non-LLM-callable functions, external URL blocking, and external-sitch write confirmation. Result fencing covers only `getNotes`, which no site tool calls. Site-tool labels pass through `sanitizeLabelForPrompt`, and the tools that read sitch text set `untrustedContentHint`. The installed/developer `mcp` source used by SitrecBridge retains its existing trust model.
 
 The adapter validates strict inputs before CSitrecAPI argument coercion, accepts only sitch and track identifiers returned by current catalog tools, reads state back after visible mutations, and reports when a sitch is only partly loaded. Cancelling a site-tool invocation stops only its observer; it never cancels Sitrec's unrelated application work.
 

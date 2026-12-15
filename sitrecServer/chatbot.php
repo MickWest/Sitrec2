@@ -615,13 +615,12 @@ function buildToolsFromDoc($sitrecDoc, $menuSummary) {
     // sending the full doc still can't expose these. Keep in sync with the CSitrecAPI entries
     // tagged llmCallable:false.
     $llmDenied = ['setScriptedVideoScript', 'previewScriptedVideo'];
-    $specialistNames = ['createWalker', 'createSynthBuilding', 'createSynthOverlay', 'createSynthClouds'];
-    $specialistSummaries = [
-        'createWalker' => 'Create an animated object that follows geographic waypoints.',
-        'createSynthBuilding' => 'Create a procedural 3D building.',
-        'createSynthOverlay' => 'Create a georeferenced synthetic ground overlay.',
-        'createSynthClouds' => 'Create a procedural cloud layer.',
-    ];
+    $agentTypes = json_decode(file_get_contents(__DIR__ . '/agentToolTypes.json'), true, 512, JSON_THROW_ON_ERROR);
+    // A separately upgraded PHP installation can still parse older client descriptions.
+    $schemaPath = __DIR__ . '/../tools/SitrecBridge/analysisTypes.json';
+    $analysis = is_file($schemaPath) ? json_decode(file_get_contents($schemaPath), true, 512, JSON_THROW_ON_ERROR) : [];
+    $specialistSummaries = $agentTypes['specialists'];
+    $specialistNames = array_keys($specialistSummaries);
 
     // Parse sitrecDoc entries to extract function schemas
     foreach ($sitrecDoc as $fn => $desc) {
@@ -646,10 +645,25 @@ function buildToolsFromDoc($sitrecDoc, $menuSummary) {
             ]
         ];
         
+        if ($fn !== 'pickWorldPoint' && isset($analysis['tools'][$fn])) {
+            $entry = $analysis['tools'][$fn];
+            $properties = [];
+            foreach ($entry['params'] as $name => $field) {
+                $properties[$name] = $analysis['fields'][$field];
+            }
+            $tool['function']['description'] = $entry['description'];
+            $tool['function']['parameters'] = [
+                'type' => 'object', 'properties' => (object)$properties,
+                'required' => $entry['required'], 'additionalProperties' => false,
+            ];
+            $tools[] = $tool;
+            continue;
+        }
+
         // Try to extract parameters from description
         if (preg_match('/Parameters:\s*(.+)$/i', $desc, $matches)) {
             $paramsStr = $matches[1];
-            preg_match_all('/(\w+)\s*\(([^)]+)\)/', $paramsStr, $paramMatches, PREG_SET_ORDER);
+            preg_match_all('/(?:^|, )(\w+)\s*\((.*?)\)(?=, \w+ \(|$)/', $paramsStr, $paramMatches, PREG_SET_ORDER);
             
             $properties = [];
             $required = [];
@@ -676,9 +690,11 @@ function buildToolsFromDoc($sitrecDoc, $menuSummary) {
                 if ($type === "array") {
                     $prop["items"] = ["type" => "string"];
                 }
-                $properties[$paramName] = $prop;
+                $key = $fn . '.' . $paramName;
+                $properties[$paramName] = $agentTypes['fields'][$key] ?? $prop;
+                $properties[$paramName]['description'] = $paramDesc;
                 
-                if (stripos($paramDesc, 'optional') === false) {
+                if (stripos($paramDesc, 'optional') === false && !in_array($key, $agentTypes['optional'], true)) {
                     $required[] = $paramName;
                 }
             }
@@ -807,7 +823,7 @@ function buildToolsFromDoc($sitrecDoc, $menuSummary) {
             "type" => "function",
             "function" => [
                 "name" => "discoverSpecialistTools",
-                "description" => "Load full schemas for uncommon constructors. " . implode(' ', $summaryParts),
+                "description" => "Load specialist tools by name before calling them. " . implode(' ', $summaryParts),
                 "parameters" => [
                     "type" => "object",
                     "properties" => [

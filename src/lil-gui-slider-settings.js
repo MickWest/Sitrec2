@@ -1,3 +1,4 @@
+import {searchTasks} from "../tools/SitrecBridge/capabilities.cjs";
 import {beginControllerEdit} from "./ControllerUndo";
 /**
  * Slider settings popup, NumberController prototype overrides, and the
@@ -296,7 +297,11 @@ export function setupHelpSearch(helpMenu) {
 
     const searchInput = document.createElement('input');
     searchInput.type = 'text';
-    searchInput.placeholder = 'Search menus...';
+    searchInput.placeholder = 'Find a tool or menu...';
+    searchInput.setAttribute('aria-label', 'Find a tool or menu');
+    searchInput.setAttribute('role', 'combobox');
+    searchInput.setAttribute('aria-expanded', 'false');
+    searchInput.setAttribute('aria-controls', 'sitrec-tool-results');
     searchInput.style.cssText = 'display: block; width: 100%; box-sizing: border-box; margin: 0; '
         + 'padding: 4px 8px; border: 1px solid #555; border-radius: 3px; background: #2a2a2a; '
         + 'color: #eee; font-size: 11px;';
@@ -307,6 +312,8 @@ export function setupHelpSearch(helpMenu) {
     resultsContainer.style.cssText = 'display: none; max-height: 300px; overflow-y: auto; '
         + 'border: 1px solid #3a3a3a; border-radius: 3px;';
 
+    resultsContainer.id = 'sitrec-tool-results';
+    resultsContainer.setAttribute('role', 'listbox');
     searchContainer.appendChild(searchInput);
     searchContainer.appendChild(resultsContainer);
 
@@ -491,6 +498,7 @@ export function setupHelpSearch(helpMenu) {
         const match = currentMatches[index];
         const resultDiv = resultsContainer.children[index];
         if (resultDiv) {
+            searchInput.setAttribute('aria-activedescendant', resultDiv.id);
             resultDiv.style.backgroundColor = '#444';
             resultDiv.scrollIntoView({ block: 'nearest' });
         }
@@ -523,6 +531,8 @@ export function setupHelpSearch(helpMenu) {
     }
 
     function performSearch(query) {
+        searchInput.removeAttribute('aria-activedescendant');
+        searchInput.setAttribute('aria-expanded', 'false');
         resultsContainer.innerHTML = '';
         resultsContainer.style.display = 'none';
         selectedIndex = -1;
@@ -532,6 +542,8 @@ export function setupHelpSearch(helpMenu) {
 
         const items = collectMenuItems();
         const lowerQuery = query.toLowerCase();
+        const aliases = query.trim() && query.length <= 160
+            ? searchTasks(query).map(m => m.menu.toLowerCase()) : [];
         // Ranking, in the order the keys are applied:
         //   1. sub-menus before individual controls — someone typing "Masking"
         //      wants the Masking MENU, not a doc link that mentions masking;
@@ -544,7 +556,7 @@ export function setupHelpSearch(helpMenu) {
             .map((item) => {
                 const lowerName = item.name.toLowerCase();
                 const at = lowerName.indexOf(lowerQuery);
-                if (at < 0) return null;
+                if (at < 0 && !aliases.includes(lowerName)) return null;
                 return {...item, _exact: lowerName === lowerQuery ? 0 : 1, _at: at};
             })
             .filter(Boolean)
@@ -558,8 +570,11 @@ export function setupHelpSearch(helpMenu) {
 
         resultsContainer.style.display = currentMatches.length ? 'block' : 'none';
 
+        searchInput.setAttribute('aria-expanded', String(currentMatches.length > 0));
         for (const match of currentMatches) {
             const resultDiv = document.createElement('div');
+            resultDiv.id = 'sitrec-tool-result-' + resultsContainer.children.length;
+            resultDiv.setAttribute('role', 'option');
             resultDiv.style.cssText = 'padding: 5px 8px; cursor: pointer; '
                 + 'border-bottom: 1px solid #333; font-size: 11px; line-height: 1.35;';
 

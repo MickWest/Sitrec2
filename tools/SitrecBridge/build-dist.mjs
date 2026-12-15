@@ -55,6 +55,7 @@ if (result.errors.length > 0) {
 }
 
 // 3. Copy runtime files the server reads via readFileSync(__dirname, ...)
+cpSync(join(__dirname, "skills"), join(DIST, "skills"), {recursive:true});
 cpSync(join(__dirname, "sitrec-mcp-guide.md"), join(DIST, "sitrec-mcp-guide.md"));
 cpSync(join(__dirname, "README.md"), join(DIST, "README.md"));
 cpSync(join(__dirname, "README-dev.md"), join(DIST, "README-dev.md"));

@@ -1,3 +1,5 @@
+import {analysisTools} from "../tools/SitrecBridge/analysisTools.cjs";
+import agentTypes from "../sitrecServer/agentToolTypes.json";
 // CDirectLLMClient.js
 // Client-side direct-to-provider LLM client for BYOK (Bring Your Own Key) mode.
 // Ports the relevant logic from sitrecServer/chatbot.php so the browser can
@@ -394,19 +396,9 @@ const LLM_DENIED_FUNCTION_NAMES = new Set([
     'setScriptedVideoScript', 'previewScriptedVideo',
 ]);
 
-// These four constructors account for roughly a quarter of the remaining schema but are
-// irrelevant to almost every turn. Keep their full schemas out of the fixed prefix and let
-// the model load the ones it needs through discoverSpecialistTools.
-export const SPECIALIST_TOOL_NAMES = new Set([
-    'createWalker', 'createSynthBuilding', 'createSynthOverlay', 'createSynthClouds',
-]);
-
-const SPECIALIST_TOOL_SUMMARIES = {
-    createWalker: 'Create an animated object that follows geographic waypoints.',
-    createSynthBuilding: 'Create a procedural 3D building.',
-    createSynthOverlay: 'Create a georeferenced synthetic ground overlay.',
-    createSynthClouds: 'Create a procedural cloud layer.',
-};
+// Shared by server chat, direct providers and voice.
+const SPECIALIST_TOOL_SUMMARIES = agentTypes.specialists;
+export const SPECIALIST_TOOL_NAMES = new Set(Object.keys(SPECIALIST_TOOL_SUMMARIES));
 
 function inferParamType(desc) {
     const d = desc.toLowerCase();
@@ -435,10 +427,19 @@ export function buildToolSet(sitrecDoc, menuSummary) {
             },
         };
 
+        // Keep the richer historical pixel and canvas alternatives for pickWorldPoint.
+        if (Object.hasOwn(analysisTools, fn) && fn !== "pickWorldPoint") {
+            const {description, inputSchema} = analysisTools[fn];
+            tool.function.description = description;
+            tool.function.parameters = inputSchema;
+            tools.push(tool);
+            continue;
+        }
+
         // Mirror the PHP regex: "Parameters: param1 (desc), param2 (desc)"
         const paramsMatch = desc.match(/Parameters:\s*(.+)$/i);
         if (paramsMatch) {
-            const paramRegex = /(\w+)\s*\(([^)]+)\)/g;
+            const paramRegex = /(?:^|, )(\w+)\s*\((.*?)\)(?=, \w+ \(|$)/g;
             const properties = {};
             const required = [];
             let m;
@@ -447,8 +448,10 @@ export function buildToolSet(sitrecDoc, menuSummary) {
                 const type = inferParamType(paramDesc);
                 const prop = { type, description: paramDesc };
                 if (type === 'array') prop.items = { type: 'string' };
-                properties[name] = prop;
-                if (!/optional/i.test(paramDesc)) required.push(name);
+                const key = fn + "." + name;
+                const schema = agentTypes.fields[key] ?? prop;
+                properties[name] = {...schema, description:paramDesc};
+                if (!/optional/i.test(paramDesc) && !agentTypes.optional.includes(key)) required.push(name);
             }
             if (Object.keys(properties).length > 0) {
                 tool.function.parameters.properties = properties;
@@ -582,7 +585,7 @@ export function buildToolSet(sitrecDoc, menuSummary) {
             type: 'function',
             function: {
                 name: 'discoverSpecialistTools',
-                description: `Load full schemas for uncommon constructors. ${summaries}`,
+                description: `Load specialist tools by name before calling them. ${summaries}`,
                 parameters: {
                     type: 'object',
                     properties: {

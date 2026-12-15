@@ -113,6 +113,8 @@ function installDefaultAPI() {
                     name: args.name,
                     pending: true,
                 });
+            case 'sampleTrack':
+                return successfulResult(fn, {requested:2, valid:2});
             case 'listTracks':
                 return successfulResult(fn, {
                     count: 2,
@@ -226,16 +228,16 @@ describe('WebMCP registration', () => {
         });
     });
 
-    test('registers the thirteen curated tools with strict schemas and annotations', async () => {
+    test('registers the curated tools with strict schemas and annotations', async () => {
         const registerTool = jest.fn(async () => undefined);
         document.modelContext = {registerTool};
 
         const result = await registerSitrecWebMCP();
         const definitions = registerTool.mock.calls.map(([definition]) => definition);
 
-        expect(result).toMatchObject({supported: true, registered: 13, errors: []});
+        expect(result).toMatchObject({supported: true, registered: 18, errors: []});
         expect(definitions.map((definition) => definition.name)).toEqual(SITREC_WEBMCP_TOOL_NAMES);
-        expect(new Set(definitions.map((definition) => definition.name)).size).toBe(13);
+        expect(new Set(definitions.map((definition) => definition.name)).size).toBe(18);
         for (const definition of definitions) {
             expect(definition.name).toMatch(/^sitrec_/);
             expect(definition.inputSchema.type).toBe('object');
@@ -273,12 +275,27 @@ describe('WebMCP registration', () => {
         const result = await registerSitrecWebMCP();
 
         expect(result.supported).toBe(true);
-        expect(result.registered).toBe(12);
+        expect(result.registered).toBe(17);
         expect(result.errors).toEqual([{tool: 'sitrec_get_camera', error: 'not accepted'}]);
     });
 });
 
 describe('WebMCP execution', () => {
+    test('finds site tools by task and rejects stale or malformed analysis inputs', async () => {
+        const tools = createTools();
+        const search = findTool(tools, 'sitrec_find_capabilities');
+        const result = await search.execute({query:'closest approach'});
+        expect(result.matches[0].operation).toBe('sitrec_sample_track');
+        const sample = findTool(tools, 'sitrec_sample_track');
+        const args = {id:'targetTrack', startFrame:0, endFrame:1};
+        for (const bad of [{stride:0}, {startFrame:'0'}, {unknown:true}, {otherId:'stale'}]) {
+            expect((await sample.execute({...args,...bad})).success).toBe(false);
+        }
+        expect(mockHandleAPICall.mock.calls.some(([call]) => call.fn === 'sampleTrack')).toBe(false);
+        expect((await sample.execute(args)).result.valid).toBe(2);
+        expect(mockHandleAPICall).toHaveBeenCalledWith({fn:'sampleTrack', args}, SITREC_WEBMCP_SOURCE);
+    });
+
     test('routes every Sitrec API call through the explicit webmcp source', async () => {
         const tools = createTools();
         await findTool(tools, 'sitrec_get_state').execute({});
