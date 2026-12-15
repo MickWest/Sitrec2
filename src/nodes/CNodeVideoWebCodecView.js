@@ -338,7 +338,7 @@ export class CNodeVideoWebCodecView extends CNodeVideoView {
         console.log(`[Upload] Auto-extracting H.264 from MPEG-TS container "${file.name}"`);
         try {
             const buffer = await file.arrayBuffer();
-            const streams = TSParser.extractTSStreams(buffer);
+            const streams = await TSParser.extractTSStreamsAsync(buffer);
 
             if (!streams || streams.length === 0) {
                 throw new Error("no elementary streams found in MPEG-TS container");

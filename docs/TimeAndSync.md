@@ -251,14 +251,14 @@ video that starts 15 seconds after the first recording begins at frame 450 in a
 30 fps scene. Drag its bar to move the video and its embedded timing together.
 
 By default, sitch frame 0 shows video frame 0 and sitch frame 100 shows video frame 100.
-Use **Video → Video 1 start (s)** or **Video 2 start (s)** to place each recording on
+Use **Start (s)** in each numbered **Video** folder to place that recording on
 the timeline. Enter a positive number to start it later or a negative number to start
-partway through the clip. With **Lock to In Frame** on, Video 2's offset is relative to In.
+partway through the clip. With **Lock to In Frame** on, that recording's offset is relative to In.
 Video 2 plays at its own frame rate, so a 60 fps recording in a 30 fps sitch shows every
 second frame and stays in step with real time. Outside its clip, a video pane shows a
 notice in place of a picture, for example "Video 2 starts at 12.00 s" or "Video 1 ended".
-The colored V1 and V2 bars show when each recording plays. Use **Go to Video 1 start**
-or **Go to Video 2 start** to jump to the corresponding clip. Each [camera](CameraAndTarget.md#set-up-more-than-one-camera)
+The colored timeline bars show when each recording plays. Use **Go to start**
+in its folder to jump to the clip. Each [camera](CameraAndTarget.md#set-up-more-than-one-camera)
 can use any loaded video pane as its reference. Set the starts before adding camera keys, which
 stay at their sitch frames when you retime a clip.
 

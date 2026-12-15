@@ -55,6 +55,7 @@ import {assert} from "../assert";
 import {EventManager} from "../CEventManager";
 import {getFlowAlignRotation} from "../FlowAlignment";
 import {VideoLoadingManager} from "../CVideoLoadingManager";
+import {addVideoControl, updateVideoMenuTitle} from "../VideoMenu";
 import {clipFrame, clipRange, clipRate, clipStart, readTimelineClip, videoColor, videoNumber, videoTimelineLength, videoViews} from "../VideoTiming";
 import {clampSitFrameRange, setSitFpsFromVideo, updateSitFrames} from "../UpdateSitFrames";
 import {applyImportedImageMetadata, extractJPEGImportMetadata, stripImageRotationMetadata} from "../EXIFUtils";
@@ -208,10 +209,10 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         // Passed down to each videoData so the data-layer Sit.* writes are gated.
         // Defaults true so single-video behavior is unchanged.
         this.ownsTimeline = v.ownsTimeline ?? true;
-        if (!this.ownsTimeline) {
+        if (!this.isMirrorView) {
             // A clip locked to In moves with In, and the end of the timeline can move with it.
             this.onInOutChanged = () => {
-                if (this.lockToInFrame && Sit.framesFromVideo
+                if (this.videoData && this.lockToInFrame && Sit.framesFromVideo
                     && videoTimelineLength(Sit, ...videoViews(NodeMan)) !== Sit.frames) {
                     const out = Sit.bFrame;
                     this.refreshClipTiming();
@@ -548,10 +549,19 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
     }
 
     dispatchVideoAvailabilityChanged() {
-        // Every load, selection and removal passes through here, which makes it the one place
-        // the Remove entry has to follow to appear and disappear with the media.
-        this.updateRemoveVideoButton();
-        this.updateVFRFixControl();
+        // Keep one folder for a pane across clip changes. Destroy every control
+        // with the folder when the last clip goes away, including on disposal.
+        if (this.hasMedia()) {
+            this.updateRemoveVideoButton();
+            this.updateVFRFixControl();
+        } else if (this.videoMenuFolder) {
+            this.videoMenuFolder.destroy();
+            this.videoMenuFolder = null;
+            this.rotationController = this.videoSelectorController = null;
+            this.offsetController = this.jumpController = this.lockToInFrameController = null;
+            this.exifInfoButtonController = this.exifPositionController = null;
+            this.removeVideoController = this.vfrFixController = null;
+        }
         // Custom-sitch UI depends on whether the video view has a real pixel coordinate system yet.
         EventManager.dispatchEvent("videoAvailabilityChanged", {
             viewId: this.id,
@@ -948,7 +958,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         this.updateVFRFixControl();
         const importedVideoSelected = vd === this.videoData;
         this.settleVFR();
-        if (this.timelineClip || this.startOffsetSeconds || (!this.ownsTimeline && NodeMan.get("video", false)?.startOffsetSeconds)) this.refreshClipTiming();
+        if (this.timelineClip || this.startOffsetSeconds || this.lockToInFrame || (!this.ownsTimeline && NodeMan.get("video", false)?.startOffsetSeconds)) this.refreshClipTiming();
         // Timeline wrappers must retain the one-shot actions belonging to this import.
         if (importedVideoSelected) Object.assign(this.videoData, importActions);
         // After the wrap decision: what other nodes can rely on for the video's frame
@@ -1089,8 +1099,8 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         if (this.vfrBlocked?.length) tooltip += "\n\n" + t("vfr.fix.blocked", {kinds: this.vfrBlockedText()});
         if (!this.vfrFixController) {
             // Tooltip before shareAs: the title-bar button copies it when it binds.
-            this.vfrFixController = guiMenus.video.add(this, "vfrFix")
-                .name(t("vfr.fix.label") + this.viewMenuSuffix())
+            this.vfrFixController = addVideoControl(guiMenus.video, this, "vfrFix")
+                .name(t("vfr.fix.label"))
                 .tooltip(tooltip)
                 .onChange(on => this.setVFRFix(on));
             this.vfrFixController.shareAs(viewMenuKey(this.id, "vfrFix"));
@@ -1715,7 +1725,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
         this.positioned = false;
         this.defaultPosition();
-        if (this.timelineClip || this.startOffsetSeconds || (!this.ownsTimeline && NodeMan.get("video", false)?.startOffsetSeconds)) this.refreshClipTiming();
+        if (this.timelineClip || this.startOffsetSeconds || this.lockToInFrame || (!this.ownsTimeline && NodeMan.get("video", false)?.startOffsetSeconds)) this.refreshClipTiming();
         this._lastSwitchDebug = true;
         setRenderOne(true);
 
@@ -1737,12 +1747,8 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
     }
 
     updateVideoSelector() {
-        console.log(`[VideoSelector] updateVideoSelector called: guiMenus.view=${!!guiMenus.view}, videos.length=${this.videos.length}`);
-
-        if (!guiMenus.view) {
-            console.log(`[VideoSelector] Skipping - guiMenus.view not available`);
-            return;
-        }
+        if (!guiMenus.video || this.isMirrorView) return;
+        updateVideoMenuTitle(this);
 
         if (this.videos.length <= 1) {
             console.log(`[VideoSelector] Skipping - only ${this.videos.length} video(s)`);
@@ -1764,8 +1770,8 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
         this.currentVideoSelection = this.currentVideoIndex;
         console.log(`[VideoSelector] Creating selector with ${Object.keys(options).length} options`);
-        this.videoSelectorController = guiMenus.video.add(this, "currentVideoSelection", options)
-            .name(t("videoView.currentVideo.label") + this.viewMenuSuffix())
+        this.videoSelectorController = addVideoControl(guiMenus.video, this, "currentVideoSelection", options)
+            .name(t("videoView.currentVideo.label"))
             .tooltip(t("videoView.currentVideo.tooltip"))
             .onChange((value) => {
                 this.selectVideo(value);
@@ -1774,7 +1780,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
     }
 
     ensureVideoSelectorUpdated(retries = 10) {
-        if (guiMenus.view) {
+        if (guiMenus.video) {
             this.updateVideoSelector();
             this.setupRotationDropdown();
             this.setupClipTimingControls();
@@ -1785,11 +1791,11 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
     }
 
     /**
-     * Set up the video rotation dropdown in the View menu
+     * Set up the rotation dropdown in this video's folder.
      * Allows user to rotate video by 0°, 90° CW, 180°, or 90° CCW
      */
     setupRotationDropdown() {
-        if (!guiMenus.view) return;
+        if (!guiMenus.video || this.isMirrorView) return;
 
         // Destroy existing controller if it exists
         if (this.rotationController) {
@@ -1811,8 +1817,8 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         // Get current rotation from video data
         this.currentRotation = this.videoData.userRotation || 0;
 
-        this.rotationController = guiMenus.video.add(this, "currentRotation", rotationOptions)
-            .name(t("videoView.videoRotation.label") + this.viewMenuSuffix())
+        this.rotationController = addVideoControl(guiMenus.video, this, "currentRotation", rotationOptions)
+            .name(t("videoView.videoRotation.label"))
             .tooltip(t("videoView.videoRotation.tooltip"))
             .onChange((value) => {
                 if (this.videoData) {
@@ -1832,7 +1838,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
     // copies of the shared Video-menu controls.
     get isMirrorView() { return false; }
 
-    // Suffix used to distinguish this view's controls in the shared Video menu.
+    // Suffix used to distinguish separate metadata panels.
     // Empty for the primary "video" view, " (2)" etc. for secondary views.
     viewMenuSuffix() {
         return this.id === "video" ? "" : " (" + videoNumber(this.id) + ")";
@@ -1843,37 +1849,29 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         setRenderOne(true);
     }
 
-    removeClipTimingControls() {
-        for (const key of ["offsetController", "jumpController", "lockToInFrameController"]) {
-            this[key]?.destroy();
-            this[key] = null;
-        }
+    goToClipStart() {
+        par.paused = true;
+        par.frame = Math.min(Sit.bFrame, Math.max(Sit.aFrame, clipStart(this, Sit)));
+        setRenderOne(true);
     }
 
     setupClipTimingControls() {
         if (!guiMenus.video || !this.videoData || this.isMirrorView) return;
         if (!this.offsetController) {
-            const label = "Video " + videoNumber(this.id);
-            this.offsetController = guiMenus.video.add(this, "startOffsetSeconds", undefined, undefined, 0.001)
-                .name(label + " start (s)").listen()
+            this.offsetController = addVideoControl(guiMenus.video, this, "startOffsetSeconds", undefined, undefined, 0.001)
+                .name("Start (s)").listen()
                 .tooltip("Seconds from the scene start, or from In when locked. Positive starts later. Negative skips footage.")
                 .onFinishChange(() => {
                     this.refreshClipTiming();
                     markSitchDirty();
                 });
-            this.jumpController = guiMenus.video.add({jump: () => {
-                par.paused = true;
-                par.frame = Math.min(Sit.bFrame, Math.max(Sit.aFrame, clipStart(this, Sit)));
-                setRenderOne(true);
-            }}, "jump").name("Go to " + label + " start");
+            this.jumpController = addVideoControl(guiMenus.video, this, "goToClipStart").name("Go to start");
         }
-        if (this.id === "video") return;       // primary defines the timeline
         if (this.lockToInFrameController) return;
 
-        this.lockToInFrameController = guiMenus.video.add(this, "lockToInFrame")
-            .name("Lock to In Frame" + this.viewMenuSuffix())
-            .tooltip("Play this video relative to the in frame (set with the I key). " +
-                "The start offset is added to the in frame.")
+        this.lockToInFrameController = addVideoControl(guiMenus.video, this, "lockToInFrame")
+            .name("Lock to In Frame").listen()
+            .tooltip("Measure the start offset from the In frame. Moving In moves this clip with it.")
             .onChange(() => {
                 this.refreshClipTiming();
                 markSitchDirty();
@@ -1957,15 +1955,14 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
             return;
         }
 
-        const label = (this.exifInfoPanel.visible ? "Hide EXIF/Metadata" : "Show EXIF/Metadata")
-            + this.viewMenuSuffix();
+        const label = this.exifInfoPanel.visible ? "Hide EXIF/Metadata" : "Show EXIF/Metadata";
 
         if (this.exifInfoButtonController) {
             this.exifInfoButtonController.name(label);
             return;
         }
 
-        this.exifInfoButtonController = guiMenus.video.add(this, "toggleEXIFInfoPanel")
+        this.exifInfoButtonController = addVideoControl(guiMenus.video, this, "toggleEXIFInfoPanel")
             .name(label)
             .tooltip("Show or hide a panel with the file's metadata: picture size, frame rate, codec, and any EXIF data such as the camera, capture date and GPS position.");
         this.exifInfoButtonController.shareAs(viewMenuKey(this.id, "exifPanel"));
@@ -1974,13 +1971,14 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
     // Single convergence point for the EXIF UI: an open panel follows the currently
     // selected media, and both Video-menu entries follow from that.
     refreshEXIFUI(videoData = this.videoData) {
+        updateVideoMenuTitle(this);
         this.syncEXIFInfoPanel(videoData);
         this.updateEXIFPositionButton();
         this.updateEXIFInfoButton();
     }
 
     updateEXIFPositionButton() {
-        if (!guiMenus.video) return;
+        if (!guiMenus.video || this.isMirrorView) return;
 
         if (this.exifPositionController) {
             this.exifPositionController.destroy();
@@ -1990,7 +1988,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         const metadata = this.getCurrentImportMetadata();
         if (!metadata?.placement?.hasLocation) return;
 
-        this.exifPositionController = guiMenus.video.add(this, "applyCurrentEXIFCameraPosition")
+        this.exifPositionController = addVideoControl(guiMenus.video, this, "applyCurrentEXIFCameraPosition")
             .name(t("videoView.setCameraToExifGps.label"))
             .tooltip(t("videoView.setCameraToExifGps.tooltip"));
     }
@@ -2114,10 +2112,10 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
         this.stopStreaming();
         this.disposeAllVideos();
-        this.removeClipTimingControls();
-        const hadOffset = this.startOffsetSeconds || this.timelineClip;
+        const hadOffset = this.startOffsetSeconds || this.timelineClip || this.lockToInFrame;
         this.timelineClip = undefined;
         this.startOffsetSeconds = 0;
+        this.lockToInFrame = false;
         if (!this.ownsTimeline && (hadOffset || NodeMan.get("video", false)?.startOffsetSeconds)) this.refreshClipTiming();
 
         // Only the files this view brought in. A DROPPED video is registered in FileManager
@@ -2200,27 +2198,11 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         GlobalDateTimeNode?.changedFrames?.();
     }
 
-    /**
-     * The Video menu's Remove entry, gated on this view actually holding media so it never
-     * offers to remove nothing. Created and destroyed from dispatchVideoAvailabilityChanged(),
-     * which is already the convergence point for every load, selection and removal.
-     */
     updateRemoveVideoButton() {
-        if (!guiMenus.video) return;
-        if (this.isMirrorView) return;   // the view it mirrors owns the media, so it owns this
+        if (!guiMenus.video || this.isMirrorView || this.removeVideoController) return;
 
-        if (!this.hasMedia()) {
-            if (this.removeVideoController) {
-                this.removeVideoController.destroy();
-                this.removeVideoController = null;
-            }
-            return;
-        }
-
-        if (this.removeVideoController) return;
-
-        this.removeVideoController = guiMenus.video.add(this, "promptRemoveVideo")
-            .name(t("videoView.removeVideo.label") + this.viewMenuSuffix())
+        this.removeVideoController = addVideoControl(guiMenus.video, this, "promptRemoveVideo")
+            .name(t("videoView.removeVideo.label"))
             .tooltip(t("videoView.removeVideo.tooltip"));
         this.removeVideoController.shareAs(viewMenuKey(this.id, "removeVideo"));
     }
@@ -2261,25 +2243,11 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         if (this.onInOutChanged) EventManager.removeEventListener("abFrameChanged", this.onInOutChanged);
         unregisterFrameBlocker(`video-stream-${this.id}`);
         unregisterBufferingView(this);
-        this.removeClipTimingControls();
         this._streamRetryButton?.remove();
         // Dispose of all video data including audio
         this.disposeAllVideos();
         this.disposeELAWorker();
         this.exifInfoPanel.destroy();
-        // The button outlives the media now, so it has to be taken down with the view
-        // (node disposal runs before the menu bar is torn down on a sitch change).
-        if (this.exifInfoButtonController) {
-            this.exifInfoButtonController.destroy();
-            this.exifInfoButtonController = null;
-        }
-        // Outlives the media for the same reason, and by the same route.
-        if (this.removeVideoController) {
-            this.removeVideoController.destroy();
-            this.removeVideoController = null;
-        }
-        this.vfrFixController?.destroy();
-        this.vfrFixController = null;
         // Call parent dispose
         super.dispose();
     }
@@ -2741,7 +2709,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
     outsideClip(frame) {
         const range = clipRange(this, Sit);
         if (!range) return false;
-        if (this.timelineClip?.floor || this.timelineClip?.head || this.timelineClip?.tail || this.timelineClip?.duration) {
+        if (this.lockToInFrame || this.timelineClip?.floor || this.timelineClip?.head || this.timelineClip?.tail || this.timelineClip?.duration) {
             return frame < range.start || frame >= range.end;
         }
         if (this.videoData instanceof CVideoImageData) return false;

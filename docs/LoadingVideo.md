@@ -6,6 +6,11 @@ your way around the video view, and the adjustment, processing and forensic tool
 **Video** menu. For making a video *out* of Sitrec, see
 [Rendering and Exporting Video](Video.md).
 
+**Render Video** is the first command in **Video**. Under it, each loaded pane
+has a numbered folder. **Video 1**, **Video 2** and the other folders use the
+timeline colors and show the selected filename. The examples below use **Video 1**.
+Open the folder for the recording you want to change.
+
 A **sitch** (short for *situation*) is one Sitrec scene: a place, a span of time, and the camera,
 tracks, objects and video that recreate an event. You can save and share a sitch, but it is a
 sitch before you save it. To start a blank one, use **File → New Sitch (Empty)**. The
@@ -102,7 +107,7 @@ goes. See [Loading a second video](#loading-a-second-video).
 A JPEG or HEIC photo with EXIF data can position the scene for you. When the image loads, Sitrec applies
 what the EXIF provides to the camera: its GPS position, the capture date and time, the heading,
 pitch and roll, and the vertical field of view. If the image has a GPS position,
-**Video → Set Camera To EXIF GPS** applies the EXIF camera settings again, for example after
+**Video → Video 1 → Set Camera To EXIF GPS** applies the EXIF camera settings again, for example after
 you have moved the camera.
 
 For a night-sky photograph, [Star Tracker](StarTracker.md) can identify the field without a starting
@@ -122,7 +127,7 @@ opens it after you choose **Video Image**.
 |---|---|
 | **Side-by-Side Videos** | Show the new video or image in the second video view, side by side with the current one (the **TwoVideos** preset in **View → View Preset**). Only offered when the sitch has a second video view |
 | **Extra Video View** | Show it in the second video view, as a smaller view over the main view. The view preset does not change. Only offered when the sitch has a second video view |
-| **Add to Video View** | Keep both in the same view. A **Video → Current Video** selector appears, so you can switch between them |
+| **Add to Video View** | Keep both in the same view. Use **Video → Video 1 → Current Video** to switch between them |
 | **Replace Video** | Remove the current video and use the new one |
 | **Cancel** | Do not import it |
 
@@ -142,9 +147,9 @@ screen's width and height. It stays there when you resize the window or the main
 load another video into it. To move or resize it, hold **Q** and drag; after that it stays
 where you put it until you change the view preset.
 
-A video in the second view does not define the sitch timeline. Its menu entries have
-**(2)** after the name. **Video → Lock to In Frame (2)** plays it relative to the In frame
-(set with **Alt+I**): its first frame is shown when the playhead reaches the In frame.
+**Video → Video 2 → Lock to In Frame** plays the second recording relative to the
+In frame (set with **Alt+I**). With **Start (s)** at zero, the first frame of the
+video appears at In. You can lock any recording to In independently.
 
 ### Time and location in a video file
 
@@ -185,7 +190,7 @@ ffmpeg -i input.mov -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart+
 
 ### Seeing what you loaded
 
-**Video → Show EXIF/Metadata** opens a panel with the file's size, frame rate, codec and
+**Video → Video 1 → Show EXIF/Metadata** opens a panel with the file's size, frame rate, codec and
 bitrate, and any EXIF data. It appears for every video and image, even one with no EXIF.
 
 **Video → Video Readout** draws information over the video: the filename, frame number,
@@ -205,7 +210,7 @@ choice.
 
 ### Remove Video
 
-**Video → Remove Video** removes the video from the view and puts the view back the way it
+**Video → Video 1 → Remove Video** removes the video from the view and puts the view back the way it
 was before a video was loaded. Sitrec asks first. The file is unloaded, the view is hidden
 again, and the sitch's own duration comes back. A Start Time or camera position that the file
 set stays, and the next video you load does not change the Start Time or the camera position.
@@ -265,7 +270,7 @@ Without the fix, Sitrec plays every frame at the video's mean rate, as it does f
 video. Parts of the video then play too slow or too fast, and the time of a frame can be wrong
 by a large part of a second.
 
-**VFR Fix** is in the **Video** menu, and it is a button on the right of the video view's title
+**VFR Fix** is in **Video → Video 1**, and it is a button on the right of the video view's title
 bar. Both appear only for a variable-frame-rate video. Hover over either one to see the video's
 frame rates and how far its timing drifts. The video's info panel also shows the variable
 frame rate and whether the fix is on.
@@ -307,7 +312,7 @@ For start times, syncing video to tracks, and the In and Out frames, see
 
 ### Video Rotation
 
-**Video → Video Rotation** turns the picture by **0°**, **90° CW**, **180°** or **90° CCW**.
+**Video → Video 1 → Video Rotation** turns the picture by **0°**, **90° CW**, **180°** or **90° CCW**.
 
 Phone videos often store their orientation as a flag in the file rather than in the pixels.
 Sitrec reads that flag and turns the video upright automatically; Video Rotation is applied on
@@ -349,13 +354,13 @@ frame rate, so the menu has no **VFR Fix** row.
 | Item | Same as |
 |---|---|
 | **Zoom %** | View → Video Zoom % |
-| **Rotation** | Video → Video Rotation |
+| **Rotation** | Video → Video 1 → Video Rotation |
 | **Readout** | Video → Video Readout (title checkbox) |
 | **Grid** | Video → Grid → Show |
 | **Annotations** | Video → Annotate (title checkbox) |
-| **EXIF / Metadata** | Video → Show EXIF/Metadata |
-| **VFR Fix** | Video → VFR Fix |
-| **Remove Video** | Video → Remove Video |
+| **EXIF / Metadata** | Video → Video 1 → Show EXIF/Metadata |
+| **VFR Fix** | Video → Video 1 → VFR Fix |
+| **Remove Video** | Video → Video 1 → Remove Video |
 | **Adjustments** → Enable Effects, Brightness, Contrast | Video → Video Adjustments |
 | **Masking** → Enable Mask, Show Mask, Edit Mask | See [Masking](Masking.md) |
 

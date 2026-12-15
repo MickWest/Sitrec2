@@ -84,7 +84,8 @@ export function videoTimelineLength(sit, primary, secondary, ...extras) {
     const end = view => view?.videoData?.isStill && !view.timelineClip?.duration ? 0 : clipRange(view, sit)?.end ?? 0;
     if (floor) return Math.max(floor, ...views.map(end));
     // Keep the original primary-only length for older projects.
-    if (!views.some(v => v?.startOffsetSeconds) && !extras.some(v => v?.videoData)) return sit.videoFrames;
+    if (!views.some(v => v?.startOffsetSeconds || (v?.videoData && v.lockToInFrame && sit.aFrame)) &&
+        !extras.some(v => v?.videoData)) return sit.videoFrames;
     return Math.max(1, sit.videoFrames + (primary ? clipStart(primary, sit) : 0), ...views.slice(1).map(end));
 }
 

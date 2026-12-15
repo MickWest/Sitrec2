@@ -1,5 +1,6 @@
 import {clipRange, GAP_REPLAY_SECONDS, playbackVideoGaps, timedAudio, videoGapLabel, videoViews, waitForClipFrame} from "./VideoTiming";
 import {MediabunnyExporter} from "./MediabunnyExporter";
+import {placeVideoMenuItem} from "./VideoMenu";
 import {createVideoFrameSettler, waitForExportFrameSettled} from "./ExportFrameSettler";
 import {showError} from "./showError";
 import {t} from "./i18n";
@@ -782,8 +783,9 @@ export class VideoExportManager {
     async setupMenu(parentFolder) {
         // Browsers without a video encoder can still export images.
         this.videoFormat = getDefaultVideoFormat(await this.encodingSupport());
-        return parentFolder.add({renderVideo: () => this.openRenderPreview()}, "renderVideo")
+        const render = parentFolder.add({renderVideo: () => this.openRenderPreview()}, "renderVideo")
             .asAction("start").name(t("videoExport.open.label")).tooltip(t("videoExport.open.tooltip"));
+        return placeVideoMenuItem(render, 0);
     }
 
     async exportFadeVideo(videoFilter = null, viewId = this.videoExportView, heldFrame) {

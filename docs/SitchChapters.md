@@ -107,7 +107,7 @@ which kinds are applied when you switch to a chapter or restore a chapter (resto
 
 | Kind | Default capture | What it includes |
 |---|---|---|
-| **Views** | On | The views: their positions, sizes and settings, the text in the Notes view, the **Rendering Effects** checkbox, which of the look view's blur, static noise, levels and JPEG artifact effects are on, and which video is selected in **Video → Current Video** |
+| **Views** | On | View positions, sizes and settings, the text in the Notes view, the **Rendering Effects** checkbox, the look view's blur, static noise, levels and JPEG artifact effects, and the **Current Video** selection in each numbered **Video** folder |
 | **Cameras** | On | The main and look cameras, their **Position**, **Camera Heading** and **Camera FOV** sources, the **Manual** position and its altitude reference, and the pan, tilt, roll and field of view |
 | **Date/Time** | On | The start date and time, the time zone and the **Simulation Speed** |
 | **Measurement** | On | The start and end points of the measurement that you set with the **V** and **B** keys. The items in **Show → Measurements** are shared by all the chapters |

@@ -51,15 +51,16 @@ test("relative imported file paths still require the local working folder", () =
 
 // Legacy transport streams can provide the video bytes later, after the
 // direct URL failed. Exercise the actual upload and restore handoff.
-function deferredClip() {
-    const codec = viewMethods("CNodeVideoWebCodecView", ["uploadFile", "_doUploadFile", "_finishUploadSetup"]);
+function deferredClip(format = "Raw H.264 (Annex-B)") {
+    const codec = viewMethods("CNodeVideoWebCodecView", ["uploadFile", "_doUploadFile", "_loadTsFileAsVideo", "_finishUploadSetup"]);
     const restore = viewMethods("CNodeVideoView", ["continueVideoRestore", "_finalizeVideoRestore"]);
     const context = {
         Globals: {deserializing:true, pendingActions:0}, Sit:{}, EventManager:{dispatchEvent:jest.fn()},
         NodeMan: {get: () => undefined},
         VideoLoadingManager:{registerLoading:jest.fn()}, shouldAnalyzeTemplateMedia:()=>false,
-        isAudioOnlyFormat:()=>false, detectVideoContainer:()=>({format:"Raw H.264 (Annex-B)"}),
-        CVideoAudioOnly:class {}, CVideoH264Data:class {constructor(options) {this.id = options.id;}},
+        isAudioOnlyFormat:()=>false, detectVideoContainer:()=>({format}),
+        TSParser: {extractTSStreamsAsync: async buffer => [{codec_type:"video", type:"h264", data:buffer}]},
+        CVideoAudioOnly:class {}, CVideoH264Data:class {constructor(options) {Object.assign(this, options);}},
     };
     const View = new Function(...Object.keys(context), `return class {${codec}\n${restore}}`)(...Object.values(context));
     const slot = {fileName:"clip.h264",videoData:null};
@@ -73,6 +74,22 @@ function deferredClip() {
     const file = {name:slot.fileName,slice:()=>({arrayBuffer:async()=>new ArrayBuffer(16)})};
     return {view,file,globals:context.Globals};
 }
+
+test("opening a transport stream directly in an empty video pane waits for extraction", async () => {
+    const {view, file, globals} = deferredClip("MPEG-TS");
+    globals.deserializing = false;
+    delete view.pendingVideoRestore;
+    view.id = "video3";
+    view.videos = [];
+    view.videoData = null;
+    file.name = "recording.ts";
+    const buffer = new ArrayBuffer(100);
+    file.arrayBuffer = async () => buffer;
+    await view.uploadFile(file);
+    expect(view.videoData.buffer).toBe(buffer);
+    expect(view.videoData._newTransport).toBe(true);
+    expect(view.addVideoEntry).toHaveBeenCalledWith(file.name, undefined, false);
+});
 
 test.each([
     ["new transport stream", true, false, true],
