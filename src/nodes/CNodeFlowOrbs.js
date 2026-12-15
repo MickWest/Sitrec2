@@ -1,4 +1,5 @@
 // a simple container for a sprites
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {radians} from "../utils";
 import {BufferAttribute, BufferGeometry, Color, Frustum, Matrix4, Points, Ray, Sphere, Vector3} from "three";
 import {NodeMan, Sit} from "../Globals";
@@ -29,6 +30,8 @@ export class CNodeFlowOrbs extends CNodeSpriteGroup {
 
     constructor(v) {
         super(v);
+        allowAnimationProperties(this, "visible", "size", "mainSizeMultiplier", "spreadMethod", "near", "far",
+            "colorMethod", "userColor", "hueAltitudeMax");
         this.gui.tooltip(t("flowOrbs.folder.tooltip"));
 
         // generally this is going to be a lookCamera thing

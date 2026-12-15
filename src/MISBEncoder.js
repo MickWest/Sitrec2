@@ -26,6 +26,23 @@ export function berLength(n) {
     return [0x80 | bytes.length, ...bytes];
 }
 
+function numericField(key, value) {
+    const field = FIELDS[key];
+    if (!field) throw new Error(`Unsupported MISB export tag ${key}`);
+    const [size, min, max] = field;
+    if (!Number.isFinite(value) || value < min || value > max) throw new Error(`MISB tag ${key} out of range: ${value}`);
+    const signed = min === -max;
+    const limit = 2 ** (8 * size - (signed ? 1 : 0)) - 1;
+    const raw = Math.round(signed ? value / max * limit : (value - min) / (max - min) * limit);
+    return {size, min, max, signed, limit, raw};
+}
+
+// Use the same rounding as the wire format when another tag depends on this one.
+export function quantizeMISBValue(key, value) {
+    const {min, max, signed, limit, raw} = numericField(key, value);
+    return signed ? raw * max / limit : min + raw * (max - min) / limit;
+}
+
 export function encodeMISBLocalSet(values) {
     if (!Number.isSafeInteger(values[2]) || values[2] < 0) throw new Error("MISB timestamp must be integer microseconds");
     const payload = [];
@@ -43,13 +60,7 @@ export function encodeMISBLocalSet(values) {
             bytes = new TextEncoder().encode(value);
             if (!bytes.length || bytes.length > 127) throw new Error(`MISB tag ${key} text must be 1..127 bytes`);
         } else {
-            const field = FIELDS[key];
-            if (!field) throw new Error(`Unsupported MISB export tag ${key}`);
-            const [size, min, max] = field;
-            if (!Number.isFinite(value) || value < min || value > max) throw new Error(`MISB tag ${key} out of range: ${value}`);
-            const signed = min === -max;
-            const limit = 2 ** (8 * size - (signed ? 1 : 0)) - 1;
-            const raw = Math.round(signed ? value / max * limit : (value - min) / (max - min) * limit);
+            const {size, signed, raw} = numericField(key, value);
             bytes = new Uint8Array(size);
             const view = new DataView(bytes.buffer);
             view[`${signed ? "setInt" : "setUint"}${size * 8}`](0, raw);

@@ -66,6 +66,7 @@ class HorizonExtractor {
         // registration on construction; the callback is invoked lazily, so
         // there's no need to re-register when keyframes change.
         KeyframeRegistry.register('horizon', {
+            name: "Horizon",
             getFrames: () => this.keyframes.keys(),
         });
     }

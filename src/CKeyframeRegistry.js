@@ -27,20 +27,27 @@ class CKeyframeRegistry {
         this.providers.delete(id);
     }
 
-    // Union of all frame numbers across all providers, sorted ascending.
-    getAllFrames() {
-        const set = new Set();
-        for (const p of this.providers.values()) {
+    // Keep source identity for the expanded timeline. A selected camera
+    // curve already has an editable row, but still publishes to the bar.
+    *sources(exclude) {
+        for (const [id, p] of this.providers) {
+            if (id === exclude) continue;
             try {
                 const frames = p.getFrames();
                 if (!frames) continue;
-                for (const f of frames) {
-                    if (Number.isFinite(f)) set.add(Math.floor(f));
-                }
+                const valid = [];
+                for (const f of frames) if (Number.isFinite(f)) valid.push(Math.floor(f));
+                if (valid.length) yield {id, name: p.name ?? id, frames: valid};
             } catch (e) {
                 // A flaky provider shouldn't break navigation for the rest.
             }
         }
+    }
+
+    // Union of all frame numbers across all providers, sorted ascending.
+    getAllFrames() {
+        const set = new Set();
+        for (const {frames} of this.sources()) for (const f of frames) set.add(f);
         return Array.from(set).sort((a, b) => a - b);
     }
 

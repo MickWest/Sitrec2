@@ -13,6 +13,32 @@ describe("export background loading", () => {
     });
     afterEach(() => { global.requestAnimationFrame = originalRAF; });
 
+    test("a script export keeps settling when its tab goes into the background", async () => {
+        const oldDoc = Object.getOwnPropertyDescriptor(global, "document");
+        const oldCancel = global.cancelAnimationFrame;
+        const doc = new EventTarget();
+        doc.visibilityState = "visible";
+        Object.defineProperty(global, "document", {value:doc, configurable:true});
+        global.requestAnimationFrame = jest.fn(() => {
+            queueMicrotask(() => {
+                doc.visibilityState = "hidden";
+                doc.dispatchEvent(new Event("visibilitychange"));
+            });
+            return 7;
+        });
+        global.cancelAnimationFrame = jest.fn();
+        try {
+            const result = await waitForExportFrameSettled({frame:0, renderFrame:jest.fn(), stableChecks:3});
+            expect(result.timedOut).toBe(false);
+            expect(global.requestAnimationFrame).toHaveBeenCalledTimes(1);
+            expect(global.cancelAnimationFrame).toHaveBeenCalledWith(7);
+        } finally {
+            global.cancelAnimationFrame = oldCancel;
+            if (oldDoc) Object.defineProperty(global, "document", oldDoc);
+            else delete global.document;
+        }
+    });
+
     test("waits for cached terrain to refine through multiple levels on the same output frame", async () => {
         const map = {_tileEpoch: 1, forEachTile: () => {}};
         NodeMan.list.terrain = {data: {maps: {imagery: {map}}}};
@@ -78,6 +104,21 @@ describe("movie tile waits", () => {
         NodeMan.list.tiles = {data: tiles};
         return tiles;
     }
+
+    test("a shared pane waits for its active clip and rechecks the mapped frame after decoding", async () => {
+        const unused = jest.fn(() => false);
+        const cache = jest.fn().mockReturnValueOnce(null).mockReturnValue(true);
+        NodeMan.list.video = {data: {outsideClip: () => true, videoData: {isFrameCached: unused}}};
+        NodeMan.list.video2 = {data: {id: "video2", visible: false, clipVisible: () => true,
+            streamFrame: f => Math.floor((f - 450) / 2), videoData: {isFrameCached: cache}}};
+        NodeMan.list.video3 = {data: {visible: false, videoData: {isFrameCached: unused}}};
+        const result = await createVideoFrameSettler("balanced", progress).wait({frame: 471, renderFrame});
+        expect(result.timedOut).toBe(false);
+        expect(renderFrame).toHaveBeenCalled();
+        expect(cache.mock.calls.length).toBeGreaterThan(1);
+        expect(new Set(cache.mock.calls.flat())).toEqual(new Set([10]));
+        expect(unused).not.toHaveBeenCalled();
+    });
 
     test("balanced ignores a small backlog and signals when a ground update is needed", async () => {
         const tiles = addTiles(0.01);

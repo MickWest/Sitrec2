@@ -8,7 +8,7 @@
 // object, orbit it, track it, change FOV), cut between views, and overlay
 // on-screen text. The whole thing has its own timeline (independent of the sitch frame
 // slider) shown as labelled blocks, can be previewed live, and rendered out
-// to a 1080P60 MP4 via the existing Mediabunny encoder.
+// to an MP4 via the existing Mediabunny encoder.
 //
 // The system is split across src/scriptedVideo/:
 //   ScriptCommands.js       command registry — each command's args/prepare/sample
@@ -18,7 +18,7 @@
 //   ScriptCameraEngine.js   camera pose computation (prepare/computeCamera)
 //   ScriptTimelineWidget.js timeline canvas widget (draw, scrub, zoom, wheel-edit)
 //   ScriptEditorWindow.js   floating script editor window (+ popout)
-//   ScriptRenderer.js       offline 1080P60 MP4 render
+//   ScriptRenderer.js       offline MP4 render
 //
 // This file is the manager: it owns the parsed model (events/beats/duration),
 // the preview and scrub modes (entering/leaving "scripted mode" — taking over
@@ -32,7 +32,7 @@
 import {par} from "./par";
 import {CustomManager, GlobalDateTimeNode, Globals, guiMenus, NodeMan, setRenderOne, Sit} from "./Globals";
 import {ViewMan} from "./CViewManager";
-import {clamp, smooth} from "./scriptedVideo/ScriptMath";
+import {clamp, smooth, snapFrameEdge} from "./scriptedVideo/ScriptMath";
 import {compileTimeMap, uniformTimeMap} from "./scriptedVideo/ScriptTimeMap";
 import {VIEW_MAP, layoutForViewEvent, isSettingEvent} from "./scriptedVideo/ScriptCommands";
 import {runScriptViaWorker} from "./scriptedVideo/ScriptRunnerClient";
@@ -48,16 +48,34 @@ import {Box3, Matrix4, Vector3} from "three";
 import {CScriptTimelineWidget} from "./scriptedVideo/ScriptTimelineWidget";
 import {CScriptEditorWindow, STORAGE_KEY, TABS_KEY, DEFAULT_SCRIPT} from "./scriptedVideo/ScriptEditorWindow";
 import {renderScriptedVideo} from "./scriptedVideo/ScriptRenderer";
+import {ScriptMapLayers} from "./scriptedVideo/ScriptMapLayers";
+import {ScriptPeople} from "./scriptedVideo/ScriptPerson";
 
 class CScriptedVideoManager {
-    constructor() {
-        // parsed model
+    _resetModel() {
+        this._people?.dispose();
+        this._people = null;
+        this._mapLayers?.dispose();
+        this._mapLayers = null;
         this.events = [];          // all parsed events (camera beats + view + text)
+        this._parsedScript = null; // source of these events, even while an edit is pending
         this.cameraBeats = [];     // just the time-consuming camera beats, in order
         this.totalDuration = 0;    // seconds
         this.parseErrors = [];
         this.parseWarnings = [];   // author-facing warnings (silent footguns), not hard errors
         this._numLanes = 1;        // timeline display lanes (overlapping events stack)
+        this._currentT = 0;
+        this._hoverNum = null;
+        this._hoverSeg = null;
+        this._selectedEventLine = null;
+        this._selectedEventType = null;
+        this._selectedEventIndex = -1;
+        this._selectedFromEditor = false;
+    }
+
+    constructor() {
+        this._parseSeq = 0;
+        this._resetModel();
         this.defaultView = "main";
 
         this.outW = 1920;
@@ -108,17 +126,9 @@ class CScriptedVideoManager {
         this._previewing = false;
         this._previewRAF = null;
         this._previewStart = 0;
-        this._currentT = 0;
         this._restore = null;        // function to undo scripted-mode changes
         this._lastLayoutKey = null;      // JSON of the layout currently on-screen during preview
-        this._overlayCanvas = null;  // DOM canvas for live caption text
-
-        // hover state SHARED between the editor (number under the mouse) and the
-        // timeline widget (segment under the mouse) — each highlights the other
-        this._hoverNum = null;       // number token under the mouse in the editor
-        this._hoverSeg = null;       // timeline segment linked to the hovered number
-        this._selectedEventLine = null;
-        this._selectedEventType = null;
+        this._overlayCanvas = null;  // Live tracks, labels and captions
 
         // UI components. The timeline widget persists with the manager; the editor is now a
         // CNodeView (sitch-scoped — disposed on sitch reload), so it is (re)created per sitch in
@@ -130,6 +140,22 @@ class CScriptedVideoManager {
         // localStorage (migrating the legacy single-script key) on first use.
         this.tabs = null;           // [{name, text}]
         this.activeTab = 0;
+    }
+
+    // The manager and script tabs outlive a sitch. Its preview, including a
+    // paused scrub, holds references to that sitch's controls and camera.
+    resetForSitch() {
+        this.stopAll();
+        this.timeline.resetForSitch();
+        this._parseSeq++;
+        clearTimeout(this._saveTimer);
+        if (this.editor?.textarea && this.activeTabText() !== this.editor.textarea.value) {
+            this.syncActiveFromEditor();
+            this.saveTabs();
+        }
+        this.editor = null;
+        this._previewPaused = false;
+        this._resetModel();
     }
 
     // -----------------------------------------------------------------------
@@ -190,7 +216,8 @@ class CScriptedVideoManager {
         if (this.tabs.length <= 1 || i < 0 || i >= this.tabs.length) return;
         this.syncActiveFromEditor();
         this.tabs.splice(i, 1);
-        if (this.activeTab >= this.tabs.length) this.activeTab = this.tabs.length - 1;
+        if (i < this.activeTab) this.activeTab--;
+        else if (this.activeTab >= this.tabs.length) this.activeTab = this.tabs.length - 1;
         this._loadTabIntoEditor();
     }
 
@@ -217,13 +244,10 @@ class CScriptedVideoManager {
 
     getScriptText() { return this.ensureEditor().getText(); }
 
-    // Run the script's scheduling pass and commit the resulting model. Async
-    // because the script is JS (executed once, record-only, virtual clock) —
-    // but it resolves in microtasks, so it completes before any timer/RAF
-    // callback queued in the same tick. Latest-run-wins: a parse superseded by
-    // a newer one (keystrokes) never commits a stale model.
+    // A worker result can arrive after another edit or a sitch change.
+    // Return null when superseded so callers can skip work on stale views.
     async parse() {
-        const seq = (this._parseSeq = (this._parseSeq || 0) + 1);
+        const seq = ++this._parseSeq;
         // VideoOverlay is a dynamic pseudo-preset (look view sized to the witness
         // video's aspect, video stacked on top) resolved in _resolveLayout
         // runs the script in a sandboxed Worker (falls back in-process where no
@@ -240,9 +264,10 @@ class CScriptedVideoManager {
             if (i === this.activeTab) return;
             tabsMap[t.name] = Object.prototype.hasOwnProperty.call(tabsMap, t.name) ? null : t.text;
         });
-        const r = await runScriptViaWorker(this.getScriptText(),
+        const source = this.getScriptText();
+        const r = await runScriptViaWorker(source,
             {viewPresets: {...((CustomManager && CustomManager.viewPresets) || {}), VideoOverlay: {}, photo: {}}, tabs: tabsMap});
-        if (seq !== this._parseSeq) return this.parseErrors;
+        if (seq !== this._parseSeq) return null;
         // A half-typed JS line is a syntax error on every keystroke: keep showing
         // the last good timeline, just surface the error (and still save the text).
         if (!r.events.length && this.events.length && r.errors.some((m) => m.startsWith("syntax error"))) {
@@ -251,16 +276,20 @@ class CScriptedVideoManager {
             return r.errors;
         }
         this.events = r.events;
+        this._parsedScript = source;
         this.cameraBeats = r.cameraBeats;
-        this.totalDuration = r.totalDuration;
+        this.totalDuration = snapFrameEdge(r.totalDuration, this.outFps);
         this._timeMapRev = (this._timeMapRev || 0) + 1;   // recompile the time map
         this.parseErrors = r.errors;
         this._numLanes = r.numLanes;
         // validate set/show/hide targets against the live menus (the runner is
         // pure and can't) — bad paths get a line-tagged error and are skipped
         for (const e of this.events) {
+            // Camera beats share these event objects. Make them, the time
+            // map and the captions agree at a cut on an output frame.
+            e.start = snapFrameEdge(e.start, this.outFps);
             if (!isSettingEvent(e) || e.invalid) continue;
-            const res = sitrecAPI._resolveControl(e.menu, e.path);
+            const res = sitrecAPI._resolveAnimatedControl(e.menu, e.path);
             if (!res.success) {
                 e.invalid = true;
                 this.parseErrors.push(`line ${e.line}: ${res.error}`);
@@ -475,9 +504,11 @@ class CScriptedVideoManager {
         return this.events.find((e) => e.line === line1) || null;
     }
 
-    selectEvent(e) {
+    selectEvent(e, {fromEditor = false} = {}) {
         this._selectedEventLine = e && e.line ? e.line : null;
         this._selectedEventType = e && e.type ? e.type : null;
+        this._selectedEventIndex = e ? this.events.indexOf(e) : -1;
+        this._selectedFromEditor = !!e && fromEditor;
         this.editor?.updateSelectionDetails();
         this.editor?._renderBackdrop();
         this.timeline?.draw();
@@ -485,6 +516,10 @@ class CScriptedVideoManager {
 
     selectedEvent() {
         if (!this._selectedEventLine || !this.events) return null;
+        // Loops can emit a whole sequence on the same line. Keep the clicked
+        // block across a reparse if it still belongs to that command.
+        const selected = this.events[this._selectedEventIndex];
+        if (selected?.line === this._selectedEventLine && selected.type === this._selectedEventType) return selected;
         return this.events.find((e) => e.line === this._selectedEventLine
             && (!this._selectedEventType || e.type === this._selectedEventType))
             || this.events.find((e) => e.line === this._selectedEventLine)
@@ -505,7 +540,15 @@ class CScriptedVideoManager {
 
     // Capture per-beat params and start/end poses. Must be called after parse and
     // before preview/render so the cameras' "current" pose is the start point.
-    prepare() { prepareEvents(this.events, this.defaultView, (t) => this.sitFrameAt(t)); }
+    prepare() {
+        this._people?.dispose();
+        this._people = this.events.some(e => e.type === "person") ? new ScriptPeople(this.events) : null;
+        this._mapLayers?.dispose();
+        this._mapLayers = this.events.some(e => e.type === "mapOverlay" || e.type === "trackPath")
+            ? new ScriptMapLayers(this.events) : null;
+        if (this._previewing) this._syncScriptSettings(this.events);
+        prepareEvents(this.events, this.defaultView, (t) => this.sitFrameAt(t));
+    }
 
     // Compute {camId, pose} at scripted time t. Returns null if no camera beats.
     computeCamera(t) { return computeCamera(this.cameraBeats, t, (tt) => this.sitFrameAt(tt)); }
@@ -781,7 +824,7 @@ class CScriptedVideoManager {
         for (const [key, s] of want) {
             if (this._appliedSettings.get(key) !== s.value) {
                 this._appliedSettings.set(key, s.value);
-                sitrecAPI._setMenuValue(s.menu, s.path, s.value);
+                sitrecAPI._setAnimatedMenuValue(s.menu, s.path, s.value);
             }
         }
     }
@@ -793,7 +836,9 @@ class CScriptedVideoManager {
     _smoothedCamera(t) {
         const base = this.computeCamera(t);
         const W = this.cameraSmoothing || 0;
-        if (!base || W <= 0) return base;
+        // Map moves interpolate their own bearing, scale and focal point.
+        // Preserve their horizontal up vector at the nadir and projection.
+        if (!base || W <= 0 || base.pose.mapView || base.pose.phoneView) return base;
         const N = 4;
         // Never average ACROSS a cut. Sampling both sides of a snap blends two unrelated
         // poses, which turns a hard cut into a whip: measured at 561°/s across a cut whose
@@ -802,6 +847,7 @@ class CScriptedVideoManager {
         // a cut) while letting a cut actually be a cut.
         const [runStart, runEnd] = this._continuousRunAt(t);
         const pos = new Vector3(), look = new Vector3();
+        let centeredTarget = base.centeredTarget;
         let fov = 0, wsum = 0;
         for (let i = -N; i <= N; i++) {
             // half-open at the top: AT the cut time computeCamera already returns the
@@ -809,6 +855,7 @@ class CScriptedVideoManager {
             const tt = clamp(t + (i / N) * W, runStart, runEnd - 1e-4);
             const r = this.computeCamera(tt);
             if (!r || r.camId !== base.camId) continue;
+            if (r.centeredTarget !== centeredTarget) centeredTarget = null;
             const x = i / N, wt = Math.exp(-2 * x * x);   // gaussian-ish weights
             pos.addScaledVector(r.pose.position, wt);
             look.addScaledVector(r.pose.lookTarget, wt);
@@ -816,6 +863,12 @@ class CScriptedVideoManager {
         }
         if (wsum <= 0) return base;
         pos.multiplyScalar(1 / wsum); look.multiplyScalar(1 / wsum);
+        if (centeredTarget) {
+            // Smooth the camera offset around the subject. Averaging its
+            // world position makes it drift through the frame near cuts.
+            pos.sub(look).add(base.pose.lookTarget);
+            look.copy(base.pose.lookTarget);
+        }
         const clamped = this._clampAboveGround(pos);
         return {camId: base.camId, pose: {position: clamped, up: getLocalUpVector(clamped), lookTarget: look, fov: fov / wsum}};
     }
@@ -886,27 +939,43 @@ class CScriptedVideoManager {
     // apply the scripted camera for time t. We only drive mainCamera; lookCamera is
     // left to its own controllers so the look view stays matched to the witness video.
     applyCameraForTime(t) {
+        this._mapLayers?.update(t);
+        this._people?.update(t, this.sitFrameAt(t));
         const r = this._smoothedCamera(t);
         if (!r || r.camId !== "mainCamera") return;
         const camNode = NodeMan.get(r.camId, false);
-        if (camNode && camNode.camera) applyPoseToCam(camNode, r.pose);
+        if (camNode?.camera) {
+            this._phoneView = r.pose.phoneView;
+            if (this._phoneView) {
+                // A normal 1 m near plane would cut the phone away.
+                this._savedPhoneNear ??= camNode.camera.near;
+                camNode.camera.near = Math.min(this._savedPhoneNear, .003);
+            } else if (this._savedPhoneNear !== undefined) {
+                camNode.camera.near = this._savedPhoneNear;
+                this._savedPhoneNear = undefined;
+            }
+            if (r.pose.mapView || this._phoneView) camNode.scriptProjection = r.pose.mapView ?? this._phoneView;
+            else if (camNode.scriptProjection) delete camNode.scriptProjection;
+            applyPoseToCam(camNode, r.pose);
+        }
     }
 
     // -----------------------------------------------------------------------
     // TEXT OVERLAY (drawn directly to a 2D context, same for live & render)
     // -----------------------------------------------------------------------
 
-    // forceLine (1-based, preview-only): a text event on that script line is drawn
-    // at full alpha even mid-fade or outside its window — so a paused preview with
-    // the edit cursor on a caption line always shows that caption. The renderer
-    // never passes it, so exported fades are untouched.
+    // Clicking a caption seeks to the first frame of its fade. While paused,
+    // show it at full opacity there. The caret can stay on that line when
+    // scrubbing elsewhere, so every caption still has to be active at t.
     _drawTexts(ctx, w, h, t, forceLine = -1) {
+        if (this._mapLayers) this._mapLayers.draw(ctx, w, h, t, this.activeLayoutAt(t).mainView);
+        if (this._people) this._people.draw(ctx, w, h, t, this.activeLayoutAt(t).mainView, this._phoneView);
         // collect captions active at t (stack multiple concurrent ones upward)
         const active = [];
         for (const e of this.events) {
             if (e.type !== "text" || !e.text) continue;
+            if (t < e.start || t >= e.start + e.dur) continue;
             const forced = e.line === forceLine;
-            if (!forced && (t < e.start || t > e.start + e.dur)) continue;
             const fade = 0.5;
             const upRamp = Math.min(1, (t - e.start) / fade);
             const dnRamp = Math.min(1, (e.start + e.dur - t) / fade);
@@ -991,48 +1060,51 @@ class CScriptedVideoManager {
     // LIVE PREVIEW
     // -----------------------------------------------------------------------
 
-    _ensureOverlayCanvas() {
-        if (this._overlayCanvas) return this._overlayCanvas;
+    _createOverlayCanvas() {
+        // Share the panes' origin and stacking order, including when a sidebar
+        // moves the entire scene. ViewMan keeps floating tools above this layer.
         const c = document.createElement("canvas");
-        c.style.position = "fixed";
+        c.style.position = "absolute";
         c.style.pointerEvents = "none";
-        c.style.zIndex = "1002";
-        document.body.appendChild(c);
+        ViewMan.container.appendChild(c);
+        ViewMan.sceneOverlay = c;
         this._overlayCanvas = c;
-        return c;
     }
 
     _layoutOverlayCanvas() {
         const c = this._overlayCanvas;
         if (!c) return;
-        const content = document.getElementById("Content");
-        const base = content ? content.getBoundingClientRect() : {left: 0, top: 0};
-        let left, top, w, h;
-        if (this._previewBox) {
-            // match the 16:9 preview box so captions land where the render puts them
-            left = base.left + this._previewBox.left; top = base.top + this._previewBox.top;
-            w = this._previewBox.bw; h = this._previewBox.bh;
-        } else {
-            const r = content ? content.getBoundingClientRect()
-                : {left: 0, top: 0, width: window.innerWidth, height: window.innerHeight};
-            left = r.left; top = r.top; w = r.width; h = r.height;
-        }
-        c.style.left = left + "px"; c.style.top = top + "px";
+        const box = this._previewBox;
+        const w = box?.bw ?? ViewMan.widthPx, h = box?.bh ?? ViewMan.heightPx;
+        c.style.left = (box?.left ?? 0) + "px";
+        c.style.top = (box ? box.menuHeight + box.top : ViewMan.topPx) + "px";
         c.style.width = w + "px"; c.style.height = h + "px";
         if (c.width !== Math.round(w)) c.width = Math.round(w);
         if (c.height !== Math.round(h)) c.height = Math.round(h);
     }
 
-    // a centred box inside #Content with the render's aspect (16:9), so the preview
-    // composition matches the exported video
+    // Use the same available area as CNodeView.updateWH. #Content includes
+    // the menu bar, but ViewMan has already subtracted it and the dock.
     _computePreviewBox() {
-        const content = document.getElementById("Content");
-        const W = content ? content.clientWidth : window.innerWidth;
-        const H = content ? content.clientHeight : window.innerHeight;
+        const {widthPx: W, heightPx: H, topPx: menuHeight, screenOffsetX} = ViewMan;
         const ar = this.outW / this.outH;
         let bw, bh;
         if (W / H > ar) { bh = H; bw = Math.round(H * ar); } else { bw = W; bh = Math.round(W / ar); }
-        return {W, H, bw, bh, left: Math.round((W - bw) / 2), top: Math.round((H - bh) / 2)};
+        return {W, H, menuHeight, screenOffsetX, bw, bh, left: Math.round((W - bw) / 2), top: Math.round((H - bh) / 2)};
+    }
+
+    // A script can intentionally zoom by extending a view beyond the output
+    // frame. Crop that excess without changing the camera's aspect or zoom.
+    _clipPreviewView(v, box) {
+        if (!v.div) return;
+        const x = box.left - v.leftPx, y = box.menuHeight + box.top - v.topPx;
+        const left = Math.max(0, x), top = Math.max(0, y);
+        const right = Math.max(0, v.widthPx - x - box.bw);
+        const bottom = Math.max(0, v.heightPx - y - box.bh);
+        const saved = v.scriptClip?.saved ?? v.div.style.clipPath;
+        v.scriptClip = {left, top, right, bottom, saved};
+        v.div.style.clipPath = left || top || right || bottom
+            ? `inset(${top}px ${right}px ${bottom}px ${left}px)` : saved;
     }
 
     // Apply a scripted layout ({viewId: rect}, rects as fractions of the output
@@ -1040,6 +1112,7 @@ class CScriptedVideoManager {
     // custom layouts subdivide it, everything else is hidden (matches the render).
     _applyPreviewLayout(layout) {
         const box = this._computePreviewBox();
+        if (!(box.W > 0 && box.H > 0)) return;
         this._previewBox = box;
         // hide every root view not in the layout. Overlay children follow parents.
         this._previewHidden = this._previewHidden || [];
@@ -1070,6 +1143,7 @@ class CScriptedVideoManager {
             v.width = (r.width * box.bw) / box.W;
             v.height = (r.height * box.bh) / box.H;
             v.updateWH();
+            this._clipPreviewView(v, box);
         }
         // layout order = stacking order (e.g. VideoOverlay draws video over the
         // look view): scriptZ is a sort key ViewMan.updateZOrder respects
@@ -1099,31 +1173,43 @@ class CScriptedVideoManager {
         }
     }
 
-    // disable the things that would fight our scripted camera, return a restore fn.
-    // NOTE: we only take over mainCamera. lookCamera stays native so the "look" view
-    // keeps showing the real witness footage matched to its own camera controllers.
-    _enterScriptedMode() {
-        // Snapshot every menu setting the script touches (set/show/hide) so a
-        // scripted change never permanently mutates the sitch. _appliedSettings
-        // caches what's currently applied so applySettingsForTime() only calls
-        // the (onChange-running) API when a value actually changes.
-        this._settingEvents = this.events
+    // A preview can outlive the script it started with. Keep the original
+    // values for shared controls and release any the new script no longer uses.
+    _syncScriptSettings(events) {
+        this._settingEvents = events
             .filter((e) => isSettingEvent(e) && !e.invalid)
             .sort((a, b) => a.start - b.start);
-        this._settingSnapshots = new Map();
-        this._appliedSettings = new Map();
+        const used = new Set();
         for (const e of this._settingEvents) {
             e._key = (e.menu || "") + "\u0000" + e.path;
-            if (!this._settingSnapshots.has(e._key)) {
-                const r = sitrecAPI._getMenuValue(e.menu, e.path);
-                if (r.success) this._settingSnapshots.set(e._key, {menu: e.menu, path: e.path, value: r.value});
-                else e.invalid = true;
-            }
+            used.add(e._key);
         }
+        // A new path can resolve to the same control as an old one.
+        // Restore removed settings before taking any new snapshots.
+        for (const [key, s] of this._settingSnapshots) {
+            if (used.has(key)) continue;
+            sitrecAPI._setAnimatedMenuValue(s.menu, s.path, s.value);
+            this._settingSnapshots.delete(key);
+            this._appliedSettings.delete(key);
+        }
+        for (const e of this._settingEvents) {
+            if (this._settingSnapshots.has(e._key)) continue;
+            const r = sitrecAPI._getAnimatedMenuValue(e.menu, e.path);
+            if (r.success) this._settingSnapshots.set(e._key, {menu: e.menu, path: e.path, value: r.value});
+            else e.invalid = true;
+        }
+    }
+
+    // Only take over mainCamera. The look view keeps its witness camera controllers.
+    _enterScriptedMode() {
+        this._settingSnapshots = new Map();
+        this._appliedSettings = new Map();
+        this._syncScriptSettings(this.events);
 
         const disabledControllers = [];
         const savedVisible = {};
         const savedPreRender = {};
+        const savedPostRender = {};
         const camIds = ["mainCamera"];
         for (const camId of camIds) {
             const camNode = NodeMan.get(camId, false);
@@ -1158,8 +1244,20 @@ class CScriptedVideoManager {
             if (!view) continue;
             savedVisible[viewId] = view.visible;
             savedPreRender[viewId] = view.preRenderFunction;
+            savedPostRender[viewId] = view.postRenderFunction;
             // re-apply our scripted camera right before this view renders
             view.preRenderFunction = () => this.applyCameraForTime(this._currentT);
+            if (this._previewing) {
+                // Editing or switching scripts can add paths or people without
+                // restarting preview. Keep the hook for the whole preview and
+                // check the current layers when the main frame is ready.
+                view.postRenderFunction = () => {
+                    savedPostRender[viewId]?.call(view);
+                    if (this._previewing && (this._people?.activeAt(this._currentT) || this._mapLayers?.hasPathsAt(this._currentT))) {
+                        this._drawPreviewOverlay(this._currentT, this._lastForceLine);
+                    }
+                };
+            }
             if (view.controls) { savedControls.push([view, view.controls.enabled]); view.controls.enabled = false; }
         }
         // we still toggle visibility of both views, save lookView's
@@ -1168,6 +1266,18 @@ class CScriptedVideoManager {
         const savedFullscreen = ViewMan.fullscreenView;
 
         return () => {
+            this._people?.dispose();
+            this._people = null;
+            this._mapLayers?.dispose();
+            this._mapLayers = null;
+            const main = NodeMan.get("mainCamera", false);
+            if (this._savedPhoneNear !== undefined && main?.camera) main.camera.near = this._savedPhoneNear;
+            this._savedPhoneNear = undefined;
+            this._phoneView = null;
+            if (main?.scriptProjection) {
+                delete main.scriptProjection;
+                main.camera.updateProjectionMatrix();
+            }
             for (const inp of disabledControllers) inp.enabled = true;
             for (const viewId of viewIds) {
                 const view = NodeMan.get(viewId, false);
@@ -1175,18 +1285,13 @@ class CScriptedVideoManager {
                 // restore verbatim — CNodeView3D always has a preRenderFunction, and
                 // substituting our own empty fn would change the view's default behaviour
                 view.preRenderFunction = savedPreRender[viewId];
+                view.postRenderFunction = savedPostRender[viewId];
                 if (savedVisible[viewId] !== undefined) view.setVisible(savedVisible[viewId]);
             }
             if (lookV && savedVisible["lookView"] !== undefined) lookV.setVisible(savedVisible["lookView"]);
             for (const [view, en] of savedControls) if (view.controls) view.controls.enabled = en;
             for (const [fp, d] of fadeRestores) fp.fadeDuration = d;
-            // put back every menu setting the script changed
-            for (const s of this._settingSnapshots.values()) {
-                sitrecAPI._setMenuValue(s.menu, s.path, s.value);
-            }
-            this._settingSnapshots = new Map();
-            this._appliedSettings = new Map();
-            this._settingEvents = [];
+            this._syncScriptSettings([]);
             ViewMan.fullscreenView = savedFullscreen;
             ViewMan.computeEffectiveVisibility();
             ViewMan.updateDOMVisibility();
@@ -1198,6 +1303,7 @@ class CScriptedVideoManager {
     // entering one while another is active would stack restore closures out of
     // order — always reconcile through here before entering a mode.
     _exitAllModes() {
+        this._previewRequest = null;
         if (this._previewing) this.stopPreview();
     }
 
@@ -1206,7 +1312,11 @@ class CScriptedVideoManager {
     // preview mode, just possibly paused).
     async startPreview(startAt = 0, startPaused = false) {
         this._exitAllModes();
+        const request = this._previewRequest = {};
         await this.parse();
+        // A later scrub or a return to the scene can supersede an async parse.
+        if (this._previewRequest !== request) return;
+        this._previewRequest = null;
         this.prepare();
         if (this.totalDuration <= 0) { this.setStatus("Nothing to preview (no timed commands)."); return; }
 
@@ -1226,7 +1336,7 @@ class CScriptedVideoManager {
         const tu = NodeMan.get("terrainUI", false);
         this._previewSavedSubdiv = tu ? tu.disableDynamicSubdivision : undefined;
         if (tu && this.freezeTerrainPreview) tu.disableDynamicSubdivision = true;
-        this._ensureOverlayCanvas();
+        this._createOverlayCanvas();
         this.timeline.showBottomStrip();   // scripted timeline replaces the normal frame slider
         this._lastLayoutKey = null;      // first tick always applies the layout
         this._fadeTouched = new Set();   // views whose DOM opacity we've scripted
@@ -1249,13 +1359,18 @@ class CScriptedVideoManager {
             // view shows even if we paused before the first tick, and dragging
             // while paused updates the picture), then idle until t changes.
             const held = this.timeline._tlDragging || this._previewPaused;
-            // while paused, the caption on the edit cursor's line is forced visible
+            // Resizing the dock, window or sidebar can move the frame without
+            // changing the script time or the current shot.
+            const box = this._previewBox;
+            const resized = !box || box.W !== ViewMan.widthPx || box.H !== ViewMan.heightPx
+                || box.menuHeight !== ViewMan.topPx || box.screenOffsetX !== ViewMan.screenOffsetX;
+            // While paused, skip the fade for an active caption under the caret.
             const forceLine = this._previewPaused ? this.editor.cursorLine1() : -1;
             let t;
             if (held) {
                 this._previewStart = performance.now() - this._currentT * 1000;
                 t = this._currentT;
-                if (t === this._lastTickT && forceLine === this._lastForceLine) {
+                if (!resized && t === this._lastTickT && forceLine === this._lastForceLine) {
                     this._previewRAF = requestAnimationFrame(tick);
                     return;
                 }
@@ -1277,7 +1392,7 @@ class CScriptedVideoManager {
             // transitions, which produce a new blended layout every frame)
             const layout = this.activeLayoutAt(t);
             const lkey = JSON.stringify(layout);
-            if (lkey !== this._lastLayoutKey) {
+            if (resized || lkey !== this._lastLayoutKey) {
                 this._lastLayoutKey = lkey;
                 this._applyPreviewLayout(layout);
             }
@@ -1286,12 +1401,11 @@ class CScriptedVideoManager {
             // position the camera now (preRenderFunction will also re-apply)
             this.applyCameraForTime(t);
 
-            // captions
-            this._layoutOverlayCanvas();
-            const oc = this._overlayCanvas;
-            const octx = oc.getContext("2d");
-            octx.clearRect(0, 0, oc.width, oc.height);
-            this._drawTexts(octx, oc.width, oc.height, t, forceLine);
+            // When drawing world-space paths, the main view's post-render
+            // callback updates this canvas in step with the actual picture.
+            if (!layout.mainView || !(this._people?.activeAt(t) || this._mapLayers?.hasPathsAt(t)) || !NodeMan.get("mainView", false)?.visible) {
+                this._drawPreviewOverlay(t, forceLine);
+            }
 
             this.timeline.draw();
             setRenderOne(true);
@@ -1312,11 +1426,20 @@ class CScriptedVideoManager {
             : `Previewing… ${this.totalDuration.toFixed(1)}s`);
     }
 
+    _drawPreviewOverlay(t, forceLine) {
+        this._layoutOverlayCanvas();
+        const oc = this._overlayCanvas;
+        const ctx = oc.getContext("2d");
+        ctx.clearRect(0, 0, oc.width, oc.height);
+        this._drawTexts(ctx, oc.width, oc.height, t, forceLine);
+    }
+
     // Space bar during preview (routed here by KeyBoardHandler): pause/resume.
     // The sim's own pause state is untouched — the script owns the clock.
     togglePreviewPause() {
         if (!this._previewing) return;
         this._previewPaused = !this._previewPaused;
+        this.timeline.draw();
         this.setStatus(this._previewPaused
             ? `Preview paused at ${this._currentT.toFixed(1)}s (space to play)`
             : `Previewing… ${this.totalDuration.toFixed(1)}s`);
@@ -1327,10 +1450,9 @@ class CScriptedVideoManager {
         this._previewing = false;
         if (this._previewRAF) cancelAnimationFrame(this._previewRAF);
         this._previewRAF = null;
-        if (this._overlayCanvas) {
-            const octx = this._overlayCanvas.getContext("2d");
-            octx.clearRect(0, 0, this._overlayCanvas.width, this._overlayCanvas.height);
-        }
+        if (ViewMan.sceneOverlay === this._overlayCanvas) ViewMan.sceneOverlay = null;
+        this._overlayCanvas?.remove();
+        this._overlayCanvas = null;
         const tu = NodeMan.get("terrainUI", false);
         if (tu) tu.disableDynamicSubdivision = this._previewSavedSubdiv;
         // restore the views' original rects + visibility (we resized/hid them for the 16:9 box)
@@ -1340,6 +1462,10 @@ class CScriptedVideoManager {
                 r.v.left = r.left; r.v.top = r.top; r.v.width = r.width; r.v.height = r.height;
                 r.v.setVisible(r.visible);
                 if (r.z !== undefined && r.v.div) r.v.div.style.zIndex = r.z;
+                if (r.v.scriptClip) {
+                    if (r.v.div) r.v.div.style.clipPath = r.v.scriptClip.saved;
+                    delete r.v.scriptClip;
+                }
                 r.v.updateWH();
             }
             this._savedViewRects = null;
@@ -1376,7 +1502,7 @@ class CScriptedVideoManager {
     }
 
     // -----------------------------------------------------------------------
-    // OFFLINE RENDER  (1080P60 MP4 — lives in ScriptRenderer.js)
+    // OFFLINE RENDER (lives in ScriptRenderer.js)
     // -----------------------------------------------------------------------
 
     async renderVideo() { return renderScriptedVideo(this); }
@@ -1412,7 +1538,7 @@ class CScriptedVideoManager {
     // starting one is seen) and targets that didn't resolve at prepare time (the
     // beat silently holds its start pose). Call after parse() + prepare().
     _computeWarnings() {
-        const w = [];
+        const w = [...(this._mapLayers?.warnings ?? []), ...(this._people?.warnings ?? [])];
         for (const e of this.cameraBeats) {
             if (!e.invalid) continue;
             // a command can pin the blame precisely (e.g. ride's bad lookAt);
@@ -1421,20 +1547,18 @@ class CScriptedVideoManager {
             else if (e.target) w.push(`line ${e.line}: target "${e.target}" did not resolve — beat holds still`);
         }
         const timed = this.cameraBeats.filter((b) => b.dur > 0).slice().sort((a, b) => a.start - b.start);
-        for (let i = 0; i < timed.length; i++) {
-            const a = timed[i];
-            for (let j = i + 1; j < timed.length; j++) {
-                const b = timed[j];
-                if (b.start >= a.start + a.dur - 1e-3) break;   // sorted → nothing later overlaps a
-                w.push(`line ${a.line}: ${a.type} overlaps line ${b.line}'s ${b.type} — camera beats can't run together`);
-                break;   // one warning per beat is enough
-            }
+        // Sorted by start, so the next beat suffices for one warning per overlap.
+        for (let i = 1; i < timed.length; i++) {
+            const a = timed[i - 1], b = timed[i];
+            if (b.start >= a.start + a.dur - 1e-3) continue;
+            w.push(`line ${a.line}: ${a.type} overlaps line ${b.line}'s ${b.type} — camera beats can't run together`);
         }
         return w;
     }
 
     async doParse() {
         const errs = await this.parse();
+        if (errs === null) return;
         this.prepare();
         this.parseWarnings = this._computeWarnings();
         this._lastTickT = null;   // model changed → a paused preview tick must re-draw
@@ -1462,14 +1586,16 @@ class CScriptedVideoManager {
         folder.add({ open: () => this.toggleWindow() }, "open").name("Scripting Window…").perm()
             .tooltip("Open or close the Scripting editor. Write camera scripts in JavaScript or as one-line shortcut commands, on several tabs.\n"
                 + "The ⧉ icon in its header moves it to a separate window.");
-        folder.add({ render: () => this.renderVideo() }, "render").asAction("start").name("Render Video (1080P60)").perm()
-            .tooltip("Render the script frame by frame to a 1920 x 1080 video at 60 frames per second, and download it. "
+        folder.add({ render: () => this.renderVideo() }, "render").asAction("start").name("Render Video").perm()
+            .tooltip("Render the script frame by frame at 60 frames per second, and download it. "
                 + "The file is MP4, or WebM when the browser cannot encode MP4.\n"
                 + "Uses the Render Quality settings. Slow.");
 
         // --- quality knobs ---
         const q = folder.addFolder("Render Quality").close().perm()
-            .tooltip("Speed and quality settings for Render Video (1080P60), and how terrain loads during the live preview.");
+            .tooltip("Speed and quality settings for Render Video, and how terrain loads during the live preview.");
+        q.add(this, "outH", {"1080p60 (1920 × 1080)":1080, "4K60 (3840 × 2160)":2160})
+            .name("Resolution").perm().onChange(h => { this.outW = Math.round(h * 16 / 9); });
         q.add(this, "waitForLoading").name("Wait For Terrain").perm()
             .tooltip("ON (default) = settle each frame so terrain is stable & correct (no pop or edge-tile toggling), slower. OFF = fast/rough render, terrain may pop.");
         q.add(this, "terrainDetail", 0.25, 1, 0.05).name("Terrain Detail").perm()
@@ -1489,7 +1615,12 @@ class CScriptedVideoManager {
         // on Parse/Preview/Render, once a sitch is loaded)
         // Draw AFTER the parse resolves. parse() is now a Worker round-trip
         // (a macrotask), so a setTimeout(0) would race it and draw an empty timeline.
-        this.parse().then(() => this.timeline.draw());
+        this.parse().then(result => {
+            if (result === null) return;
+            this.timeline.draw();
+            // Restored auto comments need the first worker result too.
+            this.editor?._renderBackdrop();
+        });
     }
 
     // -----------------------------------------------------------------------
@@ -1500,13 +1631,31 @@ class CScriptedVideoManager {
     async _scrubToCursorLine() {
         const lineNo = this.editor.cursorLine1();
         if (lineNo < 0) return;
-        await this.parse(); this.prepare();
-        if (this.totalDuration <= 0) return;
-        let best = null;
-        for (const e of this.events) {
-            if (e.line !== undefined && e.line <= lineNo && (!best || e.line > best.line)) best = e;
+        // An active preview already has the prepared events. Navigation
+        // should not rerun a script or change the shot it generated.
+        if (!this._previewing || this._parsedScript !== this.editor.getText()) {
+            if (await this.parse() === null) return;
+            // A syntax error leaves the last good preview in place, but its
+            // line numbers may no longer match the edited source.
+            if (this._parsedScript !== this.editor.getText()) return this.selectEvent(null);
+            this.prepare();
         }
-        await this._scrubTo(best ? best.start : 0);
+        if (this.totalDuration <= 0) return this.selectEvent(null);
+        // A helper can emit instantaneous setup commands before its visible
+        // block. Select the block without moving the caret or selecting text.
+        const event = this._eventOnLine(lineNo)
+            || this.events.find(e => e.line === lineNo && e.type === "view")
+            || this._anyEventOnLine(lineNo);
+        this.selectEvent(event, {fromEditor:true});
+        let target = event;
+        if (!target) {
+            // Comments and blank lines keep the previous seek behaviour, but
+            // have no block of their own to outline.
+            for (const e of this.events) {
+                if (e.line > 0 && e.line < lineNo && (!target || e.line > target.line)) target = e;
+            }
+        }
+        await this._scrubTo(target?.start ?? 0);
     }
 
     // Scrub the timeline + viewport to scripted time t. The scripted timeline
@@ -1552,10 +1701,11 @@ class CScriptedVideoManager {
 // module-scope singleton
 let scriptedVideo = null;
 
-export function addScriptedVideoMenu() {
+export function addScriptedVideoMenu(openTimeline) {
     if (scriptedVideo) return scriptedVideo;
     try {
         scriptedVideo = new CScriptedVideoManager();
+        scriptedVideo.openTimeline = openTimeline;
         scriptedVideo.setupMenu();
         Globals.scriptedVideo = scriptedVideo;
     } catch (e) {

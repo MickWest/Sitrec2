@@ -349,6 +349,28 @@ Each data track has a **Filter Bad Data** folder with:
 
 ## Smoothing and Interpolation
 
+### Camera angles in MISB video
+
+Open **Tracks → the camera track** to see **Auto Angle Smoothing**. For
+timestamped MISB video, Sitrec starts with a window based on the spacing of
+the metadata. A sample on every video frame starts at zero. Sparse updates can
+start with up to four seconds of smoothing.
+
+Sitrec then compares the recorded camera motion with background movement in
+up to seven short sections of the matching video. It skips zoom transitions
+and unreliable measurements. The shortest window that comes within 0.1% of
+the picture height of the best match wins. **Estimate** shows progress and
+changes to **Video motion** on success. If there is too little usable footage,
+the current setting stays in place.
+
+Each camera gets one window for the clip. Edit **Angle Smooth Window (frames)**
+to switch to manual mode, or set it to **0** to see all the recorded movement.
+**Recalculate** enables Auto and samples again without moving the playhead.
+Saved scenes retain their settings. Older scenes with an explicit window open
+in manual mode. This control is independent of position smoothing.
+
+### Track positions
+
 Track data is often noisy or sparse. Sitrec provides several smoothing methods to clean up track paths:
 
 ### Available Methods

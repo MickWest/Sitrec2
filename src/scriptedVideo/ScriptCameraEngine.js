@@ -10,6 +10,7 @@ import {NodeMan} from "../Globals";
 import {getLocalUpVector, getLocalNorthVector, getLocalEastVector} from "../SphericalMath";
 import {LLAToECEF} from "../LLA-ECEF-ENU";
 import {COMMANDS, VIEW_MAP} from "./ScriptCommands";
+import {phonePose} from "./ScriptPhoneFrame";
 
 // Friendly target aliases → the node ids most sitches use. Lets a script read
 // "zoom object" / "from object 180" / "flyto witness" instead of hard-coding the
@@ -103,6 +104,17 @@ export function makePose(position, lookTarget, fov) {
     return {position: position.clone(), up: getLocalUpVector(position), lookTarget: lookTarget.clone(), fov};
 }
 
+// A registered overlay can be addressed directly. Its height in the local
+// frame determines the vertical span of the first top-down shot.
+export function mapFrame(id) {
+    const node = NodeMan.get(id, false);
+    if (!node?.overlayMaterial || !node.getCornerLLAs) return null;
+    const altitude = (node.altitude || 0) * .3048;
+    const corners = node.getCornerLLAs().map(p => LLAToECEF(p.lat, p.lon, altitude));
+    const center = LLAToECEF((node.north + node.south) / 2, (node.east + node.west) / 2, altitude);
+    return {center, altitude, height:corners[0].distanceTo(corners[3])};
+}
+
 export function applyPoseToCam(camNode, pose) {
     const cam = camNode.camera;
     cam.position.copy(pose.position);
@@ -147,6 +159,10 @@ export function prepareEvents(events, defaultView, sitFrameAt) {
         const startPose = camPose[camId] || makePose(new Vector3(0, 0, 1), new Vector3(), 30);
         e.camId = camId;
         e.startPose = startPose;
+        if (e.type === "phoneCamera") {
+            e._person = events.find(p => p.type === "person" && p.target === e.target &&
+                p.start <= e.start + 1e-8 && p.start + p.dur >= e.start + e.dur - 1e-8);
+        }
 
         const endPose = def.prepare(e, {
             startPose,
@@ -156,11 +172,15 @@ export function prepareEvents(events, defaultView, sitFrameAt) {
             localUp: getLocalUpVector,
             localNorth: getLocalNorthVector,
             localEast: getLocalEastVector,
+            mapFrame,
+            phonePose:(event,u) => phonePose(event,u,e.start+e.dur),
             livePose: poseFromCamNode,   // live pose of another camera (flyto look)
         });
 
         e.endPose = {position: endPose.position.clone(), up: endPose.up.clone(),
             lookTarget: endPose.lookTarget.clone(), fov: endPose.fov};
+        if (endPose.mapView) e.endPose.mapView = endPose.mapView;
+        if (endPose.phoneView) e.endPose.phoneView = endPose.phoneView;
         camPose[camId] = e.endPose;
     }
 }
@@ -188,12 +208,15 @@ export function computeCamera(beats, t, sitFrameAt) {
 
     if (beat.invalid) return {camId: beat.camId, pose: beat.startPose};
 
-    const pose = COMMANDS[beat.type].sample(beat, {
+    const command = COMMANDS[beat.type];
+    const pose = command.sample(beat, {
         sp: beat.startPose,
         sf: sitFrameAt(t),
         localT: beat.dur > 0 ? (t - beat.start) / beat.dur : 1,
         targetPos, makePose,
         localUp: getLocalUpVector,
+        localNorth: getLocalNorthVector, localEast: getLocalEastVector,
+        phonePose:(event,u) => phonePose(event,u,t),
     });
-    return {camId: beat.camId, pose};
+    return {camId: beat.camId, pose, centeredTarget: command.centeredTarget?.(beat)};
 }

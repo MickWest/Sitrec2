@@ -18,6 +18,7 @@ import {addManualObjectsToSelector, trackSelectors} from "./TrackSelectors";
 import {scheduleTrackObjectLinksRefresh} from "./TrackObjectLinks";
 import {showConfirm, showChoice} from "./showError";
 import {CNodeGUIValue, CNodeGUIFlag} from "./nodes/CNodeGUIValue";
+import {AngleSmoothingControl} from "./AngleSmoothingControl";
 import {CNodeConstant} from "./nodes/CNode";
 import * as LAYER from "./LayerMasks";
 import {Color, Vector3} from "three";
@@ -42,6 +43,8 @@ import {CNodeDisplayTrack} from "./nodes/CNodeDisplayTrack";
 import {CManager} from "./CManager";
 import {CNodeControllerMatrix, CNodeControllerTrackPosition} from "./nodes/CNodeControllerVarious";
 import {MISB} from "./MISBUtils";
+import {transportName} from "./MISBVideoTiming";
+import {videoColor, videoNumber, videoViews} from "./VideoTiming";
 import {EventManager} from "./CEventManager";
 // Removed mathjs import - using native JavaScript Number.isFinite or typeof checks
 import {CNodeMISBDataTrack, makeLOSNodeFromTrackAngles, removeLOSNodeColumnNodes} from "./nodes/CNodeMISBData";
@@ -573,7 +576,7 @@ class CTrackManager extends CManager {
     // touched (paletteColored), so sonde tracks and user/serialised colours are left
     // alone. Called at the end of addTracks (before the cascade recalc) so the
     // colour CNodeConstants are updated before the geometry rebuilds.
-    reassignTrackColors() {
+    reassignTrackColors({truthOnly = false} = {}) {
         const palette = [];
         const truths = [];
         this.iterate((id, t) => {
@@ -588,7 +591,8 @@ class CTrackManager extends CManager {
         // or camera number changes. Store IDs so removed tracks can be freed.
         this.truthByFile = new Map();
         for (const track of truths) {
-            if (track.trackFileName) this.truthByFile.set(track.trackFileName, track.trackID);
+            const file = this.truthSource(track);
+            if (file) this.truthByFile.set(file, track.trackID);
         }
         const apply = (t, col) => {
             const drop = col.clone().multiplyScalar(0.75);
@@ -605,13 +609,32 @@ class CTrackManager extends CManager {
             this.setTrackColor(t, col);
         };
         const at = rank => TRACK_PALETTE[rank % TRACK_PALETTE.length];
-        palette.forEach((track, rank) => { apply(track, at(rank)); });
-        // Keep the familiar pink for the first truth. Give additional
-        // references their own colours without shifting the other tracks.
+        if (!truthOnly) palette.forEach((track, rank) => { apply(track, at(rank)); });
+        // Use the same recording identity as Sync MISB. A separate truth PID
+        // and the video can have different filenames in a saved scene.
+        const media = new Map();
+        for (const view of videoViews(NodeMan)) {
+            if (!view?.videoData || view.videoData.isStill) continue;
+            const file = transportName(view.getCurrentVideoEntry?.()?.fileName ?? view.fileName);
+            if (file) media.set(file, videoColor(videoNumber(view.id)));
+        }
         truths.forEach((track, rank) => {
             if (!track.paletteColored) return; // a saved or user-selected colour
-            apply(track, rank === 0 ? new Color(VIZ.truth) : at(palette.length + rank - 1));
+            const clip = media.get(this.truthSource(track));
+            const col = clip ? new Color(clip) : rank === 0 ? new Color(VIZ.truth) : at(palette.length + rank - 1);
+            if (truthOnly && col.equals(track.trackColor)) return;
+            apply(track, col);
+            if (truthOnly) {
+                track.trackDisplayDataNode?.recalculate();
+                track.trackDisplayNode?.recalculate();
+                setRenderOne(true);
+            }
         });
+    }
+
+    truthSource(track) {
+        const source = track?.trackDataNode?.misb?.sourceFile;
+        return source ? transportName(source) : track?.trackFileName;
     }
 
     setTrackColor(track, color) {
@@ -632,9 +655,44 @@ class CTrackManager extends CManager {
         if (!view?.isLookView || !this.truthByFile || this.truthByFile.size < 2) return;
         const position = cameraNode("cameraTrackSwitch", view.cameraNode?.cameraIndex);
         const id = position?.inputs[position.choice]?.id;
-        const file = id && this.get(id, false)?.trackFileName;
+        const file = id && this.truthSource(this.get(id, false));
         const truth = file && this.truthByFile.get(file);
         return truth && this.get(truth, false)?.displayTargetSphere;
+    }
+
+    // Set the ordinary geometry radius once, before any saved object settings
+    // are restored. Each recording has its own starting time and camera, even
+    // when all the videos initially share one pane.
+    initialTruthRadius(track) {
+        const truth = track.trackDataNode;
+        let source;
+        this.iterate((id, other) => {
+            if (other !== track && other.trackIndex === 0 && other.trackFileName === track.trackFileName) {
+                source = other.trackDataNode;
+            }
+        });
+        const look = NodeMan.get("lookView", false)?.camera;
+        // Derived truth rows can omit samples. Match the first usable position
+        // by time, not by row number or the current scene playhead.
+        let j = 0;
+        for (let i = 0; i < truth?.array?.length; i++) {
+            const point = truth.array[i]?.position;
+            if (!point) continue;
+            if (source) {
+                const time = truth.getTime(i);
+                while (j < source.array.length && source.getTime(j) < time) j++;
+                if (j === source.array.length) break;
+            }
+            const origin = source ? source.array[j]?.position : look?.position;
+            if (!origin) continue;
+            const recorded = Number(source?.misb[j]?.[MISB.SensorVerticalFieldofView]);
+            const fov = recorded > 0 && recorded < 180 ? recorded : look?.fov;
+            if (!(fov > 0 && fov < 180)) continue;
+            // The bounding sphere's angular diameter is 5% of the vertical FOV.
+            const radius = point.distanceTo(origin) * Math.sin(0.05 * fov * Math.PI / 360);
+            if (Number.isFinite(radius) && radius > 0) return radius;
+        }
+        return DEFAULT_TRACK_SPHERE_RADIUS_M;
     }
 
     // Tracks whose underlying MISB array has at least one valid
@@ -1702,9 +1760,8 @@ class CTrackManager extends CManager {
         // sphere and the answer key was drawn as nothing at all. It is the one
         // track in the scene that must never be confused with a fitted
         // candidate, so it gets an icosahedron in the truth track's colour,
-        // unmistakable at a glance and still a single-radius
-        // solid, so it stays the same size as the spheres and moves with
-        // Global Radius Resize.
+        // unmistakable at a glance and still a single-radius solid that
+        // responds to Global Radius Resize.
         const isTruth = isTruthTrack(trackOb, shortName);
 
         // Sonde tracks get a pressure-scaling balloon sphere
@@ -1718,9 +1775,9 @@ class CTrackManager extends CManager {
                 // never done anything. It went unnoticed because every one of
                 // them wanted "sphere", which is also the default.
                 geometry: "icosahedron",
-                radius: DEFAULT_TRACK_SPHERE_RADIUS_M,
-                truthMarkerHeight: 0.05,
-                material: "phong",
+                radius: this.initialTruthRadius(trackOb),
+                // Preserve the track colour even in shadow or at night.
+                material: "basic",
                 color: trackColor,
                 displayName: objectName,
                 label: objectName,
@@ -1795,8 +1852,7 @@ class CTrackManager extends CManager {
                 // setCandidateTrackNames). Those are several markers close together at
                 // different depths, and an unlit or lambert sphere reads as a flat disc
                 // from most angles; the specular highlight is what makes each one
-                // legible as a 3-D body. The ground-truth icosahedron (above) is phong
-                // for the same reason.
+                // legible as a 3-D body.
                 material: this.isCandidateTrack(sphereId) ? "phong" : "basic",
                 color: trackColor,
                 displayName: objectName,
@@ -2534,15 +2590,13 @@ class CTrackManager extends CManager {
 
         //
         if (hasAngles && Sit.dropTargets !== undefined && Sit.dropTargets["angles"] !== undefined) {
-            // 120 frames is a ~4 s window at the 30 fps of a typical MISB video, and
-            // stays the default. A source whose angles must not be pre-filtered, or
-            // whose tracks are shorter than the window (RollingAverage shrinks the
-            // window symmetrically at the ends, so a 120-frame average over a
-            // 61-frame track collapses its middle to the mean of the whole track),
-            // overrides it via CTrackFile.anglesSmoothing.
+            // Only a timed video stream can compare its recorded angles to
+            // actual pictures. Standalone tracks keep the source's default.
             const anglesSmooth = roleFile?.anglesSmoothing
                 ? roleFile.anglesSmoothing(trackOb.trackIndex) : 120;
-            const anglesWindow = new CNodeGUIValue({
+            const rows = trackOb.trackDataNode?.misb;
+            const WindowControl = rows?.pesPTSus?.length && rows.sourceFile ? AngleSmoothingControl : CNodeGUIValue;
+            const anglesWindow = new WindowControl({
                 id: trackID + "_anglesSmoothValue",
                 value: anglesSmooth,
                 start: 0, end: 1000, step: 1,
@@ -2550,7 +2604,7 @@ class CTrackManager extends CManager {
                 tooltip: "Average recorded platform and sensor angles before constructing sightlines. " +
                     "0 disables the filter. This changes the evidence used by traverse analysis, " +
                     "independently of position smoothing. Effective duration is shown in the analysis filtering summary.",
-            }, trackOb.guiFolder);
+            }, trackOb.guiFolder, trackOb);
             let data = {
                 id: trackID + "_LOS",
                 smooth: anglesWindow,

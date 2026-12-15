@@ -24,13 +24,13 @@ export class MediaRows {
         this.collapse = check(this.controls, "Collapse", "Compress skipped time on the ruler without moving any frames",
             enabled => this.m.gapOption("collapseVideoGaps", enabled));
         this.magnet = check(this.controls, "Snap", "Snap to clips, In/Out, markers and playhead. Hold Shift to bypass.",
-            enabled => { this.snap = enabled; });
+            enabled => { this.snap = enabled; this.editor.draw(); });
     }
 
     signature(rows) {
         return [this.m.frames(), this.m.fps(), this.m.skip(), this.m.collapse(), this.m.locked(),
             this.m.markerVersion(), ...this.m.limits(), ...this.m.gaps().map(g => g.start + ":" + g.end),
-            ...rows.map(r => [r.tag, r.name, r.start, r.end, r.locked, r.view.lockToInFrame].join(":"))].join("|");
+            ...rows.map(r => [r.tag, r.name, r.start, r.end, r.locked, r.view.lockToInFrame, r.view.visible].join(":"))].join("|");
     }
 
     changed() {
@@ -59,6 +59,14 @@ export class MediaRows {
                 this.editor.focusMediaCamera(row);
             };
             label.style.setProperty("--clip-color", row.color);
+            const toggle = el(label, "label", "enable-column");
+            toggle.title = "Show or hide the " + row.tag + " pane";
+            const show = el(toggle, "input", "track-enable media-show");
+            show.type = "checkbox";
+            show.checked = row.view.visible !== false;
+            show.disabled = this.m.locked();
+            show.setAttribute("aria-label", "Show " + row.tag + " · " + row.name);
+            show.onchange = () => this.m.showMedia(row, show.checked);
             button(label, row.tag, "Go to the start of " + row.name, () => {
                 choose();
                 this.editor.reveal(row.start);
@@ -216,10 +224,10 @@ export class MediaRows {
         g.save();
         g.fillStyle = row.color;
         g.globalAlpha = l.preview ? .5 : row.view === this.selected ? .3 : .17;
-        g.fillRect(left, 4, right - left, h - 8);
+        g.fillRect(left, 2, right - left, h - 4);
         g.globalAlpha = 1;
-        g.fillRect(left, 4, right - left, 2);
-        for (const edge of [l.x(clip.start), l.x(clip.end) - 3]) g.fillRect(edge, 5, 3, h - 9);
+        g.fillRect(left, 2, right - left, 2);
+        for (const edge of [l.x(clip.start), l.x(clip.end) - 3]) g.fillRect(edge, 3, 3, h - 5);
         const text = elapsedTime(clip.start / this.m.fps()) + "   " + row.name;
         g.font = "12px system-ui";
         if (right - left > 35) {

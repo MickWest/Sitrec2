@@ -14,6 +14,12 @@ export class CTrackFileMISB extends CTrackFile {
         this._uniqueTrackIDs = null; // lazy-initialized cache
     }
 
+    // Keep recorded angles aligned with the image, including camera shake.
+    // Airdata logs use MISB rows internally but retain their own playback default.
+    anglesSmoothing(trackIndex = 0) {
+        return this.sourceType === "Airdata" ? super.anglesSmoothing(trackIndex) : 0;
+    }
+
     // Returns array of unique TrackID values found in the data, or null if only one/no TrackID
     _getUniqueTrackIDs() {
         if (this._uniqueTrackIDs !== undefined && this._uniqueTrackIDs !== null) {

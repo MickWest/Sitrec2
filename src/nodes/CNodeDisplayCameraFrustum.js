@@ -1,3 +1,4 @@
+import {allowAnimationProperties, allowAnimation} from "../timeline/AnimationControls";
 import {videoForCamera} from "../CameraContext";
 import {radians, tan, unitsToMeters} from "../utils";
 import {LineGeometry, updateLineSegmentPositions} from "../SceneLineGeometry";
@@ -147,6 +148,9 @@ export class CNodeDisplayCameraFrustum extends CNode3DGroup {
         this.showQuad = v.showQuad ?? false;
 
         this.showFrustum = v.showFrustum ?? true;
+        allowAnimationProperties(this, "visible", "showFrustumDistance", "shadedFrustum", "showFrustumEdges",
+            "frustumSidesPercent", "showQuad", "showVideoInFrustum", "showVideoOnGround",
+            "showGroundVideoInLookView", "videoOpacity");
         const gui = getFrustumFolder(cameraNode.cameraIndex);
         const toggle = this.showHider(t("showHiders.cameraViewFrustum.label"), undefined, t("showHiders.cameraViewFrustum.tooltip"), gui)
             .asFolderToggle();
@@ -172,6 +176,7 @@ export class CNodeDisplayCameraFrustum extends CNode3DGroup {
             }, gui);
         }
 
+        allowAnimation(this.frustumDistanceNode?.guiEntry);
         this.showFrustumDistance = v.showFrustumDistance ?? false;
         gui.add(this, "showFrustumDistance")
             .name(t("cameraFrustum.showFrustumDistance.label"))
@@ -193,7 +198,7 @@ export class CNodeDisplayCameraFrustum extends CNode3DGroup {
             get color() { return "#" + colorNode.v0.getHexString(); },
             set color(hex) { colorNode.value = new Color(hex); },
         };
-        gui.addColor(this.colorProxy, "color")
+        allowAnimation(gui.addColor(this.colorProxy, "color"))
             .name(t("cameraFrustum.frustumColor.label"))
             .tooltip(t("cameraFrustum.frustumColor.tooltip"))
             .listen().onChange(() => {

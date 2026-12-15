@@ -12,6 +12,7 @@ import {showChoice, showConfirm, showError} from "./showError";
 import {videoViews} from "./VideoTiming";
 import {CustomManager, getEffectiveUserID, Globals, NodeMan, Sit, withTestUser} from "./Globals";
 import {isAdmin, SITREC_SERVER, SITREC_SHARE_APP, SITREC_UPLOAD} from "./configUtils";
+import {publicStreamCodec} from "./TSStreamLabels";
 import {par} from "./par";
 import {assert} from "./assert";
 import {addOptionToGUIMenu} from "./lil-gui-extras";
@@ -58,7 +59,7 @@ export function tsIdsWithoutNames(tsIds) {
         pmtName: null,
         continuityErrors: tsIds.continuityErrors,
         otherStreams: (tsIds.otherStreams ?? []).map(({pid, codec, streamType, packets, bytes}) =>
-            ({pid, codec, streamType, name: null, packets, bytes})),
+            ({pid, codec: publicStreamCodec(streamType, codec), streamType, name: null, packets, bytes})),
     };
 }
 

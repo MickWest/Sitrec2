@@ -9,6 +9,7 @@
 //
 // Installed on CNodeSynthBuilding.prototype via Object.assign.
 
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {Vector3} from "three";
 import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
 import {GROUND_PRESETS, groundShapeGroup} from "../../tools/vehicles/groundParameters";
@@ -216,6 +217,8 @@ export const proceduralBuildingMethods = {
             .tooltip(t("synthBuilding.designFolder.tooltip"));
         // Under Building Type, also when a later change of type makes the folder anew.
         this.buildingTypeController?.domElement.after(this.designFolder.domElement);
+        allowAnimationProperties(this.designValues, "wallColor", "roofColor", "plinthColor", "doorColor", "bandColor",
+            "windowColor", "litColor", "litFraction");
         for (const field of groundShapeGroup(design).fields) {
             if (SHAPE_KEYS.has(field.key) && field.key !== "storeyHeight") continue;
             this.designValues[field.key] = design[field.key] ?? field.value;

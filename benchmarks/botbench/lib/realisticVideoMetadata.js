@@ -1,4 +1,5 @@
 import {encodeMISBLocalSet} from "../../../src/MISBEncoder";
+import {recordedCameraAngleSampler} from "../../../src/analysis/SyntheticCameraAttitude";
 
 // A reproducible capture-like cadence: acquisition at about 4.8 Hz, with
 // presentation times quantized between video frames and occasional one-frame
@@ -11,6 +12,10 @@ export function realisticVideoMetadata(plan, records) {
         return seed / 2 ** 32;
     };
     const samples = [];
+    // Metadata-only inputs lack the original rendered axes.
+    const cameraAngles = records[0]?.directionECEF ? recordedCameraAngleSampler(plan, records) : null;
+    const tags = [13,14,15,16,17,21,23,24,25,40,41,42];
+    if (!cameraAngles) tags.push(5,6,7,18,19,20);
     const fps = plan.fps, ticksPerFrame = 90000 / fps;
     if (!Number.isInteger(ticksPerFrame)) throw new Error("Expected an integer transport tick count per frame");
     let time = 2.5 / fps;
@@ -22,13 +27,14 @@ export function realisticVideoMetadata(plan, records) {
         // capture drops frame centre whenever the boresight misses the ground,
         // so skip a tag that either endpoint lacks rather than interpolating
         // across the gap and inventing a ground point.
-        for (const tag of [5,6,7,13,14,15,16,17,18,19,20,21,23,24,25,40,41,42]) {
+        for (const tag of tags) {
             if (a[tag] === undefined || a[tag] === null || b[tag] === undefined || b[tag] === null) continue;
             const circular = [5,18,20].includes(tag);
             const delta = circular ? ((b[tag] - a[tag] + 540) % 360) - 180 : b[tag] - a[tag];
             const value = a[tag] + delta * fraction;
             values[tag] = circular ? (value + 360) % 360 : value;
         }
+        if (cameraAngles) Object.assign(values, cameraAngles(frame));
         values[2] = records[0].values[2] + Math.round(time * 1e6);
         // These meaningful synthetic identifiers also exercise BER long lengths
         // and KLV records spanning multiple TS packets, as capture files do.
@@ -61,7 +67,8 @@ export function realisticVideoMetadata(plan, records) {
     // each switch to its exact video frame in both clocks.
     for (const frame of eventFrames) {
         if (frame < 0 || frame >= records.length) throw new Error("Zoom event is outside the recording");
-        const values = {...samples[0].values, ...records[frame].values};
+        const values = {...samples[0].values, ...records[frame].values, 3: samples[0].values[3]};
+        if (cameraAngles) Object.assign(values, cameraAngles(frame));
         withZoom.push({sourceFrame: frame, ptsOffset90k: frame * ticksPerFrame,
             event: "zoom", values, klv: Array.from(encodeMISBLocalSet(values))});
     }

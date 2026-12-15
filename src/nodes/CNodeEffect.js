@@ -1,3 +1,5 @@
+import {allowAnimation, allowAnimationProperties} from "../timeline/AnimationControls";
+import {CNodeGUIValue} from "./CNodeGUIValue";
 import {CNode} from "./CNode";
 import {FLIRShader} from "../shaders/FLIRShader";
 import {neutralEffect} from "../rendering/ViewColorPipeline";
@@ -20,6 +22,16 @@ import {CDiffractionGlarePass, psfScreenPixels} from "../CDiffractionGlarePass";
 import {assert} from "../assert";
 
 let guiOnOffFolder = null;
+
+// Only direct scalar inputs of these rendering passes. A scene can connect
+// another node to an input, so the name of a shader uniform alone is insufficient.
+const visualInputs = new Map([
+    ["hBlur", ["h"]], ["vBlur", ["v"]], ["StaticNoise", ["amount"]],
+    ["Levels", ["inputBlack", "inputWhite", "gamma", "outputBlack", "outputWhite"]],
+    ["JPEGArtifacts", ["amount"]], ["pixelZoom", ["magnifyFactor"]], ["digitalZoom", ["magnifyFactor"]],
+    ["Thermal", ["intensity", "sensitivity", "bloom", "mode", "palette", "pixelation", "vignette"]],
+    ["NightVision", ["intensity", "gain", "bloom", "pixelation", "distortion", "vignette", "satBoost"]],
+]);
 
 
 export class CNodeEffect extends CNode {
@@ -80,7 +92,14 @@ export class CNodeEffect extends CNode {
         // the call to super will handle setting up the inputs
         // which can be other nodes, or values
         super(v);
+        allowAnimationProperties(this, "enabled", "tvOnly");
         this.effectName = v.effectName;
+        for (const key of visualInputs.get(this.effectName) ?? []) {
+            const input = this.inputs[key];
+            if (input instanceof CNodeGUIValue && !input.onChange && !input.link && !input.quietLink && !input.linkMath) {
+                allowAnimation(input.guiEntry);
+            }
+        }
         // look up the shader and create it as this.pass
         assert(this.effectLookup[this.effectName] !== undefined, "Unknown effect " + this.effectName)
         if (this.effectLookup[this.effectName] === "custom") {

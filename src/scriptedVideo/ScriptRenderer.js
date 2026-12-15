@@ -1,4 +1,4 @@
-// ScriptRenderer.js — offline render of a scripted video to a 1080P60 MP4.
+// ScriptRenderer.js — offline render of a scripted video.
 //
 // Renders every output frame deterministically (settling terrain/tiles per frame
 // when waitForLoading is on), composites into a fixed-size canvas (letterboxed,
@@ -17,11 +17,15 @@ import {getBestFormatForResolution, getVideoExtension} from "../VideoExporter";
 import {waitForExportFrameSettled} from "../ExportFrameSettler";
 import {ExportProgressWidget, getExportPrefix} from "../utils";
 import {yieldToBrowser} from "../YieldToBrowser";
+import {applyTimeline} from "../timeline/MenuTimeline";
+import {ScriptOutputSize} from "./ScriptOutputSize";
 
 // Render the scene at scripted time t into the view's own canvas (no compositing).
-// superSample (>=1) renders at a multiple of the output resolution for SSAA.
-async function renderViewAt(sv, view, sf, t, width, height) {
+async function renderViewAt(sv, view, sf, t) {
     par.frame = sf;
+    // The interactive render loop is suspended during export. Evaluate
+    // the same Scene keys (focus, gain, etc.) before the per-node updates.
+    applyTimeline();
     GlobalDateTimeNode?.update(sf);
     // tame the 3D photorealistic tiles before the per-node update selects LODs
     tame3DTiles(sv);
@@ -30,22 +34,15 @@ async function renderViewAt(sv, view, sf, t, width, height) {
         const n = entry.data;
         if (n.isController && !n.allowUpdate) continue;
         if (n.update !== undefined) n.update(sf);
-        if (n.videoData && n.videoData.waitForFrame) { try { await n.videoData.waitForFrame(sf); } catch (e) {} }
+        if (n.videoData?.waitForFrame) {
+            try { await n.videoData.waitForFrame(sf); } catch (e) {}
+        }
     }
     if (!view) return;
-    // Raw: forcing the view on for the offline frame, not a user reveal - it must not lift
-    // fullscreen suppression (see CNodeView.setVisibleRaw).
-    view.setVisibleRaw(true);
-    // Force the target (super-sampled) render size: camera.aspect & render size
-    // derive from widthPx/heightPx, divided by the renderer's devicePixelRatio so
-    // the backing lands on width*ss x height*ss. The look view's own video-aspect
-    // match letterboxes the witness footage correctly within that frame.
-    const ss = sv.superSample || 1;
-    const pr = (view.renderer && view.renderer.getPixelRatio) ? (view.renderer.getPixelRatio() || 1) : 1;
-    view.widthPx = Math.max(2, Math.round((width * ss) / pr));
-    view.heightPx = Math.max(2, Math.round((height * ss) / pr));
     if (view.camera) {
         // 3D view: position the scripted camera and run the full render hooks
+        if (view.id === "mainView" && sv._mapLayers) await sv._mapLayers.prepareFrame(t);
+        if (view.id === "mainView" && sv._people) await sv._people.prepareFrame(t,sf);
         sv.applyCameraForTime(t);
         view.camera.updateMatrix();
         view.camera.updateMatrixWorld(true);
@@ -129,7 +126,7 @@ export async function renderScriptedVideo(sv) {
     if (sv.renderMaxFrames > 0) totalFrames = Math.min(totalFrames, sv.renderMaxFrames);
 
     const best = await getBestFormatForResolution("mp4-h264", width, height);
-    if (!best.formatId) { alert("Scripted Video: " + (best.reason || "no codec for 1920x1080")); return; }
+    if (!best.formatId) { alert("Scripted Video: " + (best.reason || `no codec for ${width}x${height}`)); return; }
     const extension = getVideoExtension(best.formatId);
     const format = best.formatId === "webm-vp8" ? "webm" : "mp4";
     const codec = format === "mp4" ? "avc" : "vp8";
@@ -146,21 +143,9 @@ export async function renderScriptedVideo(sv) {
     par.paused = true;
     Globals.scriptedVideoRendering = true;   // take exclusive control of rendering
     const restore = sv._enterScriptedMode();
-    // neutralise the preRender hooks for offline (we position the camera explicitly)
-    const mainV = NodeMan.get("mainView", false), lookV = NodeMan.get("lookView", false);
-    if (mainV) mainV.preRenderFunction = () => {};
-    if (lookV) lookV.preRenderFunction = () => {};
+    const panes = new ScriptOutputSize(height, sv.superSample || 1);
 
-    // Force every rendered view to a true 16:9 render, independent of the
-    // on-screen window shape (which may be portrait / side-by-side). The view's
-    // camera.aspect and render size come from widthPx/heightPx, so we drive
-    // those to 1920x1080 right before each renderCanvas (see renderViewAt). We
-    // save the live values here and restore them at the end.
-    const videoV = NodeMan.get("video", false);   // witness-video view ("view video")
-    const sizedViews = [mainV, lookV, videoV].filter(Boolean);
-    const savedViewSize = sizedViews.map((v) => ({v, wp: v.widthPx, hp: v.heightPx}));
-
-    const progress = new ExportProgressWidget("Rendering scripted video (1080P60)…", totalFrames);
+    const progress = new ExportProgressWidget(`Rendering scripted video (${width} × ${height}, ${fps} fps)…`, totalFrames);
     sv._renderProgress = {i: 0, total: totalFrames, done: false, error: null, blobSize: 0, filename: null};
 
     // Opaque cover over the viewport during generation. The render drives the
@@ -179,7 +164,8 @@ export async function renderScriptedVideo(sv) {
     try {
         exporter = new MediabunnyExporter({
             width, height, fps, format, codec,
-            bitrate: 16_000_000, keyFrameInterval: fps,
+            // Keep the 1080p60 bit budget per pixel at UHD.
+            bitrate: Math.round(16_000_000 * width * height / (1920 * 1080)), keyFrameInterval: fps,
             hardwareAcceleration: best.hardwareAcceleration,
         });
         await exporter.initialize();
@@ -212,9 +198,9 @@ export async function renderScriptedVideo(sv) {
             if (savedEleDetail !== undefined) terrainUINode.elevationDetail = savedEleDetail;
         };
 
-        const settleAt = async (view, viewId, sf, t, cap, vw, vh) => {
+        const settleAt = async (view, viewId, sf, t, cap) => {
             if (!view) return;
-            const r = async () => { await renderViewAt(sv, view, sf, t, vw, vh); };
+            const r = async () => { await renderViewAt(sv, view, sf, t); };
             await r();
             // Don't gate the settle on the video frame: renderViewAt already awaits
             // videoData.waitForFrame(sf), and video.isFrameCached() can return null
@@ -249,9 +235,9 @@ export async function renderScriptedVideo(sv) {
         // parse only, fade frozen), then advance the cross-fade by exactly ONE output
         // frame and render that as the capture — so LOD swaps fade in over video time
         // (deterministic), instead of popping (fade off) or being waited out (full settle).
-        const settleContinuous = async (view, viewId, sf, t, cap, vw, vh) => {
+        const settleContinuous = async (view, viewId, sf, t, cap) => {
             if (!view) return;
-            const render = async () => { freezeFades(); await renderViewAt(sv, view, sf, t, vw, vh); };
+            const render = async () => { freezeFades(); await renderViewAt(sv, view, sf, t); };
             await render();
             const start = performance.now();
             let stable = 0;
@@ -264,7 +250,7 @@ export async function renderScriptedVideo(sv) {
             const bb = NodeMan.get("buildings3DTiles", false);
             const fm = bb?._perView?.[viewId]?.fadePlugin?._fadeManager;
             if (fm) fm._lastTick = performance.now() - (1000 / fps);
-            await renderViewAt(sv, view, sf, t, vw, vh);
+            await renderViewAt(sv, view, sf, t);
         };
 
         for (let i = 0; i < totalFrames; i++) {
@@ -289,13 +275,14 @@ export async function renderScriptedVideo(sv) {
                 const px = rect.left * width, py = rect.top * height;
                 const pw = Math.max(2, Math.round(rect.width * width));
                 const ph = Math.max(2, Math.round(rect.height * height));
+                panes.set(view, pw, ph);
 
                 // Settle this frame before capture. WARMUP frames (start/cuts) settle
                 // fully (terrain + all tiles + no fade) for a crisp keyframe; CONTINUOUS
                 // frames stream the incremental tiles and play a one-step LOD cross-fade.
                 if (sv.waitForLoading) {
-                    if (frameMode === "continuous") await settleContinuous(view, viewId, sf, t, 3000, pw, ph);
-                    else await settleAt(view, viewId, sf, t, 8000, pw, ph);
+                    if (frameMode === "continuous") await settleContinuous(view, viewId, sf, t, 3000);
+                    else await settleAt(view, viewId, sf, t, 8000);
                 }
 
                 // Composite. Optional accumulation motion blur (mbSamples>1)
@@ -309,13 +296,14 @@ export async function renderScriptedVideo(sv) {
                     for (let k = 0; k < mbSamples; k++) {
                         const subT = t + (mbSamples > 1 ? (k / mbSamples) / fps : 0);
                         sv._currentT = subT;
-                        await renderViewAt(sv, view, sv.sitFrameAt(subT), subT, pw, ph);
+                        await renderViewAt(sv, view, sv.sitFrameAt(subT), subT);
                         // running average; ×opacity is approximate when blur is on
                         compositeView(ctx, view, px, py, pw, ph, (1 / (k + 1)) * opacity);
                     }
                 }
             }
             sv._currentT = t;
+            if (mbSamples > 1 && sv._mapLayers?.hasPathsAt(t)) sv.applyCameraForTime(t);
             sv._drawTexts(ctx, width, height, t);   // captions stay crisp
 
             await exporter.addFrame(out, i);
@@ -348,10 +336,11 @@ export async function renderScriptedVideo(sv) {
         if (restoreTerrain) restoreTerrain();
         restoreTiles(sv);            // put back the 3D-tiles errorTarget + fadeDuration
         sv._tileFrameMode = null;
-        for (const {v, wp, hp} of savedViewSize) { v.widthPx = wp; v.heightPx = hp; }
+        panes.restore();
         restore();
         Globals.scriptedVideoRendering = false;   // return control to the main loop
         par.frame = savedFrame; par.paused = savedPaused;
+        applyTimeline();
         setRenderOne(true);
     }
 }

@@ -701,13 +701,13 @@ export class CNodeOSDDataSeriesController extends CNode {
             }
         }
         
-        slider.setStatusOverlay(status, 2);
+        slider.setStatusOverlay(status, 2, "OSD data");
     }
     
     clearSliderStatus() {
         const slider = NodeMan.get("FrameSlider", false);
         if (slider) {
-            slider.clearStatusOverlay();
+            slider.clearStatusOverlay("OSD data");
         }
     }
 

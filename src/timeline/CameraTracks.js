@@ -1,3 +1,4 @@
+import {segmentMotion} from "./GraphMotion";
 import {cameraId} from "../CameraContext";
 
 // The camera editors own these keys. The timeline only caches the visible
@@ -17,6 +18,9 @@ function makeGroup(index, fov, heading) {
         const path = "Camera " + index + "/" + label;
         group.tracks.push({
             camera: group, axis, editor, color,
+            // Anchor once so a small second FOV key cannot magnify the graph.
+            // Existing recordings can start with a large nonzero offset.
+            graphRange: axis === "fov" ? {center: editor.editorView.points[0]?.y ?? 0, radius: 1} : undefined,
             target: {controller: path},
             data: {menu: "Camera", kind: "number", path, interpolation: "linear", keys: [], base: 0},
         });
@@ -146,36 +150,8 @@ export class CameraTracks {
         this.finish(t, before);
     }
 
-    // Move both ends together. If a flat segment is part of a longer hold,
-    // leave a key at each shared edge so the neighboring hold stays flat.
     segment(t, frame, lastFrame) {
-        const points = pointsOf(t);
-        const i = points.findIndex(p => p.x === frame);
-        const a = points[i], b = points[i+1];
-        if (!a || !b) return;
-        const left = points[i-1], right = points[i+2];
-        const flat = a.y === b.y;
-        const insetA = flat && left?.y === a.y ? 1 : 0;
-        const insetB = flat && right?.y === b.y ? 1 : 0;
-        const room = b.x - a.x > insetA + insetB;
-        const start = room && insetA ? {x:a.x + 1, y:a.y} : a;
-        const end = room && insetB ? {x:b.x - 1, y:b.y} : b;
-        const x1 = start.x, y1 = start.y, x2 = end.x, y2 = end.y;
-        const low = start !== a ? a.x + 1 : left ? left.x + 1 : 0;
-        const high = end !== b ? b.x - 1 : right ? right.x - 1 : lastFrame;
-        let inserted = false;
-        return (dx, dy) => {
-            const offset = Math.max(Math.min(0, Math.ceil(low-x1)), Math.min(Math.max(0, Math.floor(high-x2)), dx));
-            if (!inserted) {
-                if (!offset && !dy) return;
-                points.splice(i, 2, ...(start === a ? [] : [a]), start, end, ...(end === b ? [] : [b]));
-                inserted = true;
-            }
-            Object.assign(start, {x:x1 + offset, y:y1 + dy});
-            Object.assign(end, {x:x2 + offset, y:y2 + dy});
-            changed(t);
-            return offset;
-        };
+        return segmentMotion(t, pointsOf(t), frame, lastFrame, () => changed(t));
     }
 
     // Edit the existing point in place. The heading editor identifies a

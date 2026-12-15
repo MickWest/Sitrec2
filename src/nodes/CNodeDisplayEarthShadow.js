@@ -1,3 +1,4 @@
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {CNode3DGroup} from "./CNode3DGroup";
 import * as LAYER from "../LayerMasks";
 import {dispose, propagateLayerMaskObject} from "../threeExt";
@@ -23,6 +24,7 @@ export class CNodeDisplayEarthShadow extends CNode3DGroup {
     constructor(v) {
         v.layers ??= LAYER.MASK_LOOKRENDER;
         super(v);
+        allowAnimationProperties(this, "visible", "altitude", "showThroughTerrain");
 
         this.gui = v.gui ?? guiShowHide;
         

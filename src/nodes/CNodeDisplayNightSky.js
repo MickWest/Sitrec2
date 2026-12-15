@@ -1,3 +1,4 @@
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {satelliteAutoloadDefault} from "../SatelliteCatalogLoader";
 import {satelliteTracksFolder} from "../SatelliteMenus";
 import {SIMULATED_SATELLITE_COLOR, simulateUnavailableDefault} from "../SatelliteSimulation";
@@ -134,6 +135,18 @@ export class CNodeDisplayNightSky extends CNode3DGroup {
     constructor(v) {
         if (v.id === undefined) v.id = "NightSkyNode"
         super(v);
+        allowAnimationProperties(Sit, "starScale", "starLimit", "planetScale", "satScale", "flareScale");
+        for (const view of ["Main", "Look", "Video"]) {
+            for (const layer of ["Stars", "EquatorialGrid", "AzimuthalGrid", "Ridgeline", "Constellations",
+                "ConstellationNames", "HorizonCompassRibbon", "CelestialVectors", "SunArrow", "MoonArrow",
+                "MercuryArrow", "VenusArrow", "MarsArrow", "JupiterArrow", "SaturnArrow", "UranusArrow",
+                "NeptuneArrow", "PlutoArrow"]) {
+                allowAnimationProperties(this, "show" + layer + view);
+            }
+        }
+        allowAnimationProperties(this, "showHorizonCompassCardinals", "showHorizonCompassHeadings",
+            "horizonCompassOpacity", "horizonCompassTextSize", "celestialGridSpacing", "celestialLineWidth",
+            "celestialLabelDensity", "celestialLabelSize", "celestialLabelOpacity", "constellationStyle");
         //     this.checkInputs(["cloudData", "material"])
         this.addInput("startTime", GlobalDateTimeNode)
 

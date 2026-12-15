@@ -102,6 +102,7 @@ export class CNodeCurveEditorView2 extends CNodeTabbedCanvasView {
         }
         this.keyframeProviderId = `curveEditor:${this.id}`;
         KeyframeRegistry.register(this.keyframeProviderId, {
+            name: "Camera " + (this.cameraIndex || 1) + " · " + label,
             getFrames: () => this.visible ? this.getKeyframeFrames() : [],
         });
         const tooltip = `Clear all ${label} keyframes and reset the offsets to zero. Undo restores them.`;

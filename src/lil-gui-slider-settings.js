@@ -11,32 +11,48 @@ import {beginControllerEdit} from "./ControllerUndo";
 
 import {GUI, NumberController} from "./js/lil-gui.esm";
 import {Globals} from "./Globals";
+import {isTextEntry} from "./NativeKeyRouting";
 import {animationTarget, addAnimationTrack} from "./timeline/MenuTimeline";
-import {armBigSlider} from "./BigSlider";
+import {openBigSlider} from "./BigSlider";
 
 const textWidths = {};
 
 // Use the same popup for slider settings, checkboxes and folder-title
 // switches. A mirrored menu edits the source control, which survives dismissal.
 export function setupControlContextMenus() {
+    // Consume the browser menu only for a right-click we handled. Intercept it
+    // before the document handler in index.js records a native menu as open.
+    let sliderRow;
+    window.addEventListener("contextmenu", event => {
+        if (sliderRow?.contains(event.target)) {
+            event.preventDefault();
+            event.stopPropagation();
+        }
+        sliderRow = null;
+    }, true);
     document.addEventListener("mousedown", event => {
+        sliderRow = null;
         if (event.button !== 2 || !Globals.menuBar) return;
         const anchor = event.target.closest?.(".controller, .lil-folder-toggle, .native-control");
         const controller = anchor?._sitrecController;
         if (!controller || controller._disabled) return;
-        const slider = controller instanceof NumberController && controller.$slider &&
-            !controller.parent.root._standaloneContainer;
+        const slider = controller instanceof NumberController && !!controller.$slider;
+        // Keep native copy and paste available while editing the number.
+        if (slider && event.target === document.activeElement && isTextEntry(event.target)) return;
         if (!slider && !anchor.matches(".number, .boolean, .lil-folder-toggle, .native-control-number, .native-control-boolean")) return;
         const target = animationTarget(controller._undoSource ?? controller);
         if (!slider && !target) return;
         if (!slider && !["boolean", "number"].includes(target.kind)) return;
         event.preventDefault();
         event.stopPropagation();
+        if (slider) sliderRow = anchor;
         openControlSettingsMenu(controller, anchor, slider, target);
     }, true);
 }
 
 function openControlSettingsMenu(controller, anchor, slider, target) {
+    // A standalone menu can offer the large slider without nesting range settings.
+    const rangeSettings = slider && !controller.parent.root._standaloneContainer;
 
     // Highlight the controller being edited
     const originalBackground = anchor.style.backgroundColor;
@@ -50,7 +66,7 @@ function openControlSettingsMenu(controller, anchor, slider, target) {
     const controllerRect = anchor.getBoundingClientRect();
     const parentRect = controller.parent.root.domElement.getBoundingClientRect();
     const menuWidth = 240; // Default lil-gui width
-    const menuHeight = slider ? 210 : 86;
+    const menuHeight = rangeSettings ? 240 : (slider && target ? 116 : 86);
     const padding = 5;
 
     let x, y;
@@ -80,7 +96,7 @@ function openControlSettingsMenu(controller, anchor, slider, target) {
         controller._name,
         x,
         y,
-        !slider, true
+        !rangeSettings, true
     );
 
     if (!menu) {
@@ -98,6 +114,14 @@ function openControlSettingsMenu(controller, anchor, slider, target) {
         originalDestroy();
     };
 
+    if (slider) {
+        const source = controller._undoSource ?? controller;
+        menu.add({largeSlider() {
+            menu.destroy();
+            openBigSlider(source);
+        }}, "largeSlider").name("Large slider")
+            .tooltip("Use a full-width slider for fine adjustments. Click outside it to close.");
+    }
     if (target) {
         menu.add({animate() {
             menu.destroy();
@@ -105,7 +129,7 @@ function openControlSettingsMenu(controller, anchor, slider, target) {
         }}, "animate").name("Add to Animation timeline")
             .tooltip("Key the current value at this frame or show the existing track.");
     }
-    if (!slider) {
+    if (!rangeSettings) {
         menu.add({done: () => menu.destroy()}, "done").name("Done").setDoubleClickAction();
         return;
     }
@@ -244,17 +268,8 @@ NumberController.prototype._initSlider = function() {
         this.resetToDefault();
     };
 
-    const suppressContextMenu = (e) => e.preventDefault();
-
-    if (this.$slider) {
-        this.$slider.addEventListener('contextmenu', suppressContextMenu);
-        // Resting on the slider for a few seconds brings up the full-width version.
-        armBigSlider(this);
-    }
-
     // Double-click on the name restores the original value.
     this.$name.addEventListener('dblclick', resetToDefault);
-    this.$name.addEventListener('contextmenu', suppressContextMenu);
 };
 
 // text width helper function

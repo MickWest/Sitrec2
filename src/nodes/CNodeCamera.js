@@ -1,3 +1,4 @@
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {Camera, PerspectiveCamera, Raycaster, Vector3} from "three";
 import {f2m, m2f} from "../utils";
 import {GlobalDateTimeNode, guiMenus, markSitchDirty, NodeMan, setRenderOne, Sit, TrackManager, Units} from "../Globals";
@@ -34,6 +35,7 @@ import {offsetCameraPosition} from "../CameraPositionOffset";
 export class CNodeCamera extends CNode3D {
     constructor(v, camera = null) {
         super(v);
+        allowAnimationProperties(this, "orthographic", "lookYCompress", "nearPlane");
 
         this.isCamera = true;
         this.cameraIndex = v.cameraIndex ?? (this.id === "lookCamera" ? 1 : undefined);
@@ -594,6 +596,7 @@ export class CNodeCamera extends CNode3D {
         folder.add(this, "clearPSF").name("Clear PSF")
             .tooltip("Remove the imported PSF. The look view then draws no diffraction glare.");
 
+        allowAnimationProperties(this.psfGlare, "gainLog", "threshold", "sizeScale");
         folder.add(this.psfGlare, "gainLog", -1, 6, 0.05).name("Glare Gain (10^)")
             .onChange(() => setRenderOne(true))
             .tooltip("How much of the convolved glare is added back, as a power of ten: 3 "
@@ -698,6 +701,7 @@ export class CNodeCamera extends CNode3D {
         const folder = menu.addFolder("Camera Position Offset").close();
         this.aircraft?.addControls(folder);
         const display = {};
+        allowAnimationProperties(display, "X", "Y", "Z");
         this.positionOffsetControllers = ["X", "Y", "Z"].map(axis => {
             const key = "positionOffset" + axis;
             Object.defineProperty(display, axis, {
@@ -785,7 +789,7 @@ export class CNodeCamera extends CNode3D {
             // (threeExt.js) that this camera's CURRENT matrix is orthographic,
             // so screen rays must be built as parallel rays. Kept in lockstep
             // with the matrix here — the only place either kind is installed.
-            if (this.orthographic) {
+            if (this.scriptProjection?.orthographic ?? this.orthographic) {
                 this._updateOrthographicProjectionMatrix();
                 cam.__sitrecOrthoMatrixActive = true;
             } else {
@@ -802,7 +806,7 @@ export class CNodeCamera extends CNode3D {
     // so toggling ortho is visually seamless and scales with camera distance.
     _updateOrthographicProjectionMatrix() {
         const cam = this._object;
-        const d = this._orthoRefDistance ?? 1000;
+        const d = this.scriptProjection?.distance ?? this._orthoRefDistance ?? 1000;
         let halfH = Math.tan((cam.fov ?? 30) * Math.PI / 360) * d / (cam.zoom || 1);
         // Clamp the box so its lower edge can't sink below the ground beneath the
         // camera. halfH is sized to match the perspective framing at the screen-
@@ -815,7 +819,7 @@ export class CNodeCamera extends CNode3D {
         // surface. up·localUp → 0 for a top-down view, so the clamp never bites there.
         const agl = this._orthoCamAGL;
         const upDotRadial = this._orthoUpDotRadial;
-        if (agl !== undefined && upDotRadial > 1e-3) {
+        if (!this.scriptProjection && agl !== undefined && upDotRadial > 1e-3) {
             halfH = Math.min(halfH, agl / upDotRadial);
         }
         const halfW = halfH * (cam.aspect || 1);

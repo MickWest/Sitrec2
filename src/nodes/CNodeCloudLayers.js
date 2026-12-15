@@ -13,6 +13,7 @@
 // This is separate from the sprite clouds of "Add Clouds" (CNodeSynthClouds),
 // which are placed patches of camera-facing images and stay unchanged.
 
+import {allowAnimationProperties, allowAnimation} from "../timeline/AnimationControls";
 import {CNode} from "./CNode";
 import {GlobalDateTimeNode, Globals, guiMenus, markSitchDirty, NodeMan, setRenderOne, Sit, UndoManager} from "../Globals";
 import {par} from "../par";
@@ -78,6 +79,7 @@ const MEASURE_STEADY_RATIO = 1.15;
 export class CNodeCloudLayers extends CNode {
     constructor(v) {
         super(v);
+        allowAnimationProperties(this, "showMain", "showLook");
         const state = deserializeCloudState(v.clouds ?? {});
         // Which 3D views draw the clouds: by default the look view only, which
         // also means only one view pays for the march.
@@ -712,6 +714,7 @@ export class CNodeCloudLayers extends CNode {
         this.layerFolders.set(layer.id, folder);
         const controls = {};
         folder._cloudControls = controls;
+        allowAnimationProperties(layer, "visible");
         const edit = changes => this.setLayer(layer.id, changes);
 
         controls.visible = folder.add(layer, "visible").name(t("cloudLayers.visible.label"))
@@ -793,6 +796,8 @@ export class CNodeCloudLayers extends CNode {
         };
         windNumber("windFrom", 0, 359, 1, "windFrom", () => current().wind.from, value => ({wind: {from: value}}));
         windNumber("windKnots", 0, 300, 1, "windKnots", () => current().wind.knots, value => ({wind: {knots: value}}));
+        for (const key of ["baseAltitude", "thickness", "coverage", "density", "scale", "detail", "windSkew",
+            "lat", "lon", "radius", "feather", "windFrom", "windKnots"]) allowAnimation(controls[key]);
 
         const actions = {deleteLayer: () => this.deleteLayer(layer.id)};
         folder.add(actions, "deleteLayer").name(t("cloudLayers.deleteLayer.label"))

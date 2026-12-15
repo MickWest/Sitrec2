@@ -95,6 +95,12 @@ Set a ship track to mean sea level to place the waterline at the track altitude.
 
 #### Ground objects
 
+Choose **People → Person** to place a standing figure. In **Customize…**, set the
+height (default 1.83 m), build, foot spacing and colors. Turn **Holding a phone**
+on for a two-handed grip. Set the distance to the phone, its elevation and roll,
+and choose portrait or landscape. To follow a witness camera or fly into the
+display, use [the scripted person and phone camera](ScriptedVideo.md#from-a-person-to-the-phone-camera).
+
 Open **Houses & sheds** to choose a shed, cottage, ranch house, townhouse, mansion or another residential plan. For homes and multi-story blocks, **Stories** multiplied by **Story height** sets the wall height. **Roof rise** adds height above the eaves.
 
 Choose **Garages** for a separate building. Place and rotate it independently of the house. Set the width across the doors and the length from front to back. Change **Garage doors** to choose the number of openings. For a two-car garage you can have one wide door or two narrower doors. The ground menu also has **Add → Building Type → Garages**.

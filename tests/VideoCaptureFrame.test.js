@@ -6,6 +6,7 @@ import {CNodeManager} from "../src/nodes/CNodeManager";
 import {VideoExportManager} from "../src/VideoExporter";
 import {ViewMan} from "../src/CViewManager";
 import {beginVideoCapture, drawCaptureView} from "../src/VideoCaptureFrame";
+import {clipFrame, clipRange} from "../src/VideoTiming";
 import {updateLockTrack} from "../src/updateLockTrack";
 import GUI from "../src/js/lil-gui.esm";
 import "../src/lil-gui-extras";
@@ -562,6 +563,43 @@ describe("fullscreen render", () => {
         expect(document.exitFullscreen).not.toHaveBeenCalled();
         expect(Globals.menuBar._hidden).toBe(false);
     });
+});
+
+test.each(["balanced", "full"])("%s viewport capture checks the frames it decoded across four overlapping clips", async mode => {
+    manager.backgroundLoadingMode = mode;
+    const frames = [0, 449, 450, 899, 900, 1799, 1800, 2849, 2850, 3149, 3150, 3749];
+    const plan = {totalFrames: frames.length, totalSourceFrames: 3750, frameAt: i => frames[i], fps: 30};
+    const sit = {fps: 30, frames: 3750, aFrame: 0, bFrame: 3749};
+    setSit(sit);
+    const clips = [[15, 2700], [0, 1800], [30, 900], [95, 900]].map(([startOffsetSeconds, count], i) => {
+        let decoded;
+        const id = i ? "video" + (i + 1) : "video";
+        const clip = {id, startOffsetSeconds, videoData: {
+            frames: count, originalFps: 30,
+            waitForFrame: f => { decoded = f; },
+            isFrameCached: jest.fn(f => {
+                // Fail immediately if the settler asks for a frame the decoder
+                // could never supply, instead of waiting for the real timeout.
+                expect(clip.outsideClip(par.frame)).toBe(false);
+                expect(f).toBe(decoded);
+                return true;
+            }),
+        }};
+        const {start, end} = clipRange(clip, sit);
+        clip.outsideClip = f => f < start || f >= end;
+        clip.streamFrame = f => clipFrame(clip, sit, f);
+        NodeMan.add(id, clip);
+        return clip;
+    });
+    clips[0].extraVideoViews = clips.slice(2);
+    NodeMan.add("mirrorVideo", {...clips[0], id: "mirrorVideo"});
+    const output = await manager.exportViewportVideo({download: false, plan, includeAudio: false});
+    expect(output.totalFrames).toBe(frames.length);
+    expect(mockAddFrame.mock.calls.map(([, f]) => f)).toEqual(frames);
+    for (const clip of clips) {
+        const checked = new Set(clip.videoData.isFrameCached.mock.calls.flat());
+        expect(checked).toEqual(new Set(frames.filter(f => !clip.outsideClip(f)).map(clip.streamFrame)));
+    }
 });
 
 test.each([0, 2])("Enough during default loading keeps only the %i completed frames", async completed => {

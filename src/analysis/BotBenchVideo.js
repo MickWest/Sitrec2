@@ -5,7 +5,8 @@ import {NodeMan, Sit, GlobalDateTimeNode, NodeFactory, setRenderOne} from "../Gl
 import {ViewMan} from "../CViewManager";
 import {par} from "../par";
 import {ENU2ECEF_radii, RLLAToECEF_radii, ECEFToLLAVD_radii} from "../LLA-ECEF-ENU";
-import {getLocalUpVector, getLocalEastVector, getLocalNorthVector} from "../SphericalMath";
+import {getLocalUpVector} from "../SphericalMath";
+import {syntheticCameraAngles} from "./SyntheticCameraAttitude";
 import {meanSeaLevelOffset, ensureGeoidLoaded} from "../EGM96Geoid";
 import {generateWobbleOffsets} from "../TrackingWobbleMath";
 import {createExporterWithFilter} from "../videoFilters/FilteredVideoExporter";
@@ -19,7 +20,6 @@ import {misbSightlineHeading} from "../MISBSightline";
 import {LLAToECEF} from "../LLA-ECEF-ENU";
 import {raycastGroundElevationFast} from "../raycastGround";
 import {GlobalScene} from "../LocalFrame";
-import {withUnfilteredAnalysisAngles} from "../AnalysisAngleSmoothing";
 import {yieldToBrowser} from "../YieldToBrowser";
 
 const DEG = 180 / Math.PI;
@@ -130,18 +130,12 @@ export function renderFrame(f) {
     ctx.drawImage(hud.canvas, 0, 0, plan.width, plan.height);
     ctx.filter = "none";
     const pos = ECEFToLLAVD_radii(camera.position), forward = camera.getWorldDirection(new Vector3());
-    const up = getLocalUpVector(camera.position), east = getLocalEastVector(camera.position), north = getLocalNorthVector(camera.position);
-    const az = (Math.atan2(forward.dot(east), forward.dot(north)) * DEG + 360) % 360;
-    const el = Math.asin(Math.max(-1, Math.min(1, forward.dot(up)))) * DEG;
-    // Derive roll from the actual rendered basis, so pan/tilt composition is
-    // represented in KLV as well as the boresight.
-    const right0 = forward.clone().cross(up).normalize();
-    const up0 = right0.clone().cross(forward).normalize();
     const actualUp = new Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
-    const roll = (Math.atan2(actualUp.dot(right0), actualUp.dot(up0)) * DEG + 360) % 360;
     const values = {2: Date.parse(plan.site.epochISO) * 1000 + Math.round(f * 1e6 / plan.fps),
-        5: 0, 6: 0, 7: 0, 13: pos.x, 14: pos.y, 15: pos.z - meanSeaLevelOffset(pos.x, pos.y),
-        16: lens.hfov, 17: lens.vfov, 18: az, 19: el, 20: roll};
+        3: "BotBench synthetic",
+        ...syntheticCameraAngles(sensor, f, plan.fps, forward, actualUp, plan.pitchTrimDeg),
+        13: pos.x, 14: pos.y, 15: pos.z - meanSeaLevelOffset(pos.x, pos.y),
+        16: lens.hfov, 17: lens.vfov};
     // Two ground/target tracks, both standard ST 0601 and both per frame.
     //
     // Tags 40/41/42 (plus 21's slant range) are the tracked object itself. In a
@@ -230,15 +224,6 @@ export function preview() { return active.canvas.toDataURL("image/jpeg", 0.9); }
 // This runs in a fresh page after File > Import, so `active` is gone and the filter has
 // to be handed back in - see the grayscale check below for why it needs to know.
 export async function verifyImported(expected, videoFilter = null) {
-    const los = Object.values(NodeMan.list).map(e => e.data)
-        .find(n => n.constructor.name === "CNodeLOSTrackMISB");
-    const defaultAngleSmoothingFrames = los?.in.sensorAz.in.smooth?.v0;
-    if (defaultAngleSmoothingFrames !== 120) throw new Error(`Unexpected TS import angle window: ${defaultAngleSmoothingFrames}`);
-    return withUnfilteredAnalysisAngles(los,
-        () => verifyUnfilteredImport(expected, videoFilter, defaultAngleSmoothingFrames));
-}
-
-async function verifyUnfilteredImport(expected, videoFilter, defaultAngleSmoothingFrames) {
     await ensureGeoidLoaded();
     const nodes = Object.values(NodeMan.list).map(e => e.data);
     // Match on a sensor-only field as well as length and start time: the derived
@@ -278,13 +263,12 @@ async function verifyUnfilteredImport(expected, videoFilter, defaultAngleSmoothi
     }
     const los = nodes.find(n => n.constructor.name === "CNodeLOSTrackMISB");
     if (!data || !video || !los) throw new Error("Imported video, MISB track or camera sightline is missing");
-    // Ordinary imports use smoothing for playback. This analysis explicitly
-    // uses unfiltered attitude so recorded wobble matches the target pixels.
+    // Check the actual playback default without overriding it for the test.
     const smoothing = los.in.sensorAz.in.smooth;
     if (!smoothing) throw new Error("Imported camera angle smoothing control is missing");
-    if (smoothing.v0 !== 0) throw new Error("Analysis camera angle smoothing must be zero");
+    if (smoothing.v0 !== 0) throw new Error(`Unexpected TS import angle window: ${smoothing.v0}`);
     const result = {frames: video.frames, records: data.misb.length, width: video.videoWidth, height: video.videoHeight,
-        defaultAngleSmoothingFrames, angleSmoothingFrames: smoothing.v0,
+        defaultAngleSmoothingFrames: smoothing.v0, angleSmoothingFrames: smoothing.v0,
         fps: Sit.fps, maxPositionErrorM: 0, maxDirectionErrorDeg: 0, maxFovErrorDeg: 0, maxTimestampErrorUs: 0, maxPtsErrorUs: 0,
         maxTrackPositionErrorM: 0, maxTrackDirectionErrorDeg: 0, maxTrackUpErrorDeg: 0, maxVideoPtsErrorUs: 0,
         maxCameraPositionErrorM: 0, maxCameraDirectionErrorDeg: 0, maxCameraUpErrorDeg: 0, maxCameraFOVErrorDeg: 0,

@@ -1,5 +1,5 @@
 import {Vector3} from "three";
-import {withUnfilteredAnalysisAngles} from "../src/AnalysisAngleSmoothing";
+import {readingUnfilteredAngles, withUnfilteredAnalysisAngles} from "../src/AnalysisAngleSmoothing";
 import {captureInputFiltering} from "../src/AnalysisFiltering";
 import {buildAnalysisDataset} from "../src/TraverseAnalysisData";
 import {setNodeMan, setSit} from "../src/Globals";
@@ -75,7 +75,8 @@ test("only the selected source and enabled camera controllers are changed", asyn
 test("zero is preserved, and edits or a new scene are not overwritten on completion", async () => {
     const {window, los} = fixture(0);
     const recalc = jest.spyOn(window, "recalculateCascade");
-    await withUnfilteredAnalysisAngles(los, () => {});
+    await withUnfilteredAnalysisAngles(los, () => expect(readingUnfilteredAngles(window)).toBe(true));
+    expect(readingUnfilteredAngles(window)).toBe(false);
     expect(recalc).not.toHaveBeenCalled();
     window.value = 120;
     await withUnfilteredAnalysisAngles(los, () => { window.value = 60; });

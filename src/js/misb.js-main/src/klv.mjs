@@ -20,7 +20,7 @@ export function checkRequiredSize(key, buffer, required) {
 export function checkMaxSize(key, buffer, max) {
 	if (buffer.length > max) {
 		throw new Error(
-			`Key ${key} buffer ${buffer.toString()} is larger than max size ${max}`
+			`Key ${key} length ${buffer.length} exceeds max size ${max}`
 		);
 		//return false
 	}

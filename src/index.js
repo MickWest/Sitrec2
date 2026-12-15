@@ -2037,6 +2037,8 @@ async function initializeOnce() {
     addTranslatedGUIMenu("view", "menus.view.title")
         .tooltip(t("menus.view.tooltip"));
     setupHUDColor(guiMenus.view);
+    addGUIFolder("windowLayout", "Window Layout", "view")
+        .tooltip("Position and resize scene windows. Right-click a value to animate it. A fixed aspect ratio links the two dimensions.");
     sitrecAPI.timeline = timeline;
     setupTimeline();
     setupControlContextMenus();
@@ -2377,7 +2379,7 @@ async function initializeOnce() {
     addMotionAnalysisMenu();
     addObjectTrackingMenu();
     addTextExtractionMenu();
-    addScriptedVideoMenu();
+    addScriptedVideoMenu(timeline.showScript);
     addLongExposureMenu();
     setUnits(new CUnits("Nautical"));
     setFileManager(new CFileManager())
@@ -3576,6 +3578,9 @@ function disposeEverything() {
     console.log("");
 
     Globals.disposing = true;
+    // Restore preview-owned views and controls before the timeline disconnects
+    // or the old camera, frame slider and script editor are disposed.
+    Globals.scriptedVideo?.resetForSitch();
     disposeTimeline();
     disposeVideoFormatLayer();
     disposeRefractionTool();

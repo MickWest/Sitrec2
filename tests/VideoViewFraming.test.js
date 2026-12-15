@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {parse} from "@babel/parser";
 import {clipStart, videoColor, videoNumber} from "../src/VideoTiming";
+import {ScriptOutputSize} from "../src/scriptedVideo/ScriptOutputSize";
 
 // Use the real drawing geometry without importing the browser decoder workers.
 const source = fs.readFileSync(path.join(__dirname, "../src/nodes/CNodeVideoView.js"), "utf8");
@@ -41,6 +42,42 @@ test("a delayed clip frames the ground consistently before playback and after a 
     v.renderCanvas(10);
     expect(v.fovCoverage).toBeCloseTo(550 * 9 / 16 / 600);
     expect(v.videoData.getImage).not.toHaveBeenCalled();
+});
+
+test("a scripted portrait pane ignores the browser split and restores live geometry", () => {
+    const v = pane();
+    v.div = {clientWidth:480, clientHeight:532};
+    v.setFromDiv = jest.fn();
+    v.setVisibleRaw = b => { v.visible = b; };
+    v.videoWidth = 480;
+    v.videoHeight = 848;
+    const output = new ScriptOutputSize(2160);
+    output.set(v, 1223, 2160);
+    v.getSourceAndDestCoords();
+    expect(v.fovCoverage).toBeCloseTo(1);
+    output.set(v, 904, 1596);
+    v.getSourceAndDestCoords();
+    expect([v.widthPx, v.heightPx, v.scriptPixelRatio]).toEqual([452, 798, 2]);
+    expect(v.fovCoverage).toBeCloseTo(1);
+    expect(v.setFromDiv).not.toHaveBeenCalled();
+    output.restore();
+    expect([v.widthPx, v.heightPx]).toEqual([550, 320]);
+    v.getSourceAndDestCoords();
+    expect(v.setFromDiv).toHaveBeenCalledWith(v.div);
+});
+
+test("script export supersamples 3D panes without changing halo widths or losing the preview hook", () => {
+    const hook = jest.fn();
+    let ratio = .85;
+    const v = {renderer:{getPixelRatio:() => ratio, setPixelRatio:r => { ratio = r; }},
+        camera:{}, visible:false, widthPx:480, heightPx:532, preRenderFunction:hook,
+        setVisibleRaw(b) { this.visible = b; }};
+    const output = new ScriptOutputSize(2160, 2);
+    output.set(v, 904, 1596);
+    expect([v.heightPx, ratio, v.visible]).toEqual([798, 4, true]);
+    expect(v.preRenderFunction).not.toBe(hook);
+    output.restore();
+    expect([v.heightPx, ratio, v.visible, v.preRenderFunction]).toEqual([532, .85, false, hook]);
 });
 
 test("each video's crop follows the cameras using it, including mirrors and reassigned panes", () => {

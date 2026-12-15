@@ -1,3 +1,4 @@
+import {allowAnimation} from "./timeline/AnimationControls";
 import {
     FileManager,
     gui,
@@ -551,7 +552,7 @@ export async function SetupFromKeyAndData(key, _data, depth=0) {
 
             })
 
-            guiMenus.view.add(cameraNode.camera, 'fov', 0.35, 80, 0.01).onChange(value => {
+            allowAnimation(guiMenus.view.add(cameraNode.camera, 'fov', 0.35, 80, 0.01)).onChange(value => {
                 cameraNode.camera.updateProjectionMatrix()
             }).listen().name(t("situationSetup.mainFov.label"))
                 .tooltip(t("situationSetup.mainFov.tooltip"))
@@ -591,7 +592,7 @@ export async function SetupFromKeyAndData(key, _data, depth=0) {
                 const lookCameraNode = NodeMan.get("lookCamera");
 
                 if (data.addFOVController) {
-                    guiMenus.camera.add(lookCameraNode.camera, 'fov', 0.35, 80, 0.01).onChange(value => {
+                    allowAnimation(guiMenus.camera.add(lookCameraNode.camera, 'fov', 0.35, 80, 0.01)).onChange(value => {
                         lookCameraNode.camera.updateProjectionMatrix()
                     }).listen().name(t("situationSetup.lookCameraFov"))
                         .tooltip(t("situationSetup.lookCameraFovTooltip"))
@@ -775,6 +776,7 @@ export async function SetupFromKeyAndData(key, _data, depth=0) {
                     desc: "Video Zoom %",
                     tip: "Zoom in on the center of the video. Will also zoom the 'lookView' camera to match, if linked",
                 }, guiMenus.view)
+                allowAnimation(zoomNode.guiEntry);
                 zoomNode.guiEntry.shareAs(viewMenuKey("video", "zoom"));
             }
 
@@ -824,6 +826,7 @@ export async function SetupFromKeyAndData(key, _data, depth=0) {
                     id: "videoZoom" + index, value: 100, start: 5, end: 2000, step: 1,
                     desc: "Video " + index + " Zoom %", tip: "Zoom the video and its linked Look views.",
                 }, guiMenus.view);
+                allowAnimation(zoom.guiEntry);
                 zoom.guiEntry.shareAs(viewMenuKey(id, "zoom"));
                 const view = new CNodeVideoWebCodecView({
                     id, inputs: {zoom}, visible: false, pinHeader: false,

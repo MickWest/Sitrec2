@@ -278,9 +278,16 @@ You can also drag in an image (for example JPG, PNG, GIF, WebP, BMP or TIFF) and
 
 Click **▴** on the playback bar to show the [media and animation tracks](TimeAndSync.md#positioning-clips) together. **▾** collapses the editor back to the bar.
 
-Right-click a slider or checkbox and choose **Add to Animation timeline**. Sitrec records its current value at the playhead. Move to another frame and change the menu value to create a second key. A blue label marks an animated control. You can also open **View → Animation Timeline** and search with **+ Parameter**.
+Right-click an eligible scene control and choose **Add to Animation timeline**. Sitrec records its current value at the playhead. Move to another frame and change the menu value to create a second key. A blue label marks an animated control. You can also open **View → Animation Timeline** and search with **+ Parameter**.
+
+Choose a camera position, angle or zoom, an object or track style, a lamp’s brightness or color, a rendering effect, or a manual wind speed or direction. The list depends on the current scene. Account preferences, file and network controls, weather provider selection and playback controls stay manual. Animation does not save global preferences.
+
+Under **View → Window Layout**, choose a scene window and animate **Left**, **Top**, **Width** or **Height**. Values are fractions of the available space. For example, set **Left** to 0.5 to start halfway across the screen. When a window keeps its aspect ratio, resize it with the one dimension shown. Overlays follow their parent.
+
+One special track can switch a ground overlay’s **Image URL** between exact, supplied values. Files opened from disk and your own saved sitches can play these keys automatically. In someone else’s shared sitch, check the addresses before choosing **Enable**. Each image host receives a request when its image loads.
 
 - Click the arrow beside a track to expand its graph. Double-click to add a key, drag a diamond to move it, or right-click to delete it. The value field sets an exact value at the current frame. Use **Remove** to delete the track and restore the original setting.
+- Click **Editor** for a [larger graph](TimeAndSync.md#editing-a-graph). Choose **Window** to move it to a separate window. Both views edit the same keys. Keys stop at their neighbors. Drag a segment to move both ends together, or drag a flat extension to adjust just the first or last value.
 - Choose **linear** for a constant rate, **smooth** to ease in and out of each key, or **hold** to switch at the next key. Checkboxes use hold. Beyond the first and last keys the value stays at the nearest key.
 - Drag the ruler to scrub. Scroll over a graph to zoom, Shift-scroll to pan, or click **Fit** for the full clip. Drag the top edge to resize. **Float** frees the editor inside Sitrec and **Window** opens a separate window. Closing the editor keeps the animation running.
 - Clear **Enable** beside a track to restore its original menu value and keep all its keys. Check it again to resume animation at the current frame. This works with the graph open or closed.

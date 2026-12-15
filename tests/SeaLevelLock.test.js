@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {parse} from "@babel/parser";
+import {jest} from "@jest/globals";
 
 // Exercise the UI lifecycle without constructing terrain or starting tile loads.
 const source = fs.readFileSync(path.join(__dirname, "../src/nodes/CNodeTerrainUI.js"), "utf8");
@@ -54,6 +55,22 @@ test("loading a sitch clears the session lock before updating its water surface"
     expect(controller.disable).toHaveBeenCalledWith(false);
     expect(ui.setOceanSurfaceVisible).toHaveBeenCalledWith(true);
     expect(ui.oceanSurfaceLevelFeet).toBe(40);
+});
+
+test("Inundation defaults off on sitch changes and respects explicit values", () => {
+    const ui = Object.assign(new Menu(), {
+        props: {}, seaLevelCalculationControls: [],
+        setOceanSurfaceVisible: jest.fn(), updateGlints: jest.fn(), disarmManualEdit: jest.fn(),
+    });
+    ui.modDeserialize({showOceanSurface: true, oceanSurfaceInundation: true});
+    expect(ui.oceanSurfaceInundation).toBe(true);
+    ui.modDeserialize({showOceanSurface: true});
+    expect(ui.oceanSurfaceInundation).toBe(false);
+    ui.props.oceanSurfaceInundation = true;
+    ui.modDeserialize({});
+    expect(ui.oceanSurfaceInundation).toBe(true);
+    ui.modDeserialize({oceanSurfaceInundation: false});
+    expect(ui.oceanSurfaceInundation).toBe(false);
 });
 
 test("a paused timeline keeps advancing calculation blocks until completed or locked", () => {

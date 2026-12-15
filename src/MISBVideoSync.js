@@ -194,6 +194,9 @@ export function installMISBVideoSync(primary, showTimeline) {
         timer = setTimeout(() => {
             if (NodeMan?.get("video", false) !== primary) return;
             if (Globals.deserializing) { importing = false; check(); return; }
+            // Video slots can become known after their tracks, or change when
+            // a batch is split into panes. Leave explicit line colours alone.
+            TrackManager?.reassignTrackColors({truthOnly: true});
             const plan = planNow();
             primary.misbCount = plan?.clips.length ?? 0;
             button.show(!!plan);

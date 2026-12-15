@@ -3067,6 +3067,10 @@ const en = {
     },
 
     groundOverlay: {
+        mainOnly: { label: "Main View Only" },
+        edgeFeather: { label: "Edge Feather" },
+        concrete: { label: "Concrete Slabs" },
+        slabSize: { label: "Slab Size (m)" },
         name: { label: "Name" },
         visible: { label: "Visible", tooltip: "Show or hide this overlay." },
         editMode: { label: "Edit Mode", tooltip: "Show handles to change the overlay in the 3D views. Drag a yellow corner to resize it, the cyan handle to rotate it, or the image to move it.\nRight-click the image to add a lock point (up to 3). Drag a lock point to pull that part of the image to a new place. Alt+right-click a lock point to remove it." },

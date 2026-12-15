@@ -3328,7 +3328,7 @@ export class ObjectTracker {
         if (!this.editable || !this.enabled) return;
         const slider = NodeMan.get("FrameSlider", false);
         if (slider) {
-            slider.setStatusOverlay(this.getCacheStatusArray(), 2);
+            slider.setStatusOverlay(this.getCacheStatusArray(), 2, "Point Track");
         }
     }
     
@@ -3336,7 +3336,7 @@ export class ObjectTracker {
         if (!this.editable) return;
         const slider = NodeMan.get("FrameSlider", false);
         if (slider) {
-            slider.clearStatusOverlay();
+            slider.clearStatusOverlay("Point Track");
         }
     }
 }

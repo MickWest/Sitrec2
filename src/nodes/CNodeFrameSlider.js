@@ -7,6 +7,7 @@ import {getControlsContainer} from "../PageStructure";
 import {EventManager} from "../CEventManager";
 import {KeyframeRegistry} from "../CKeyframeRegistry";
 import {timeAxis} from "../timeline/TimeAxis";
+import {drawCoverage, statusRuns, videoCoverage} from "../timeline/Coverage";
 import {clipRange, clipStart, playbackVideoGaps, videoColor, videoViews} from "../VideoTiming";
 import {lastSitFrame} from "../UpdateSitFrames";
 import {CValueBox} from "../CValueBox";
@@ -73,13 +74,7 @@ export class CNodeFrameSlider extends CNode {
 
         this.statusOverlay = null;
         this.statusOverlayOffset = 2;
-        this.lastStatusOverlay = null;
-        // The video view's Show Cache line. It has its own field: when it shared
-        // statusOverlay, the video view cleared the status of Point Track, Motion
-        // Analysis and the OSD tracker at each video render. While Show Cache is
-        // on, this line shows in place of the status line.
-        this.cacheOverlay = null;
-        this.groupOverlay = null;
+        this.coverage = new Map();
 
         // Keyframe-marker state. Yellow diamonds are drawn at frames
         // published by the KeyframeRegistry, and hovering or clicking one
@@ -976,6 +971,11 @@ export class CNodeFrameSlider extends CNode {
             this.lastMarkerVersion = TimelineMarkers.version;
         }
 
+        // Both decoders can be active even when V2 shares V1's pane.
+        // Poll independently of visibility, clip gaps and the order of view renders.
+        videoViews(NodeMan).forEach((v, i) => {
+            if (v) this.syncVideoCoverage(v.id, "V" + (i + 1) + " cache");
+        });
         const ranges = this.videoRanges();
         const gaps = par.skipVideoGaps && par.collapseVideoGaps ? playbackVideoGaps(NodeMan, Sit, par) : [];
         const intervals = list => list.map(r => r ? r.start + ":" + r.end : "").join("|");
@@ -1066,71 +1066,13 @@ export class CNodeFrameSlider extends CNode {
             }
         });
 
-        // Draw status overlay if set. Values are drawn in their own colour, so a
-        // caller can distinguish kinds of frame — Point Track uses this to show
-        // the points a person placed apart from the ones it worked out itself,
-        // and the frames with no point, where the track is interpolated (4, red;
-        // see TRACK_FRAME in PointTrackCoverage). Red is last, thicker, and at
-        // least 2 pixels long, so that a gap of one frame, narrower than a pixel
-        // on a long video, still shows between its neighbours.
-        const statusOverlay = this.cacheOverlay ?? this.statusOverlay;
-        if (statusOverlay && statusOverlay.length > 0) {
-            // 5 is a hidden section of a point track (HIDDEN_COLOR in PointTrackCoverage).
-            const colours = {5: '#8f9bb8', 1: '#00ff00', 2: '#ff00ff', 3: '#ffb347', 4: '#ff4040'};
-            for (const value of Object.keys(colours).map(Number)) {
-            const minLength = value === 4 ? 2 : 1;
-            ctx.strokeStyle = colours[value];
-            ctx.lineWidth = value === 4 ? 4 : 2;
-            ctx.beginPath();
-            let inSegment = false;
-            let segmentStartX = 0;
-            for (let i = 0; i < statusOverlay.length; i++) {
-                const x = xOf(i);
-                if (statusOverlay[i] === value) {
-                    if (!inSegment) {
-                        ctx.moveTo(x, this.statusOverlayOffset);
-                        segmentStartX = x;
-                        inSegment = true;
-                    } else {
-                        ctx.lineTo(x, this.statusOverlayOffset);
-                    }
-                } else {
-                    if (inSegment) {
-                        ctx.lineTo(Math.max(x, segmentStartX + minLength), this.statusOverlayOffset);
-                        ctx.stroke();
-                        ctx.beginPath();
-                        inSegment = false;
-                    }
-                }
-            }
-            if (inSegment) {
-                const lastX = xOf(statusOverlay.length);
-                ctx.lineTo(Math.max(lastX, segmentStartX + minLength), this.statusOverlayOffset);
-                ctx.stroke();
-            }
-            }
-        }
-
-        if (this.groupOverlay && this.groupOverlay.length > 0) {
-            const groupY = this.statusOverlayOffset + 4;
-            ctx.lineWidth = 3;
-            for (const entry of this.groupOverlay) {
-                const x0 = xOf(entry.start);
-                const x1 = xOf(entry.end);
-                if (entry.status === 'cached') {
-                    ctx.strokeStyle = '#0088ff';
-                } else if (entry.status === 'partial') {
-                    ctx.strokeStyle = '#ffcc00';
-                } else if (entry.status === 'requested') {
-                    ctx.strokeStyle = '#ff0000';
-                } else {
-                    continue;
-                }
-                ctx.beginPath();
-                ctx.moveTo(x0, groupY);
-                ctx.lineTo(Math.max(x1, x0 + 1), groupY);
-                ctx.stroke();
-            }
+        // Keep the compact bar and exports readable. The expanded timeline
+        // shows each analysis and cache separately, even when both are on.
+        const caches = [...this.coverage.values()].filter(row => row.groups);
+        if (caches.length) {
+            for (const cache of caches) drawCoverage(ctx, xOf, cache, this.statusOverlayOffset);
+        } else if (this.analysis) {
+            drawCoverage(ctx, xOf, this.analysis, this.statusOverlayOffset);
         }
 
         // Draw A limit line (green)
@@ -1567,15 +1509,37 @@ export class CNodeFrameSlider extends CNode {
         par.frame = frame;
     }
 
-    setStatusOverlay(statusArray, verticalOffset = 2) {
+    setStatusOverlay(statusArray, verticalOffset = 2, name = "Analysis") {
+        if (!statusArray) return this.clearStatusOverlay(name);
+        const runs = statusRuns(statusArray);
+        if (!runs.length) return this.clearStatusOverlay(name);
+        this.analysis = {name, runs, statusArray, verticalOffset};
+        this.coverage.set(name, this.analysis);
         this.statusOverlay = statusArray;
         this.statusOverlayOffset = verticalOffset;
         this.needsCanvasRedraw = true;
     }
 
-    clearStatusOverlay() {
-        this.statusOverlay = null;
+    clearStatusOverlay(name = "Analysis") {
+        if (!this.coverage.delete(name)) return;
+        if (this.analysis?.name === name) {
+            this.analysis = [...this.coverage.values()].findLast(r => r.statusArray);
+            this.statusOverlay = this.analysis?.statusArray ?? null;
+            this.statusOverlayOffset = this.analysis?.verticalOffset ?? 2;
+        }
         this.needsCanvasRedraw = true;
+    }
+
+    syncVideoCoverage(id, name) {
+        const view = NodeMan?.get?.(id, false);
+        const next = view?.in?.showCache?.value && videoCoverage(view, Sit);
+        if (next) {
+            const signature = JSON.stringify(next);
+            if (this.coverage.get(name)?.signature === signature) return;
+            this.coverage.set(name, {name, ...next, signature});
+        } else if (!this.coverage.delete(name)) return;
+        this.needsCanvasRedraw = true;
+        setRenderOne(true);
     }
 
     // Helper function to format time in timezone (HH:MM:SS.xx)

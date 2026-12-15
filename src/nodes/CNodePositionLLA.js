@@ -1,3 +1,4 @@
+import {allowAnimation} from "../timeline/AnimationControls";
 import {selectedCameraIndex} from "../CameraContext";
 // A node that returns an ECEF vector position based on LLA input
 // Can be defined by a lat, lon, and alt
@@ -126,6 +127,7 @@ export class CNodePositionLLA extends CNodeTrack {
 
                    }
                 }, v.gui)
+                for (const axis of [this.guiLat, this.guiLon, this.guiAlt]) allowAnimation(axis.guiEntry);
                 this.guiAlt.setValueWithUnits(this._LLA[2], "metric", "small")
 
                 const gui = typeof v.gui === "string" ? guiMenus[v.gui] : v.gui;

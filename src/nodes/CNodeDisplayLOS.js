@@ -1,4 +1,5 @@
 //var matLineWhiteThin = makeMatLine(0xFFFFFF, 0.75);
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {disposeMatLine, makeMatLine} from "../MatLines";
 import {setRenderOne, Sit} from "../Globals";
 import {getLOSFolder} from "../LOSFrustumMenu";
@@ -81,6 +82,7 @@ export class CNodeDisplayLOS extends CNode3DGroup {
     constructor(v) {
         v.layers ??= LAYER.MASK_HELPERS;
         super(v);
+        allowAnimationProperties(this, "visible", "hideSomeLOS", "showCurrentLOS");
 
         this.input("LOS")
         this.optionalInputs(["traverse"])

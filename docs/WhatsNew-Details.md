@@ -9,6 +9,55 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.221.0 (2026-12-15)
+
+### New Features
+- Animate menu controls by right-clicking an eligible slider or checkbox and editing keys on the graph or in the menu. Each track has an Enable switch, collapses independently and saves with the sitch. SitrecBridge can also edit tracks. (37ac7f66; src/timeline/MenuTimeline.js)
+- Expand the playback bar to place video and still clips alongside animation keys. Placement and trimming leave camera keys intact, and the compressed time axis retains access to every frame in a gap. (21791d14; src/timeline/MediaPlacement.js, src/timeline/TimeAxis.js)
+- Select a video to show its camera curves or open both sets for comparison. The timeline and camera editors share keys, so dragging paired pan and tilt keys takes one undo. (6262697c; src/timeline/CameraTracks.js)
+- Place each MISB recording on a separate timeline row and pair it with its own Look camera. Each track follows the timestamps and start offset of its recording. (9ead54eb; src/MISBVideoSync.js, src/MISBVideoTiming.js)
+- Per-object rotation composes outside the reusable design. The rotation ring adjusts pan, with negative values turning to port. (8bd79b2c; src/nodes/CNode3DObject.js, src/CObjectMoveWidget.js)
+- Find measurements by task through the keyboard interface or an agent. Chat and the MCP bridge share input definitions for Sitrec calculations. Local calculations are also available offline through `scripts/sitrec-analysis.mjs`. (d29824cb; src/AnalysisInspector.js, src/AgentAnalysis.js)
+- Preview point, spot, area and strip lights on a wall and floor and adjust their brightness and color. Directional fixtures also support aiming. Source visibility and surface illumination have separate controls. Existing point lights retain their settings and frozen GLB designs keep editable lights on reload. (5452ef75; src/procedural/FrozenFixture.js, tools/vehicles/lightFixture.js)
+- Timeline and scripted menu changes require explicit registration of each eligible scene control through `AnimationControls`. The bridge lists these controls through `findTimelineControls`. Animation leaves application preferences, playback controls and weather provider selection manual. (src/timeline/AnimationControls.js, src/CSitrecAPI.js)
+- View → Window Layout exposes Left, Top, Width and Height as fractions of available space. Aspect-locked windows expose one size dimension and overlays follow their parent. (src/timeline/WindowControls.js)
+- Ground overlay Image URL tracks switch between exact addresses and request each image from its host when it loads. Local files and the owner’s saved sitches can play these tracks automatically, while another user’s shared sitch requires Enable. The bridge can schedule addresses through an explicit `setParameterTrack` call, and scripted commands cannot set them. (src/timeline/AnimationControls.js, src/timeline/MenuTimeline.js, docs/MCPBridge.md)
+- Open resizable graphs from collapsed or expanded rows and use Window or Float to move them. Graphs share the playhead and keys but zoom independently. Pan and Tilt use separate scales with optional Sync for key times. (src/timeline/GraphEditor.js, src/timeline/GraphGestures.js)
+- Use + Marker to edit playback markers and the row arrows to navigate individual tools. Point Track, Motion Analysis and OSD rows show results at the pointer. Show Cache displays decoded frames and decode groups per clip. (docs/TimeAndSync.md, src/CKeyframeRegistry.js)
+- The Script ruler uses output seconds while the frame strip maps each shot to scene frames, including holds and reversals. Duration (s) edits the same script as the text editor and Line opens the matching command. (src/scriptedVideo/ScriptTimelineWidget.js)
+- Use `mapCamera` to frame a registered map and `mapOverlay` to display a still or loaded recording. Use `trackPath` to reveal recorded fixes or a scene track and lift the line to altitude. (src/scriptedVideo/ScriptMapCommands.js)
+- Customize height, build, stance, colors and phone orientation. In scripts, `person` keeps the lens at the witness camera while `phoneCamera` can approach the display and match the lens pose and field of view. (docs/CustomModels.md, docs/ScriptedVideo.md)
+- Start with a window based on metadata spacing and compare recorded angles with background motion in up to seven short sections. Skip zoom transitions and unreliable estimates. Editing Angle Smooth Window (frames) selects manual mode without changing position smoothing. (src/AngleSmoothingControl.js, src/BackgroundMotion.js)
+- Supported synthetic MISB streams identify the target as ground truth (9ead54eb). Initial marker diameter spans 5% of the initial vertical field of view, then the radius stays fixed in metres. Each Look view favors its own coincident marker, and Hide Outside Track Data hides extrapolated markers and labels. (src/nodes/CNode3DObject.js, src/TrackManager.js)
+- Main View Only excludes reference images from Look and Edge Feather blends borders into terrain. Concrete Slabs adds close-range texture with joint spacing set by Slab Size (m). (src/nodes/CNodeGroundOverlay.js)
+
+### Improvements
+- Adjust the brightness and glow size of model lights independently of the footage. This helps match their appearance to the video. (37ac7f66; src/ModelLightDisplay.js)
+- Dragging the playhead or scrubbing in a video pane allows redraws at 60 Hz until release restores the frame rate limit. The decoder prioritizes the latest seek and keeps the selected picture visible while the cache fills. (2d6c65c8; src/VideoScrubPreview.js, src/renderLoopControl.ts)
+- The BotBench runner accepts generated plans through `--plan` and selects an individual recording with `--scenario`. The timeout allows one second per frame with a minimum of 15 minutes. (95bf01e0; benchmarks/botbench/run-botset-video.mjs)
+- Look → Overlay and Show → Views share an exclusive selection per camera while Ground Video stays independent. New transport streams default to MQ9, and re-syncing or restoring keeps each choice. (c6934115; src/LookViews.js, src/ViewUIBarMenus.js)
+- Numbered folders follow Render Video in a stable order regardless of load order. Each folder identifies its clip by filename and timeline color. (f03344a8; src/VideoMenu.js)
+- Video 1 now supports locking to In. Its end extends even when the offset is zero. (f03344a8; src/VideoTiming.js)
+- The Banking folder groups heading, lean and sway. It starts collapsed to keep related controls together. (8bd79b2c; src/nodes/CNodeControllerObjectTilt.js)
+- The former Contents menu now follows Objects under the name Tracks. The legacy title remains available for restoring existing layouts. (8bd79b2c; src/index.js, src/i18n/en.js)
+- Each media checkbox shares pane visibility with Show → Views. Toggling a pane leaves placement and the matching Look unchanged. (docs/TimeAndSync.md)
+- Both output sizes preserve script framing and scene keys. Render Video requests H.264 MP4 and tries VP8 WebM if the browser cannot encode H.264 at that size. (docs/ScriptedVideo.md, src/CScriptedVideo.js)
+- Right-click a slider to open the full-width control for fine adjustments. An active number field retains its native copy and paste menu. (src/lil-gui-slider-settings.js, src/BigSlider.js)
+- The default for `oceanSurfaceInundation` is now false. Enabling it limits flooding to terrain connected to the mapped ocean. (src/nodes/CNodeTerrainUI.js)
+
+### Bug Fixes
+- Fixed split images of small light sources under Defocus. The blur now spreads a single light smoothly. (37ac7f66; src/shaders/DefocusShader.js)
+- Fixed changes to the view when enabling Rendering Effects. Neutral settings skip default custom passes. (37ac7f66; src/rendering/ViewColorPipeline.js)
+- Fixed delayed updates to effects after seeking. The first frame at the destination reflects the current settings. (37ac7f66; src/nodes/CNodeEffect.js)
+- Fixed duplicate loading of MISB recordings on restore. Saved recordings return to their own video slots. (9ead54eb; src/VideoSlots.js, src/CustomManagerSerialize.js)
+- Fixed overlays falling behind panes created after the camera. Each overlay follows its camera and stays above the hosting Look pane. (c6934115; src/CViewManager.js, src/nodes/CNodeView.js)
+- Fixed a failed import when opening a transport stream directly in a video pane. Decoding waits for stream extraction to finish. (f03344a8; src/nodes/CNodeVideoView.js)
+- Fixed a stale projection in the camera guide when Look is hidden during loading. The guide uses the saved lens field of view. (8bd79b2c; src/nodes/CNodeDisplayCameraFrustum.js)
+- Fixed celestial labels remaining visible through Earth. Occlusion applies to sky labels and leaves video annotations alone. (8bd79b2c; src/nodes/CNodeDisplaySkyOverlay.js)
+- Fixed private registration text appearing as a codec label in shared timing sidecars and MISB timing reports with names hidden. For additional streams, `publicStreamCodec` keeps only fixed labels matching the stream type and substitutes `unknown` otherwise. (src/TSStreamLabels.js, src/CFileManagerSave.js, src/analysis/MisbTimingStats.js)
+- Fixed ground overlay diagnostics that included the image URL and underlying error. Both URL resolution and image loading failures now log fixed messages. (src/nodes/CNodeGroundOverlay.js)
+- Fixed raw metadata appearing in MISB decoder diagnostics. Oversized KLV values now report the key, length and limit instead of printing the buffer. ST0601 and ST0903 use fixed messages when skipping an unreadable tag or field. (src/js/misb.js-main/src/klv.mjs, src/js/misb.js-main/src/st0601.mjs, src/js/misb.js-main/src/st0903.mjs)
+
 ## Version 2.220.0 (2026-12-14)
 
 ### New Features

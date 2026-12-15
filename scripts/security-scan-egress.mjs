@@ -16,7 +16,7 @@
 // Usage:
 //   node scripts/security-scan-egress.mjs --range <base>..<head> [--out-dir DIR] [--json] [--strict]
 //   node scripts/security-scan-egress.mjs --diff-file <unified.diff> [--out-dir DIR] [--json]
-//   node scripts/security-scan-egress.mjs --inventory            # every tracked file in scope
+//   node scripts/security-scan-egress.mjs --inventory            # working tree, including new non-ignored files
 //
 // --out-dir writes scan.json, scan.md and files.txt (the in-scope files, one per line).
 // Exit 0 = ran (the verdict is in the output); 1 = ATTENTION under --strict; 2 = script failure.
@@ -453,9 +453,13 @@ function diffForRange(base, head) {
 }
 
 function inventoryFiles() {
-    const tracked = execFileSync('git', ['ls-files', '-z'], {cwd: ROOT, maxBuffer: 1 << 28})
+    // Read the working tree even before a rename is staged. Only Git-confirmed
+    // deletions are absent by design. Propagate any other error reading a file.
+    const list = (...flags) => execFileSync('git', ['ls-files', '-z', ...flags], {cwd: ROOT, maxBuffer: 1 << 28})
         .toString().split('\0').filter(Boolean);
-    return tracked.filter(isInScope).map(p => {
+    const paths = new Set(list('--cached', '--others', '--exclude-standard'));
+    for (const p of list('--deleted')) paths.delete(p);
+    return [...paths].filter(isInScope).sort().map(p => {
         const text = fs.readFileSync(path.join(ROOT, p), 'utf8');
         return {
             path: p, isNew: false, isDeleted: false, binary: false,

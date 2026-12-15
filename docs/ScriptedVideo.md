@@ -4,13 +4,13 @@ Sitrec can drive a **cinematic camera from a text script**: place the camera, zo
 object, orbit it, track it, change the lens, cut between views, fade panels, change menu
 settings, and overlay on-screen captions — all on the script's own timeline, independent of
 the timeline in the [playback bar](TimeAndSync.md#the-playback-bar). The result can be previewed
-live and rendered out to a **1080P60 MP4**.
+live and rendered to a **1080p60 or 4K60 MP4**.
 
 You'll find it under **Video → Scripting**:
 
 - **Scripting Window…** opens the editor (a floating, draggable, resizable panel; its ⧉ header
   icon pops it out into a separate browser window so you can drag it to another monitor).
-- **Render Video (1080P60)** renders the active script to an MP4.
+- **Render Video** renders the active script at the resolution selected in **Render Quality**.
 - **Render Quality** holds the render knobs (see [Rendering](#rendering)).
 
 All your scripts travel **with the saved custom sitch**, so a shared or reloaded sitch carries
@@ -52,7 +52,7 @@ linger 1
 3. Press **Preview** in the editor toolbar to play the script. Press **Stop** to end the preview.
    **Space** pauses and resumes a preview when the keyboard focus is outside the script text. In
    the script text, space types a space.
-4. When happy, **Render Video (1080P60)**, or press **Render** in the toolbar.
+4. Choose **Render Video** or press **Render** in the toolbar.
 
 ![The Scripting window. Two tabs, Overview and Flythrough, sit above the buttons Parse, Preview, Stop, Render, Insert and Capture. Below the buttons is the Quick start script, then a status line that reads "Ready — 21.0s, 7 beats", then a timeline of colored blocks in two rows](docimages/scripted-video-window.jpg)
 
@@ -79,12 +79,9 @@ with the green dot at its end, is the distance measurement from the look camera 
 main camera is on that line, and the label of the line is behind the main camera, out of view. The
 cyan lines are edges of the look camera's field of view.
 
-The sitch's own playhead advances linearly across the whole scripted duration, from the
-sitch's **In** frame to its **Out** frame, so the world (an aircraft flying its
-track, a satellite moving, the sun setting) animates *while* the camera moves. In and Out mark the
-part of the sitch that plays. Set them with the `Alt`+`I` and `Alt`+`O`
-[keys](TimeAndSync.md#keys-for-time-and-frames). By default they are the first and last frames.
-To control which moment of the world each shot shows, see [World time](#world-time).
+Each shot can play a different part of the sitch. The script clock always advances
+in output seconds. The scene frame can jump at a cut, hold still or run backwards.
+See [World time](#world-time) to set the frames each shot covers.
 
 ## Author by flying (Capture)
 
@@ -172,6 +169,10 @@ in preview and the final render. (For a hard cut, use a zero-second shot — e.g
 or, before a `ride` or `follow`, the `cut` command. To cut the *view* rather than the camera, use
 `view`.)
 
+For an orbit, a zoom, or a ride looking at its own subject, Sitrec smooths the camera
+offset from the subject. Both use the current scene time, even just after a cut.
+This keeps the subject centered while preserving the smooth camera move.
+
 The first shot starts from the main camera's pose when Preview or Render starts. A preview does not
 put the camera back when it stops, so the next run starts from where the last one ended. For the
 same result on every run, open the script with an absolute shot, such as
@@ -231,12 +232,13 @@ playback bar's timeline before each run.
   ```
 - **`view VideoOverlay`** — the same idea over the `look` view (witness camera) instead of `main`.
 
-**Menu settings** (snapshotted on preview/render enter and **restored on exit** — a scripted
-change never permanently mutates the sitch; scrubbing backwards undoes them):
+**Menu settings** are captured at the start of a preview or render and restored on exit. Seeking backward also restores earlier values.
+
+Choose an eligible scene control from **Animation Timeline → + Parameter**. For example, you can change a camera angle, object visibility, brightness, color or manual wind speed. App preferences, provider selection, disabled controls and image URLs are unavailable to scripts. A missing control can be added with an approved code change.
 
 | Command | Signature | Notes |
 | --- | --- | --- |
-| `set` | `set(control, value)` or `set(menu, control, value)` | change any menu control; value is `true`/`false`, a number, or an option string. `control` is the label in the menu, and case does not matter: `set "Ambient Intensity" 0.5`. `menu` is the menu's id, for a label that two menus share: `set lighting "Ambient Intensity" 0.5` |
+| `set` | `set(control, value)` or `set(menu, control, value)` | change a visual control using a boolean, number, color or option string. Labels are case insensitive. Use `set "Ambient Intensity" 0.5` or include the menu id for a shared label, as in `set lighting "Ambient Intensity" 0.5` |
 | `show` / `on` | `show(control)` | turn a control on |
 | `hide` / `off` | `hide(control)` | turn a control off |
 
@@ -244,6 +246,77 @@ change never permanently mutates the sitch; scrubbing backwards undoes them):
 > nothing, and no warning appears. The **look** view keeps rendering natively, matched to
 > the real witness footage by its own camera controllers — that's why `flyto look` exists, to
 > hand the main camera the witness pose.
+
+## From a map to flight paths
+
+Register a [Ground Overlay](SceneObjects.md#ground-overlays) against known landmarks.
+Leave it hidden in the scene if it should appear only during the script. Use its node ID
+and the names of the tracks in your scene in place of the examples below.
+
+```js
+view main
+const map = "groundOverlay_1";
+mapOverlay(map, 8, {opacity:[[4,1],[8,0]]});
+trackPath("Recorded", 14, {raw:true, dots:true, color:"#80ef84",
+    lift:[[7,0],[11,1]], curtain:[[7,0],[10,.2],[14,0]], label:"Recorded"});
+trackPath("Estimate", 17, {color:"#55eafa", reveal:[[11,0],[14,1]]});
+await mapCamera(map, 4, {orthographic:true, bearing:180, elevation:90, fov:40});
+await mapCamera(map, 4, {orthographic:false, elevation:28, bearing:145});
+await mapCamera(map, 9, {distance:3600, elevation:19, bearing:110});
+```
+
+- `mapCamera(target, seconds, options)` frames an overlay, a scene target or a coordinate.
+  Bearing is the direction **from the target to the camera**, clockwise from north.
+  At 90° elevation a bearing of 180° puts north at the top. The first shot frames the
+  overlay's height by default. Use `height` for the vertical span at the target or
+  `distance` for the camera range, both in metres. Successive shots inherit omitted
+  settings. Projection switches at the boundary with the same framing at the target.
+- `mapOverlay(id, seconds, options)` displays the registered image in Main. For a
+  screen recording, use the same registration and replace the still cue with
+  `mapOverlay(map, 13, {video:"screen.mp4", frames:[0,239], fps:30, opacity:[[9,1],[13,0]]})`.
+  Load the movie into Sitrec first. Use a video node ID or a unique loaded filename.
+  Keep the recording's map extent and crop fixed. The movie runs on its own clock
+  and holds the last requested frame while the rest of the cue plays. Swap the two
+  frame numbers to run backward. A descending frame range applies only to video.
+- `trackPath(name, seconds, options)` samples the scene track. Use `raw:true` on a
+  timestamped track to connect recorded fixes, and `dots:true` to mark the samples.
+  Use `frames:[first,last]` to select an inclusive range of scene frames. `lift` runs
+  from terrain (0) to the track's altitude (1). `curtain` controls the opacity of
+  the surface down to the ground. `reveal` draws a fraction of the path. Set
+  `width`, `color`, `label`, `labelAt` (0 to 1) and `offset:[x,y]` for the line and label.
+
+Start the layer cues without `await` to run them alongside the camera. For `lift`,
+`curtain`, `reveal` and `opacity`, use a value from 0 to 1, two endpoints such as
+`[0,1]`, or a list of pairs giving seconds from the cue start and a value.
+
+## From a person to the phone camera
+
+```js
+view main
+person("look", 12, {height:1.83, orientation:"portrait", raise:[4,7], label:"Camera"});
+await mapCamera("witness", 4, {distance:8, elevation:65, bearing:300});
+await phoneCamera("look", 3, {right:-2, back:2, up:.4, aim:-.9, fov:45});
+await phoneCamera("look", 2, {right:-.45, back:.5, aim:-.04});
+await phoneCamera("look", 3, {enter:true});
+cut
+view video
+await wait(4);
+```
+
+Set the witness camera at a human filming height above the terrain. The
+[Person](CustomModels.md#ground-objects) appears only in Main. Its feet follow the
+terrain and the lens stays at the witness camera. The body turns with the heading.
+The arms, hands and head follow the phone. `raise:[start,end]` tilts it from level
+to the camera orientation during those seconds. To hold the photographed scene
+still, put `world("f0");` before each camera move in the introduction.
+
+Use `"look"` or the ID of another witness camera. Set `orientation` to `"portrait"`
+or `"landscape"` and use `video` for a different source on the display. The body
+options include `height`, `stance` and `reach` in metres, `build` and colors such as
+`jacketColor:"#bd5629"`. For `phoneCamera`, offsets `right`, `back` and `up` are in
+metres relative to the lens and the person's heading. `aim` shifts the target vertically.
+End with `{enter:true}` to approach the display and match the lens position, aim,
+roll and field of view. Keep the person cue active throughout this move.
 
 ## World time
 
@@ -261,6 +334,12 @@ The shot's own duration and its world window are independent, which gives slow m
 speed-up, freeze and replay. Each endpoint can be seconds into the sitch (`164`), a sitch
 frame (`f4920`), a wall-clock time on the sitch's start date in its display time zone
 (`23:04:39`), or an absolute instant (`1973-10-19T03:02:00Z`).
+
+Use one range for a moving shot. A 300-frame, 30 fps clip plays at normal speed with
+`orbit object 10 45` followed by `& world f0..f300`. The end marks the boundary after
+frame 299. Tracks and the camera move between frames, while the video pane shows
+the picture for that instant. A repeated picture leaves the 3D scene in motion.
+Use a single frame such as `& world f120` to freeze the whole scene.
 
 Once any shot has a `world` marker, **every** shot that takes time must have one, including `wait`
 and `linger`. If a shot has no marker, a time is outside the sitch, or two shots overlap on the
@@ -389,6 +468,16 @@ flyto look 4                # settle into the witness viewpoint...
 
 ## Timeline controls
 
+Choose **View → Animation Timeline → Script**, or click **Timeline** in the Scripting
+window. Select a script, then type a time in seconds or drag the ruler to preview it.
+The toolbar shows the corresponding scene frame. The strip below the ruler shows
+the frame range of each shot. **Hold** marks a shot that stays on one frame.
+
+Select a block and enter **Duration (s)** to change a written duration. **Line**
+opens the matching command in the text editor. Both editors change the same script.
+**Stop** ends the preview. **Scene** returns to the video and camera tracks.
+If you collapse the panel during a preview, **▴ Script** expands it again.
+
 ![The timeline, zoomed in. A narrow ruler strip runs along the top, with a yellow triangle and a vertical yellow line at the playhead. Colored blocks fill two rows below the ruler. A white vertical line labelled look crosses the blocks. A gray scrollbar runs along the bottom edge, and a label at the lower right reads 7.5 / 21.0s ×1.6](docimages/scripted-video-timeline.jpg)
 
 The timeline, zoomed in. From the top: the ruler strip, then two rows of blocks, then the scrollbar,
@@ -396,7 +485,7 @@ which appears only when the timeline is zoomed in. The yellow triangle and line 
 white line labelled `look` is a view cut, from a `&5 view look` line added to the Quick start script.
 The label at the lower right gives the playhead time, the script length and the zoom factor.
 
-The timeline under the editor (and the strip that replaces the playback bar during preview):
+These gestures work in the panel, in the text editor's timeline and on the compact preview strip.
 
 - **Scrub** by dragging the **top ruler strip**, or by grabbing the **playhead** (a fat hit
   zone, so it works even over a block). Scrubbing snaps to view-cut / block edges
@@ -410,8 +499,10 @@ The timeline under the editor (and the strip that replaces the playback bar duri
 
 ## Rendering
 
-**Render Video (1080P60)** renders to MP4 (H.264, 16 Mbit/s, via the Mediabunny encoder). If
-the browser cannot encode H.264 at 1920×1080 it writes WebM (VP8) instead. It does not open
+Choose **Render Quality → Resolution** to set **1080p60** (1920 × 1080, 16 Mbit/s)
+or **4K60** (3840 × 2160, 64 Mbit/s). Both use the same script framing and Scene keys.
+**Render Video** renders an H.264 MP4. If the browser cannot encode H.264 at the chosen
+resolution it tries WebM (VP8) instead. It does not open
 the Render Preview dialog, so no signal-format filter is applied. A progress box counts
 the frames: **Enough** stops early and keeps what is done, and **Abort** gives no file. When the
 render ends, the browser downloads the file, named `Sitrec-<sitch>_scripted_<date and time>.mp4`.
@@ -441,7 +532,7 @@ caption overlay, menu) and `src/scriptedVideo/`:
 | `ScriptCameraEngine.js` | camera pose computation (`targetPos`, prepare/compute) |
 | `ScriptTimelineWidget.js` | the timeline canvas (draw, scrub, wheel-edit) |
 | `ScriptEditorWindow.js` | the floating script editor window |
-| `ScriptRenderer.js` | the offline 1080P60 MP4 render |
+| `ScriptRenderer.js`, `ScriptOutputSize.js` | the offline render and output pane sizes |
 | `ScriptTimeMap.js` | maps script time to sitch frames (`world` windows, the even In/Out mapping) |
 | `ScriptCinematics.js` | framing checks: measures sampled shots against framing rules and returns findings. No menu item or button runs them |
 | `ScriptJSCallSites.js` | finds where each API call is in the script text, for timeline↔editor highlighting and wheel-editing |

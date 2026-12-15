@@ -1,3 +1,5 @@
+import {addWindowControls} from "../timeline/WindowControls";
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {cameraNode as cameraSource, videoForCamera} from "../CameraContext";
 import {createSingleViewCapture} from "../SingleViewCapture";
 import {beginVideoCapture} from "../VideoCaptureFrame";
@@ -159,6 +161,10 @@ export class CNodeView3D extends CNodeViewCanvas {
         delete v.camera;
 
         super(v);
+        addWindowControls(this);
+        allowAnimationProperties(this, "shadowsEnabled", "northUp", "atmosphereEnabled", "atmosphereHaze",
+            "atmosphereVisibilityKm", "toneMappingEnabled", "viewExposure", "opticsBeforeSensor", "skyGradient",
+            "yCompress", "effectsEnabled", "modelLightGain", "modelLightSize", "renderMode");
 
         if (this.id === "mainView" && Sit.guiMenus && Globals.menuBar) {
             Globals.menuBar.modDeserialize(Sit.guiMenus);
@@ -2299,8 +2305,7 @@ export class CNodeView3D extends CNodeViewCanvas {
 
                 //if (this.effectsEnabled) {
                 let width, height;
-                if (this.in.canvasWidth !== undefined) {
-
+                if (!this.scriptPixelRatio && this.in.canvasWidth !== undefined) {
                     const long = this.in.canvasWidth.v0;
                     if (this.widthPx > this.heightPx) {
                         width = long;

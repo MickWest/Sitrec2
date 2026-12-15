@@ -124,8 +124,11 @@ export class MediabunnyExporter {
             config.hardwareAcceleration = this.hardwareAcceleration;
             const pixels = encodedWidth * encodedHeight;
             let startLevel;
-            if (pixels > 8294400) {
-                startLevel = 3; // 5.2 for 4K+
+            // 3840 × 2160 fits level 5.1 as a single picture, but at
+            // 60 fps the macroblock rate needs level 5.2.
+            const blocksPerSecond = Math.ceil(encodedWidth / 16) * Math.ceil(encodedHeight / 16) * this.fps;
+            if (pixels > 8294400 || blocksPerSecond > 983040) {
+                startLevel = 3;
             } else if (pixels > 3686400) {
                 startLevel = 2; // 5.1 for up to ~4K
             } else if (pixels > 2073600) {

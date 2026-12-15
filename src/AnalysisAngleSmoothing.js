@@ -1,5 +1,11 @@
 import {NodeMan, setRenderOne} from "./Globals";
 
+// A background playback estimate must wait even if the window was already zero.
+const readers = new WeakMap();
+export function readingUnfilteredAngles(node) {
+    return readers.has(node);
+}
+
 // Follow the selected sightline and active camera controllers. A shared window
 // drives all six recorded angle columns, so change each control only once.
 function angleInputGraph(root) {
@@ -44,11 +50,17 @@ export async function withUnfilteredAnalysisAngles(losNode, analyze) {
         node.guiEntry?.updateDisplay();
         setRenderOne(true);
     };
+    for (const node of windows) readers.set(node, (readers.get(node) ?? 0) + 1);
     try {
         for (const {node} of changed) node.value = 0;
         for (const {node} of changed) refresh(node);
         return await analyze();
     } finally {
+        for (const node of windows) {
+            const remaining = readers.get(node) - 1;
+            if (remaining) readers.set(node, remaining);
+            else readers.delete(node);
+        }
         // Do not restore into a new sitch, or overwrite an edit made during
         // analysis. This also runs on cancellation, failure and cache hits.
         const restore = changed.filter(({node}) => NodeMan.get(node.id, false) === node && node.value === 0);

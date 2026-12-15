@@ -2,6 +2,7 @@
 // Handles loading and saving user settings from cookies, server (S3), or IndexedDB
 // The setting UI is set up in setupSettingsMenu()
 
+import {applyingAnimation} from "./timeline/AnimationControls";
 import {getEffectiveUserID, Globals, withTestUser} from "./Globals";
 import {indexedDBManager} from "./IndexedDBManager";
 import {isServerless} from "./configUtils";
@@ -604,7 +605,7 @@ export async function initializeSettings() {
  */
 export async function saveSettings() {
 
-    if (Globals.regression) {
+    if (applyingAnimation || Globals.regression) {
         return true;
     }
 
@@ -687,6 +688,8 @@ export class SettingsSaver {
      * @returns {Promise<boolean>} True if saved successfully
      */
     async save(immediate = false) {
+        // Do not queue a later write or cancel a pending manual save.
+        if (applyingAnimation) return true;
         const now = Date.now();
         const timeSinceLastSave = now - this.lastSaveTime;
         

@@ -256,7 +256,42 @@ describe('security-scan-egress: the allow-list', () => {
         expect(r.stderr).toMatch(/unknown data class "everything"/);
     });
 
-    test('the whole tracked tree matches the allow-list: no unlisted destination, no position over contract', () => {
+    test('inventory follows an unstaged rename and checks the new file without scanning ignored files', () => {
+        // Match the scanner's real module path even when the OS temp directory is a symlink.
+        const dir = fs.realpathSync(tmpDir());
+        const env = {...process.env};
+        for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[name];
+        const git = (...args) => {
+            const result = spawnSync('git', args, {cwd: dir, env, encoding: 'utf8'});
+            if (result.status !== 0) throw new Error(result.stderr);
+        };
+        try {
+            git('init', '--quiet');
+            fs.mkdirSync(path.join(dir, 'src'));
+            fs.mkdirSync(path.join(dir, 'scripts'));
+            const scanner = path.join(dir, 'scripts/security-scan-egress.mjs');
+            fs.copyFileSync(SCANNER, scanner);
+            fs.writeFileSync(path.join(dir, '.gitignore'), 'src/ignored.js\n');
+            fs.writeFileSync(path.join(dir, 'src/keep.js'), 'const x = 1;\n');
+            fs.writeFileSync(path.join(dir, 'src/old.js'), 'const y = 1;\n');
+            git('add', '--', 'src/keep.js', 'src/old.js');
+            const renamed = path.join(dir, 'src/new name.js');
+            fs.renameSync(path.join(dir, 'src/old.js'), renamed);
+            fs.appendFileSync(renamed, 'fetch("https://unlisted.example-not-ignored.net/test");\n');
+            fs.writeFileSync(path.join(dir, 'src/ignored.js'), 'fetch("https://ignored.example-not-ignored.net");\n');
+
+            const r = spawnSync(process.execPath, [scanner, '--inventory', '--json', '--strict',
+                '--allowlist', path.join(ROOT, 'scripts/egress-allowlist.json')], {cwd: dir, env, encoding: 'utf8'});
+            expect(r.status).toBe(1);
+            const inv = JSON.parse(r.stdout);
+            expect(inv.filesInScope.sort()).toEqual(['src/keep.js', 'src/new name.js']);
+            expect(inv.unknownHosts.map(h => h.host)).toEqual(['unlisted.example-not-ignored.net']);
+        } finally {
+            fs.rmSync(dir, {recursive: true, force: true});
+        }
+    });
+
+    test('the working tree matches the allow-list: no unlisted destination, no position over contract', () => {
         const r = run(SCANNER, ['--inventory', '--json']);
         expect(r.status).toBe(0);
         const inv = JSON.parse(r.stdout);

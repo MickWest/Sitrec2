@@ -1,3 +1,4 @@
+import {addWindowControls} from "../timeline/WindowControls";
 import {registerSurfaceInteraction} from "../SurfaceInteraction";
 // The compass UI displays the compass rose and the heading
 // base on an input camera node
@@ -17,6 +18,7 @@ export class   CNodeCompassUI extends CNodeViewUI {
 
     constructor(v) {
         super(v);
+        addWindowControls(this);
         this.input("camera");  // a camera node
 
         // addText(key, text, x, y, size, color, align, font) {

@@ -19,6 +19,7 @@
 // is held in double precision; the instance matrices, which ARE 32-bit, only ever hold
 // a bird's offset from it - tens of meters, exact to microns.
 
+import {allowAnimationProperties} from "./timeline/AnimationControls";
 import {DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshBasicMaterial, Quaternion, Vector3} from "three";
 import {Globals, markShadowCastersDirty, setRenderOne, Sit} from "./Globals";
 import {getLocalNorthVector, getLocalUpVector} from "./SphericalMath";
@@ -180,6 +181,9 @@ export class ObjectFlock {
             setRenderOne(true);
         };
 
+        allowAnimationProperties(this.params, "formation", "vNess", "vAngle", "asymmetry", "shapeDrift", "groupSize",
+            "spacing", "looseness", "snaking", "wanderPeriod", "verticalSpread", "placeChange", "wheeling",
+            "wheelPeriod", "turnLag");
         this.controllers.species = this.folder.add(this.params, "species", ["Custom", ...Object.keys(FLOCK_SPECIES)])
             .name(t("nodes3dObject.flock.species.label"))
             .listen().onChange((name) => {

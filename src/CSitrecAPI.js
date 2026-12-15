@@ -1,3 +1,4 @@
+import {applyAnimatedChange, applyingAnimation, canAnimate} from "./timeline/AnimationControls";
 import {thermalRadiance} from "./AgentThermalRadiance";
 import {AnalysisJobs} from "./AgentAnalysisJobs";
 import {analysisTools, validateAnalysis} from "../tools/SitrecBridge/analysisTools.cjs";
@@ -920,7 +921,7 @@ class CSitrecAPI {
             },
 
             findTimelineControls: {
-                doc: "Find editable scene parameters by text. Use the exact returned menu and path for setParameterTrack. Returns up to 100 results.",
+                doc: "Find scene controls that support animation. Use the returned menu and exact path for setParameterTrack. Returns up to 100 matches. Narrow the search if necessary. Additional controls can be supported with a code change. Ask the user for approval before making that change. Never bypass the list with repeated manual edits.",
                 llmCallable: false,
                 params: {query: "Part of a label, path or node ID"},
                 fn: v => this.timeline.targets(v?.query).slice(0, 100),
@@ -931,7 +932,7 @@ class CSitrecAPI {
                 fn: () => this.timeline.get(),
             },
             setParameterTrack: {
-                doc: "Create or replace one parameter timeline track. Keys hold outside their range. Enable Rendering Effects and the corresponding pass for effect parameters.",
+                doc: "Create or replace one opted-in parameter track from findTimelineControls. A missing control requires user approval for a code change. Keys hold outside their range. Enable Rendering Effects and the corresponding pass for effect parameters.",
                 llmCallable: false,
                 params: {
                     menu: "Menu id from findTimelineControls",
@@ -1781,7 +1782,7 @@ class CSitrecAPI {
                 // when the caller is the LLM, closing the indirect-prompt-injection path
                 // (B1). Trusted UI/MCP callers are unaffected.
                 llmCallable: false,
-                doc: "Set the active Scripting tab's cinematic camera script and parse it (use previewScriptedVideo to play it). DSL: one command per line; plain/await lines are sequential, '&' lines run concurrently, '#' comments, quote multi-word captions. Camera: from(target,secs,bearing,dist,elev) place absolutely, zoom(target,secs,dist), orbit(target,secs,deg,rise), track, follow(target,secs,dist,height), ride(target,secs,lookAt,height,back) ride ON a moving target looking at another, rise(target,secs,m), fov(deg,secs), flyto(look,secs), wait/linger(secs). Layout/caption: view(name|'photo'|{layout}), text(\"cap\",secs), fade(view,secs,to). Settings/objects: set/show/hide a menu control OR a scene-object id. Targets: object, witness, a node id, or 'lat,lon,alt'.",
+                doc: "Set the active Scripting tab's cinematic camera script and parse it (use previewScriptedVideo to play it). DSL: one command per line; plain/await lines are sequential, '&' lines run concurrently, '#' comments, quote multi-word captions. Camera: from(target,secs,bearing,dist,elev) place absolutely, zoom(target,secs,dist), orbit(target,secs,deg,rise), track, follow(target,secs,dist,height), ride(target,secs,lookAt,height,back) ride ON a moving target looking at another, rise(target,secs,m), fov(deg,secs), flyto(look,secs), wait/linger(secs). Layout/caption: view(name|'photo'|{layout}), text(\"cap\",secs), fade(view,secs,to). Settings and objects use set/show/hide on opted-in visual controls or scene-object IDs. Use findTimelineControls for availability. Scripts cannot set image URLs. Adding support requires user approval for a code change. Targets: object, witness, a node id, or 'lat,lon,alt'.",
                 params: { script: "The full script text (string)" },
                 fn: (v) => {
                     const sv = Globals.scriptedVideo;
@@ -3583,6 +3584,7 @@ class CSitrecAPI {
         if (node && node.light && typeof node.setIntensity === "function") {
             return { success: true, controller: {
                 object: node,
+                property: "lightVisible",
                 initialValue: node.lightVisible ? node.light.intensity : 0,
                 getValue: () => (node.lightVisible ? node.light.intensity : 0),
                 setValue: (v) => {
@@ -3598,6 +3600,7 @@ class CSitrecAPI {
         if (node && typeof node.show === "function" && node.group) {
             return { success: true, controller: {
                 object: node,
+                property: "visible",
                 initialValue: !!node.visible,
                 getValue: () => !!node.visible,
                 setValue: (v) => node.show(!!v),
@@ -3654,6 +3657,36 @@ class CSitrecAPI {
         const n = (typeof value === "string" && value.trim() !== "") ? Number(value) : NaN;
         if (!Number.isFinite(n)) return {error: `Value '${value}' is not a number.`};
         return {value: n};
+    }
+
+    // Scripts resolve their target again on every write. A model or menu can
+    // change after parsing, even while the preview is running.
+    _resolveAnimatedControl(menuId, path) {
+        const result = this._resolveControl(menuId, path);
+        if (!result.success) return result;
+        const c = result.controller;
+        if (c.object === Globals.settings || !canAnimate(c)) {
+            return {success:false, error:"This control cannot be animated. Adding it requires user approval for a code change."};
+        }
+        return result;
+    }
+
+    _getAnimatedMenuValue(menuId, path) {
+        const result = this._resolveAnimatedControl(menuId, path);
+        if (!result.success) return result;
+        const c = result.controller;
+        return {success:true, value:c._format ? c.save() : c.getValue()};
+    }
+
+    _setAnimatedMenuValue(menuId, path, value) {
+        const result = this._resolveAnimatedControl(menuId, path);
+        if (!result.success) return result;
+        const dirty = Globals.sitchDirty;
+        try {
+            return applyAnimatedChange(() => this._setControllerValue(result.controller, value, path));
+        } finally {
+            Globals.sitchDirty = dirty;
+        }
     }
 
     _setMenuValue(menuId, path, value) {
@@ -3728,13 +3761,19 @@ class CSitrecAPI {
                 }
             }
             
-            beginControllerEdit(controller);
+            // Scripts and parameter keys use the displayed value. A log slider
+            // stores its exponent, including when a preview restores the scene.
+            const logSlider = applyingAnimation && controller._isLog;
+            if (logSlider && !(Number.isFinite(finalValue) && finalValue > 0)) {
+                return {success: false, error: "A logarithmic slider needs a positive number."};
+            }
+            if (!applyingAnimation) beginControllerEdit(controller);
             try {
-                controller.setValue(finalValue);
+                controller.setValue(logSlider ? Math.log10(finalValue) : finalValue);
                 controller._callOnFinishChange?.();
-                finishControllerEdit(controller);
+                if (!applyingAnimation) finishControllerEdit(controller);
             } catch (error) {
-                controller._pendingUndo = null;
+                if (!applyingAnimation) controller._pendingUndo = null;
                 throw error;
             }
             this.invalidateMenuDocCache();

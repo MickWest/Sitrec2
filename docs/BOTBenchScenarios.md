@@ -598,6 +598,15 @@ first case starts at about 1.971 km slant range with a 3.099886° horizontal FOV
 and 2.325162° vertical FOV. The original 10 Hz generated truth is interpolated
 to 30 fps, preserving the source trajectory and seed.
 
+The synthetic MISB platform follows the ground track, assuming no wind. Pitch
+is the climb angle plus a nominal 2° nose-up trim (set `pitchTrimDeg` in a
+custom plan to override it). Roll is the coordinated bank for the horizontal
+speed and turn rate. Stationary cameras keep a neutral platform. Each sample
+uses the rounded 16-bit platform angles to calculate the relative camera
+azimuth, elevation and roll from the rendered image axes. This preserves the
+view even at narrow fields of view. Sparse exports interpolate the recorded
+image axes before calculating the relative angles at each acquisition time.
+
 Recording renders the real Sitrec scene, waits for terrain loading, composites
 MQ9UI, and encodes MP4. The runner remuxes the video into TS and places one KLV
 record at each video frame's presentation timestamp. It then imports the TS through
@@ -605,10 +614,9 @@ the normal file picker in a fresh sitch and verifies frame counts, timestamps,
 camera position, sightline, FOV, and rendered projection against the recording.
 The check also compares the MQ9UI crosshair with the recorded image coordinates,
 both in the default layout and with zoom/pan in stacked video and look panes.
-Ordinary TS metadata imports with **Angle Smooth Window (frames)** set to **120**
-for smooth playback. The check verifies that default, then explicitly selects **0**
-for analysis so the recorded wobble matches the target pixels. Reports record both
-the import default and the analysis setting. For a previously saved sitch, set the
+For these frame-synchronous recordings, [Auto Angle Smoothing](Tracks.md#camera-angles-in-misb-video)
+starts at **0** so playback preserves the camera wobble. The check verifies the imported
+setting and uses it unchanged. For a previously saved sitch, set the
 window to 0 when comparing the rendered camera against the source video. KLV field
 quantization is included in the comparison tolerances. Optical zoom magnifies
 its pixel error, so the projection tolerance scales with magnification. Reports

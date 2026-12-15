@@ -259,6 +259,10 @@ Use `sitrec_api_call` with `findTimelineControls` and a query such as `Defocus`.
 
 Include the selected tab ID in each call. Frames start at zero. This replaces one curve. Use `listParameterTracks` to read back all keys and `removeParameterTrack` with the same menu and path to restore the original value. Check the master effect switch and the relevant effect passes before comparing renders. See [Animate a menu control](CustomSitchTool.md#animate-a-menu-control).
 
+`findTimelineControls` lists eligible controls for the current scene. Narrow the query if it returns 100 results. Search for `Window Layout` to animate a window’s position and size. Scripted `set`, `show` and `hide` also require an eligible control. Only an explicit `setParameterTrack` can schedule exact ground overlay image URLs from the bridge. Scripts cannot set image URLs.
+
+If a control is missing, tell the user that support can be added. **Ask for approval before changing code.** Never simulate a track by repeatedly calling `setMenuValue`. After approval, check both change callbacks and their side effects. Register only the specific scene control or property at its declaration with the helpers in `src/timeline/AnimationControls.js`. Test playback, seeking, restoration and settings isolation.
+
 ## 6. Install or update Local Compute
 
 Local Compute is optional. With it, the full-range analysis of Motion Analysis

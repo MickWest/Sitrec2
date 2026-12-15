@@ -37,6 +37,7 @@
 // at their true size most stars would land sub-pixel and vanish once the water
 // shader samples them. The Star Boost slider exists to put them back.
 
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {CNode} from "./CNode";
 import {
     Color,
@@ -121,6 +122,9 @@ const WATER_TILE_MIN_FRACTION = 0.02;
 export class CNodeWaterReflection extends CNode {
     constructor(v) {
         super(v);
+        allowAnimationProperties(this, "strength", "darken", "dayColor", "starBoost", "moonBoost",
+            "waveStrength", "waveLength", "waveSpeed", "windSpeed", "windDirection",
+            "waveAge", "gustiness", "whitecaps", "glitterExposure");
 
         this.enabled = v.enabled ?? false;
         this.strength = v.strength ?? 1.0;

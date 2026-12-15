@@ -105,6 +105,28 @@ test("a relative panel stays above its host when created first or moved between 
     check(second, first, panel, tool);
 });
 
+test("preview graphics stay above scene panes and their panels, below floating tools", () => {
+    const pane = props => ({div: document.createElement("div"), ...props});
+    const main = pane({scriptZ: 1}), video = pane({scriptZ: 2});
+    const panel = pane({in: {relativeTo: video}});
+    const editor = pane({alwaysOnTop: true});
+    const views = [editor, panel, main, video];
+    const overlay = document.createElement("canvas");
+    const manager = {sceneOverlay: overlay, iterate: fn => views.forEach(v => fn(v.id, v))};
+    const check = (...elements) => {
+        ViewMan.updateZOrder.call(manager);
+        expect(elements.map(el => Number(el.style.zIndex))).toEqual(elements.map((_, i) => i + 1));
+    };
+    check(main.div, video.div, panel.div, overlay, editor.div);
+    main.scriptZ = 3;
+    check(video.div, panel.div, main.div, overlay, editor.div);
+    views.shift();
+    check(video.div, panel.div, main.div, overlay);
+    manager.sceneOverlay = null;
+    views.push(editor);
+    check(video.div, panel.div, main.div, editor.div);
+});
+
 test("showing a camera panel closes only visible members of its own group", () => {
     const group = () => {
         const panels = [true, false].map(visible => ({

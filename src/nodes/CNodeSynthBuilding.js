@@ -1,3 +1,4 @@
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {footprintLatLon} from "../GroundFootprint";
 import {SceneLineSegments} from "../SceneLines";
 import {addNameControl, uniqueDisplayName} from "../DisplayName";
@@ -1420,6 +1421,8 @@ export class CNodeSynthBuilding extends CNode3DGroup {
         }).keepLiveWhenFolderOff();
         
         const editModeData = {editMode: this.editMode};
+        allowAnimationProperties(this, "visible", "materialType", "wallColor", "roofColor", "materialOpacity",
+            "materialTransparent", "materialWireframe");
         this.guiFolder.add(this, 'visible').name(t("synthBuilding.visible.label")).tooltip(t("synthBuilding.visible.tooltip")).onChange((value) => {
             this.show(value);
             setRenderOne(true);

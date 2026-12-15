@@ -155,7 +155,11 @@ export function mouseInView(view, x, y, debug = false) {
         return false;
     }
 
-    const inside = (vx >= 0 && vy >= 0 && vx < view.widthPx && vy < view.heightPx);
+    // Document-level tools also probe views whose canvas is clipped. Only
+    // the visible part of a scripted shot can accept a new gesture.
+    const clip = (view.overlayView || view).scriptClip;
+    const inside = vx >= (clip?.left ?? 0) && vy >= (clip?.top ?? 0)
+        && vx < view.widthPx - (clip?.right ?? 0) && vy < view.heightPx - (clip?.bottom ?? 0);
     if (debug) {
         if (inside)
             console.log(`Mouse (${x},${y}) In view(${view.id})`)

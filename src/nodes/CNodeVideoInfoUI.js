@@ -1,3 +1,4 @@
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {registerSurfaceInteraction} from "../SurfaceInteraction";
 import {mouseInViewOnly} from "../ViewUtils";
 import {CNodeViewUI} from "./CNodeViewUI";
@@ -21,6 +22,9 @@ export class CNodeVideoInfoUI extends CNodeViewUI {
 
     constructor(v) {
         super(v);
+        allowAnimationProperties(this, "showFrameCounter", "showSourceFrame", "showOffsetFrame", "showTimecode",
+            "showTimestamp", "showDateLocal", "showTimeLocal", "showDateTimeLocal", "showDateUTC",
+            "showTimeUTC", "showDateTimeUTC", "fontSize");
 
         this.doubleClickFullScreen = false;
 

@@ -5,6 +5,7 @@ import {isConsole} from "./configUtils";
 class CViewManager extends CManager {
     constructor(v) {
         super(v);
+        this.sceneOverlay = null; // Optional graphics spanning the scene panes, below floating tools.
         this.fullscreenView = null; // tracks which view is in fullscreen mode (null = none)
         // The views fullscreen SUPPRESSES: exactly the ones visible when fullscreen was
         // entered. Views the user opens DURING fullscreen (chat, a graph...) are not in the
@@ -308,14 +309,8 @@ class CViewManager extends CManager {
         });
         
         nonOverlayViews.sort((a, b) => {
-            // alwaysOnTop tool windows (the script editor, notes, …) stay above EVERYTHING,
-            // including scripted-video preview layouts — which assign scriptZ and would
-            // otherwise cover them. Checked first so scriptZ can't sink them.
-            if (a.alwaysOnTop !== b.alwaysOnTop) {
-                return a.alwaysOnTop ? 1 : -1;
-            }
-            // scripted-video layouts impose an explicit stacking order (scriptZ) among the
-            // non-alwaysOnTop views; it outranks the size heuristic so e.g. the witness video
+            // Scripted-video layouts impose an explicit stacking order (scriptZ)
+            // within a layer. It outranks the size heuristic so the witness video
             // can sit on top of an equal-sized look view during an overlay shot.
             const sz = (a.scriptZ || 0) - (b.scriptZ || 0);
             if (sz !== 0) return sz;
@@ -328,10 +323,15 @@ class CViewManager extends CManager {
         // Stack it with that host even when another pane has the same area or
         // a script changes the pane order. Floating tools keep their own layer.
         const roots = [];
+        const tools = [];
         const companions = new Map();
         for (const view of nonOverlayViews) {
+            if (view.alwaysOnTop) {
+                tools.push(view);
+                continue;
+            }
             const host = view.in?.relativeTo;
-            if (!host || view.alwaysOnTop || !nonOverlayViews.includes(host)) {
+            if (!host || !nonOverlayViews.includes(host)) {
                 roots.push(view);
                 continue;
             }
@@ -347,6 +347,8 @@ class CViewManager extends CManager {
             companions.get(view)?.forEach(stack);
         };
         roots.forEach(stack);
+        if (this.sceneOverlay) this.sceneOverlay.style.zIndex = zIndex++;
+        tools.forEach(stack);
         
         for (const view of overlayViews) {
             const parentZ = view.overlayView?.zIndex || 1;

@@ -32,6 +32,7 @@
 // (getEclipseState returns obscuration 0) the whole group is set invisible
 // and nothing else is computed or rebuilt.
 
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {CNode} from "./CNode";
 import {
     AdditiveBlending,
@@ -99,6 +100,8 @@ const VERTEX_GLSL = `
 export class CNodeEclipse extends CNode {
     constructor(v) {
         super(v);
+        allowAnimationProperties(this, "enabled", "intensity", "corona", "prominences", "beads",
+            "affectLighting");
 
         this.enabled = v.enabled ?? true;          // visuals master (hard no-op anyway without overlap)
         this.corona = v.corona ?? true;            // corona + streamers at totality

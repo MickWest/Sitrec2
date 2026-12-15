@@ -42,16 +42,31 @@ class CScriptAbort extends Error {}
 // Assign each timed event to a horizontal "lane" so overlapping events stack on
 // separate rows in the timeline display. Returns the lane count.
 export function assignLanes(events) {
-    const timed = events.filter((e) => e.dur > 0).sort((a, b) => a.start - b.start || a.line - b.line);
-    const laneEnds = [];
-    for (const e of timed) {
-        let placed = false;
-        for (let i = 0; i < laneEnds.length; i++) {
-            if (e.start >= laneEnds[i] - 1e-6) { e._lane = i; laneEnds[i] = e.start + e.dur; placed = true; break; }
+    // Keep the original command order for ties. The line used to navigate
+    // to a helper invocation can be far away from its command.
+    const timed = events.filter((e) => e.dur > 0).sort((a, b) =>
+        a.start - b.start || (a.callSite?.line ?? a.line) - (b.callSite?.line ?? b.line));
+    // Long map layers end at different times. Reusing their rows for
+    // the next camera move or caption would make both jump between lanes.
+    const layer = e => e.type === "trackPath" || e.type === "mapOverlay" || e.type === "person";
+    const groups = timed.some(layer) ? [
+        timed.filter(e => !layer(e) && e.type !== "text" && e.type !== "view"),
+        timed.filter(e => e.type === "text"),
+        timed.filter(e => e.type === "mapOverlay" || e.type === "person" || e.type === "view"),
+        timed.filter(e => e.type === "trackPath"),
+    ] : [timed];
+    let count = 0;
+    for (const group of groups) {
+        const ends = [];
+        for (const e of group) {
+            const free = ends.findIndex(end => e.start >= end - 1e-6);
+            const lane = free < 0 ? ends.length : free;
+            e._lane = count + lane;
+            ends[lane] = e.start + e.dur;
         }
-        if (!placed) { e._lane = laneEnds.length; laneEnds.push(e.start + e.dur); }
+        count += ends.length;
     }
-    return Math.max(1, laneEnds.length);
+    return Math.max(1, count);
 }
 
 // which friendly view name is active at time t (last "view" cut at or before t)
@@ -75,6 +90,7 @@ export async function runScriptJS(text, opts = {}) {
     // The caller excludes the active tab, so a self-include reads as unknown.
     const tabs = opts.tabs || {};
     const includeStack = [];
+    let includeLine = 0;
     const MAX_INCLUDE_DEPTH = 8;
     const {code, lineInfo} = desugarScript(text);
     const events = [], cameraBeats = [], errors = [], errorDetails = [];
@@ -119,7 +135,7 @@ export async function runScriptJS(text, opts = {}) {
         if (def.runnerSpecial === "include") {
             define(type, async (tabName) => {
                 guard();
-                const {callSite} = rec.capture();
+                const {callSite, chain} = rec.capture();
                 const fail = (msg) => { pushError(callSite, msg); };
                 if (typeof tabName !== "string" || !tabName) return fail(`include("tab name") — needs a script tab name`);
                 if (!(tabName in tabs)) return fail(`include: no script tab named "${tabName}"`);
@@ -136,6 +152,7 @@ export async function runScriptJS(text, opts = {}) {
                 } catch (e) {
                     return fail(`[${tabName}] syntax error: ${e.message}`);
                 }
+                if (!includeStack.length) includeLine = chain.at(-1)?.line ?? 0;
                 includeStack.push(tabName);
                 try {
                     await childFn(rec.probe, ...apiFns, undefined);
@@ -161,7 +178,10 @@ export async function runScriptJS(text, opts = {}) {
             }
             const partial = buildEvent(type, def, argv, error, ctx);
             if (failed || !partial) return makeHandle(clock, clock);
-            const e = {type, start: clock, line: callSite?.line ?? 0, callSite, chain, ...partial};
+            // Navigate to the call in the active script. A helper can produce
+            // many blocks from one command. Keep its literal site for editing.
+            const line = includeStack.length ? includeLine : (chain.at(-1)?.line ?? 0);
+            const e = {type, start: clock, line, callSite, chain, ...partial};
             if (e.dur == null) e.dur = 0;
             if (e.dur < 0) { pushError(callSite, `negative duration ${e.dur}s`); return makeHandle(clock, clock); }
             if (includeStack.length) {
@@ -174,6 +194,7 @@ export async function runScriptJS(text, opts = {}) {
                 e.includedFrom = includeStack[includeStack.length - 1];
             } else {
                 const info = callSite ? lineInfo[callSite.line - 1] : null;
+                if (info) e.line = callSite.line; // token spans belong to the original command
                 e.spans = info?.spans ?? {};      // sugar lines are wheel-editable
                 e.offSpan = info?.offSpan ?? null;
             }

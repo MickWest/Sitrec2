@@ -1,6 +1,6 @@
 // An imported track's default marker is unlit (MeshBasicMaterial), so it shows its full track
 // colour by night as by day. A fitted candidate from an analysis handoff (named by the sender
-// through TrackManager.setCandidateTrackNames) and the ground-truth icosahedron stay phong.
+// through TrackManager.setCandidateTrackNames) keeps phong. Truth follows its recording.
 // makeMotionTrack and reassignTrackColors are taken from their class (the module imports the
 // whole scene) and run against stub nodes.
 
@@ -8,8 +8,11 @@ import fs from "fs";
 import path from "path";
 import vm from "vm";
 import {transformSync} from "@babel/core";
-import {Color, MeshBasicMaterial, MeshPhongMaterial} from "three";
+import {Color, MeshBasicMaterial, Vector3} from "three";
+import {videoColor, videoNumber, videoViews} from "../src/VideoTiming";
+import {transportName} from "../src/MISBVideoTiming";
 import {CManager} from "../src/CManager";
+import {MISB} from "../src/MISBFields";
 
 // The named methods of one class in a source file, as a prototype object.
 function classMethods(file, className, methodNames, context) {
@@ -38,7 +41,7 @@ let files;
 beforeEach(() => {
     files = {};
     context = {
-        console, Color, CManager,
+        console, Color, CManager, MISB, videoColor, videoNumber, videoViews, transportName, setRenderOne: jest.fn(),
         CNodeConstant: StubNode, CNodeDisplayTrack: StubNode, CNode3DObject: StubNode,
         CNodeDisplayBalloonSphere: StubNode, CNodeSondeColor: StubNode,
         CNodeDisplaySondeWind: StubNode, CNodeAtmosphericProfile: StubNode,
@@ -57,15 +60,15 @@ beforeEach(() => {
     };
     const methods = classMethods(path.resolve(__dirname, "../src/TrackManager.js"), "CTrackManager",
         ["setCandidateTrackNames", "isCandidateTrack", "makeMotionTrack", "reassignTrackColors", "setTrackColor",
-            "truthMarkerForLook", "disposeAll"], context);
+            "truthSource", "truthMarkerForLook", "initialTruthRadius", "disposeAll"], context);
     trackManager = Object.assign(Object.create(methods), new CManager());
     trackManager.setCandidateTrackNames([]);
 });
 
-function markerFor(shortName, {trackIndex = 0, file = {}} = {}) {
+function markerFor(shortName, {trackIndex = 0, file = {}, trackDataNode} = {}) {
     const trackFileName = shortName + ".csv";
     files[trackFileName] = file;
-    const trackOb = {trackFileName, trackIndex, menuText: shortName};
+    const trackOb = {trackFileName, trackIndex, menuText: shortName, trackDataNode};
     trackManager.makeMotionTrack(trackOb, shortName, new Color(0.5, 1, 0.5), new Color(0.4, 0.75, 0.4), "Track_" + shortName);
     return trackOb.displayTargetSphere.props;
 }
@@ -91,24 +94,53 @@ test("New Sitch forgets the handoff's candidate names", () => {
     expect(markerFor("c_drone").material).toBe("basic");
 });
 
-test("ground truth keeps its phong icosahedron", () => {
+test("ground truth keeps its track color in shadow with an unlit icosahedron", () => {
     const marker = markerFor("truth");
     expect(marker.geometry).toBe("icosahedron");
-    expect(marker.truthMarkerHeight).toBe(.05);
-    expect(marker.material).toBe("phong");
+    expect(marker.radius).toBe(40); // no positions or camera available
+    expect(marker.material).toBe("basic");
+});
+
+test("truth radius uses the first shared sample from its own recording, before video sync", () => {
+    const camera = {
+        getTime: i => 1000 + i * 100,
+        array: [0, 50, 80].map(x => ({position: new Vector3(x, 0, 0)})),
+        misb: [35, 10, 20].map(fov => ({[MISB.SensorVerticalFieldofView]: fov})),
+    };
+    trackManager.add("unrelated", {trackIndex: 0, trackFileName: "other.csv", trackDataNode: {}});
+    trackManager.add("source", {trackIndex: 0, trackFileName: "truth.csv", trackDataNode: camera});
+    const truth = {getTime: i => 1100 + i * 100, array: [
+        {position: new Vector3(50, 1000, 0)}, {position: new Vector3(80, 2000, 0)},
+    ]};
+    const marker = markerFor("truth", {trackIndex: 2, trackDataNode: truth});
+    const diameterDegrees = 2 * Math.asin(marker.radius / 1000) * 180 / Math.PI;
+    expect(diameterDegrees).toBeCloseTo(0.05 * 10, 8);
+    expect(marker.truthMarkerHeight).toBeUndefined();
+});
+
+test("a standalone truth track uses the Look camera once and skips invalid positions", () => {
+    const camera = {position: new Vector3(0, 0, 100), fov: 60};
+    context.NodeMan.get = id => id === "lookView" ? {camera} : null;
+    const truth = {array: [{}, {position: new Vector3(0, 0, 300)}]};
+    const marker = markerFor("truth", {trackDataNode: truth});
+    const expected = 200 * Math.sin(1.5 * Math.PI / 180);
+    expect(marker.radius).toBeCloseTo(expected, 8);
+    camera.fov = 5;
+    camera.position.z = -1000;
+    expect(marker.radius).toBeCloseTo(expected, 8);
 });
 
 test("truth markers match their own lines after out-of-order imports and a Line Color edit", () => {
     const addTruth = shortName => {
         const trackColor = new Color(context.VIZ.truth);
-        const display = () => ({in: {color: {value: trackColor.clone()}}, lineColor: trackColor.clone()});
+        const display = () => ({in: {color: {value: trackColor.clone()}}, lineColor: trackColor.clone(), recalculate: jest.fn()});
         const track = {
             shortName, isTruth: true, paletteColored: true, trackColor, trackID: "Track_" + shortName,
             trackFileName: shortName + ".klv",
             trackDisplayNode: display(), trackDisplayDataNode: display(),
             displayTargetSphere: {
                 common: {geometry: "icosahedron"}, modelOrGeometry: "geometry", props: {},
-                materialParams: {color: context.VIZ.truth}, material: new MeshPhongMaterial({color: trackColor}),
+                materialParams: {color: context.VIZ.truth}, material: new MeshBasicMaterial({color: trackColor}),
             },
         };
         trackManager.add("Track_" + shortName, track);
@@ -144,6 +176,22 @@ test("truth markers match their own lines after out-of-order imports and a Line 
     addTruth("Target_C");
     check(b, custom);
     check(a, new Color(context.VIZ.truth));
+
+    // Slots are assigned after import. Match by recording even when the
+    // truth occupies a different PID and slots are out of name order.
+    a.trackDataNode = {misb: {sourceFile: "alpha.ts_klv_481.klv"}};
+    b.trackDataNode = {misb: {sourceFile: "beta.ts"}};
+    const views = {
+        video: {id: "video", videoData: {}, fileName: "beta.ts_h264_256.h264"},
+        video2: {id: "video2", videoData: {}, fileName: "alpha.ts_h264_256.h264"},
+    };
+    context.NodeMan.get = id => views[id];
+    trackManager.reassignTrackColors({truthOnly: true});
+    check(a, new Color(videoColor(2)));
+    check(b, custom);
+    expect(a.trackDisplayNode.recalculate).toHaveBeenCalledTimes(1);
+    trackManager.reassignTrackColors({truthOnly: true});
+    expect(a.trackDisplayNode.recalculate).toHaveBeenCalledTimes(1);
 });
 
 test("a supplementary object track (MISB Target Location) is unlit like the default marker", () => {

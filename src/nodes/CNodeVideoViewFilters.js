@@ -11,6 +11,7 @@
  * accessing only its public/underscore-prefixed state.
  */
 
+import {allowAnimation, allowAnimationProperties} from "../timeline/AnimationControls";
 import {CustomManager, guiMenus, NodeMan, setRenderOne} from "../Globals";
 import {t} from "../i18n";
 import {CNodeGUIFlag, CNodeGUISelect, CNodeGUIValue} from "./CNodeGUIValue";
@@ -153,6 +154,11 @@ export function addFiltersToVideoNode(videoNode) {
         },
     };
 
+    // The controls below affect the displayed image. Processing jobs,
+    // cache controls and analysis settings remain manual.
+    const animated = new Set(["brightness", "contrast", "levels", "histogramOnScreen", "curves", "shadows",
+        "highlights", "dehaze", "blur", "hue", "invert", "saturate", "enableVideoEffects", "sharpenAmount",
+        "edgeDetectThreshold", "embossDepth", "convolutionFilter", "fullABEchoOpacity", "elaOpacity", "noiseOpacity"]);
     const nodeTypes = {value: CNodeGUIValue, flag: CNodeGUIFlag, select: CNodeGUISelect, constant: CNodeConstant};
     for (const definition of VIDEO_CONTROL_DEFINITIONS) {
         const {input, kind, folder, node, onChange, textKey} = definition;
@@ -162,6 +168,10 @@ export function addFiltersToVideoNode(videoNode) {
             ...node, ...(onChange ? {onChange: handlers[onChange]} : {}),
             ...(textKey ? {desc: t(`${textKey}.label`), tip: t(`${textKey}.tooltip`)} : {}),
         }, folders[folder]);
+        const control = controls[input];
+        if (animated.has(input) && control instanceof nodeTypes[kind] &&
+            !control.link && !control.quietLink && !control.linkMath &&
+            (!control.onChange || control.onChange === handlers[onChange])) allowAnimation(control.guiEntry);
     }
 
     for (const definition of VIDEO_CONTROL_DEFINITIONS) {
@@ -238,6 +248,7 @@ export function addFiltersToVideoNode(videoNode) {
             overlayView: videoNode,
         });
 
+        allowAnimationProperties(gridOverlay, "gridShow", "gridSize", "gridSubdivisions", "gridXOffset", "gridYOffset", "gridColor");
         gridFolder.add(gridOverlay, "gridShow").name(t("videoView.gridShow.label")).listen().onChange((value) => {
             gridOverlay.setShow(value);
         }).tooltip(t("videoView.gridShow.tooltip")).shareAs(viewMenuKey("video", "grid")).asFolderToggle();

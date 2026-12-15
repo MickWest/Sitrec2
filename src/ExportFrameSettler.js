@@ -1,5 +1,7 @@
 import {Globals, NodeMan} from "./Globals";
 import {asyncOperationRegistry} from "./AsyncOperationRegistry";
+import {pendingVideoFrame} from "./VideoTiming";
+import {yieldToBrowser} from "./YieldToBrowser";
 
 /**
  * Utilities for export-time frame settling.
@@ -9,11 +11,26 @@ import {asyncOperationRegistry} from "./AsyncOperationRegistry";
  */
 
 /**
- * Await exactly one browser animation frame tick.
- * Used as the pacing primitive for settle checks.
+ * Wait for a paint before checking again. A hidden tab can pause animation
+ * frames indefinitely, even if it was visible at the start of this wait.
  */
 function nextAnimationFrame() {
-    return new Promise((resolve) => requestAnimationFrame(resolve));
+    const doc = globalThis.document;
+    if (doc?.visibilityState === "hidden") return yieldToBrowser();
+    return new Promise(resolve => {
+        function done() {
+            doc?.removeEventListener?.("visibilitychange", changed);
+            resolve();
+        }
+        function changed() {
+            if (doc.visibilityState === "hidden") {
+                cancelAnimationFrame(id);
+                done();
+            }
+        }
+        doc?.addEventListener?.("visibilitychange", changed);
+        const id = requestAnimationFrame(done);
+    });
 }
 
 /**
@@ -71,26 +88,6 @@ function detectTerrainRefinement(epochs) {
 }
 
 /**
- * Detect whether any video source still lacks the target frame in cache.
- * @param {number} frame
- * @returns {boolean}
- */
-function hasPendingVideoFrames(frame) {
-    if (frame === undefined || frame === null) return false;
-
-    for (const entry of Object.values(NodeMan.list)) {
-        const node = entry.data;
-        if (node.videoData && node.videoData.isFrameCached) {
-            if (!node.videoData.isFrameCached(frame)) {
-                return true;
-            }
-        }
-    }
-
-    return false;
-}
-
-/**
  * Collect pending state for any node that exposes getPendingLoadState().
  * This is currently used for 3D tiles/buildings nodes.
  *
@@ -131,13 +128,15 @@ function getPending3DTilesState(viewIds = null, allowTileStreaming = false) {
  */
 function getPendingState(frame, viewIds = null, allowTileStreaming = false) {
     const pending3DTiles = getPending3DTilesState(viewIds, allowTileStreaming);
+    const videoFrame = pendingVideoFrame(NodeMan, frame);
     return {
         pendingActions: Globals.pendingActions,
         pendingAsyncOps: asyncOperationRegistry.getCount(),
         pendingTerrainTiles: hasPendingTerrainTiles(),
         pendingTerrainRefinement: false,
         pending3DTiles: pending3DTiles.hasPending,
-        pendingVideoFrames: hasPendingVideoFrames(frame),
+        pendingVideoFrames: !!videoFrame,
+        pendingVideoFrameDetail: videoFrame,
         pending3DTileChurn: false,
         pending3DTilesDetail: pending3DTiles.byNode,
     };
@@ -185,7 +184,8 @@ function formatPendingState(state) {
         parts.push("buildings3DTilesTransitioning=true");
     }
     if (state.pendingVideoFrames) {
-        parts.push("videoFrames=true");
+        const {id, frame} = state.pendingVideoFrameDetail;
+        parts.push(`videoFrames=true (${id} stream frame ${frame})`);
     }
     if (state.pending3DTilesDetail?.length > 0) {
         const detail = state.pending3DTilesDetail

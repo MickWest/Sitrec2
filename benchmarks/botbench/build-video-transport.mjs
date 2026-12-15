@@ -27,14 +27,17 @@ const root = args.root ? path.resolve(args.root) : null, here = path.dirname(fil
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "botbench-transport-"));
 try {
     const outfile = path.join(temp, "transport.cjs");
-    await require("esbuild").build({stdin: {contents: "export {muxVideoKlv} from './lib/muxVideoKlv'; export {realisticVideoMetadata} from './lib/realisticVideoMetadata';",
+    await require("esbuild").build({stdin: {contents: "export {muxVideoKlv} from './lib/muxVideoKlv'; export {realisticVideoMetadata} from './lib/realisticVideoMetadata'; "
+            + "export {setSit} from '../../src/Globals'; export {updateEarthRadii} from '../../src/LLA-ECEF-ENU';",
         resolveDir: here}, bundle: true, platform: "node", format: "cjs", outfile, logLevel: "silent"});
-    const {muxVideoKlv, realisticVideoMetadata} = require(outfile);
+    const {muxVideoKlv, realisticVideoMetadata, setSit, updateEarthRadii} = require(outfile);
+    updateEarthRadii(true);
     const buildOne = (source, destination, profile) => {
         const name = path.basename(source);
         const plan = JSON.parse(fs.readFileSync(source + ".video.json"));
         const recording = JSON.parse(fs.readFileSync(source + ".recording.json"));
         if (recording.records.length !== plan.frames) throw new Error(`Incomplete source recording: ${source}`);
+        setSit({lat: plan.site.latDeg, lon: plan.site.lonDeg, fps: plan.fps, frames: plan.frames, simSpeed: 1});
         const samples = realisticVideoMetadata(plan, recording.records);
         console.log(`Building ${profile}/${name}: ${plan.frames} video frames, ${samples.length} KLV samples`);
         // The render's MP4 is a byproduct and gets pruned in a TS-only set. Its

@@ -171,6 +171,7 @@ jest.mock('../src/CFeatureManager', () => {
     };
 });
 
+import {allowAnimation, allowOverlayImage, applyingAnimation} from "../src/timeline/AnimationControls";
 import {sitrecAPI} from '../src/CSitrecAPI.js';
 import {TimelineMarkers} from '../src/TimelineMarkers';
 import {FeatureManager} from '../src/CFeatureManager';
@@ -917,6 +918,33 @@ describe('CSitrecAPI B1 llmCallable gating', () => {
         }
     );
 
+    test('only the trusted bridge can submit image keys among agent callers', async () => {
+        const saved = sitrecAPI.timeline;
+        const set = jest.fn(() => ({keys: []}));
+        const call = {fn: 'setParameterTrack', args: {
+            menu: 'objects', path: 'Overlay/Image URL',
+            keys: [[0, 'https://example.invalid/a.jpg'], [30, 'https://example.invalid/b.jpg?layer=cloud']],
+        }};
+        const expected = JSON.parse(JSON.stringify(call.args));
+        try {
+            sitrecAPI.timeline = {set};
+            expect(sitrecAPI.getLLMDocumentation()).not.toHaveProperty(call.fn);
+            for (const source of ['chat', 'webmcp']) {
+                const result = await sitrecAPI.handleAPICall(call, source);
+                expect(result.success).toBe(false);
+                expect(result.error).toMatch(/not callable from chat or WebMCP/i);
+            }
+            expect(set).not.toHaveBeenCalled();
+            const result = await sitrecAPI.handleAPICall(call, 'mcp');
+            expect(result.success).toBe(true);
+            expect(set).toHaveBeenCalledTimes(1);
+            expect(set).toHaveBeenCalledWith(expected);
+        } finally {
+            if (saved === undefined) delete sitrecAPI.timeline;
+            else sitrecAPI.timeline = saved;
+        }
+    });
+
     test('handleAPICall allows the same call from a trusted (default) source', async () => {
         // No scriptedVideo system is mocked, so the fn runs and returns its own guard error
         // ("Scripting system not available") — proving the gate let it through to the body.
@@ -1428,6 +1456,68 @@ describe('CSitrecAPI menu control resolution', () => {
     afterEach(() => {
         delete mockGuiMenus.view;
         delete mockGuiMenus.video;
+    });
+
+    test('script playback checks each live control, including snapshot and restore', () => {
+        const c = control('Zoom', 100);
+        c.object = {zoom:100};
+        c.property = 'zoom';
+        const checks = [];
+        c._callOnFinishChange = () => checks.push(applyingAnimation);
+        mockGuiMenus.view = menu('view', [allowAnimation(c)]);
+        expect(sitrecAPI._getAnimatedMenuValue('view', 'Zoom')).toEqual({success:true, value:100});
+        expect(sitrecAPI._setAnimatedMenuValue('view', 'Zoom', 200).success).toBe(true);
+        expect(c.getValue()).toBe(200);
+        expect(checks).toEqual([true]);
+        expect(applyingAnimation).toBe(false);
+
+        // A replacement under the same label does not inherit permission.
+        const replacement = control('Zoom', 1);
+        replacement.object = {zoom:1};
+        replacement.property = 'zoom';
+        mockGuiMenus.view = menu('view', [replacement]);
+        expect(sitrecAPI._setAnimatedMenuValue('view', 'Zoom', 100).success).toBe(false);
+        expect(sitrecAPI._getAnimatedMenuValue('view', 'Zoom').success).toBe(false);
+        expect(replacement.getValue()).toBe(1);
+        expect(sitrecAPI._setMenuValue('view', 'Zoom', 22).success).toBe(true);
+        expect(replacement.getValue()).toBe(22);
+    });
+
+    test('scripted log sliders accept and restore the displayed value', () => {
+        const c = control('Lamp brightness', 1);
+        c.object = {power:1};
+        c.property = 'power';
+        c._isLog = true;
+        c.getValue = () => 10 ** c.object.power;
+        c.setValue = v => { c.object.power = v; };
+        mockGuiMenus.view = menu('view', [allowAnimation(c)]);
+        const original = sitrecAPI._getAnimatedMenuValue('view', c._name);
+        expect(original.value).toBe(10);
+        const set = v => sitrecAPI._setAnimatedMenuValue('view', c._name, v);
+        expect(set(100)).toMatchObject({success:true, oldValue:10, newValue:100});
+        expect(c.object.power).toBe(2);
+        expect(set(0).success).toBe(false);
+        expect(set(-1).success).toBe(false);
+        expect(c.getValue()).toBe(100);
+        expect(set(original.value).success).toBe(true);
+        expect(c.getValue()).toBe(10);
+    });
+
+    test('a script cannot use set to drive a provider, a setting or an overlay address', () => {
+        const url = control('Image URL', 'original');
+        url.object = {imageURL:'original'};
+        url.property = 'imageURL';
+        const source = control('Wind Source', 'manual');
+        source.object = {source:'manual'};
+        source._values = ['manual', 'gfs'];
+        const beta = control('Use Beta updates');
+        beta.object = {beta:false};
+        mockGuiMenus.view = menu('view', [allowOverlayImage(url), source, beta]);
+        for (const c of [url, source, beta]) {
+            expect(sitrecAPI._resolveAnimatedControl(null, c._name).success).toBe(false);
+            expect(sitrecAPI._setAnimatedMenuValue('view', c._name, true).success).toBe(false);
+            expect(c.getValue()).toBe(c.initialValue);
+        }
     });
 
     test('a wrong menu id no longer hides a control that exists elsewhere', () => {

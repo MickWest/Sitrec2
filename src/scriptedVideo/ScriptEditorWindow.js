@@ -22,6 +22,7 @@ import {showConfirm, showPrompt} from "../showError";
 import {CNodeView} from "../nodes/CNodeView";
 import {CustomManager, guiMenus, markSitchDirty, NodeMan, TrackManager} from "../Globals";
 import {VIEW_MAP} from "./ScriptCommands";
+import {scriptAutoComments} from "./ScriptAutoComments";
 import {
     buildScriptSnippet,
     deleteLine,
@@ -33,6 +34,7 @@ import {
 
 export const STORAGE_KEY = "sitrec_scripted_video_script";   // legacy single-script key (migrated to tabs)
 export const TABS_KEY = "sitrec_scripting_tabs";             // {tabs:[{name,text}], activeTab}
+const AUTO_COMMENTS_KEY = "sitrec_scripting_auto_comments"; // editor preference shared across scripts
 
 export const DEFAULT_SCRIPT =
 `// Scripted Video demo  (Parse, then Preview or Render)
@@ -145,6 +147,7 @@ export class CScriptEditorWindow extends CNodeView {
         const toolbar = document.createElement("div");
         toolbar.style.cssText = "display:flex; gap:6px; padding:6px 8px; flex-wrap:wrap; border-bottom:1px solid rgba(255,255,255,0.06); flex:0 0 auto;";
         toolbar.appendChild(this._winButton("Parse", () => sv.doParse()));
+        if (sv.openTimeline) toolbar.appendChild(this._winButton("Timeline", sv.openTimeline));
         toolbar.appendChild(this._winButton("Preview", () => sv.startPreview()));
         toolbar.appendChild(this._winButton("Stop", () => sv.stopAll()));
         toolbar.appendChild(this._winButton("Render", () => sv.renderVideo()));
@@ -203,6 +206,8 @@ export class CScriptEditorWindow extends CNodeView {
 
         editWrap.appendChild(backdrop);
         editWrap.appendChild(ta);
+        // Restoring Auto comments needs both layers in their scroll container.
+        this._addAutoCommentsToggle(toolbar);
 
         const st = document.createElement("div");
         st.style.cssText = "font:11px sans-serif; color:#9aa; padding:0 10px 4px; flex:0 0 auto;";
@@ -277,6 +282,53 @@ export class CScriptEditorWindow extends CNodeView {
         bar.appendChild(add);
     }
 
+    _addAutoCommentsToggle(toolbar) {
+        const doc = toolbar.ownerDocument;
+        const label = doc.createElement("label");
+        label.style.cssText = "display:inline-flex; align-items:center; gap:5px; padding:0 4px; color:#dae2eb; font:12px sans-serif; cursor:pointer;";
+        label.title = "Show read-only explanations after script lines. They are never copied or saved with the script.";
+        const input = doc.createElement("input");
+        input.type = "checkbox";
+        input.style.cssText = "margin:0; cursor:pointer; accent-color:#6cc4ff;";
+        try { input.checked = localStorage.getItem(AUTO_COMMENTS_KEY) === "true"; } catch { /* storage unavailable */ }
+        if (input.checked) this._setAutoComments(true);
+        input.addEventListener("change", () => {
+            this._setAutoComments(input.checked);
+            try { localStorage.setItem(AUTO_COMMENTS_KEY, String(input.checked)); } catch { /* storage unavailable */ }
+        });
+        label.append(input, "Auto comments");
+        toolbar.appendChild(label);
+    }
+
+    _setAutoComments(enabled) {
+        const ta = this.textarea, bd = this.backdrop, wrap = ta.parentElement;
+        const {scrollTop, scrollLeft} = this._scriptScroller();
+        this._autoComments = enabled;
+        this._commentCache = null;
+        // A comment can be wider than the longest source line. Let the
+        // backdrop size a shared grid cell so both layers scroll together,
+        // including when only the annotations need a horizontal scrollbar.
+        wrap.style.display = enabled ? "grid" : "";
+        wrap.style.overflow = enabled ? "auto" : "";
+        bd.style.gridArea = ta.style.gridArea = enabled ? "1 / 1" : "";
+        bd.style.position = enabled ? "static" : "absolute";
+        bd.style.overflow = enabled ? "visible" : "auto";
+        ta.style.position = enabled ? "relative" : "absolute";
+        ta.style.overflow = enabled ? "hidden" : "auto";
+        ta.style.placeSelf = enabled ? "stretch" : "";
+        ta.style.minWidth = ta.style.minHeight = enabled ? "0" : "";
+        this._renderBackdrop();
+        const scroller = this._scriptScroller();
+        scroller.scrollTop = scrollTop;
+        scroller.scrollLeft = scrollLeft;
+        bd.scrollTop = ta.scrollTop;
+        bd.scrollLeft = ta.scrollLeft;
+    }
+
+    _scriptScroller() {
+        return this._autoComments ? this.textarea.parentElement : this.textarea;
+    }
+
     _winButton(label, onClick) {
         const b = document.createElement("button");
         b.type = "button"; b.textContent = label;
@@ -342,12 +394,20 @@ export class CScriptEditorWindow extends CNodeView {
     selectLine(line1) {
         const ta = this.textarea;
         if (!ta || line1 < 1) return;
+        if (!this.isOpen()) this.show();
         const lines = ta.value.split("\n");
         const row = Math.max(0, Math.min(lines.length - 1, line1 - 1));
         let idx = 0;
         for (let r = 0; r < row; r++) idx += lines[r].length + 1;
-        ta.focus();
+        ta.focus({preventScroll:true});
         try { ta.setSelectionRange(idx, idx + lines[row].length); } catch (e) {}
+        // setSelectionRange alone can leave the selection off screen. Center
+        // it in the textarea only, without scrolling the timeline or page.
+        const style = ta.ownerDocument.defaultView.getComputedStyle(ta);
+        const y = parseFloat(style.paddingTop) + (row + .5) * parseFloat(style.lineHeight);
+        const scroller = this._scriptScroller();
+        scroller.scrollTop = Math.max(0, y - scroller.clientHeight / 2);
+        scroller.scrollLeft = 0;
         this._renderBackdrop();
     }
 
@@ -674,6 +734,13 @@ export class CScriptEditorWindow extends CNodeView {
         super.setVisible(visible);
         if (visible) {
             clampBelowMenuBar(this.div);     // never open off the top of the screen
+            // Revealing a timeline selection must keep the prepared preview
+            // events, including the camera poses that a fresh parse would lose.
+            if (this.sv?._previewing) {
+                this.sv.timeline.draw();
+                this._renderBackdrop();
+                return;
+            }
             // Draw the timeline + error squiggles AFTER the parse resolves. parse()
             // now runs the script in a Worker (a macrotask); a setTimeout(0) would
             // race the reply and paint a stale/empty timeline on every open.
@@ -743,6 +810,16 @@ export class CScriptEditorWindow extends CNodeView {
         const cur = this._cursorLine();
         const hov = this.sv._hoverNum;
         const selectedLine = this.sv._selectedEventLine;
+        // Never describe an edit using the previous worker result. Reuse the
+        // explanations across hovers, selections and preview ticks.
+        let comments;
+        if (this._autoComments && this.sv._parsedScript === ta.value) {
+            const {events, outFps} = this.sv;
+            if (this._commentCache?.events !== events || this._commentCache?.outFps !== outFps) {
+                this._commentCache = {events, outFps, lines:scriptAutoComments(lines, events, outFps)};
+            }
+            comments = this._commentCache.lines;
+        }
         // during preview, tint the lines active at the current time yellow
         const active = this.sv._previewing ? this.sv._activeLineSet(this.sv._currentT) : null;
         // wavy-underline lines the parser flagged: red for errors, amber for warnings
@@ -764,9 +841,16 @@ export class CScriptEditorWindow extends CNodeView {
             if (active && active.has(i + 1)) h = '<span style="color:#ffd24a">' + h + "</span>";
             if (selectedLine === i + 1) h = '<span style="background:rgba(120,170,255,0.18)">' + h + "</span>";
             if (i === cur) h = "<b>" + h + "</b>";
+            if (comments?.[i]) {
+                h += '<span class="script-auto-comment" aria-hidden="true" style="color:#8fc9a6;user-select:none">  # '
+                    + this._escHtml(comments[i]) + "</span>";
+            }
             html += h + (i < lines.length - 1 ? "\n" : "");
         }
-        bd.innerHTML = html;
+        // A textarea gives a final newline its own editable row. A preformatted
+        // div needs content there or its scroll range stops one line early.
+        // Keep the zero-width placeholder out of the script and its selection.
+        bd.innerHTML = html + (ta.value.endsWith("\n") ? "\u200b" : "");
         bd.scrollTop = ta.scrollTop; bd.scrollLeft = ta.scrollLeft;
     }
 
@@ -798,6 +882,7 @@ export class CScriptEditorWindow extends CNodeView {
         const ev = this.sv._anyEventOnLine(row + 1);
         if (!ev) return null;
         const lt = (this.textarea.value.split("\n")[row]) || "";
+        if (this._autoComments && col >= lt.length) return null;
         const cands = [];
         if (ev.spans) for (const f of ["dur", "dist", "deg", "fov"]) if (ev.spans[f]) cands.push({s: ev.spans[f], field: f});
         if (ev.offSpan) cands.push({s: ev.offSpan, field: "off"});

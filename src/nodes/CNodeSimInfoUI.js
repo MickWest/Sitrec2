@@ -1,3 +1,4 @@
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {CNodeVideoInfoUI} from "./CNodeVideoInfoUI";
 import {Globals, NodeMan, Sit, Units} from "../Globals";
 import {t} from "../i18n";
@@ -29,6 +30,10 @@ export class CNodeSimInfoUI extends CNodeVideoInfoUI {
 
     constructor(v) {
         super(v);
+        allowAnimationProperties(this, "readoutShown", "showDateLocal", "showTimeLocal", "showDateTimeLocal",
+            "showDateUTC", "showTimeUTC", "showDateTimeUTC", "showTraverseSpeed", "showTraverseGroundSpeed",
+            "showTraverseAirSpeed", "showTraverseGForce", "showTraverseAltMSL", "showTraverseAltAGL",
+            "fontSize");
 
         // Traverse readouts — sim-info-only lines derived per-frame from the
         // selected traverse track (LOSTraverseSelect). All default OFF; the user

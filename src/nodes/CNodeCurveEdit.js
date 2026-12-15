@@ -1,3 +1,4 @@
+import {addWindowControls} from "../timeline/WindowControls";
 import {MetaBezierCurveEditor} from "../MetaCurveEdit";
 import {Sit} from "../Globals";
 import {CNode} from "./CNode";
@@ -20,6 +21,7 @@ export class CNodeCurveEditorView extends CNodeViewCanvas2D {
         if (v.editorConfig.showKey && v.pinHeader === undefined) v.pinHeader = false;
         super(v);
         this.isGraphView = true;
+        addWindowControls(this);
         v.editorConfig.view = this;
         v.editorConfig.canvas = this.canvas
         v.editorConfig.devicePixelRatio = this.devicePixelRatio

@@ -172,6 +172,23 @@ describe("one tag", () => {
         expect(row[MISB.PlatformHeadingAngle]).toBeCloseTo(90, 2);
     });
 
+    test("oversized tag and sensor fields never put file contents in Export Debug Log", () => {
+        const errors = jest.spyOn(console, "error").mockImplementation(() => {});
+        const range = [83, 69, 78, 84, 73, 78, 69, 76, 33];
+        const name = [...Buffer.from("private-metadata-sentinel".padEnd(129, "X"))];
+        const rows = parse(record(1500000000000000, [
+            item(96, range), item(74, [...item(3, name), ...item(10, name)]),
+        ]));
+        expect(rows[0][96]).toBeNull();
+        expect(rows[0][MISB.PlatformHeadingAngle]).toBeCloseTo(90, 2);
+        expect(rows.klvDecodeStats.tagFaults).toEqual([{tag: 96, kind: "decode error", count: 1}]);
+        expect([...console.warn.mock.calls, ...errors.mock.calls]).toEqual([
+            ["ST0601: could not decode a tag. Skipping this tag."],
+            ["ST0903: could not decode a field. Skipping this field."],
+            ["ST0903: could not decode a field. Skipping this field."],
+        ]);
+    });
+
     test("tag 96 is IMAPB, and its top bit marks a special value", () => {
         expect(decoded(96, [0, 4, 0])[96]).toBe(256);
         expect(decoded(96, [0x80, 0, 0])[96]).toBeNull();

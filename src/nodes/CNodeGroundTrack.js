@@ -166,6 +166,7 @@ export class CNodeGroundTrack extends CNodeTrack {
 
         this.handles = new GroundTrackHandles3D({owner: this});
         KeyframeRegistry.register("groundTrack", {
+            name: "Ground Track",
             getFrames: () => this.keyframes.map((k) => k.frame),
         });
 

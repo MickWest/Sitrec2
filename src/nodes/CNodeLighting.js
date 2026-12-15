@@ -1,3 +1,4 @@
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {Globals, guiMenus, NodeMan, setRenderOne, Sit} from "../Globals";
 import {AmbientLight, DirectionalLight} from "three";
 import {GlobalScene} from "../LocalFrame";
@@ -11,6 +12,9 @@ import {sharedMenuKey} from "../ViewUIBarMenus";
 export class CNodeLighting extends CNode {
     constructor(v) {
         super(v);
+        allowAnimationProperties(this, "ambientIntensity", "IRAmbientIntensity", "sunIntensity",
+            "sunScattering", "sunBoost", "sceneExposure", "ambientOnly", "atmosphere", "noMainLighting",
+            "shadowsEnabled", "terrainReceivesShadow", "shadowRadius", "shadowBias", "shadowNormalBias");
 
         this.ambientIntensity = v.ambientIntensity ?? 0.05;
         this.IRAmbientIntensity = v.IRAmbientIntensity ?? 0.8;

@@ -1,3 +1,4 @@
+import {allowAnimationProperties, allowAnimation} from "../timeline/AnimationControls";
 import {addRoadTrackControls} from "../RoadTrackGUI";
 import {triangulateTrackCap} from "../rendering/TrackCap";
 //
@@ -34,6 +35,9 @@ export class CNodeDisplayTrack extends CNode3DGroup {
     constructor(v) {
         v.layers ??= LAYER.MASK_HELPERS;
         super(v);
+        allowAnimationProperties(this, "visible", "extendToGround", "trackDisplayStep", "lineColor",
+            "polyColor", "colorMode", "showInLook", "contrail", "contrailDuration", "contrailWidth",
+            "contrailInitialWidth", "contrailRampDistance", "contrailSpread");
 
         // convert any color inputs to Color objects
         convertColorInput(v,"color",this.id)
@@ -281,7 +285,7 @@ export class CNodeDisplayTrack extends CNode3DGroup {
             // shortcut for `v(0)` and can't be slider-bound). Rebuilds the
             // line material via recalculate() when changed.
             if (this.in.width !== undefined && this.in.width.value !== undefined) {
-                this.guiLineWidth = this.guiFolder.add(this.in.width, "value", 0.5, 10, 0.1)
+                this.guiLineWidth = allowAnimation(this.guiFolder.add(this.in.width, "value", 0.5, 10, 0.1))
                     .name(t("displayTrack.lineWidth.label", {defaultValue: "Line Width"}))
                     .tooltip(t("displayTrack.lineWidth.tooltip", {defaultValue: "Track line width in pixels"}))
                     .listen()

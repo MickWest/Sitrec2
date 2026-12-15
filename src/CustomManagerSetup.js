@@ -1,3 +1,4 @@
+import {allowAnimationProperties} from "./timeline/AnimationControls";
 import {setupThermalMenu} from "./rendering/ThermalLoader";
 import {showInteractionHelp} from "./InteractionHelp";
 import {getOffsetFromDateTimeString} from "./DateTimeUtils";
@@ -1615,6 +1616,11 @@ export const setupMethods = {
         // extends every track, off restores the mixture it found (CustomSupport, above). Shared
         // rather than per-view — there is one flag per track, and both 3D views draw it — so one
         // control stands behind the row in each view's header menu and the icon on each bar.
+        allowAnimationProperties(this, "allTracksExtendToGround", "showTracks", "showTracksLook");
+        allowAnimationProperties(Globals, "showLabelsMain", "showLabelsLook", "showFeaturesMain", "showFeaturesLook",
+            "showLatLonGridMain", "showLatLonGridLook", "showTimeDisplay", "showTimeDisplayMain", "showCompassElevation",
+            "limitTracksInOut", "showMeasurements", "showMeasurementsLook", "showVBMeasureMain", "showVBMeasureLook",
+            "showVBCircleMain", "showVBCircleLook", "objectScale", "objectScaleMain");
         guiMenus.contents.add(this, "allTracksExtendToGround")
             .name(t("custom.showHide.allTracksExtendToGround.label"))
             .moveToFirst()

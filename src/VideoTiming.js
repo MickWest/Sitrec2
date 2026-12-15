@@ -153,11 +153,32 @@ export function videoGapLabel(gaps, frame, fps) {
     return gap ? `Skipping ${Math.round((gap.end - gap.start) / fps)} Seconds` : "";
 }
 
-// Request the same source frame that the pane will draw. No decoder should
-// block an export during a gap between recordings.
+// Both the decode request and the subsequent cache check use the stream
+// frame drawn by this clip. A gap has no video frame to decode.
+function streamFrameForCapture(view, frame) {
+    if (frame == null || view.outsideClip?.(frame)) return;
+    return view.streamFrame?.(frame) ?? frame;
+}
+
 export function waitForClipFrame(view, frame) {
-    if (!view.videoData?.waitForFrame || view.outsideClip?.(frame)) return;
-    return view.videoData.waitForFrame(view.streamFrame?.(frame) ?? frame);
+    if (!view.videoData?.waitForFrame) return;
+    const stream = streamFrameForCapture(view, frame);
+    if (stream !== undefined) return view.videoData.waitForFrame(stream);
+}
+
+// Video nodes include the secondary clip in a shared pane and mirrors.
+// Their own streamFrame and outsideClip methods account for placement,
+// trims, Lock to In and the recording's frame rate.
+export function pendingVideoFrame(nodeMan, frame) {
+    if (frame == null) return;
+    for (const {data: view} of Object.values(nodeMan.list)) {
+        if (!view.videoData?.isFrameCached) continue;
+        if (view.visible === false && !view.clipVisible?.()) continue;
+        const stream = streamFrameForCapture(view, frame);
+        if (stream !== undefined && !view.videoData.isFrameCached(stream)) {
+            return {id: view.id, frame: stream};
+        }
+    }
 }
 
 // A viewport with timed clips needs silence between recordings and the

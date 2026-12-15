@@ -18,14 +18,16 @@ test('the object render lifecycle has no silently overwritten methods', () => {
     expect(new Set(keys).size).toBe(keys.length);
 });
 
-test('truth marker diameter follows the Look height and resets in Main', () => {
+test('truth marker physical size stays fixed across Look zoom, distance and viewport changes', () => {
     const Lifecycle = new Function('Globals',
         `return class {${selected.map(node => source.slice(node.start, node.end)).join('\n')}}`)({});
     const node = Object.assign(new Lifecycle(), {baseScale: 1, _viewScale: 1, common: {geometry: 'icosahedron'},
-        props: {radius: 40, truthMarkerHeight: .05}, modelOrGeometry: 'geometry', group: new Group()});
-    for (const heightPx of [400, 900]) {
-        node.applyViewScale({isLookView: true, heightPx, pixelsToMeters: (_, px) => .2 * px});
-        expect(node.group.scale.x * 2 * 40 / .2).toBeCloseTo(.05 * heightPx);
+        truthTrack: {}, props: {radius: 2, truthMarkerHeight: .05}, modelOrGeometry: 'geometry', group: new Group()});
+    for (const [heightPx, metresPerPixel] of [[400, .2], [900, .1], [900, .4]]) {
+        const pixelsToMeters = jest.fn((_, px) => metresPerPixel * px);
+        node.applyViewScale({isLookView: true, heightPx, pixelsToMeters});
+        expect(pixelsToMeters).not.toHaveBeenCalled();
+        expect(node.group.scale.x).toBe(1);
     }
     node.applyViewScale({id: 'mainView'});
     expect(node.group.scale.x).toBe(1);

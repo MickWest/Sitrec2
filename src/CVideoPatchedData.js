@@ -155,6 +155,9 @@ export class CVideoPatchedData extends CVideoData {
     }
 
     virtualToSource(V) {
+        // Scripted cameras and tracks advance between pictures. Decoder
+        // requests and readiness checks must use the same slot as getImage.
+        V = Math.floor(V);
         if (V <= 0) return 0;
         if (V >= this.map.length) return this.source.frames - 1;
         return this.map[V];
@@ -164,6 +167,7 @@ export class CVideoPatchedData extends CVideoData {
     // synthesized hold slot. UI uses this to forbid placing manual-tracking
     // keyframes on held frames (option a in the design discussion).
     isHeldFrame(V) {
+        V = Math.floor(V);
         if (V <= 0) return false;
         if (V >= this.map.length) return false;
         return this.map[V] === this.map[V - 1];
@@ -198,7 +202,7 @@ export class CVideoPatchedData extends CVideoData {
     // these, so without them echo threw on getCachedImage (a black video view), and
     // render and export waits never saw a frame as still decoding.
     getCachedImage(frame) {
-        return this.source.getCachedImage(this.virtualToSource(Math.floor(frame)));
+        return this.source.getCachedImage(this.virtualToSource(frame));
     }
 
     // These match getImage(): the wrapper's own stabilization when it has one, else the
@@ -221,15 +225,15 @@ export class CVideoPatchedData extends CVideoData {
     }
 
     getImageNoPurge(frame) {
-        return this.source.getImageNoPurge(this.virtualToSource(Math.floor(frame)));
+        return this.source.getImageNoPurge(this.virtualToSource(frame));
     }
 
     isFrameCached(frame) {
-        return this.source.isFrameCached(this.virtualToSource(Math.floor(frame)));
+        return this.source.isFrameCached(this.virtualToSource(frame));
     }
 
     requestFrame(frame) {
-        this.source.requestFrame(this.virtualToSource(Math.floor(frame)));
+        this.source.requestFrame(this.virtualToSource(frame));
     }
 
     // Single-slot cache: held bursts run consecutively over the same source

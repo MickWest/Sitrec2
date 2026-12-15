@@ -22,6 +22,7 @@
 // consumer reads. They are now DERIVED from the master and their checkbox, so
 // nothing downstream had to change.
 
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {Globals, guiMenus, NodeMan, setRenderOne, Sit} from "../Globals";
 import {setRayGeometryUniforms} from "../refraction/RayGeometryProjection";
 import {getRefractionTool, openRefractionTool} from "../refraction/RefractionLoader";
@@ -243,6 +244,8 @@ export function setupRefractionGUI() {
         setRenderOne(true);
     };
 
+    allowAnimationProperties(Sit, "refractionTerrain", "refractionSky", "refractionPressure", "refractionTemp",
+        "terrestrialLapseRate", "terrestrialRefractionOverrideK");
     folder.add(Sit, "refraction").listen()
         .name("Enable Refraction")
         .onChange(changed)

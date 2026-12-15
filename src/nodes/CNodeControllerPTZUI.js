@@ -1,3 +1,4 @@
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {degrees, ExpandKeyframes, radians} from "../utils";
 import {azTo360, normalizeAzSigned} from "../mathUtils";
 import {RollingAverage} from "../smoothing";
@@ -170,6 +171,8 @@ const FULL_FRAME_LONG_MM = 36;
 export class CNodeControllerPTZUI extends CNodeControllerAzElZoom {
     constructor(v) {
         super(v);
+        allowAnimationProperties(this, "panDisplay", "el", "roll", "fov", "hfov", "focal35", "xOffset",
+            "yOffset", "rotation", "nearPlane");
         assert(v.az !== undefined, "CNodeControllerPTZUI: initial az is undefined")
         assert(v.el !== undefined, "CNodeControllerPTZUI: initial el is undefined")
         this.az = v.az;

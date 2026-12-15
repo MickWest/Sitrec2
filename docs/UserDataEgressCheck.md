@@ -118,7 +118,7 @@ None of these happens until the user turns the feature on or takes the action. E
 
 - **Choosing a map or elevation layer.** Tile coordinates of the viewed area go to the chosen provider, with the operator's key if it needs one. Mapbox and MapTiler need a key. The other ESRI layers, Open Streetmap, EOX, USGS, and the NRL and NASA imagery servers need none, and they are in the example configuration.
 - **3D buildings.** Google photorealistic tiles receive tile coordinates and the key in use: the user's own key if one is set under **API Keys…**, otherwise the operator's. Cesium Ion receives the asset id and token once, chosen the same way, then tile coordinates; that request is made by the bundled 3D-tiles library rather than by code in this repository.
-- **Satellites.** Current element sets come from Celestrak through the server proxy, keyed by catalogue group; historical sets come from Space-Track through the server, with the operator's account, keyed by date. Neither carries a position.
+- **Satellites.** Current element sets come from Celestrak through the server proxy, keyed by catalogue group; historical sets come from Space-Track through the server, with the operator's account, keyed by date. Neither carries a position. An explicit **Compare satellites** operation in Analysis tools or an agent call can also request the LEO catalog without a visible satellite layer. Only the UTC day of the first valid sample and fixed catalog options go to the proxy. The sight lines stay in the browser.
 - **A source the operator configured.** A host named in `CUSTOM_TLE`, `CUSTOM_WIND_URL`, `CURRENT_STARLINK`, `CURRENT_ACTIVE`, `CURRENT_ONEWEB`, `CURRENT_KUIPER`, `CURRENT_AST` or `CURRENT_IRIDIUM` is fetched by the server, and receives the `Authorization` header the browser sent, if it sent one, so a source can sit behind the same sign-on as the site. `celestrak.org` and the fixed public hosts never receive that header. See [SR-17](dev/SecurityRequirements.md).
 - **Aircraft.** Loading an ADS-B trace sends the aircraft's identifier, with no date, to adsb.lol through the proxy (directly in the serverless build). The live aircraft feed sends the position and radius of the viewed area.
 - **Wind.** The default source is **Manual**, which sends nothing. **GFS (NOAA)** is a global forecast grid fetched through the server by date, hour and level, with no position. Weather-balloon soundings send a station identifier and time. Choosing the **open-meteo** source sends the positions of the wind sample points to that service.
@@ -200,7 +200,7 @@ node scripts/security-scan-egress.mjs --inventory                 # every litera
 npx jest tests/securityScanEgress.test.js                         # the scanner's own tests
 ```
 
-The inventory is a useful map on its own: it lists every literal destination the code references, how many files reference each, and every kind of data sink in the tree. The test suite includes a check that every in-scope tracked file matches the allow-list, so a literal `http(s)` host cannot be added without an entry and still pass the tests.
+The inventory is a useful map on its own: it lists every literal destination the code references, how many files reference each, and every kind of data sink in the tree. The test suite checks the working tree against the allow-list. It includes new, non-ignored files in scope and excludes paths that Git reports as deleted. A renamed file is checked at its new path even before staging.
 
 ## What the check does not do
 

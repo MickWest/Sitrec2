@@ -236,6 +236,23 @@ describe("compileTimeMap - explicit windows required", () => {
         expect(errors[0]).toMatch(/outside the sitch/);
     });
 
+    test("a native-rate shot can end at the exclusive clip edge while the scene stays fractional", () => {
+        const {map, errors} = compileTimeMap([
+            {start:8, dur:10, source:{from:"f0", to:"f300"}}
+        ], {frames:300, fps:30});
+        expect(errors).toEqual([]);
+        for (let i = 0; i < 600; i++) {
+            const f = map.frameAt((480 + i) / 60);
+            expect(f).toBeCloseTo(Math.min(i / 2, 299), 9);
+            expect(Math.floor(f)).toBe(Math.floor(i / 2));
+        }
+        expect(map.rateAt(9)).toBe(30);
+        expect(map.frameAt(18)).toBe(299);
+        for (const source of [{from:"f300",to:"f300"}, {from:"f0",to:"f301"}]) {
+            expect(compileTimeMap([{start:0, dur:1, source}], {frames:300}).map).toBeNull();
+        }
+    });
+
     test("freeze is just a zero-width window", () => {
         const {map, errors} = compileTimeMap(
             [{start: 0, dur: 3, source: {from: "23:04:44", to: "23:04:44"}}], opts);

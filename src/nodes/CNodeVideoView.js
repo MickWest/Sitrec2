@@ -1,3 +1,4 @@
+import {addWindowControls} from "../timeline/WindowControls";
 import {cameraNode as cameraSource, lookViewForVideo} from "../CameraContext";
 import {VIDEO_OPTIONAL_INPUTS} from "../VideoControlDefinitions";
 import {shouldAnalyzeImportedStarImage} from "../starTrack/StarChartPolicy";
@@ -144,6 +145,7 @@ function decodeImageFromBytes(bytes, fileName) {
 export class CNodeVideoView extends CNodeViewCanvas2D {
     constructor(v) {
         super(v);
+        addWindowControls(this);
         registerBufferingView(this);
         registerFrameBlocker(`video-stream-${this.id}`, {
             check: (current, next, playbackTarget = next) => this.blockForStream(current, playbackTarget),
@@ -2921,7 +2923,6 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         data.echoFramesNeeded = wantEcho ? Math.round(this.in.echoFrames?.v0 ?? 10) : 0;
 
         data.update()
-        this.updateCacheOverlay();
         const image = data.getScrubImage && clip.usesTimelineVideoPreview() ? data.getScrubImage(frame) : data.getImage(frame);
         if (this.videos.length > 1 && this._lastSwitchDebug) {
             const cachedCount = data?.imageCache?.filter(x => x && x.width > 0).length || 0;
@@ -3231,7 +3232,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
     getSourceAndDestCoords(clip = this) {
         // Ensure dimensions are current - important when overlays call this before the video view renders
-        if (this.div && (this.widthPx !== this.div.clientWidth || this.heightPx !== this.div.clientHeight)) {
+        if (!this.scriptPixelRatio && this.div && (this.widthPx !== this.div.clientWidth || this.heightPx !== this.div.clientHeight)) {
             this.setFromDiv(this.div);
         }
 
@@ -3409,76 +3410,6 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
         // Then convert display video coordinates to canvas
         return this.videoToCanvasCoords(displayX, displayY);
-    }
-
-    updateCacheOverlay() {
-        const frameSlider = NodeMan.get("FrameSlider", false);
-        if (!frameSlider) return;
-
-        // The cache line is cacheOverlay, not statusOverlay: that one belongs to
-        // Point Track and the other analyses, and must stay when Show Cache is off.
-        const showingCache = this.in.showCache?.value ?? false;
-        if (!showingCache) {
-            if (frameSlider.cacheOverlay || frameSlider.groupOverlay) {
-                frameSlider.cacheOverlay = null;
-                frameSlider.groupOverlay = null;
-                frameSlider.needsCanvasRedraw = true;
-            }
-            return;
-        }
-
-        const vd = this.videoData;
-        const cache = vd?.imageCache;
-        if (!cache) return;
-
-        const totalFrames = Sit.frames;
-        if (!frameSlider.cacheOverlay || frameSlider.cacheOverlay.length !== totalFrames) {
-            frameSlider.cacheOverlay = new Uint8Array(totalFrames);
-        }
-
-        let changed = false;
-        for (let i = 0; i < totalFrames; i++) {
-            const loaded = (cache[i] && cache[i].width > 0) ? 1 : 0;
-            if (frameSlider.cacheOverlay[i] !== loaded) {
-                frameSlider.cacheOverlay[i] = loaded;
-                changed = true;
-            }
-        }
-
-        if (vd.groups && vd.groups.length > 0) {
-            const newGroupOverlay = [];
-            for (const group of vd.groups) {
-                let status;
-                if (group.pending > 0) {
-                    status = 'requested';
-                } else if (group.loaded) {
-                    let allCached = true;
-                    for (let i = group.frame; i < group.frame + group.length; i++) {
-                        if (!cache[i] || !cache[i].width) { allCached = false; break; }
-                    }
-                    status = allCached ? 'cached' : 'partial';
-                } else {
-                    let anyCached = false;
-                    for (let i = group.frame; i < group.frame + group.length; i++) {
-                        if (cache[i] && cache[i].width > 0) { anyCached = true; break; }
-                    }
-                    status = anyCached ? 'partial' : null;
-                }
-                if (status) {
-                    newGroupOverlay.push({ start: group.frame, end: group.frame + group.length, status });
-                }
-            }
-            const newJSON = JSON.stringify(newGroupOverlay);
-            if (newJSON !== this._lastGroupOverlayJSON) {
-                frameSlider.groupOverlay = newGroupOverlay;
-                this._lastGroupOverlayJSON = newJSON;
-                changed = true;
-            }
-        }
-
-        if (changed) {
-            frameSlider.needsCanvasRedraw = true;
-        }
     }
 
 }

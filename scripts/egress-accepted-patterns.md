@@ -345,7 +345,7 @@ entry here: an id, what the code does, where the data goes, the release, and its
   Manual camera position while the camera follows a loaded track), a wider region, a request
   while the layer is hidden, another tile host, or any other data in the requests is a finding.
 
-### `overlay-image-url` — accepted 2.210.0
+### `overlay-image-url` — accepted 2.210.0, widened 2.221.0
 - **Code:** `src/CSitrecAPI.js` (`_updateSynthElement`) and `src/nodes/CNodeGroundOverlay.js`
   (`loadTexture`). A ground overlay shows a picture from the URL in its `imageURL`. When an
   `updateSynthElement` call changes that URL, the overlay now loads the picture at once. Undo
@@ -360,10 +360,26 @@ entry here: an id, what the code does, where the data goes, the release, and its
   `setMenuValue` (`CHAT_DENIED_URL_VALUES`), no absolute URL passes.
 - **Data:** one image request to the host that the URL names. An external URL is requested as it
   was given; the application adds nothing to it.
-- **Limits:** the picture of a ground overlay only, and only a URL that one of the callers above
-  gave in the call or the field. A URL that the application builds from user data, a URL taken
-  from the page address or from a link, an external URL accepted from the chatbot or from
-  WebMCP, or the same load for another kind of object is a finding.
+- **Saved Image URL animation (2.221.0)** — On opening a local file from disk or the
+  user's own saved sitch, and on seeking or playing it, `applyTimeline` in
+  `src/timeline/MenuTimeline.js` may set a ground overlay's Image URL automatically.
+  The active track holds the exact saved string for the current key (`src/timeline/Tracks.js`).
+  A change loads the image from the host in that URL. The host can see identifiers already
+  in the address. Sitrec adds no scene data. For external sitches the restored track stays
+  locked until the user selects Enable. `src/SitchProvenance.js` classifies the source.
+- **Explicit SitrecBridge animation (2.221.0)** — A connected SitrecBridge client may
+  explicitly call `setParameterTrack` in `src/CSitrecAPI.js` for a ground overlay's
+  Image URL. The client supplies the exact image addresses in the keys. The call can
+  load the current image at once and switch to those supplied addresses on a later
+  seek or playback, even before the track is saved. Each request goes to the host
+  in that address. No scene fields are appended. Chat and browser WebMCP cannot
+  invoke this method (`llmCallable: false`). This permission covers only that
+  explicit bridge call and the exact image addresses in it.
+- **Limits** — Only a ground overlay image supplied in the call or field above or the exact
+  saved overlay URL under the preceding conditions. An automatic change from an external
+  sitch, a URL assembled from user data, an address read from the page URL or a link,
+  an external URL accepted from the chatbot or WebMCP, or a load for a different kind of
+  object is a finding.
 
 ### `skyline-match-terrain-tiles` — accepted 2.212.0, widened 2.213.0 and 2.214.0
 - **Code:** `src/skyline/SkylineAppTerrain.js` (`appTileStore`), used by
@@ -603,6 +619,50 @@ entry here: an id, what the code does, where the data goes, the release, and its
   a file that the bridge writes, or sent with no call from the client is a finding. So is a
   result sent to a client other than the one that made the call.
 
+### `compare-satellite-day` — accepted 2.221.0
+- **Code** — `src/AgentAnalysis.js` calls `loadLEOSatrecsForDate` in `src/SatelliteSearch.js`
+  for an explicit `compareSatellite` operation in Analysis tools or an agent call. A
+  satellite layer need not be visible. Opening a scene does not invoke this comparison.
+- **Data** — `src/SatelliteCatalogSource.js` builds a `proxyStarlink.php` request with
+  the UTC day of the first valid sample and fixed LEO, schema and format options. The
+  proxy can query `www.space-track.org` for the catalog window on a cache miss or refresh.
+- **Limits** — Only the day comes from the observation. A precise time, position, sight
+  line, track, frame, user-supplied identifier or another destination is outside this entry.
+  The comparison runs locally. This entry does not approve returning results to an agent
+  outside the existing assistant and bridge rules.
+
+### `angle-worker-opencv` — accepted 2.221.0
+- **Code** — During angle smoothing, `src/analysis/EstimateVideoAngles.js` constructs
+  the URL of `./libs/opencv.js` with `buildAssetURL`. The selected build's own asset
+  path is checked in `src/release/channelModel.js` and installed by `src/release/bootstrap.js`.
+  The local worker in `src/workers/AngleMotionWorker.js` loads that fixed library once.
+- **Data** — Only the library request goes to the application origin. Encoded video
+  chunks and decoder settings pass to a dedicated local worker. Motion measurements
+  return to the page.
+- **Limits** — A URL supplied by a file or user, a third-party script, transmitting
+  frames or measurements over the network, or new persistent storage is not covered.
+
+### `webmcp-analysis-results` — accepted 2.221.0
+- **Recipient and trigger** — `src/WebMCP.js` returns the following results only to
+  the browser agent that explicitly calls the matching site tool. Tool registration,
+  opening a scene and starting playback do not request the data. The calling agent
+  may pass its result to its own model provider. This is separate from SitrecBridge.
+- **Per-call limits**
+  - `sitrec_sample_track` returns up to 100 samples from a chosen track, with frame,
+    UTC, precise latitude, longitude, height and interval speed. An optional second
+    track adds range, bearing, elevation and the closest sampled approach.
+  - `sitrec_sample_sight_lines` returns up to 100 sampled sight lines with frame,
+    UTC, precise camera origins, direction vectors, angles, source labels and coverage.
+  - `sitrec_pick_world_point` returns the selected view and pixel and one surface
+    position with precise latitude, longitude and both altitude references.
+  - `sitrec_fit_points_status` returns camera position, attitude and field of view,
+    fit frame, enabled state, residual and point count. Up to 100 landmarks include
+    IDs, pixel positions and residuals. Landmark world coordinates are excluded.
+- **Limits** — Each permission covers only its named result on that explicit call.
+  No automatic submission, additional recipient, direct request by the page to a
+  provider, saved result, raw image or video frame is covered. A larger response,
+  wider trigger or field outside these limits is a finding.
+
 ## Refused — never covered by an entry
 
 - **A URL parameter that can name any host** for the application to load (2.172.0,
@@ -611,7 +671,13 @@ entry here: an id, what the code does, where the data goes, the release, and its
   `source.url`). Fixed: only the listed hosts are linked; anything else is plain text.
 - **Control values or panel titles in the debug log** (2.183.12, `src/DropdownWatch.js`). Fixed:
   only the control name is logged.
-- **Stream descriptor names in a shared copy of a save** (2.184.0, `src/CFileManagerSave.js`
-  timing sidecar). Fixed: the shared copy leaves them out.
+- **Stream descriptor text in a shared timing file or a report with names hidden.**
+  Removing `name` and `pmtName` alone is insufficient. In `src/TSParser.js` a private
+  stream (type `0x06`) can have four file-supplied registration bytes in `codec_name`.
+  Copying that text through `otherStreams[].codec` into a shared timing sidecar or
+  a names-hidden report is a finding. In 2.221.0 `src/CFileManagerSave.js` and
+  `src/analysis/MisbTimingStats.js` use `publicStreamCodec` to keep only fixed labels
+  matching the stream type. The user's own local copy and names-visible report can
+  retain the original label.
 - **Forwarding the browser's `Authorization` header to every upstream** (removed in 2.183.6).
   Only operator-configured sources may receive it.

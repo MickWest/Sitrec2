@@ -262,6 +262,12 @@ each place scored.
 - `setObjectGeometry({object, geometry})`, `setAllObjectsGeometry({geometry})`
 - `setObjectDimensions({object, width, height, depth})`
 
+### Parameter animation
+- Search with `findTimelineControls({query})`. Narrow the query at 100 results. Try `Window Layout` for position and size in fractions of the available area.
+- Pass the returned menu and path to `setParameterTrack({menu, path, keys:[[0,1],[30,2]]})`. Frame numbers start at zero. Read back with `listParameterTracks()` and restore with `removeParameterTrack({menu, path})`.
+- Use eligible scene controls only. An explicit bridge track may schedule the exact ground overlay image URLs supplied by the user. Scripts cannot set these URLs. Preferences and weather provider selection stay manual.
+- If a control is unavailable, explain that Sitrec can support it with a code change. **Ask the user for approval before changing code.** Never work around the list with repeated manual edits. Review both change hooks and test playback, seeking and restoration before adding a registration.
+
 ### Scripting (cinematic camera) — see the full section below
 - `setScriptedVideoScript({script})` — set + parse the active Scripting tab's script
 - `previewScriptedVideo({at})`, `stopScriptedVideo()` — play / stop the preview
@@ -330,7 +336,7 @@ linear shot lists just write one command per line:
 | `view` | `view name [secs]` | cut to a view (`main`/`look`/`video`), a preset, the dynamic **`view photo`** (witness photo letterboxed over the 3D), or an explicit `view({main:[l,t,w,h], video:[...]})` (JS form). Non-zero `secs` = animated transition. |
 | `text`/`title` | `text "caption" secs` | centred caption |
 | `fade` | `fade view secs to` | fade a view's opacity to `to` (0–1) |
-| `set`/`show`/`hide` | `hide Viewer` / `set "Control" value` | change a menu control **or a scene object's visibility by id** |
+| `set`/`show`/`hide` | `hide Viewer` / `set "Control" value` | change an eligible visual control or a scene object’s visibility by id |
 
 **Targets** resolve to a 3-D position at the relevant frame: the aliases `object` (traverse
 object) and `witness`/`camera` (observer); a track short-name (`OE-LNC` → `Track_OE-LNC`); a

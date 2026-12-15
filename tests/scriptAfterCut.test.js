@@ -35,6 +35,13 @@ const at = (type, e, localT, sf = 0) => {
         startPose};
 };
 
+test("only a ride aimed at its own subject smooths in the subject's frame", () => {
+    expect(COMMANDS.ride.centeredTarget({target:"car", lookAt:"car"})).toBe("car");
+    expect(COMMANDS.ride.centeredTarget({target:"car", lookAt:"beacon"})).toBeFalsy();
+    expect(COMMANDS.ride.centeredTarget({target:"car"})).toBeFalsy();
+    expect(COMMANDS.follow.centeredTarget).toBeUndefined();
+});
+
 describe.each([
     ["ride", () => ({type: "ride", target: "car", dur: 6, lookAt: "beacon", height: 1.6, back: 0})],
     ["follow", () => ({type: "follow", target: "car", dur: 6, distance: 18, height: 6})],

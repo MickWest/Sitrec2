@@ -1,3 +1,4 @@
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {aircraftBasis, isAircraftTrackModel} from "../AircraftCameraMotion";
 import {CNodeController} from "./CNodeController";
 import {guiMenus, NodeMan, setRenderOne, Sit} from "../Globals";
@@ -41,6 +42,7 @@ const simpleTiltOptions = {
 export class CNodeControllerObjectTilt extends CNodeController {
     constructor(v) {
         super(v);
+        allowAnimationProperties(this, "tiltType", "tiltAngle", "tiltDirection", "swayAmplitude", "swayPeriod");
 
         this.input("track")
         this.optionalInputs(["wind", "airTrack"])

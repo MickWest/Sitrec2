@@ -1,5 +1,6 @@
 import * as Astronomy from "astronomy-engine";
 import {MISB} from "../MISBFields";
+import {publicStreamCodec} from "../TSStreamLabels";
 import {maxOf, minOf} from "../SafeArrays";
 import {DERIVED_KIND_NAMES, PLATFORM_NAME, streamTrackName} from "../MISBStreamTrackName";
 
@@ -1090,7 +1091,8 @@ function otherStreamLines(misbs, hideNames) {
             if (seen.has(id)) continue;
             seen.add(id);
             const name = stream.name ? ` "${hideNames ? HIDDEN_VALUE : stream.name}"` : "";
-            lines.push(`  ${hexId(stream.pid)} ${stream.codec}${name}, stream_type ${stream.streamType}: `
+            const codec = hideNames ? publicStreamCodec(stream.streamType, stream.codec) : stream.codec;
+            lines.push(`  ${hexId(stream.pid)} ${codec}${name}, stream_type ${stream.streamType}: `
                 + `${stream.packets.toLocaleString("en-US")} TS packets, ${stream.bytes.toLocaleString("en-US")} bytes`);
         }
     }

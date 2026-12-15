@@ -491,7 +491,7 @@ html, body {
 
 /* ============================================================================
    BIG SLIDER  (src/BigSlider.js)
-   Pops up when the pointer rests on a lil-gui slider. The backdrop is invisible
+   Opens from the slider row's context menu. The backdrop is invisible
    on purpose: it exists to catch the dismissing click, and dimming it would hide
    the very thing the user is dragging the slider to watch.
    ============================================================================ */

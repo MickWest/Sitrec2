@@ -1,3 +1,4 @@
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {CNode, CNodeOrigin} from "./CNode";
 import {metersPerSecondFromKnots, radians} from "../utils";
 import {GlobalDateTimeNode, Globals, NodeMan, Sit, Units} from "../Globals";
@@ -20,6 +21,7 @@ const WIND_ROLES = {targetWind: "target", localWind: "local"};
 export class CNodeWind extends CNode {
     constructor(v, _guiMenu) {
         super(v);
+        allowAnimationProperties(this, "from", "speedInUnit");
 
         
         this.setGUI(v, _guiMenu)

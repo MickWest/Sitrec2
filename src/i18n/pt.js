@@ -867,6 +867,10 @@ const pt = {
     },
 
     groundOverlay: {
+        mainOnly: { label: "Só vista principal" },
+        edgeFeather: { label: "Suavização das bordas" },
+        concrete: { label: "Placas de concreto" },
+        slabSize: { label: "Tamanho da placa (m)" },
         name: { label: "Nome" },
         visible: { label: "Visível" },
         editMode: { label: "Modo de Edição" },

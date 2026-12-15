@@ -43,6 +43,7 @@ import {isKeyHeld} from "./KeyBoardHandler";
 import {assert} from "./assert";
 import {updateSize} from "./JetStuff";
 import {updateVideoInsets} from "./VideoInsetLayout";
+import {pendingVideoFrame} from "./VideoTiming";
 
 export function windowChanged() {
     updateSize();
@@ -94,20 +95,7 @@ export function hasPendingTiles() {
  * @returns {boolean} true if any video view is missing the fixedFrame in cache
  */
 export function hasPendingVideoFrames() {
-    if (Globals.fixedFrame === undefined) {
-        return false;
-    }
-    
-    for (const entry of Object.values(NodeMan.list)) {
-        const node = entry.data;
-        if (node.videoData && node.videoData.isFrameCached) {
-            if (!node.videoData.isFrameCached(Globals.fixedFrame)) {
-                return true;
-            }
-        }
-    }
-    
-    return false;
+    return !!pendingVideoFrame(NodeMan, Globals.fixedFrame);
 }
 
 /**

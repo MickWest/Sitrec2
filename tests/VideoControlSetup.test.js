@@ -82,6 +82,18 @@ function action(folder, property) {
     return controller.object[property]();
 }
 
+test("only image controls opt in to motion, never the processing or cache switches", () => {
+    const {canAnimate} = require("../src/timeline/AnimationControls");
+    const {inputs} = video();
+    for (const key of ["brightness", "contrast", "shadows", "sharpenAmount", "hue", "saturate",
+        "enableVideoEffects", "invert", "convolutionFilter", "elaOpacity", "noiseOpacity"]) {
+        expect([key, canAnimate(inputs[key].guiEntry)]).toEqual([key, true]);
+    }
+    for (const key of ["fullABExposure", "fullABBlend", "showCache", "elaEnabled", "noiseEnabled"]) {
+        expect(canAnimate(inputs[key].guiEntry)).toBe(false);
+    }
+});
+
 test("creates the shared inputs with the existing defaults, ranges, types and menu order", () => {
     const view = video();
     const {CNodeConstant} = require("../src/nodes/CNode");

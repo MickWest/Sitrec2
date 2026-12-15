@@ -683,6 +683,19 @@ describe("MisbTimingStats", () => {
             expect(cells(unnamed, "tag 200")).toEqual(["01"]);
         });
 
+        test("hidden reports remove private registration descriptors from the codec column", () => {
+            const otherStreams = [
+                {pid: 0x110, codec: "ZQ47", streamType: "0x06", name: null, packets: 5, bytes: 400},
+                {pid: 0x111, codec: "hevc", streamType: "0x24", name: null, packets: 4, bytes: 100},
+            ];
+            const data = [stream({}, {...asyncIds, tsIds: {...asyncIds.tsIds, otherStreams}})];
+            const hidden = renderStreams(data, ["video"], {hideNames: true}).join("\n");
+            expect(hidden).not.toContain("ZQ47");
+            expect(hidden).toContain("0x110 unknown, stream_type 0x06");
+            expect(hidden).toContain("0x111 hevc, stream_type 0x24");
+            expect(renderStreams(data, ["video"]).join("\n")).toContain("0x110 ZQ47");
+        });
+
         test("lists the other streams of the TS once, as the streams share them", () => {
             const others = [
                 {pid: 0x111, codec: "h264", streamType: "0x1b", name: null, packets: 200, bytes: 36000},

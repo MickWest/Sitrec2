@@ -165,6 +165,44 @@ describe('object visibility outside the data', () => {
         expect(unknown.group.visible).toBe(true);
     });
 
+    test('truth switches to wireframe at either end of its own data, including reverse seeks', () => {
+        const span = {first: 449.5, last: 3149.5};
+        const ob = object({span, hide: false});
+        const material = {wireframe: false, color: '#59d6f7'};
+        Object.assign(ob, {truthTrack: {}, modelOrGeometry: 'geometry', common: {wireframe: false},
+            object: {isMesh: true, material}});
+        for (const [f, wire] of [[0, true], [450, false], [3149, false], [3150, true], [450, false], [449, true]]) {
+            ob.applyTrackDataVisibility(f);
+            expect(material.wireframe).toBe(wire);
+            expect(ob.group.visible && ob.label.group.visible).toBe(true);
+        }
+        expect(ob.common.wireframe).toBe(false);
+        expect(material.color).toBe('#59d6f7');
+        ob.hideOutsideTrackData = true;
+        ob.applyTrackDataVisibility(0);
+        expect([ob.group.visible, ob.label.group.visible]).toEqual([false, false]);
+        ob.hideOutsideTrackData = false;
+        ob.applyTrackDataVisibility(0);
+        expect([ob.group.visible, material.wireframe]).toEqual([true, true]);
+        span.first = -0.5; // live change of timing
+        ob.applyTrackDataVisibility(0);
+        expect(material.wireframe).toBe(false);
+    });
+
+    test('only a truth mesh with known missing data changes draw mode', () => {
+        for (const [span, truth, mesh, wire] of [
+            [null, true, true, true], [undefined, true, true, false],
+            [null, false, true, false], [null, true, false, false],
+        ]) {
+            const ob = object({span, hide: false});
+            ob.truthTrack = truth ? {} : undefined;
+            ob.modelOrGeometry = 'geometry';
+            ob.object = {isMesh: mesh, material: {wireframe: false}};
+            ob.applyTrackDataVisibility(5);
+            expect(ob.object.material.wireframe).toBe(wire);
+        }
+    });
+
     test('turning the option off restores Visible once, then leaves the group alone', () => {
         const ob = object({span: {first: 0, last: 10}});
         ob.applyTrackDataVisibility(50);

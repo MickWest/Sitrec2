@@ -93,8 +93,8 @@ export function parseLS(buffer, options = {}) {
 		let parsed;
 		try {
 			parsed = convert(key, valueBuffer, options);
-		} catch (e) {
-			console.error("Error occured", e);
+		} catch {
+			console.error("ST0903: could not decode a field. Skipping this field.");
 		}
 
 		if (parsed) {

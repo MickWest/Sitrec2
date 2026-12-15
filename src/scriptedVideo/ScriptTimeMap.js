@@ -19,7 +19,7 @@
 // from the previous shot") are resolved by the compiler into explicit numbers before
 // they get here; they are never runtime state.
 
-import {clamp} from "./ScriptMath";
+import {clamp, snapFrameEdge} from "./ScriptMath";
 
 // One compiled piece of the timeline. screenIn/screenOut are seconds of finished video;
 // sourceIn/sourceOut are (fractional) sitch frames.
@@ -79,7 +79,9 @@ export class ScriptTimeMap {
 
         const f = clamp((t - seg.screenIn) / span, 0, 1);
         const frame = seg.sourceIn + (seg.sourceOut - seg.sourceIn) * f;
-        return clamp(frame, 0, this.lastFrame);
+        // Subtracting the shot start can turn a frame edge into e.g.
+        // 1.999999999999993. A video decoder floors that to the wrong picture.
+        return clamp(snapFrameEdge(frame), 0, this.lastFrame);
     }
 
     // How fast world time is running here, in source frames per screen second. Zero for a
@@ -206,6 +208,9 @@ export function compileTimeMap(beats, opts = {}) {
         // Outside the sitch is an ERROR, not a clamp: silently showing a different
         // moment than the author asked for is the worst possible failure here.
         for (const [name, r] of [["from", a], ["to", z]]) {
+            // A forward shot can end at the boundary after the last frame.
+            // This keeps [0, frames) at native speed, including the last slot.
+            if (name === "to" && r.frame === frames && a.frame <= last) continue;
             if (r.frame < -0.5 || r.frame > last + 0.5) {
                 errors.push(`${where}: source ${name} is frame ${r.frame.toFixed(1)}, `
                     + `outside the sitch (0..${last})`);

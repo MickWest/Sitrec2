@@ -867,6 +867,10 @@ const ru = {
     },
 
     groundOverlay: {
+        mainOnly: { label: "Только главный вид" },
+        edgeFeather: { label: "Смягчение края" },
+        concrete: { label: "Бетонные плиты" },
+        slabSize: { label: "Размер плиты (м)" },
         name: { label: "Название" },
         visible: { label: "Видимость" },
         editMode: { label: "Режим редактирования" },

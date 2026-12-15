@@ -117,6 +117,29 @@ describe("JS scripts — await-style concurrency", () => {
         expect(r.totalDuration).toBe(10);
     });
 
+    test("helper blocks point to their individual calls and retain the command site", async () => {
+        const r = await run([
+            "function words(line) { at(0, () => text(line, 2)); }",
+            'words("First");',
+            "await wait(2);",
+            'words("Second");'
+        ]);
+        expect(r.errors).toEqual([]);
+        const captions = r.events.filter(e => e.type === "text");
+        expect(captions.map(e => [e.line, e.callSite.line])).toEqual([[2, 1], [4, 1]]);
+    });
+
+    test("navigation to a helper call keeps simultaneous blocks in their existing lanes", async () => {
+        const r = await run([
+            'function shot() { return wait(3); }',
+            'function words() { text("caption", 3); }',
+            "words();",
+            "await shot();"
+        ]);
+        expect(r.errors).toEqual([]);
+        expect(r.events.map(e => [e.line, e._lane])).toEqual([[3, 1], [4, 0]]);
+    });
+
     test("loops produce one event per iteration sharing a call site", async () => {
         const r = await run([
             'for (const t of ["A", "B", "C"]) {',
@@ -426,9 +449,10 @@ describe("include — master/scene tabs", () => {
     });
 
     test("included events are tagged and not wheel-editable", async () => {
-        const r = await runWithTabs(['include "Scene 1"']);
+        const r = await runWithTabs(['# master', '# first shot', 'include "Scene 1"']);
         expect(r.errors).toEqual([]);
         for (const e of r.events) {
+            expect(e.line).toBe(3); // navigate within the active tab
             expect(e.includedFrom).toBe("Scene 1");
             expect(e.spans).toEqual({});
         }

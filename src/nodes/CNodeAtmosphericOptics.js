@@ -28,6 +28,7 @@
 // are real geometry in the main scene and the depth buffer sorts them against
 // the terrain (see _rebuildBrocken and _syncRainbow).
 
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {CNode} from "./CNode";
 import {
     AdditiveBlending,
@@ -272,6 +273,11 @@ function besselJ1(x) {
 export class CNodeAtmosphericOptics extends CNode {
     constructor(v) {
         super(v);
+        allowAnimationProperties(this, "enabled", "intensity", "halo22", "sunDogs", "circumzenithal",
+            "circumhorizontal", "parhelicCircle", "halo46", "sunPillar", "upperTangentArc", "parryArc",
+            "sunGlare", "moonHalo", "moonDogs", "brocken", "brockenGlory", "brockenShadow", "brockenFog",
+            "brockenFogOpacity", "brockenDistance", "brockenRadius", "brockenDroplet", "rainbow",
+            "rainbowSecondary", "rainbowBrightness", "rainbowDistance");
 
         // Master + tuning
         this.enabled = v.enabled ?? false;       // default OFF (no surprise pixels)

@@ -190,6 +190,7 @@ export function trackFileFromCSVType(type, rows, {stripDuplicates = false} = {})
         // exactly (only the four types below ever were).
         case "Airdata":
             trackFile = new CTrackFileMISB(parseAirdataCSV(rows));
+            trackFile.sourceType = type;
             break;
         case "MISB_FULL":
             trackFile = new CTrackFileMISB(parseMISB1CSV(rows));

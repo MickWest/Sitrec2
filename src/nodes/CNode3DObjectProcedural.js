@@ -1,3 +1,4 @@
+import {allowAnimation, allowAnimationProperties} from "../timeline/AnimationControls";
 import {FileManager, Globals, NodeMan, markSitchDirty, setRenderOne, Sit} from "../Globals";
 import {designName} from "../ObjectDesign";
 import {loadModelAsset} from "../ModelLoader";
@@ -188,6 +189,9 @@ export const proceduralObjectMethods = {
                 const folder = this.lightsFolder;
                 this.vehicleControls.browse.domElement.after(folder.domElement);
                 folder.tooltip("Edit the light here or in Object Designer. Both use the same settings.");
+                allowAnimationProperties(p, "lampColor", "intensity", "illuminates", "showSource", "lightRange",
+                    "sourceWidth", "sourceHeight", "sourceSize", "coneAngle", "softness", "lightPan", "lightTilt",
+                    "panelRoll", "wallOffset");
                 addFixtureControls(folder.open(), p, {
                     change:(k,v) => this.changeFixtureParameter(k,v),
                     bindUndo:(row,k) => bindControllerUndo(row, () => p[k],
@@ -238,6 +242,7 @@ export const proceduralObjectMethods = {
                 Object.fromEntries(Object.entries(field.options).map(([key, label]) => [label, key])));
             else if (field.type === "number") control = folder.add(settings, field.key, field.min, field.max, field.step);
             else control = folder.add(settings, field.key);
+            allowAnimation(control); // The two LED pattern field lists above are visual controls.
             control.name(field.label).onChange(() => {
                 // The controls edit the recipe itself, so saving/reloading and
                 // Freeze as GLB retain the show without recording sampled colors.

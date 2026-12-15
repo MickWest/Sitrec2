@@ -1,3 +1,4 @@
+import {allowAnimation} from "./timeline/AnimationControls";
 import {NodeMan, setRenderOne} from "./Globals";
 import {CNodeGUIColor} from "./nodes/CNodeGUIColor";
 
@@ -15,6 +16,7 @@ export function setupHUDColor(guiMenu) {
         onChange: () => setRenderOne(true),
     }, guiMenu);
 
+    allowAnimation(node.guiEntry);
     node.guiEntry?.perm();
     return node;
 }

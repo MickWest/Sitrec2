@@ -23,6 +23,7 @@
 // hidden, and the Moon shader takes its early-out. Nothing is computed, no
 // texture is built, and no uniform outside the master switch is written.
 
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {CNode} from "./CNode";
 import {
     BufferAttribute,
@@ -103,6 +104,8 @@ const VERTEX_GLSL = /* glsl */`
 export class CNodeLunarEclipse extends CNode {
     constructor(v) {
         super(v);
+        allowAnimationProperties(this, "enabled", "bloodMoon", "clarity", "autoExposure", "exposureStops",
+            "showOutlines");
 
         this.enabled = v.enabled ?? true;              // master for the Moon shading
         // OFF by default. The rings cost nothing away from an eclipse, and

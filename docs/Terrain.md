@@ -172,11 +172,11 @@ It follows large camera moves. **Effects → Water Reflection** applies the same
 and ocean shading used by the existing water renderer; its reflection level follows this
 surface. Reflections of scenery still use a local tangent plane.
 
-**Inundation** is on by default. Water starts in mapped ocean and spreads through adjacent
-terrain below the selected level. An isolated basin stays dry until the level reaches a
-connecting pass or channel. Lakes do not start a flood. Lowering the level recalculates
-the extent rather than leaving water trapped from a previous higher setting. Turn
-Inundation off to show the unrestricted surface, including enclosed low areas.
+**Inundation** is off by default. The sea surface extends across the coverage area,
+including enclosed low areas. Turn **Inundation** on to limit water to terrain connected
+to the mapped ocean. Water spreads through adjacent terrain below the selected level.
+An isolated basin stays dry until the level reaches a connecting pass or channel.
+Lakes do not start a flood. Lowering the level recalculates the flooded area.
 
 The **Calculation** field shows **Loading 3D detail** progress as usable coverage grows.
 Brief calculation stages do not have separate progress indicators. The heavy calculation

@@ -10,6 +10,7 @@
 import {ingestGenericTrackCSV, ingestSRT, ingestSTANAGXML, srtHasPointing}
     from "../../src/analysis/BotBenchIngest";
 import {setSit} from "../../src/Globals";
+import {trackFileFromCSVType} from "../../src/TrackFiles/TrackCSV";
 
 const AIRDATA_HEADER = "time(millisecond),datetime(utc),latitude,longitude,"
     + "altitude_above_seaLevel(feet),compass_heading(degrees),pitch(degrees),"
@@ -26,6 +27,11 @@ function airdataCSV(n = 30) {
 
 beforeAll(() => {
     setSit({name: "botbench", frames: 10000, fps: 10, simSpeed: 1, lat: 35, lon: -125});
+});
+
+test("converting Airdata to MISB rows preserves the Airdata angle window", () => {
+    const rows = airdataCSV(3).split("\n").map(line => line.split(","));
+    expect(trackFileFromCSVType("Airdata", rows).trackFile.anglesSmoothing()).toBe(120);
 });
 
 test("an Airdata drone log ingests with boresight pointing and a 10 Hz ms clock", () => {

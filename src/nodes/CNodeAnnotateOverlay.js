@@ -1,3 +1,4 @@
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {getInteractionRouter} from "../InteractionRouter";
 // Annotation overlay: a drawing surface sitting on top of CNodeVideoView.
 // - Vector strokes stored in original-video pixel coordinates (resolution independent)
@@ -70,6 +71,7 @@ const IMAGE_CACHE = new Map(); // dataURL -> HTMLImageElement
 export class CNodeAnnotateOverlay extends CNodeActiveOverlay {
     constructor(v) {
         super(v);
+        allowAnimationProperties(this, "fadeFrames", "opacity");
         this.interactionProfile = "annotation";
         assert(this.overlayView instanceof CNodeVideoView,
             "CNodeAnnotateOverlay: overlayView must be a CNodeVideoView");

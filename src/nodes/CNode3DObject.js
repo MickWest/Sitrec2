@@ -1,3 +1,4 @@
+import {allowAnimationProperties, allowAnimation} from "../timeline/AnimationControls";
 import {scheduleTrackObjectLinksRefresh} from "../TrackObjectLinks";
 import {bindControllerUndo} from "../ControllerUndo";
 import {captureObjectDesign, changeDesignSource, createObjectGeometry, installObjectDesign, readObjectDesign} from "../ObjectDesign";
@@ -156,6 +157,7 @@ export class CNode3DObject extends CNode3DGroup {
         // patch DON'T convert the color to a constant node
         const oldColor = v.color;
         super(v);
+        allowAnimationProperties(this, "visible", "displayBoundingBox", "hideOutsideTrackData");
         v.color = oldColor;
 
         this.input("size", true); // size input is optional
@@ -201,6 +203,7 @@ export class CNode3DObject extends CNode3DGroup {
             const control = this.gui.add(this.instanceRotation, key, -180, 180, 0.1).name(label).listen()
                 .tooltip("Local offset for this object only, relative to its track and banking. " + direction)
                 .onChange(() => this.instanceRotationChanged());
+            allowAnimation(control);
             this.rotationControls.push(control);
             const id = this.id;
             bindControllerUndo(control, () => this.instanceRotation[key], value => {
@@ -1151,6 +1154,7 @@ ${trackPlacemark}    </Document>
 
         const id = this.id;
         for (const control of this.dimensionControls) {
+            allowAnimation(control);
             // A sphere and a circle both say Radius, but use different bindings.
             // An open object panel must rebuild its copy when the shape changes.
             control._signatureName = `dimension:${shape}:${control.property}`;
@@ -1968,17 +1972,21 @@ ${trackPlacemark}    </Document>
     // still decides everything else, and turning the option off restores what they say.
     // The flags are not changed, so nothing about the hiding is saved with the sitch.
     applyTrackDataVisibility(f) {
+        const truthMesh = this.truthTrack && this.modelOrGeometry === "geometry" && this.object?.isMesh;
         let outside = false;
-        if (this.hideOutsideTrackData) {
+        if (this.hideOutsideTrackData || truthMesh) {
             const span = this.trackDataSpan();
-            outside = span === undefined ? false
-                : span === null || f < span.first || f > span.last;
-        } else if (!this._hiddenOutsideTrackData) {
-            return;
+            outside = span === null || (span !== undefined && (f < span.first || f > span.last));
         }
-        this._hiddenOutsideTrackData = outside;
-        this.group.visible = this.visible && !outside;
-        if (this.label?.group) this.label.group.visible = this.label.visible !== false && !outside;
+        // An extrapolated truth position is still useful for orientation. Use
+        // the mesh's draw mode so the saved design, colour and radius stay put.
+        // Explicit wireframes and edges are line objects, not meshes.
+        if (truthMesh) this.object.material.wireframe = outside;
+        if (!this.hideOutsideTrackData && !this._hiddenOutsideTrackData) return;
+        const hidden = this.hideOutsideTrackData && outside;
+        this._hiddenOutsideTrackData = hidden;
+        this.group.visible = this.visible && !hidden;
+        if (this.label?.group) this.label.group.visible = this.label.visible !== false && !hidden;
     }
 
     // "Main View Scale" (Globals.objectScaleMain) makes objects bigger in the MAIN view only —
@@ -1995,15 +2003,7 @@ ${trackPlacemark}    </Document>
     applyViewScale(view) {
         const exaggeration = Globals.objectScaleMain ?? 1;
         if (this.baseScale === undefined) return;          // nothing sized yet
-        let wanted = this.baseScale * (view?.id === "mainView" ? exaggeration : 1);
-        // Size a truth marker independently in each Look pane. Use its original
-        // radius so manual radius changes still scale the marker proportionally.
-        if (this.props?.truthMarkerHeight && view?.isLookView && this.modelOrGeometry === "geometry"
-            && this.common.geometry === "icosahedron" && this.props.radius > 0) {
-            const height = view.canvas?.getBoundingClientRect().height ?? view.heightPx;
-            const radius = view.pixelsToMeters(this.group.position, height * this.props.truthMarkerHeight / 2);
-            if (Number.isFinite(radius) && radius > 0) wanted *= radius / this.props.radius;
-        }
+        const wanted = this.baseScale * (view?.id === "mainView" ? exaggeration : 1);
         if (this._viewScale === wanted) return;
         this._viewScale = wanted;
         this.group.scale.setScalar(wanted);

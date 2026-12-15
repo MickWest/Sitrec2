@@ -1,4 +1,5 @@
 import {ukTransmission} from "./ukTransmission.js";
+import {personFields} from "./personParameters.js";
 
 const number = (key, label, min, max, step, value) => ({key, label, min, max, step, value, type: "number"});
 const color = (key, label, value) => ({key, label, value, type: "color"});
@@ -59,6 +60,7 @@ const transmissionPresets = [
 export const tubularTower = style => ["woodH","linePost","davit","threePole","tPylon","wintrack"].includes(style);
 
 const forms = {
+    person: {name:"Person", fields:personFields},
     brickWall: {name: "Brick wall", fields: [
         runLength, height(.3, 4, 1.6), number("thickness", "Thickness · m", .09, .6, .01, .22),
         color("brickColor", "Brick", "#ab5541"), color("mortarColor", "Mortar", "#c3b6a3"),
@@ -207,6 +209,7 @@ function garage(id,name,width,length,garageBays,roofRise,options) {
 }
 
 export const GROUND_PRESETS = [
+    preset("person", "Person", "person", "People"),
     preset("pylon", "US high-voltage transmission pylon", "pylon", "Utilities"),
     preset("telegraph-pole", "Wooden telegraph pole", "pole", "Utilities"),
     preset("horizontal-pylon", "US single-circuit horizontal pylon", "pylon", "Utilities",

@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import {jest} from "@jest/globals";
 import {PerspectiveCamera, Quaternion, Vector3} from "three";
 import {CNodeControllerHeadingEditor} from "../src/nodes/CNodeControllerHeadingEditor";
 import {NodeMan, Sit, UndoManager} from "../src/Globals";
@@ -8,7 +9,7 @@ import {KeyframeRegistry} from "../src/CKeyframeRegistry";
 import {nextStop, prevStop} from "../src/TimelineMarkers";
 import {acquireControlLease} from "../src/InteractionRouter";
 import {cameraKeyAt, CameraTracks} from "../src/timeline/CameraTracks";
-import {dragCamera, segmentAt} from "../src/timeline/CameraGestures";
+import {dragCurve, segmentAt} from "../src/timeline/GraphGestures";
 import {sampleTrack} from "../src/timeline/Tracks";
 
 jest.mock("../src/Globals", () => ({Globals: {}, Sit: {frames: 101}, NodeMan: {get: jest.fn()},
@@ -127,7 +128,7 @@ test("pointer gestures lock an axis, cancel cleanly and save a segment drag once
     const line = {canvas,t:pan,pos,toValue:e=>e.offsetY/10,x:f=>f,y:v=>v*10,row:document.createElement("div")};
     line.row.className = "expanded";
     const at = (x,y) => ({pointerId:1,clientX:x,offsetX:x,clientY:y,offsetY:y,shiftKey:true});
-    dragCamera(control,line,at(20,10),pos,pan.data.keys[1],false);
+    dragCurve(control,line,at(20,10),pos,pan.data.keys[1],false);
     canvas.onpointermove(at(32,13));
     expect(view.channels.pan.points[1]).toEqual({x:32,y:1});
     canvas.onpointercancel();
@@ -136,12 +137,83 @@ test("pointer gestures lock an axis, cancel cleanly and save a segment drag once
     expect(history).toHaveLength(0);
     const segment = segmentAt(line,at(30,20));
     expect(segment).toEqual([20,1]);
-    dragCamera(control,line,at(30,20),pos,segment,true);
+    dragCurve(control,line,at(30,20),pos,segment,true);
     canvas.onpointermove(at(31,25));
     canvas.onpointermove(at(32,30));
     canvas.onlostpointercapture();
     expect(view.channels.pan.points.slice(1,3)).toEqual([{x:20,y:2},{x:50,y:5}]);
     expect(history).toHaveLength(1);
+});
+
+function holdGesture(timeline, track) {
+    const canvas = {setPointerCapture() {}};
+    const pos = e => Math.round(e.offsetX);
+    const line = {canvas, t:track, pos, x:f=>f, y:v=>v*10, toValue:e=>e.offsetY/10, row:document.createElement("div")};
+    line.row.className = "expanded";
+    let playhead = 50;
+    const m = {frame:()=>playhead, frames:()=>101, locked:()=>false};
+    const control = {cameras:timeline, m, media:{snap:true}, seek:f=>{playhead=f;}, refresh:()=>timeline.sync(101)};
+    const at = (x,y) => ({pointerId:1, clientX:x, offsetX:x, clientY:y, offsetY:y, shiftKey:true});
+    const grab = (x, y) => {
+        const start = at(x,y);
+        const key = segmentAt(line,start);
+        expect(key).toBeDefined();
+        dragCurve(control,line,start,pos,key,true);
+    };
+    return {line, at, grab, move:(x,y)=>canvas.onpointermove(at(x,y)), release:()=>canvas.onlostpointercapture(),
+        cancel:()=>canvas.onpointercancel(), frame:m.frame};
+}
+
+test.each([[4,0],[95,2]])("dragging the flat extension at %i edits only the end value, with one undo", (frame,index) => {
+    view.channels.pan.points = [{x:20,y:1},{x:50,y:3},{x:80,y:1}];
+    view.channels.tilt.points = [{x:20,y:7},{x:50,y:8},{x:80,y:9}];
+    view.toggleSyncKeyframes();
+    const before = view.captureState();
+    const {timeline,history} = cameraTimeline({headingEditor:editor});
+    const g = holdGesture(timeline,timeline.groups[0].tracks[0]);
+    g.grab(frame,10);
+    g.move(50,10);
+    expect(view.captureState()).toEqual(before);
+    g.move(50,14);
+    g.move(51,20);
+    g.release();
+    const expected = before.channels.pan.points.map((p,i) => i === index ? {...p,y:2} : p);
+    expect(view.channels.pan.points).toEqual(expected);
+    expect(view.channels.tilt.points).toEqual(before.channels.tilt.points);
+    expect(g.frame()).toBe(frame);
+    expect(history).toHaveLength(1);
+    history[0].undo();
+    expect(view.captureState()).toEqual(before);
+    history[0].redo();
+    expect(view.channels.pan.points).toEqual(expected);
+});
+
+test("either extension of a single FOV key works, including cancel, fractional times and hidden future keys", () => {
+    const fov = new CNodeCurveEditorView2({id:"fovEditorView",visible:false,
+        editorConfig:{points:[40.25,2,130,6],minY:-5,maxY:5}});
+    fov.onChange = () => {};
+    const {timeline,history} = cameraTimeline({fovEditor:{useEditor:true,editorView:fov}});
+    const track = timeline.groups[0].tracks[0];
+    const g = holdGesture(timeline,track);
+    expect(segmentAt(g.line,g.at(80,26))).toBeUndefined();
+    g.grab(80,20);
+    g.move(82,30);
+    expect(fov.points.map(p=>[p.x,p.y])).toEqual([[40.25,3],[130,6]]);
+    g.cancel();
+    g.release();
+    expect(history).toHaveLength(0);
+    expect(track.data.keys).toEqual([[40.25,2]]);
+    g.grab(10,20);
+    g.move(8,15);
+    g.release();
+    expect(sampleTrack(track.data,0)).toBe(1.5);
+    expect(sampleTrack(track.data,100)).toBe(1.5);
+    expect(fov.points.map(p=>[p.x,p.y])).toEqual([[40.25,1.5],[130,6]]);
+    g.line.row.className = "collapsed";
+    expect(segmentAt(g.line,g.at(90,15))).toBeUndefined();
+    g.line.row.className = "expanded";
+    track.data.keys = [];
+    expect(segmentAt(g.line,g.at(90,0))).toBeUndefined();
 });
 
 test("the timeline follows Look edits and handles optional roll, master enable and empty curves", () => {
@@ -418,7 +490,7 @@ test.each(["pan", "tilt"])("dragging a synced %s segment moves both partners and
     const before = view.captureState(), y = key === "pan" ? 4 : -4;
     dragGraph([40, y], [85, y + 1]);
     for (const channel of Object.values(view.channels)) {
-        channel.points.forEach((p, i) => expect(p.x).toBeCloseTo([10, 75, 95, 96][i]));
+        channel.points.forEach((p, i) => { expect(p.x).toBeCloseTo([10, 75, 95, 96][i]); });
     }
     expect(view.channels[other].points.map(p => p.y)).toEqual(otherValues);
     expect(UndoManager.add).toHaveBeenCalledTimes(1);
@@ -431,9 +503,9 @@ test("flat segment splitting creates partners before moving its two new endpoint
     view.toggleSyncKeyframes();
     dragGraph([30, 3], [40, 5]);
     for (const channel of Object.values(view.channels)) {
-        channel.points.forEach((p, i) => expect(p.x).toBeCloseTo([0, 20, 31, 49, 50, 80][i]));
+        channel.points.forEach((p, i) => { expect(p.x).toBeCloseTo([0, 20, 31, 49, 50, 80][i]); });
     }
-    view.channels.tilt.points.forEach((p, i) => expect(p.y).toBeCloseTo([-2, -4, -4.1, -5.9, -6, -8][i]));
+    view.channels.tilt.points.forEach((p, i) => { expect(p.y).toBeCloseTo([-2, -4, -4.1, -5.9, -6, -8][i]); });
 });
 
 test("adding and deleting synced keys edits both curves in the same undo action", () => {

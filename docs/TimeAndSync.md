@@ -249,6 +249,9 @@ at the first point with the most recordings playing together. Each recording get
 its own row. Existing animation keys stay at their scene frames. For example, a
 video that starts 15 seconds after the first recording begins at frame 450 in a
 30 fps scene. Drag its bar to move the video and its embedded timing together.
+The checkbox at the start of a video or image row shows or hides its pane.
+It leaves the clip timing and the matching Look view unchanged. You can also
+toggle the same pane in **Show → Views**.
 
 By default, sitch frame 0 shows video frame 0 and sitch frame 100 shows video frame 100.
 Use **Start (s)** in each numbered **Video** folder to place that recording on
@@ -503,6 +506,43 @@ while the playback bar stays in the main window.
   or click **Fit** beside its name to zoom to that clip. The toolbar **Fit** shows the
   entire scene. Scroll to zoom, Shift-scroll to pan and drag the ruler to scrub.
 
+### Markers, tool keys and analysis
+
+In **Scene**, click **+ Marker** to flag the current frame. Type a label and press
+Enter. Click a flag to return to that frame, drag it to an unused frame to move it,
+or use **×** in the Markers row to remove it. Double-click empty space in the row
+to add another marker. These are the same markers you see on the playback bar.
+
+Tools such as Horizon and Ground Track show their keys as yellow diamonds. Click
+a diamond to jump to its frame. Edit the key in the tool that created it. The arrows
+on each row step through that row alone.
+
+Point Track, Motion Analysis and OSD data each show a row when they have results
+to display. Hover over a row to read the status at a frame. **Show Cache** adds a
+row for each video. The upper stripe shows decoded frames and the lower stripe
+shows the state of each decode group. Both follow the clip when you move or trim it.
+
+Choose **Script** for the [scripted video timeline](ScriptedVideo.md#timeline-controls).
+Its ruler measures seconds in the finished video.
+
+### Editing a graph
+
+Every camera and parameter track has an **Editor** button, even when its graph is
+collapsed. Click it to open a resizable graph. Drag the title to move it. **Window**
+moves the graph into a separate window and **Float** brings it back. You can keep
+several graphs open and collapse the main timeline. Each graph has its own time
+zoom. They share the playhead, keys and each track's vertical range.
+
+Double-click or Ctrl/Cmd-click to add a key. Drag a diamond to move it. It stops
+before the next key in either direction. Drag a segment to move both ends together.
+Hold Shift to constrain the drag to one axis. Drag the flat line before the first
+key or after the last one up or down to adjust that endpoint without moving it in
+time. Right-click a diamond to remove it. Undo reverses one drag at a time.
+
+Checkbox graphs have two levels. Drag a horizontal segment up or down to set the
+state for that interval. On text, menu choice and color tracks, drag keys and
+segments in time, and use the value field to change the value at the playhead.
+
 ### Editing camera keys
 
 Click a video filename to show its camera tracks. If you have one camera open,
@@ -515,14 +555,29 @@ Each camera has **FOV**, **Pan**, **Tilt** and **Roll** tracks. The numbers are 
 in degrees from the selected camera sources. The timeline and the separate camera
 editors share the same keys. Saving the sitch keeps them with their camera.
 
-- Click a track name to open its graph. Scroll to zoom in on dense keys. The vertical
-  scale follows the visible part of the curve. The arrows beside the graph step
-  between keys. **Editor** opens or closes the separate editor for the same camera.
+- Click a track name to open its graph. Scroll to zoom in on dense keys. FOV starts
+  at a fixed ±1° around the first offset, or zero for an empty track. Adding or moving
+  keys leaves that range unchanged. Pan, Tilt and Roll start in **Auto**, which fits
+  the visible part of the curve. The arrows beside the graph step
+  between keys.
+- **Editor** on either **Pan** or **Tilt** opens both curves on one graph. The left
+  scale shows Pan and the right scale shows Tilt. Drag either curve directly.
+  Select **Pan** or **Tilt** to choose which curve gets a new key in empty space.
+  Turn off **Both** to work on just the selected curve. **Sync** links their key times.
+- Drag **Range** left for fine adjustments or right for large ones. You can also enter
+  an exact range in degrees, from ±0.001° to ±180°. Adjusting the range from **Auto** centers the
+  graph on the playhead value. The scale then stays fixed while you edit. **Center**
+  brings the current value back into view. **0°** centers on zero. Click **Auto** or
+  double-click the slider to fit the curve again. Each camera axis has its own range.
+  Changing the range leaves the camera and its keys untouched.
 - Enter an offset to set a key at the playhead. Click the diamond to add or remove a
   key. Double-click or Ctrl/Cmd-click in the graph to add one at the pointer.
 - Drag a key to change its time and value. Drag the line between two keys to move
   both ends. Hold Shift to constrain movement to one axis. The separate editor's
   **Default Snap** setting reverses the Shift behavior.
+- Drag the flat line before the first key or after the last key up or down to
+  change that key's value at its original frame. With one key, dragging either
+  side adjusts the whole line.
 - Right-click a key to delete it. **Clear** removes all keys on the track, including
   the last one. Undo restores them.
 - Use **Enable** to compare the view with and without an offset. **Heading** switches
@@ -940,11 +995,20 @@ example, `S1 LS7 AF00371`, `S1 LS7 Frame Center` and `S0 LS5 Platform`:
     it selects the `Target_` track as the truth track.
   - `Truth`: the truth columns.
 
-The truth marker follows the track's **Line Color** in **Tracks**. The first truth
-track defaults to pink. Additional truth tracks get their own colors. When truth
+The truth marker follows the track's **Line Color** in **Tracks**. A recording's
+truth line and marker default to the color of its timeline row. The marker is
+unlit, so shadows leave its color unchanged. Without matching media, the first
+truth track defaults to pink and additional tracks get their own colors. When truth
 markers coincide, each matching Look view shows its own recording's marker.
-The default marker takes up about 5% of each Look view's image height as the camera zooms
-or moves. The Main view keeps the marker's scene size.
+Before the first valid position and after the last, the marker becomes a
+wireframe in the same color. It returns to solid inside the recorded interval,
+including between samples. **Hide Outside Track Data** hides the marker and its
+label instead.
+
+On import, Sitrec sets the marker's diameter to span 5% of the camera's initial
+vertical field of view. It uses the first available positions in that recording.
+The radius then stays fixed in metres, so the marker looks larger as the camera
+zooms in or moves closer. You can change **Radius** in the Objects menu.
 
 The track called `Target Location` is not the same as the **Target Track** setting in the Target
 menu. **Target Track** can be any track. Look at that menu to see which track it is.

@@ -1,3 +1,4 @@
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {videoSkyProjection, projectSkyPoint} from "../VideoSkyProjection";
 import {ConstellationLabelLayout} from "../ConstellationLabelLayout";
 import {CelestialLabelLayout, celestialLabelDensity} from "../CelestialLabelLayout";
@@ -95,6 +96,7 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
 
     constructor(v) {
         super(v);
+        allowAnimationProperties(this, "showStarNames", "onlyLabelPlanets");
         this.addInput("startTime", GlobalDateTimeNode)
 
         this.nightSky = v.nightSky;

@@ -426,6 +426,10 @@ These are in **Objects → Overlay: *name*** and in the editor.
 |---|---|---|
 | **Name** | *Overlay 1*, ... or the file name | The name in the menus and the editor title |
 | **Visible** (title checkbox) | on | Show or hide the overlay |
+| **Main View Only** | off | Keep a reference photo out of the Look view |
+| **Edge Feather** | 0 | Fade each edge into the terrain over a fraction of the image width or height |
+| **Concrete Slabs** | off | Draw joints and fine texture aligned with the overlay edges at close range. The photo takes over as you move away |
+| **Slab Size (m)** | 4.5 | Set the spacing between joints when **Concrete Slabs** is on. The spacing is illustrative unless you have measured it |
 | **Edit Mode** | on when created | Show the handles and the editor |
 | **Lock Shape** | off | Hides the corner and rotation handles, so you cannot change the size, shape or rotation by accident. You can still drag the overlay to move it |
 | **Free Transform** | off | Lets each corner move by itself, for a perspective warp. Turning it on sets **Rotation** to 0. Turning it off returns the overlay to a rectangle |

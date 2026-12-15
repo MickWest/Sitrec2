@@ -1,3 +1,4 @@
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {CNode3DGroup} from "./CNode3DGroup";
 import * as LAYER from "../LayerMasks";
 import {clampAboveGround, dispose, intersectEllipsoid, propagateLayerMaskObject} from "../threeExt";
@@ -26,6 +27,7 @@ export class CNodeDisplayMoonShadow extends CNode3DGroup {
         // MASK_MAINRENDER, so it is the one mask that means what it says.
         v.layers ??= LAYER.MASK_MAIN;
         super(v);
+        allowAnimationProperties(this, "visible", "showPenumbraCone", "showShadowCenter", "showEclipsePath");
 
         this.gui = v.gui ?? guiShowHide;
         

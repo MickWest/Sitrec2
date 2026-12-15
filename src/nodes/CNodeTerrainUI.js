@@ -1,3 +1,4 @@
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {CNode} from "./CNode";
 import {getCachedKey} from "../BYOKKeyStore";
 import {Globals, guiMenus, NodeMan, setRenderOne, Sit, Units} from "../Globals";
@@ -130,6 +131,9 @@ export class CNodeTerrainUI extends CNode {
         const initialID = v.id
         v.id = "terrainUI"
         super(v);
+        allowAnimationProperties(this, "transparency", "highlightSunReflection", "glintTolerance", "glintColor",
+            "glintTransparency", "glintBlink", "glintUseLookCamera", "showSunArrows",
+            "oceanSurfaceTransparency");
 
 //        console.log("CNodeTerrainUI: constructor with \n" + JSON.stringify(v));
 
@@ -849,7 +853,7 @@ export class CNodeTerrainUI extends CNode {
         this.oceanSurfaceWidthKm = v.oceanSurfaceWidthKm ?? 40;
         this.oceanSurfaceTransparent = v.oceanSurfaceTransparent ?? false;
         this.oceanSurfaceTransparency = v.oceanSurfaceTransparency ?? 50;
-        this.oceanSurfaceInundation = v.oceanSurfaceInundation ?? true;
+        this.oceanSurfaceInundation = v.oceanSurfaceInundation ?? false;
         this.oceanSurfaceUse3D = v.oceanSurfaceUse3D ?? false;
         this.oceanSurfaceFlowArrows = v.oceanSurfaceFlowArrows ?? false;
         this.oceanSurfaceDetailRadiusKm = v.oceanSurfaceDetailRadiusKm ?? 5;
@@ -1671,7 +1675,7 @@ export class CNodeTerrainUI extends CNode {
         this.oceanSurfaceWidthKm = v.oceanSurfaceWidthKm ?? this.props.oceanSurfaceWidthKm ?? 40;
         this.oceanSurfaceTransparent = v.oceanSurfaceTransparent ?? this.props.oceanSurfaceTransparent ?? false;
         this.oceanSurfaceTransparency = v.oceanSurfaceTransparency ?? this.props.oceanSurfaceTransparency ?? 50;
-        this.oceanSurfaceInundation = v.oceanSurfaceInundation ?? this.props.oceanSurfaceInundation ?? true;
+        this.oceanSurfaceInundation = v.oceanSurfaceInundation ?? this.props.oceanSurfaceInundation ?? false;
         this.oceanSurfaceUse3D = v.oceanSurfaceUse3D ?? this.props.oceanSurfaceUse3D ?? false;
         this.oceanSurfaceFlowArrows = v.oceanSurfaceFlowArrows ?? this.props.oceanSurfaceFlowArrows ?? false;
         this.oceanSurfaceDetailRadiusKm = v.oceanSurfaceDetailRadiusKm ?? this.props.oceanSurfaceDetailRadiusKm ?? 5;

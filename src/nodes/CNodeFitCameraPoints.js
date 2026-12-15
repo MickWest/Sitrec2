@@ -260,7 +260,9 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
 
         // Fit keyframes on the frame slider, like every other keyframe set: yellow diamonds,
         // and Shift+,/. steps through them. Pull-based, so this costs nothing to maintain.
-        KeyframeRegistry.register("cameraFit", {
+        this.keyframeProviderId = this.cameraIndex === 1 ? "cameraFit" : "cameraFit:" + this.cameraIndex;
+        KeyframeRegistry.register(this.keyframeProviderId, {
+            name: "Camera " + this.cameraIndex + " fit",
             getFrames: () => this.keyframes.map((k) => k.frame),
         });
 
@@ -494,7 +496,7 @@ export class CNodeFitCameraPoints extends CNodeActiveOverlay {
 
     dispose() {
         this.setEnabled(false);   // also removes the gesture-cancel listeners
-        KeyframeRegistry.unregister("cameraFit");
+        KeyframeRegistry.unregister(this.keyframeProviderId);
         this.markers.dispose();
         this.sightLines.dispose();
         super.dispose();

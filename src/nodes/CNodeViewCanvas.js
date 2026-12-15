@@ -1,6 +1,7 @@
 // simple UI intermediate class that just has a canvas.
 // we use this for the CNodeViewUI and the (upcoming) CNodeVideoView
 // passing in an "overlayView" parameter will attache
+import {allowAnimation} from "../timeline/AnimationControls";
 import {CNodeView} from "./CNodeView";
 import {guiMenus, setRenderOne} from "../Globals";
 import {CNodeGUIValue} from "./CNodeGUIValue";
@@ -64,6 +65,7 @@ export class CNodeViewCanvas extends CNodeView {
                     this.canvas.style.opacity = this.transparency;
                 }
             }, guiMenus.view)
+            allowAnimation(transparencyNode.guiEntry);
             transparencyNode.guiEntry.shareAs(viewMenuKey(hostViewId, "overlayTransparency"));
 
             // COLOUR KEY. The overlay blend above is uniform: the whole video canvas
@@ -84,7 +86,7 @@ export class CNodeViewCanvas extends CNodeView {
             // the rendered pixels sit near the paint colour rather than on it.
             this.keyColor = v.keyColor ?? 0xff00ff;   // magenta: rare in real imagery
             this.addSimpleSerial("keyColor");
-            guiMenus.view.addColor(this, "keyColor")
+            allowAnimation(guiMenus.view.addColor(this, "keyColor"))
                 .name("Key Color")
                 .tooltip("Color in the look view that comes through the video overlay at full strength. Works with Key Tolerance — at 0 tolerance nothing is keyed")
                 .listen()
@@ -99,6 +101,7 @@ export class CNodeViewCanvas extends CNodeView {
                 tip: "How far from Key Color a look-view pixel may be and still come through onto the video overlay, as a percentage of the largest possible color difference. 0 = off. Raise it until the shaded/antialiased edges of the keyed area fill in",
                 onChange: () => setRenderOne(true),
             }, guiMenus.view)
+            allowAnimation(this.keyToleranceNode.guiEntry);
             this.keyToleranceNode.guiEntry.shareAs(viewMenuKey(hostViewId, "overlayKeyTolerance"));
         }
 
@@ -243,6 +246,9 @@ export class CNodeViewCanvas extends CNodeView {
     }
 
     adjustSize() {
+        // ScriptOutputSize has already assigned this output rectangle.
+        // ensureContextScaled still updates the physical backing store.
+        if (this.scriptPixelRatio) return;
 
         let changed = false;
 
@@ -380,6 +386,7 @@ class CNodeViewCanvas2D extends CNodeViewCanvas {
     }
 
     get devicePixelRatio() {
+        if (this.scriptPixelRatio) return this.scriptPixelRatio;
         const display = this._displayPixelRatio ?? (window.devicePixelRatio || 1);
         return this.overlayView ? overlayPixelRatio(display) : display;
     }

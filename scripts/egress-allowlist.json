@@ -241,7 +241,7 @@
     {
       "host": "www.space-track.org",
       "purpose": "historical satellite element sets, fetched by the server with the operator's account",
-      "trigger": "automatic when a satellite layer is shown for a past date",
+      "trigger": "automatic when a satellite layer is shown for a past date, or for an explicit Compare satellites call from Analysis tools or an agent using only the UTC day and fixed LEO catalog options",
       "mayReceive": ["identifier", "time"]
     },
     {
@@ -686,7 +686,7 @@
     {"endpoint": "chatbot.php", "purpose": "AI chat relay, to the site's hosted AI provider or, when the operator sets LLM_BASE_URL, to the site's own model server: the user's message, a summary of the menu state, and the results of the API calls the assistant makes in reply (positions, times, identifiers, notes, file names, the serialized situation). With ?fetchModels=1 and no body it returns the list of chat models, and receives nothing", "trigger": "the user sends a chat message; the model list is asked for when the settings menu is built and when the user runs Help > Diagnose System Issues", "mayReceive": ["user-text", "menu-summary", "session-data", "precise-position", "time", "identifier"]},
     {"endpoint": "aimask.php", "purpose": "AI masking relay: the selected video frame and the user's instruction", "trigger": "the user requests AI masking", "mayReceive": ["video-frame", "user-text"]},
     {"endpoint": "proxy.php", "purpose": "fetch a public data source on the browser's behalf; receives that source's URL", "trigger": "automatic when a layer needs that source", "mayReceive": ["identifier", "time"]},
-    {"endpoint": "proxyStarlink.php", "purpose": "satellite element sets by catalog query and date", "trigger": "automatic when a satellite layer is shown", "mayReceive": ["identifier", "time"]},
+    {"endpoint": "proxyStarlink.php", "purpose": "satellite element sets by catalog query and date", "trigger": "automatic when a satellite layer is shown, or for an explicit Compare satellites call from Analysis tools or an agent using only the UTC day and fixed LEO catalog options", "mayReceive": ["identifier", "time"]},
     {"endpoint": "proxyADSBTrace.php", "purpose": "aircraft trace by aircraft identifier and date", "trigger": "the user loads a trace", "mayReceive": ["identifier", "time"]},
     {"endpoint": "proxyADSBLive.php", "purpose": "live aircraft within a radius of a position", "trigger": "the user enables the live aircraft feed", "mayReceive": ["precise-position", "time"]},
     {"endpoint": "proxyADSBx.php", "purpose": "live aircraft within a distance of a position", "trigger": "the user enables that feed", "mayReceive": ["precise-position", "time"]},

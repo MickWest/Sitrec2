@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import {canAnimate} from "../src/timeline/AnimationControls";
 import {Group, Vector3} from "three";
 import GUI, {Controller} from "../src/js/lil-gui.esm";
 import {NodeMan, markSitchDirty} from "../src/Globals";
@@ -72,6 +73,8 @@ test("the live folder writes through to its recipe, glow and light without repla
     expect(folder.domElement.nextElementSibling).toBe(remove.domElement);
     expect(control("lightType")).toBeUndefined();
     const brightness = control("intensity");
+    for (const key of ["lampColor", "intensity", "illuminates", "showSource", "sourceWidth", "sourceHeight",
+        "lightTilt", "lightPan", "panelRoll", "wallOffset"]) expect([key, canAnimate(control(key))]).toEqual([key,true]);
     expect(brightness._undoBinding.capture()).toBe(48);
     brightness.setValue(32);
     expect(lamp.intensity).toBe(32);

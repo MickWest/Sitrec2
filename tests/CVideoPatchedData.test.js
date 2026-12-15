@@ -51,6 +51,23 @@ function makePTS(fps, totalSlots, drops = []) {
 }
 
 describe('CVideoPatchedData mapping algorithm', () => {
+    test('fractional script samples display and await the same decoded picture', async () => {
+        const source = fakeSource(makePTS(30, 10, [{at:2, count:1}]));
+        source.waitForFrame = jest.fn().mockResolvedValue(true);
+        source.isStreamFrameReady = jest.fn(() => true);
+        const data = new CVideoPatchedData(source, {fps:30, vfr:true});
+        for (const [frame, picture] of [[1.75, 1], [2.5, 2], [3.9, 2], [4.1, 3]]) {
+            expect(data.virtualToSource(frame)).toBe(picture);
+            expect(data.getImage(frame).sourceFrame).toBe(picture);
+            expect(data.isHeldFrame(frame)).toBe(frame === 3.9);
+            expect(data.isFrameLoaded(frame)).toBe(true);
+            expect(data.isStreamFrameReady(frame)).toBe(true);
+            expect(source.isStreamFrameReady.mock.calls.at(-1)[0]).toBe(picture);
+            await data.waitForFrame(frame);
+            expect(source.waitForFrame).toHaveBeenLastCalledWith(picture, 5000);
+        }
+    });
+
 
     test('source cache flushes invalidate held and stabilized wrapper images', () => {
         const source = fakeSource(makePTS(30, 4));

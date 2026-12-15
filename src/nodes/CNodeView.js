@@ -853,6 +853,7 @@ class CNodeView extends CNode {
     }
 
     dispose() {
+        this.windowControls?.destroy();
         this._surfaceInteractions?.forEach(dispose => dispose());
         getInteractionRouter(this.div?.ownerDocument)?.cancelOwner(this);
         this.mouse?.dispose?.();
@@ -1021,8 +1022,8 @@ class CNodeView extends CNode {
     renderCanvas(frame) {
         assert(frame !== undefined, "Undefined frame in "+this.id)
 
-        // if an overlay view, then inherit the parent's size
-        this.inheritSize()
+        // A script can render an overlay into its own output pane.
+        if (!this.scriptPixelRatio) this.inheritSize()
 
     }
 

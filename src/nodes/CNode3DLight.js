@@ -1,3 +1,4 @@
+import {allowAnimation, allowAnimationProperties} from "../timeline/AnimationControls";
 import {CNode3D} from "./CNode3D";
 import {assert} from "../assert";
 import {AdditiveBlending, Color, DoubleSide, MathUtils, Matrix4, Mesh, PlaneGeometry, ShaderMaterial, Vector2, Vector3} from 'three';
@@ -22,6 +23,7 @@ export class CNode3DLight extends CNode3D {
 
         // Initialize visibility control variables
         this.lightVisible = true;
+        allowAnimationProperties(this, "lightVisible"); // Direct light ID in a script
         this.lightIlluminates = this.light.userData?.designerLight === true && this.light.userData.illuminates === true;
         this.deterministicStrobe = this.light.userData?.vehicleLight === true;
 
@@ -247,6 +249,9 @@ export class CNode3DLight extends CNode3D {
                 }
             }, this.gui);
         }
+        for (const node of [this.lightVisibleControl, this.lightIlluminatesControl, this.intensityControl,
+            this.colorControl, this.radiusControl, this.strobeEveryControl, this.strobeLengthControl,
+            this.strobeOffsetControl]) allowAnimation(node?.guiEntry);
     }
 
     // Method to update visibility based on control variables and strobe state

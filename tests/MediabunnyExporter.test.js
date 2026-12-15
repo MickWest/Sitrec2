@@ -17,7 +17,7 @@ test("encoder backpressure can drain when background timer callbacks are unavail
     } finally { timer.mockRestore(); global.VideoFrame = oldFrame; global.MessageChannel = oldChannel; }
 });
 
-test.each([30, 30000 / 1001])("video timestamps stay on the absolute %s fps clock", async fps => {
+test.each([30, 30000 / 1001, 60])("video timestamps stay on the absolute %s fps clock", async fps => {
     const frames = [];
     const oldFrame = global.VideoFrame;
     global.VideoFrame = class {

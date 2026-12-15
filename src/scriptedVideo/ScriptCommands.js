@@ -19,8 +19,12 @@
 //                     can't be resolved.
 //   sample(e, ctx)    pose at a fraction localT through the beat (camera beats).
 //                     ctx = {sp (startPose), sf, localT, targetPos, makePose}.
+//   centeredTarget(e) optional target shared by camera position and aim.
+//                     Smooth these moves relative to the moving target.
 
 import {clamp, lerp, radians, smooth} from "./ScriptMath";
+import {mapCommands} from "./ScriptMapCommands";
+import {personCommands} from "./ScriptPersonCommands";
 
 // The settled third-person follow pose for the `follow` command at frame sf:
 // camera <distance> behind the target's heading and <height> up, looking just
@@ -146,6 +150,8 @@ export function layoutForViewEvent(e, presets) {
 }
 
 export const COMMANDS = {
+    ...mapCommands,
+    ...personCommands,
 
     view: {
         cameraBeat: false,
@@ -263,6 +269,7 @@ export const COMMANDS = {
 
     zoom: {
         cameraBeat: true,
+        centeredTarget: e => e.target,
         color: "#3a7bd5",
         args: [
             {name: "target", type: "string", required: true, assumeLast: true},
@@ -298,6 +305,7 @@ export const COMMANDS = {
 
     orbit: {
         cameraBeat: true,
+        centeredTarget: e => e.target,
         color: "#5db04a",
         // An optional <rise> climbs the camera by that many metres (local vertical)
         // over the course of the orbit — a helical "fly up and around" in one beat
@@ -379,6 +387,7 @@ export const COMMANDS = {
     // (e.g. `ride car 4 sphere3` — drive south, stare west at the objects).
     ride: {
         cameraBeat: true,
+        centeredTarget: e => e.lookAt === e.target ? e.target : null,
         color: "#4a90d0",
         label: (e) => "ride " + e.target + (e.lookAt ? " @" + e.lookAt : ""),
         args: [

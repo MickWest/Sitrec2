@@ -9,6 +9,54 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.221.0 (2026-12-15)
+
+### New Features
+- **Animation Timeline** (View → Animation Timeline) lets you right-click an eligible slider or checkbox to animate it and save the keys with your sitch.
+- **Animation Timeline** lets you move, trim and lock videos and stills without moving camera keys, and collapse long gaps while keeping every frame accessible.
+- **Camera tracks** on the Animation Timeline show field of view, pan, tilt and roll for the selected video and let you compare two cameras.
+- **Sync MISB videos…** (Video → Sync MISB videos…) aligns recordings by UTC and pairs each with its recorded camera in a Look view.
+- **Pan, Tilt and Roll** turn a single object without changing its saved design.
+- **Analysis tools** (Help → Analysis tools) let you find measurements by task and run them from the keyboard. AI agents can run the same calculations.
+- **Lights** in Object Designer and Objects let you adjust brightness and color for point, spot, area and strip lights. You can aim directional fixtures and control the visible source separately from surface lighting.
+- **+ Parameter** (View → Animation Timeline) lists the scene controls you can animate, leaving application preferences and playback controls manual.
+- **Window Layout** (View → Window Layout) lets you animate the position and size of scene windows while their overlays follow along.
+- **Image URL** lets a ground overlay switch between images at keyframes. In someone else’s shared sitch, review the addresses before selecting **Enable** to load the images.
+- **Editor** opens separate graphs for camera and menu tracks, with pan and tilt together on one graph.
+- **Scene** lets you label markers, jump to tool keys and inspect analysis results and video cache status on the timeline.
+- **Script** (View → Animation Timeline → Script) lets you preview by output time, edit shot durations and jump to the matching script line.
+- **Scripted maps** let you fade from a registered image or recording to flight paths rising above the terrain.
+- **Person** (People → Person) adds a customizable standing figure who can hold a phone, and scripts can move into the phone’s view.
+- **Auto Angle Smoothing** on a camera track uses background motion in timestamped MISB video to estimate how much to smooth recorded camera angles.
+- **Ground truth** markers in supported synthetic recordings match their tracks’ colors and turn to wireframes outside the recorded interval.
+- **Ground overlays** gain Main View Only, Edge Feather and Concrete Slabs with adjustable joint spacing.
+
+### Improvements
+- **Model lights** now let you adjust brightness and glow size to match a recording.
+- **Scrubbing** can now refresh at 60 frames per second and keeps the selected frame visible while playback catches up.
+- **Overlay** (Look → Overlay) now remembers one overlay or None per camera, with MQ9 selected for new transport streams.
+- **Video** now puts Render Video first and groups controls by recording, showing the filename and timeline color for each.
+- **Video 1** (Video → Video 1) can now follow the In frame like other recordings.
+- **Banking** now groups heading, lean and sway controls.
+- **Tracks** replaces Contents after the Objects menu and keeps saved layouts.
+- **Media rows** now let you hide a video or image pane without changing clip timing or its matching Look view.
+- **Resolution** (Render Quality → Resolution) offers 1080p or 4K at 60 frames per second for scripted videos.
+- **Large slider** now opens from a slider’s right-click menu instead of on hover.
+- **Inundation** now defaults to off, so the sea surface also covers enclosed low areas unless you limit flooding to ocean-connected terrain.
+
+### Bug Fixes
+- Fixed small lights splitting into multiple images when blurred with Defocus.
+- Fixed the view changing when you turn on Rendering Effects at default settings.
+- Fixed effect changes appearing late after a seek.
+- Fixed duplicate recordings when reopening a saved sitch with MISB video.
+- Fixed camera overlays disappearing behind newly created Look panes.
+- Fixed transport streams failing to open directly in a video pane.
+- Fixed the camera guide showing the wrong field of view when a sitch loads with Look hidden.
+- Fixed names of planets, the Sun and the Moon showing through Earth in the sky view.
+- Fixed a privacy issue that could reveal text from a transport stream in shared timing files or MISB timing reports with names hidden.
+- Fixed ground overlay errors revealing image URLs in the debug log.
+- Fixed MISB decoding errors that could expose raw video metadata in the debug log.
+
 ## Version 2.220.0 (2026-12-14)
 
 ### New Features

@@ -867,6 +867,10 @@ const es = {
     },
 
     groundOverlay: {
+        mainOnly: { label: "Solo vista principal" },
+        edgeFeather: { label: "Suavizado del borde" },
+        concrete: { label: "Losas de hormigón" },
+        slabSize: { label: "Tamaño de losa (m)" },
         name: { label: "Nombre" },
         visible: { label: "Visible" },
         editMode: { label: "Modo edición" },

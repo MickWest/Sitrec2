@@ -142,11 +142,11 @@ and point spacing.
 
 Imported tracks with recorded camera angles have an **Angle Smooth Window
 (frames)** control in their Tracks folder. This filters the platform and camera
-angles before constructing sightlines, independently of position smoothing;
-set it to zero to disable it. Ordinary MISB imports, including TS video metadata,
-default to 120 frames for smooth playback. Saved sitches retain their saved window;
-older saves without this control use the original 120-frame default. Bearings-only
-analysis interchange files keep their zero default.
+angles before constructing sightlines, independently of position smoothing.
+Timed MISB videos start with [Auto Angle Smoothing](Tracks.md#camera-angles-in-misb-video)
+for playback. Edit the window to choose a manual value. Standalone MISB imports
+and bearings-only interchange files default to **0**. Saved sitches retain their
+saved window.
 
 **Analyze Traverse Methods** temporarily sets recorded-angle smoothing on the selected
 sightline path to zero. The dataset, fits and filtering summary use those unfiltered

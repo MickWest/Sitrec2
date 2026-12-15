@@ -13,6 +13,7 @@
 // own GL context) that the ShaderPass route would not pay. Measure before assuming it is
 // affordable at a given resolution; see the notes in private/notes.
 
+import {allowAnimationProperties, applyingAnimation} from "../timeline/AnimationControls";
 import {guiMenus, markSitchDirty, NodeMan, Sit, setRenderOne} from "../Globals";
 import {getCanvasDisplayRect} from "../VideoExporter";
 import {showErrorOnce} from "../showError";
@@ -300,7 +301,7 @@ async function loadFilterModule() {
 // ─── Menu ────────────────────────────────────────────────────────────────────
 
 function changed({rebuild = false} = {}) {
-    saveSettings();
+    if (!applyingAnimation) saveSettings();
     markSitchDirty();
     // The settings object is read fresh each frame, but the filter caches nothing that
     // changes here except its own size - so only a format or camera change needs the
@@ -354,6 +355,9 @@ export function setupVideoFormatEffectsMenu() {
         });
 
     const sig = settings.signal;
+    allowAnimationProperties(settings, "enabled");
+    allowAnimationProperties(sig, "format", "noiseLevel", "jitter", "headSwitch", "dropouts", "interlace",
+        "scanlines", "chromaVBlur");
     add(sig, "noiseLevel", 0, 1, 0.01).name("Tape noise")
         .tooltip("Tape grain and color noise. The character comes from the format's own channel bandwidths; this is how much of it.")
         .onChange(() => changed());
@@ -401,6 +405,11 @@ export function setupVideoFormatEffectsMenu() {
 
     // Everything about the camera and the screen it is pointed at, in one place.
     const scr = settings.screen;
+    allowAnimationProperties(scr, "enabled", "hfov", "cameraAspect", "screenWidthM", "screenDistanceM", "zoom",
+        "handheld", "handheldSpeed", "handheldVariation", "handheldDrift", "handheldRotation", "autoExposure",
+        "exposureBias", "exposureSpeed", "knee", "clip", "blackCrush", "blackLift", "bloom", "keystone", "barrel",
+        "aberration", "edgeSoftness", "gridDepth", "gridPitch", "beat", "beatBars", "beatSpeed", "glare",
+        "bezelWidth", "bezelLevel", "vignette", "noise");
     const tweaks = folder.addFolder("Camera Tweaks").close().perm()
         .tooltip("Detailed settings for the phone camera and the screen it films. The Camera preset sets all of them.\n"
             + "Used only when Recorded off a screen is on.");

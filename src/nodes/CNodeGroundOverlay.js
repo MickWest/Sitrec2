@@ -1,3 +1,4 @@
+import {allowAnimationProperties, allowOverlayImage} from "../timeline/AnimationControls";
 import {registerEditorInteraction} from "../EditorInteraction";
 import {addNameControl} from "../DisplayName";
 import {getInteractionRouter} from "../InteractionRouter";
@@ -10,6 +11,7 @@ import {getInteractionRouter} from "../InteractionRouter";
  * - Load overlay textures from local files, URLs, and Sitrec object references.
  */
 import {CNode3DGroup} from "./CNode3DGroup";
+import {imageRegion, surfaceShader, surfaceUniforms} from "../GroundSurface";
 import {groundLightsGLSL, localPositionGLSL} from "../rendering/LocalLighting";
 import {showConfirm} from "../showError";
 import {
@@ -59,6 +61,9 @@ const OVERLAY_TILE_LAYERS = LAYER.MASK_MAIN | LAYER.MASK_LOOK;
 export class CNodeGroundOverlay extends CNode3DGroup {
     constructor(v) {
         super(v);
+        allowAnimationProperties(this, "visible", "mainOnly", "edgeFeather", "concrete", "slabSize", "north",
+            "south", "east", "west", "rotation", "altitude", "wireframe", "opacity", "extractClouds",
+            "cloudColor", "cloudFuzziness", "cloudFeather");
         
         this.overlayID = v.id;
         this.name = v.name || v.id;
@@ -83,6 +88,11 @@ export class CNodeGroundOverlay extends CNode3DGroup {
         this.altitude = v.altitude !== undefined ? v.altitude : 0;
         this.lockShape = v.lockShape !== undefined ? v.lockShape : false;
         this.showBorder = v.showBorder !== undefined ? v.showBorder : false;
+        this.mainOnly = v.mainOnly === true;
+        this.imageRegion = imageRegion(v.imageRegion);
+        this.edgeFeather = Number.isFinite(v.edgeFeather) ? Math.min(.5, Math.max(0,v.edgeFeather)) : 0;
+        this.concrete = v.concrete === true;
+        this.slabSize = Number.isFinite(v.slabSize) ? Math.min(30, Math.max(.25,v.slabSize)) : 4.5;
         this.freeTransform = v.freeTransform !== undefined ? v.freeTransform : false;
         this.corners = v.corners || null;
         this.lockPoints = v.lockPoints || [];
@@ -140,6 +150,7 @@ export class CNodeGroundOverlay extends CNode3DGroup {
                 map: { value: this.texture },
                 opacity: { value: this.opacity },
                 depthBias: { value: depthBias },
+                ...surfaceUniforms(this),
                 ...sharedUniforms,
             },
             vertexShader: `
@@ -167,11 +178,18 @@ export class CNodeGroundOverlay extends CNode3DGroup {
                 uniform float farPlane;
                 varying vec2 vUv;
                 varying float vDepth;
+                #ifdef SURFACE_DETAIL
+                ${surfaceShader}
+                #endif
                 void main() {
                     if (vUv.x < 0.0 || vUv.x > 1.0 || vUv.y < 0.0 || vUv.y > 1.0) {
                         discard;
                     }
+                    #ifdef SURFACE_DETAIL
+                    vec4 texColor = surfaceColor(vUv);
+                    #else
                     vec4 texColor = texture2D(map, vUv);
+                    #endif
                     #ifdef SITREC_LOCAL_LIGHTS
                         // Drapes inherit the slope of each terrain triangle.
                         vec3 normalVS = normalize(cross(dFdx(vLocalLightPosition), dFdy(vLocalLightPosition)));
@@ -229,8 +247,8 @@ export class CNodeGroundOverlay extends CNode3DGroup {
         const loadingId = `overlay-${this.overlayID}-${Date.now()}`;
         LoadingManager.registerLoading(loadingId, textureURL, "Image");
 
-        textureURL = await resolveURLForFetch(textureURL).catch(error => {
-            console.warn(`Failed to resolve overlay texture URL: ${textureURL}`, error);
+        textureURL = await resolveURLForFetch(textureURL).catch(() => {
+            console.warn("Ground overlay: could not resolve the image URL.");
             return textureURL;
         });
 
@@ -246,9 +264,9 @@ export class CNodeGroundOverlay extends CNode3DGroup {
                 const percent = (progress.loaded / progress.total) * 100;
                 LoadingManager.updateProgress(loadingId, percent);
             }
-        }, (error) => {
+        }, () => {
             LoadingManager.completeLoading(loadingId);
-            console.error(`Failed to load overlay texture: ${textureURL}`, error);
+            console.error("Ground overlay: could not load the image.");
         });
     }
     
@@ -575,7 +593,7 @@ export class CNodeGroundOverlay extends CNode3DGroup {
     applyOverlayTileCut(tile, mapProjection, memo) {
         if (!this.tileOverlapsOverlay(tile, mapProjection)) return false;
         const covered = this.overlayCutFor(tile, mapProjection, memo);
-        const wanted = covered ? OVERLAY_TILE_LAYERS : 0;
+        const wanted = covered ? this.overlayLayers() : 0;
         const signature = covered ? covered.map(c => c.key).sort().join(",") : null;
         const entry = this.overlayTileMeshes.get(tile.key());
 
@@ -799,7 +817,30 @@ export class CNodeGroundOverlay extends CNode3DGroup {
         this.group.position.copy(groundCenter);
     }
     
+    overlayLayers() {
+        return this.mainOnly ? LAYER.MASK_HELPERS : OVERLAY_TILE_LAYERS;
+    }
+
+    updateSurface() {
+        const mat = this.overlayMaterial;
+        const u = mat?.uniforms;
+        if (!u?.surfaceSize) return; // grid and region have their own materials
+        const enable = !!(this.imageRegion || this.concrete || this.edgeFeather);
+        if (enable !== !!mat.defines.SURFACE_DETAIL) {
+            if (enable) mat.defines.SURFACE_DETAIL = 1;
+            else delete mat.defines.SURFACE_DETAIL;
+            mat.needsUpdate = true;
+        }
+        if (!enable) return;
+        const [tl,tr,,bl] = this.getCornerLLAs().map(p=>LLAToECEF(p.lat,p.lon,0));
+        u.surfaceSize.value.set(tl.distanceTo(tr),tl.distanceTo(bl));
+        u.edgeFeather.value = this.edgeFeather;
+        u.slabSize.value = this.concrete ? this.slabSize : 0;
+        setRenderOne(true);
+    }
+
     buildMesh() {
+        this.updateSurface();
         this.disposeTileMeshes();
         this.disposeFlatMesh();
 
@@ -828,7 +869,7 @@ export class CNodeGroundOverlay extends CNode3DGroup {
             if (!this.tileOverlapsOverlay(tile, mapProjection)) return;
             const covered = this.overlayCutFor(tile, mapProjection, memo);
             if (!covered) return;
-            desired.set(tile.key(), { tile, layerMask: OVERLAY_TILE_LAYERS, covered });
+            desired.set(tile.key(), { tile, layerMask: this.overlayLayers(), covered });
         });
 
         return desired;
@@ -952,7 +993,7 @@ export class CNodeGroundOverlay extends CNode3DGroup {
         const drape = new Mesh(geometry, this.overlayMaterial);
         drape.matrixAutoUpdate = false;
         drape.matrixWorld.copy(mesh.matrixWorld);
-        drape.layers.mask = mesh.layers.mask;
+        drape.layers.mask = this.mainOnly ? (mesh.layers.mask & LAYER.MASK_MAINRENDER ? LAYER.MASK_HELPERS : 0) : mesh.layers.mask;
         drape.userData.ignoreContextMenu = true;  // Allow right-clicks to pass through to ground
         drape.userData.thermal = false;
         mesh.add(drape);
@@ -987,14 +1028,26 @@ export class CNodeGroundOverlay extends CNode3DGroup {
     }
     
     buildFlatMesh() {
-        const segments = 100;
         const altitudeMeters = this.altitude * scaleF2M;
         
         const centerLat = (this.north + this.south) / 2;
         const centerLon = (this.east + this.west) / 2;
         const centerECEF = LLAToECEF(centerLat, centerLon, altitudeMeters);
         this.group.position.copy(centerECEF);
-        
+        const geometry = this.createFlatGeometry(centerECEF, altitudeMeters);
+        this.flatMesh = new Mesh(geometry, this.overlayMaterial);
+        this.flatMesh.layers.mask = this.overlayLayers();
+        this.flatMesh.frustumCulled = false;
+        this.flatMesh.userData.ignoreContextMenu = true;
+        this.group.add(this.flatMesh);
+    }
+
+    // Script overlays use the same geographic footprint even when the
+    // ordinary drape is hidden or terrain tiles are still streaming.
+    createFlatGeometry(centerECEF, altitudeMeters) {
+        const segments = 100;
+        const centerLat = (this.north + this.south) / 2;
+        const centerLon = (this.east + this.west) / 2;
         const positions = [];
         const uvs = [];
         const indices = [];
@@ -1051,12 +1104,7 @@ export class CNodeGroundOverlay extends CNode3DGroup {
         geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
         geometry.setIndex(indices);
         geometry.computeVertexNormals();
-        
-        this.flatMesh = new Mesh(geometry, this.overlayMaterial);
-        this.flatMesh.layers.mask = LAYER.MASK_MAIN | LAYER.MASK_LOOK;
-        this.flatMesh.frustumCulled = false;
-        this.flatMesh.userData.ignoreContextMenu = true;
-        this.group.add(this.flatMesh);
+        return geometry;
     }
     
     /**
@@ -1610,8 +1658,21 @@ export class CNodeGroundOverlay extends CNode3DGroup {
 
         const propsFolder = this.guiFolder.addFolder(t("groundOverlay.properties.label")).close()
             .tooltip(t("groundOverlay.properties.tooltip"));
+        propsFolder.add(this,"mainOnly").name(t("groundOverlay.mainOnly.label")).onChange(()=>this.buildMesh());
+        propsFolder.add(this,"edgeFeather",0,.5,.01).name(t("groundOverlay.edgeFeather.label")).onChange(()=>{
+            this.updateSurface();
+            setRenderOne(true);
+        });
+        propsFolder.add(this,"concrete").name(t("groundOverlay.concrete.label")).onChange(value=>{
+            sizeControl.show(value);
+            this.updateSurface();
+            setRenderOne(true);
+        });
+        const sizeControl = propsFolder.add(this,"slabSize",.25,30,.05).name(t("groundOverlay.slabSize.label"))
+            .onChange(()=>this.updateSurface());
+        sizeControl.show(this.concrete);
 
-        propsFolder.add(this, 'imageURL').name(t("groundOverlay.imageURL.label")).tooltip(t("groundOverlay.imageURL.tooltip")).onChange(() => {
+        allowOverlayImage(propsFolder.add(this, 'imageURL')).name(t("groundOverlay.imageURL.label")).tooltip(t("groundOverlay.imageURL.tooltip")).onChange(() => {
             this.loadTexture();
         });
 
@@ -1803,6 +1864,10 @@ export class CNodeGroundOverlay extends CNode3DGroup {
             id: this.overlayID,
             name: this.name,
             visible: this.visible,
+            ...(this.mainOnly && {mainOnly:true}),
+            ...(this.imageRegion && {imageRegion:imageRegion(this.imageRegion)}),
+            ...(this.edgeFeather && {edgeFeather:this.edgeFeather}),
+            ...(this.concrete || this.slabSize !== 4.5 ? {concrete:this.concrete,slabSize:this.slabSize} : {}),
             north: this.north,
             south: this.south,
             east: this.east,
@@ -1833,6 +1898,11 @@ export class CNodeGroundOverlay extends CNode3DGroup {
             id: data.id,
             name: data.name,
             visible: data.visible,
+            mainOnly: data.mainOnly,
+            imageRegion: data.imageRegion,
+            edgeFeather: data.edgeFeather,
+            concrete: data.concrete,
+            slabSize: data.slabSize,
             north: data.north,
             south: data.south,
             east: data.east,

@@ -19,6 +19,7 @@
 // offset, then intrinsic rotateY(pan) followed by rotateX(tilt) in
 // camera-local space.
 
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {CNodeController} from "./CNodeController";
 import {guiMenus, Sit, setRenderOne} from "../Globals";
 import {radians} from "../utils";
@@ -28,6 +29,8 @@ import {generateWobbleOffsets} from "../TrackingWobbleMath";
 export class CNodeControllerTrackingWobble extends CNodeController {
     constructor(v) {
         super(v);
+        allowAnimationProperties(this, "wobbleEnabled", "amplitude", "driftSpeed", "reactionTime",
+            "correctionSpeed", "accuracy");
         this.controllerOrder = 200;
 
         // "wobbleEnabled" (not "enabled") — the base CNode "enabled" flag is

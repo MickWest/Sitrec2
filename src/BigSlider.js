@@ -1,13 +1,10 @@
 /**
  * The big slider.
  *
- * Rest the pointer on any lil-gui slider for three seconds and a full-width bar
- * pops up near the bottom of the window. Dragging that bar drives the very same
- * controller - it calls the controller's own _dragStart/_dragMove, so elastic
- * ranges, wrapping sliders and wrapReceiver carries all behave exactly as they do
- * on the little slider in the menu, only with a screen's worth of travel instead
- * of a hundred pixels. A read-out box (the frame slider's, shared via CValueBox)
- * follows the knob.
+ * Choose Large slider from a slider row's context menu to open a full-width
+ * bar near the bottom of the window. The bar drives the same controller's
+ * _dragStart/_dragMove methods to preserve wrapping, wrapReceiver carries
+ * and elastic ranges. A shared CValueBox readout follows the knob.
  *
  * Clicking anywhere off the bar dismisses it, and that click does nothing else:
  * while the popup is up, every pointer event in the page is intercepted in the
@@ -26,9 +23,6 @@
 
 import {CValueBox} from "./CValueBox";
 import {beginControllerEdit} from "./ControllerUndo";
-
-// How long the pointer must rest on a normal slider before the big one appears.
-const HOVER_DELAY_MS = 3000;
 
 // The strip at each end of the bar where holding a drag resizes an elastic range:
 // the left one shrinks it, the right one grows it. Only elastic sliders get them;
@@ -61,48 +55,13 @@ export function bigSliderIsOpen() {
 }
 
 /**
- * Arm the hover-to-open behavior on one lil-gui number controller. Called once per
- * slider, from the _initSlider patch in lil-gui-slider-settings.js.
- * @param {object} controller - a lil-gui NumberController that has a $slider
- */
-export function armBigSlider(controller) {
-    const slider = controller.$slider;
-    if (!slider) return;
-
-    let timer = null;
-
-    const cancel = () => {
-        if (timer !== null) {
-            clearTimeout(timer);
-            timer = null;
-        }
-    };
-
-    slider.addEventListener('mouseenter', () => {
-        cancel();
-        if (open !== null) return;
-        timer = setTimeout(() => {
-            timer = null;
-            openBigSlider(controller);
-        }, HOVER_DELAY_MS);
-    });
-
-    slider.addEventListener('mouseleave', cancel);
-
-    // A press means the user is already driving the small slider, and a wheel means
-    // they are already changing the value. Neither wants a popup landing on top.
-    slider.addEventListener('pointerdown', cancel);
-    slider.addEventListener('wheel', cancel);
-}
-
-/**
  * Show the big slider for a controller.
  * @param {object} controller - a lil-gui NumberController
  */
 export function openBigSlider(controller) {
     if (open !== null) return;
-    // The menu can be rebuilt or destroyed during the three-second wait.
-    if (!controller.$slider || !controller.domElement.isConnected) return;
+    // The source menu may have changed while the context menu was open.
+    if (!controller.$slider || controller._disabled || !controller.domElement.isConnected) return;
 
     const backdrop = document.createElement('div');
     backdrop.className = 'sitrec-bigslider-backdrop';

@@ -1,3 +1,4 @@
+import {applyingAnimation} from "./timeline/AnimationControls";
 import {scopeTrackObjects} from "./TrackObjectVisibility";
 import {cameraId, cameraNode} from "./CameraContext";
 import {LOOK_OVERLAYS} from "./LookOverlayControls";
@@ -380,6 +381,7 @@ export class CCustomManager {
      * @param {boolean} immediate - Force immediate save, bypassing debounce
      */
     async saveGlobalSettings(immediate = false) {
+        if (applyingAnimation) return;
         notifyVideoResolutionSettingsChanged();
         await this.settingsSaver.save(immediate);
     }

@@ -7,6 +7,7 @@ import {isSitchExternal} from "../SitchProvenance";
 import {listenForControllerEdit} from "../ControllerUndo";
 import {par} from "../par";
 import {undoManager} from "../UndoManager";
+import {applyAnimatedChange, applyingAnimation, canAnimate} from "./AnimationControls";
 import {insertKey, makeTrack, sampleTrack} from "./Tracks";
 import {TimelineEditor} from "./TimelineEditor";
 
@@ -15,19 +16,15 @@ const read = c => c._format ? c.save() : c.getValue();
 const frame = () => Math.floor(par.frame);
 let tracks = [];
 let editor;
-let applying = false;
 let pending;
 let pendingView;
 const listening = new WeakSet();
 
 function describeControl(controller, menu, path) {
     const c = controller;
-    if (!c.getValue || !c.setValue || c._displayOnly || c._disabled || c._hidden ||
-        (c.object === par && ["frame", "paused", "time"].includes(c.property)) ||
-        (menu === "time" && ["frames", "duration", "aFrame", "bFrame", "sitchDuration"].includes(c.property))) return;
+    if (c._hidden || c.object === Globals.settings || !canAnimate(c, {overlay:true})) return;
     const value = read(c);
     const kind = c._format ? "color" : c._values ? "option" : typeof value;
-    if (menu === "main" && !["boolean", "number"].includes(kind)) return;
     if (!["boolean", "string", "number"].includes(typeof value) ||
         (kind === "number" && !Number.isFinite(value))) return;
     if (kind === "option" && !c._values.every(v => ["boolean", "string", "number"].includes(typeof v))) return;
@@ -53,7 +50,7 @@ function controls() {
         for (const child of folder.folders ?? []) walk(child, menu, prefix + clean(child._title) + "/");
     }
     for (const [menu, folder] of Object.entries(guiMenus)) {
-        if (folder?._menuId && !["file", "help", "debug", "external"].includes(menu)) walk(folder, menu, "");
+        if (folder?._menuId && !["main", "file", "time", "help", "debug", "external"].includes(menu)) walk(folder, menu, "");
     }
     return all;
 }
@@ -70,16 +67,17 @@ function resolve(spec, all = controls()) {
 }
 
 function write(c, value) {
+    if (c.object === Globals.settings || !canAnimate(c, {overlay:true})) throw new Error("Animation unavailable");
     const actual = read(c);
     if (actual === value || (c._isLog && Math.abs(actual - value) < 1e-12 * Math.abs(value))) return;
-    applying = true;
     const wasDirty = Globals.sitchDirty;
     try {
-        c.setValue(c._isLog ? Math.log10(value) : value);
-        c._callOnFinishChange?.();
+        applyAnimatedChange(() => {
+            c.setValue(c._isLog ? Math.log10(value) : value);
+            c._callOnFinishChange?.();
+        });
     } finally {
         Globals.sitchDirty = wasDirty;
-        applying = false;
     }
 }
 
@@ -101,7 +99,7 @@ function bind(t) {
     // Manual edits to a tracked slider write a key at the playhead. A
     // continuous drag is one undo step, independent of playback updates.
     c._timelineChange = finish => {
-        if (applying || Globals.deserializing || Globals.disposing) return false;
+        if (applyingAnimation || Globals.deserializing || Globals.disposing) return false;
         if (!finish) {
             t.before ??= snapshot();
             t.data.keys = insertKey(t.data.keys, frame(), read(c));
@@ -124,10 +122,11 @@ function history(before) {
 }
 
 function restore(state) {
+    const ranges = new Map(tracks.map(t => [t.target.controller, t.graphRange]));
     for (const t of tracks) {
         unbind(t, !state.some(x => x.target.controller === t.target.controller && !x.data.muted && !x.locked));
     }
-    tracks = state.map(t => ({...t, data: structuredClone(t.data)}));
+    tracks = state.map(t => ({...t, data: structuredClone(t.data), graphRange: ranges.get(t.target.controller)}));
     tracks.forEach(bind);
     changed();
 }
@@ -174,6 +173,9 @@ export function animationTarget(controller) {
 }
 
 export function addAnimationTrack(target) {
+    // Recheck an open picker's selection after a scene or control change.
+    target = animationTarget(target.controller);
+    if (!target) return;
     target.value = read(target.controller);
     const old = trackFor(target);
     const t = old ?? edit(() => put(target, {keys: [[frame(), target.value]]}));
@@ -183,6 +185,20 @@ export function addAnimationTrack(target) {
 
 function media() {
     return videoViews(NodeMan).map(view => mediaRow(view, Sit)).filter(Boolean);
+}
+
+function showMedia({view, tag}, visible) {
+    if (par.playbackLocked || view.visible === visible) return;
+    const before = view.visible;
+    const apply = value => {
+        view.setVisible(value);
+        if (value) view.recalculate();
+        view.showHideController?.updateDisplay();
+        editor?.refresh();
+        setRenderOne(true);
+    };
+    apply(visible);
+    undoManager.recordState((visible ? "Show " : "Hide ") + tag, before, visible, apply);
 }
 
 function changePlacement(row, proposal) {
@@ -242,8 +258,13 @@ export const timeline = {
         if (editor?.mode) timeline.hide();
         else timeline.show("dock");
     },
+    showScript() {
+        if (!editor?.mode) timeline.show("dock");
+        editor.script.open();
+    },
     showRecordings() {
         if (!editor?.mode) timeline.show("dock");
+        editor.script.close();
         editor.units.value = "UTC";
         editor.cameras.sync(Sit.frames);
         editor.fit();
@@ -259,7 +280,8 @@ export const timeline = {
             syncMISB: () => NodeMan?.get?.("video", false)?.syncMISB?.(),
             cameras: new CameraTracks(id => NodeMan?.get?.(id, false), undoManager),
             slider: () => NodeMan?.get?.("FrameSlider", false),
-            media, changePlacement, gapOption, scene: () => Sit, fps: () => Sit.fps || 30,
+            script: () => Globals.scriptedVideo,
+            media, showMedia, changePlacement, gapOption, scene: () => Sit, fps: () => Sit.fps || 30,
             date: f => GlobalDateTimeNode?.frameToDate?.(f),
             zoneOffset: () => GlobalDateTimeNode?.getTimeZoneOffset?.() ?? 0,
             frameAt: date => GlobalDateTimeNode?.msToFrame?.(date.valueOf()),
@@ -288,7 +310,7 @@ export const timeline = {
 };
 
 export function applyTimeline() {
-    if (Globals.deserializing || Globals.disposing || applying) return;
+    if (Globals.deserializing || Globals.disposing || applyingAnimation) return;
     if (pending) {
         const all = controls();
         for (const data of pending) {
@@ -302,7 +324,10 @@ export function applyTimeline() {
                         "Tv Out Black", "Tv Out White", "Noise Amount", "JPEG Artifacts"].includes(target.node)) ||
                     (target.node === "lookView" && ["modelLightSize", "modelLightGain", "effectsEnabled"].includes(c.property)));
                 put(target, data, isSitchExternal() && !safe);
-            } catch (e) { console.warn("Timeline:", e.message); }
+            } catch {
+                // Saved paths and errors can contain user labels. Warnings go into Export Debug Log.
+                console.warn("Timeline: could not restore a track.");
+            }
         }
         pending = undefined;
         if (pendingView) timeline.show(pendingView);
@@ -319,7 +344,7 @@ export function applyTimeline() {
             t.error = e.message;
             unbind(t, false);
             editor?.refresh();
-            console.warn("Timeline:", t.data.path, e);
+            console.warn("Timeline: could not update a control.");
         }
     }
     editor?.tick();
@@ -353,7 +378,7 @@ export function disposeTimeline() {
 
 export function setupTimeline() {
     guiMenus.view.add({timeline: () => timeline.show()}, "timeline").name("Animation Timeline").perm()
-        .tooltip("Right-click a slider or checkbox to add it to the animation timeline. Alt-click a label for a shortcut.");
+        .tooltip("Right-click an animatable scene control to add it to the timeline. Alt-click a label for a shortcut.");
     document.addEventListener("pointerdown", e => {
         if (!e.altKey || e.button !== 0 || !e.target.closest?.(".controller")) return;
         const target = controls().find(t => t.controller.$name?.contains(e.target));

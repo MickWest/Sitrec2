@@ -867,6 +867,10 @@ const nl = {
     },
 
     groundOverlay: {
+        mainOnly: { label: "Alleen hoofdweergave" },
+        edgeFeather: { label: "Randvervaging" },
+        concrete: { label: "Betonplaten" },
+        slabSize: { label: "Plaatafmeting (m)" },
         name: { label: "Naam" },
         visible: { label: "Zichtbaar" },
         editMode: { label: "Bewerkingsmodus" },

@@ -1,3 +1,4 @@
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {Vector3} from "three";
 import {CNode} from "./CNode";
 import {Globals, guiMenus, NodeMan, setRenderOne} from "../Globals";
@@ -27,6 +28,7 @@ function groundTarget(camera) {
 export class CNodeCityLights extends CNode {
     constructor(v) {
         super(v);
+        allowAnimationProperties(this, "intensity", "groundBrightness", "windows");
         Object.assign(this, {enabled: v.enabled ?? false, method: v.method ?? 3,
             roads: v.roads ?? 60, paths: v.paths ?? 8, windows: v.windows ?? 35,
             intensity: v.intensity ?? 1, groundBrightness: v.groundBrightness ?? .22,

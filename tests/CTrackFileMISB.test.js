@@ -82,13 +82,13 @@ describe('CTrackFileMISB', () => {
         trackFileWithCenter = new CTrackFileMISB(misbWithCenter);
     });
 
-    test('ordinary KLV imports retain camera smoothing with or without video timestamps', () => {
+    test('MISB imports keep recorded camera angles with or without video timestamps', () => {
         const rows = createTestMISBArray(false, true);
         rows.pesPTSus = rows.map((_, i) => i * 1e6 / 30);
-        expect(new CTrackFileMISB(rows).anglesSmoothing()).toBe(120);
-        expect(trackFile.anglesSmoothing()).toBe(120);
+        expect(new CTrackFileMISB(rows).anglesSmoothing()).toBe(0);
+        expect(trackFile.anglesSmoothing()).toBe(0);
         rows.pesPTSus = rows.map(() => null);
-        expect(new CTrackFileMISB(rows).anglesSmoothing()).toBe(120);
+        expect(new CTrackFileMISB(rows).anglesSmoothing()).toBe(0);
     });
 
     describe('canHandle', () => {
@@ -201,6 +201,7 @@ describe('CTrackFileMISB', () => {
                 return i * 40000;
             });
             expect(tf.isGroundTruthTrack(1)).toBe(false);
+            expect(tf.anglesSmoothing(0)).toBe(0);
             expect(tf.trackIsTruth(2)).toBe(true);
             expect(tf.isGroundTruthTrack(2)).toBe(true);
             rows.pesPTSus[3] += 100;

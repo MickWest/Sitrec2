@@ -79,7 +79,7 @@ Most values in Sitrec are edited via sliders. You can modify these in various wa
 - Clicking on the number and then using the up/down arrows will change the number in single steps
 - Right-click a slider or its name to set its range and step.
 - Double-click the name to put the value back to where it started.
-- Rest the pointer on a slider for three seconds and a full-width slider opens near the bottom of the window, for finer control. Click off it to close it.
+- Right-click a slider row and choose **Large slider** for fine adjustments on a full-width bar near the bottom of the window. Click outside it or press Escape to close it.
 
 Most sliders will stop at the left or right minimum or maximum values, but some, such as the hours/minutes, etc., will wrap around and increment/decrement the slider above them. This makes it very convenient to adjust the time by dragging the seconds slider.
 

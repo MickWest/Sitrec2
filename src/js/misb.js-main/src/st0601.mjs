@@ -115,11 +115,11 @@ export function parse(buffer, options = {}) {
 			if (!noValue && (!wrongSize || readsAnyLength.has(key))) {
 				try {
 					parsed = options.value !== false ? convert(key, valueBuffer, options) : { key };
-				} catch (error) {
+				} catch {
 					if (contentLength > 0) options.onTagFault?.(key, "decode error");
 					if (contentLength > 0 && !warnedTags.has(key)) {
 						warnedTags.add(key);
-						console.warn(`ST0601: ${error.message}. Skipping this tag.`);
+						console.warn("ST0601: could not decode a tag. Skipping this tag.");
 					}
 				}
 			}

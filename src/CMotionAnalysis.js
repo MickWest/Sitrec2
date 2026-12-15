@@ -1457,14 +1457,14 @@ export class MotionAnalyzer {
     updateSliderStatus() {
         const slider = NodeMan.get("FrameSlider", false);
         if (slider) {
-            slider.setStatusOverlay(this.getCacheStatusArray(), 2);
+            slider.setStatusOverlay(this.getCacheStatusArray(), 2, "Motion Analysis");
         }
     }
 
     clearSliderStatus() {
         const slider = NodeMan.get("FrameSlider", false);
         if (slider) {
-            slider.clearStatusOverlay();
+            slider.clearStatusOverlay("Motion Analysis");
         }
     }
 

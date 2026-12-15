@@ -44,6 +44,7 @@
 // behind camera, magX~=-1 degeneracy, roll double-count, no track). Nothing that
 // affects the result should live only in the console.
 
+import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {CNodeViewUI} from "./CNodeViewUI";
 import {NodeMan, guiMenus, GlobalDateTimeNode, setRenderOne} from "../Globals";
 import {par} from "../par";
@@ -63,6 +64,9 @@ const ROLL_STABILIZED_DEG = 0.5;                 // total roll span below this -
 export class CNodeLensGhost extends CNodeViewUI {
     constructor(v) {
         super(v);
+        allowAnimationProperties(this, "show", "magX", "magY", "centerOffsetX", "centerOffsetY", "diameter",
+            "obstruction", "softness", "opacity", "color", "rollScale", "windowLean", "showGeometry", "showSun",
+            "showHUD");
         assert(this.overlayView instanceof CNodeVideoView,
             "CNodeLensGhost: overlayView must be a CNodeVideoView");
 
