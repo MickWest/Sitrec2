@@ -86,7 +86,8 @@ const it = {
             tooltip: "L'illuminazione della scena, come il sole e la luce ambientale",
         },
         contents: {
-            title: "Contenuti",
+            title: "Tracce",
+            legacyTitle: "Contenuti",
             tooltip: "I contenuti della scena, utilizzati principalmente per le tracce",
         },
         help: {

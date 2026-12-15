@@ -86,7 +86,8 @@ const de = {
             tooltip: "Die Beleuchtung der Szene, wie Sonne und Umgebungslicht",
         },
         contents: {
-            title: "Inhalte",
+            title: "Spuren",
+            legacyTitle: "Inhalte",
             tooltip: "Die Inhalte der Szene, hauptsächlich für Tracks verwendet",
         },
         help: {

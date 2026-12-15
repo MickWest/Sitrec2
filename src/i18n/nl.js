@@ -86,7 +86,8 @@ const nl = {
             tooltip: "De belichting van de scène, zoals de zon en het omgevingslicht",
         },
         contents: {
-            title: "Inhoud",
+            title: "Tracks",
+            legacyTitle: "Inhoud",
             tooltip: "De inhoud van de scène, voornamelijk gebruikt voor tracks",
         },
         help: {

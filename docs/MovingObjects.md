@@ -30,9 +30,19 @@ To try this with a new object, right-click the ground in a Custom sitch and choo
 
 ## Rotate an object
 
+In **Objects**, use **Pan°**, **Tilt°** and **Roll°** to turn just this object relative to
+its track and banking. Negative pan turns left (port), positive pan turns right.
+Positive tilt raises the nose and positive roll lowers the right side. Zero all
+three to restore the design orientation. The **Banking** folder contains **Mode**
+(Physical Banking by default for new tracked objects), fixed heading, lean and sway.
+
+For a model whose axes need correction, use **Object Designer → Size & rotation**
+and save it to **My models**. Reusing that design includes its base rotation.
+The three object offsets stay with the individual object.
+
 With the object's edit window open, or while holding **Opt/Alt**, **Control-click**
 the move widget. The green disk and red arrows change to an amber rotation ring.
-Drag right to increase **Rotate Y** or left to decrease it. You can start dragging
+Drag right to increase **Pan°** or left to decrease it. You can start dragging
 on the same Control-click. **Esc** cancels the drag. Control-click the ring to
 return to moving. Each completed rotation can be undone in one step.
 

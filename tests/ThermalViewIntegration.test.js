@@ -270,25 +270,29 @@ test("refraction leaves physical range in the shader and restores shared uniform
 });
 
 test("object mods retain thermal overrides through rebuild and old mods restore inheritance", () => {
-    const ObjectNode=methods("src/nodes/CNode3DObject.js","CNode3DObject",["modSerialize","modDeserialize","getObjectDesign"],
+    const ObjectNode=methods("src/nodes/CNode3DObject.js","CNode3DObject",["modSerialize","modDeserialize","getObjectDesign","hasInstanceRotation"],
         {captureObjectDesign,installObjectDesign,readObjectDesign,Units:null,resolveModelAlias:x=>x,savedObjectName,TrackManager:null},class {modSerialize(){return {};}modDeserialize(){}});
-    const node=Object.assign(new ObjectNode(),{common:{},geometryParams:{},materialParams:{},thermal:objectThermalState(),
+    const node=Object.assign(new ObjectNode(),{instanceRotation:{},common:{},geometryParams:{},materialParams:{},thermal:objectThermalState(),
         flock:{isDefault:()=>true,deserialize(){},setEnabled(){}},rebuild:jest.fn(),rebuildBoundingBox(){},recalculate(){},show(){},syncForceAboveSurfaceGUI(){}});
     const binding=node.thermal;
-    node.modDeserialize({thermal:{mode:"uniform",temperatureK:502,emissivity:.8,skyGroundReflection:.85,airTemperatureK:275,mach:.4,power:.8,canopyPower:.25,zones:{jet_cavity:{temperatureK:760}}}});
+    node.modDeserialize({instanceRotation:{pan:-50},thermal:{mode:"uniform",temperatureK:502,emissivity:.8,skyGroundReflection:.85,airTemperatureK:275,mach:.4,power:.8,canopyPower:.25,zones:{jet_cavity:{temperatureK:760}}}});
     expect(node.thermal).toBe(binding);expect(node.rebuild).toHaveBeenCalled();
     const saved=node.modSerialize();expect(saved.objectDesign.thermal).toMatchObject({temperatureK:502,airTemperatureK:275,mach:.4,power:.8,canopyPower:.25,zones:{jet_cavity:{temperatureK:760}}});
     saved.objectDesign.thermal.zones.jet_cavity.temperatureK=800;expect(node.thermal.zones.jet_cavity.temperatureK).toBe(760);
     // Save and reload: the JSON round trip keeps every override, including the canopy heating.
-    const reloaded=Object.assign(new ObjectNode(),{common:{},geometryParams:{},materialParams:{},thermal:objectThermalState(),
+    const reloaded=Object.assign(new ObjectNode(),{instanceRotation:{},common:{},geometryParams:{},materialParams:{},thermal:objectThermalState(),
         flock:{isDefault:()=>true,deserialize(){},setEnabled(){}},rebuild:jest.fn(),rebuildBoundingBox(){},recalculate(){},show(){},syncForceAboveSurfaceGUI(){}});
     reloaded.modDeserialize(JSON.parse(JSON.stringify(node.modSerialize())));expect(reloaded.thermal).toEqual(node.thermal);
+    expect(reloaded.instanceRotation).toEqual({pan:-50,tilt:0,roll:0});
+    expect(reloaded.modSerialize().objectDesign.transform.rotateY).toBe(0);
     expect(reloaded.thermal.canopyPower).toBe(.25);
     expect(reloaded.thermal.skyGroundReflection).toBe(.85);
     node.modDeserialize({});expect(node.thermal).toEqual(objectThermalState());
+    expect(node.instanceRotation.pan).toBe(0);
+    expect(node.modSerialize().instanceRotation).toBeUndefined();
     expect(node.thermal.skyGroundReflection).toBe(0);
     expect(node.thermal).toMatchObject({airTemperatureK:null,mach:null,power:null,canopyPower:null});
-    node.modDeserialize({thermal:{mode:"inherit",temperatureK:293}});
+    node.modDeserialize({instanceRotation:{pan:-50},thermal:{mode:"inherit",temperatureK:293}});
     expect(node.thermal).toMatchObject({airTemperatureK:null,mach:null,power:null,canopyPower:null});
 });
 

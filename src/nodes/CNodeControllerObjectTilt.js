@@ -44,7 +44,7 @@ export class CNodeControllerObjectTilt extends CNodeController {
 
         this.input("track")
         this.optionalInputs(["wind", "airTrack"])
-        this.tiltType = v.tiltType ?? "none"
+        this.tiltType = v.tiltType ?? (v.guiFolder ? "banking" : "none")
         // Compass heading (degrees true) the model holds when tiltType is "fixedHeading",
         // i.e. when the object's attitude is independent of its direction of travel.
         this.fixedHeading = v.fixedHeading ?? 0
@@ -118,27 +118,29 @@ export class CNodeControllerObjectTilt extends CNodeController {
         // Tear it down explicitly so recreating the controller cannot collide with a
         // stale `${controllerId}Smoothed` node left in NodeMan.
         NodeMan.unlinkDisposeRemove(this.smoothedTrack?.id ?? this.smoothedTrack)
-        if (this.tiltTypeGui) {
-            this.tiltTypeGui.destroy();
-            this.tiltTypeGui = null;
+        this._destroyTiltGui();
+    }
+
+    _destroyTiltGui() {
+        if (this.bankingFolder) this.bankingFolder.destroy();
+        else {
+            this.tiltTypeGui?.destroy();
+            this.fixedHeadingGui?.destroy();
+            for (const gui of this.swayGuis ?? []) gui.destroy();
         }
-        if (this.fixedHeadingGui) {
-            this.fixedHeadingGui.destroy();
-            this.fixedHeadingGui = null;
-        }
+        this.bankingFolder = this.tiltTypeGui = this.fixedHeadingGui = null;
+        this.swayGuis = [];
     }
 
     _createTiltGui(parent, options) {
-        if (this.tiltTypeGui) {
-            this.tiltTypeGui.destroy();
-        }
-        if (this.fixedHeadingGui) {
-            this.fixedHeadingGui.destroy();
-            this.fixedHeadingGui = null;
-        }
+        this._destroyTiltGui();
         this.tiltTypeGuiParent = parent;
+        if (parent !== guiMenus.physics) {
+            this.bankingFolder = parent.addFolder(t("misc.banking.label")).close();
+            parent = this.bankingFolder;
+        }
         this.tiltTypeGui = parent.add(this, "tiltType", options)
-            .name(t("misc.banking.label"))
+            .name(this.bankingFolder ? "Mode" : t("misc.banking.label"))
             .tooltip(t("misc.banking.tooltip"))
             .onChange(() => { this._updateFixedHeadingGui() })
             .listen(() => { setRenderOne(true) })
@@ -153,7 +155,6 @@ export class CNodeControllerObjectTilt extends CNodeController {
         this.fixedHeadingGui.isCommon = true;
         this._updateFixedHeadingGui();
 
-        for (const gui of this.swayGuis ?? []) gui.destroy();
         this.swayGuis = [["tiltAngle", 0, 90, 0.5], ["tiltDirection", 0, 360, 1], ["swayAmplitude", 0, 45, 0.5], ["swayPeriod", 0.2, 20, 0.1]]
             .map(([key, min, max, step]) => {
                 const gui = parent.add(this, key, min, max, step)

@@ -160,9 +160,12 @@ export class CNodePowerNetwork extends CNode3DGroup {
         const scale = (parameters.overallScale ?? 1) * object.baseScale / object.group.scale.x;
         const matrix = object.model.matrixWorld.clone();
         if (!object.needsUndo) {
-            const {rotateX=0,rotateY=0,rotateZ=0} = object.common;
             const rad = MathUtils.degToRad;
-            matrix.multiply(new Matrix4().makeRotationFromEuler(new Euler(rad(rotateX),rad(rotateY),rad(rotateZ),"YXZ")));
+            for (const rotation of [object.localRotation, object.common]) {
+                if (!rotation) continue;
+                const {rotateX=0,rotateY=0,rotateZ=0} = rotation;
+                matrix.multiply(new Matrix4().makeRotationFromEuler(new Euler(rad(rotateX),rad(rotateY),rad(rotateZ),"YXZ")));
+            }
         }
         return {parameters,matrix:matrix.scale(new Vector3(scale,scale,scale))};
     }

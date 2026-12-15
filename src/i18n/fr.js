@@ -86,7 +86,8 @@ const fr = {
             tooltip: "L'éclairage de la scène, comme le soleil et la lumière ambiante",
         },
         contents: {
-            title: "Contenu",
+            title: "Trajectoires",
+            legacyTitle: "Contenu",
             tooltip: "Le contenu de la scène, surtout utilisé pour les pistes",
         },
         help: {

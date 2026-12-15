@@ -1256,7 +1256,7 @@ export function renderTrackNames(entries, {hideNames = false} = {}) {
         return `"${streamTrackName({...parts, tail: parts.tail === null ? null : HIDDEN_VALUE})}"`;
     });
     const width = maxOf(shown.map(text => text.length));
-    const lines = ["", "  Track names, as in the Contents menu:"];
+    const lines = ["", "  Track names, as in the Tracks menu:"];
     entries.forEach((entry, i) => lines.push(`    ${shown[i].padEnd(width)}  ${entry.label}`));
     const withParts = entries.filter(entry => entry.parts);
     if (withParts.length > 0) {

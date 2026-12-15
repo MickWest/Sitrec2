@@ -60,7 +60,7 @@ The menu item appears only in browsers that can pick a folder. To open the Track
 2. The track data is parsed and converted to an internal representation
 3. The 3D view centers over the track
 4. A colored track line appears in the scene
-5. A folder for the track appears in the **Contents** menu, in the menu bar at the top
+5. A folder for the track appears in the **Tracks** menu, in the menu bar at the top
 
 If a track's data covers only part of the sitch, what happens on the frames before the first
 point and after the last depends on its **Smoothing Method**. With **spline**, the default for the
@@ -121,7 +121,7 @@ When the import would use the first two tracks as the camera and the target, the
 
 ### Multi-Track Filter Panel
 
-During a multi-track import, the filter panel narrows down which tracks to load. Later, **Filter Tracks** in the Contents menu opens the same filters and shows or hides the loaded tracks and their objects. Its **Preview** box (on by default) shows the result as you change the filters.
+During a multi-track import, the filter panel narrows down which tracks to load. Later, **Filter Tracks** in the Tracks menu opens the same filters and shows or hides the loaded tracks and their objects. Its **Preview** box (on by default) shows the result as you change the filters.
 
 | Filter | Description |
 |--------|-------------|
@@ -136,7 +136,7 @@ The altitudes in the **Select Tracks** list and the **Altitude Range (ft)** filt
 
 ### Managing Loaded Tracks
 
-Each loaded track gets its own folder in the **Contents** menu. You can:
+Each loaded track gets its own folder in the **Tracks** menu. You can:
 
 - **Show/hide** individual tracks with the **Show Track Line** title checkbox, at the right end of the folder title. Drag over several title checkboxes to set them all
 - **Recolor** tracks using the Line Color picker (the folder label color updates to match)
@@ -152,10 +152,10 @@ An imported track is drawn twice: one line through all of its data points, and a
 
 ## Track Display Controls
 
-![The folder of an imported track, DAL2474, in the Contents menu, with its rows from Name to Show in look view](docimages/tracks-contents-menu.jpg)
+![The folder of an imported track, DAL2474, in the Tracks menu, with its rows from Name to Show in look view](docimages/tracks-contents-menu.jpg)
 *The folder of an imported track, here DAL2474. The **Contrail** and **Filter Bad Data** sub-folders are closed.*
 
-Each track has a folder in the Contents menu. The sections below list its controls. A hand-drawn track has most of the same controls, in groups: see [Hand-Drawn Tracks](#hand-drawn-tracks).
+Each track has a folder in the Tracks menu. The sections below list its controls. A hand-drawn track has most of the same controls, in groups: see [Hand-Drawn Tracks](#hand-drawn-tracks).
 
 ### Name
 
@@ -477,7 +477,7 @@ Some formats (frame numbers, seconds from zero) don't have absolute times. For t
 
 ### Time Offset
 
-Every track loaded from a file has a **Time offset (sec)** slider (-600 to +600 seconds) in its folder in the Contents menu, for fine-tuning synchronization. A positive value moves the track earlier: each frame shows the position recorded that many seconds later. For a larger difference, change the Start Time (see [Time, Frames and Syncing](TimeAndSync.md)). The slider is useful when:
+Every track loaded from a file has a **Time offset (sec)** slider (-600 to +600 seconds) in its folder in the Tracks menu, for fine-tuning synchronization. A positive value moves the track earlier: each frame shows the position recorded that many seconds later. For a larger difference, change the Start Time (see [Time, Frames and Syncing](TimeAndSync.md)). The slider is useful when:
 
 - Video and track timestamps are slightly out of sync
 - Different data sources have clock drift
@@ -495,7 +495,7 @@ Sitrec can export tracks in several formats via the export buttons in **File →
 | **KML** (*KML Track Export*) | Google Earth compatible with `<gx:Track>`, timestamps, and altitude mode. File `<sitch>-<name>.kml` |
 | **MISB CSV** (*MISB Compliant CSV*) | 12 per-frame MISB columns: time, sensor position, FOV, platform heading/pitch/roll and gimbal angles. Hand-drawn tracks, computed tracks (such as a line-of-sight track) and tracks loaded from a file have it. A line-of-sight track also gets the frame-center columns. File `MISB-<name>.csv` |
 | **MISB CSV** (*MISB CSV Export*) | The raw data of a track loaded from a file, one row per source sample, with every MISB column. File `MISB-DATA<name>.csv` |
-| **Spline JSON** (*Spline Control Points (JSON)*) | Control points of a hand-drawn track — see [Sitrec Spline](#sitrec-spline-splinejson). Also available as the **Export Spline** button in the track's **Contents** folder |
+| **Spline JSON** (*Spline Control Points (JSON)*) | Control points of a hand-drawn track — see [Sitrec Spline](#sitrec-spline-splinejson). Also available as the **Export Spline** button in the track's **Tracks** folder |
 | **FOV JSON** | Camera zoom keyframes — see [Sitrec Camera FOV](#sitrec-camera-fov-fovjson). Exported with **Camera → FOV (Zoom) → Export for FOV Editor** |
 
 Exported files are downloaded directly to your browser's download folder. The name comes
@@ -549,7 +549,7 @@ Live feeds overlay live data on the world. They are not tracks.
 
 ### Live ADS-B Traffic (adsb.lol)
 
-**Contents → Live Feeds → Live ADS-B Traffic** shows **the aircraft adsb.lol can currently see** around wherever the main camera is, updated every few seconds. Each aircraft is a small aircraft shape pointing along its course, colored by altitude, with a short trail showing where it has just been:
+**Tracks → Live Feeds → Live ADS-B Traffic** shows **the aircraft adsb.lol can currently see** around wherever the main camera is, updated every few seconds. Each aircraft is a small aircraft shape pointing along its course, colored by altitude, with a short trail showing where it has just been:
 
 | Color | Altitude |
 |---|---|
@@ -581,7 +581,7 @@ Data is ODbL-licensed (Open Database License) by adsb.lol; credit "adsb.lol" whe
 
 ### Other Live Feeds
 
-**Contents → Live Feeds** also overlays other live data on the world. Each has its own on/off switch and a count underneath it, so an empty result can be told apart from a feed that is not working — the count reads `loading…` before the first answer, a number once it has one, and says so plainly when the source is unreachable.
+**Tracks → Live Feeds** also overlays other live data on the world. Each has its own on/off switch and a count underneath it, so an empty result can be told apart from a feed that is not working — the count reads `loading…` before the first answer, a number once it has one, and says so plainly when the source is unreachable.
 
 | Feed | What | Coverage | Needs a key | Source |
 |---|---|---|---|---|
@@ -626,7 +626,7 @@ KML files can contain **multiple tracks** (e.g., all flights in an area during a
 
 ### ADS-B Trace by Aircraft (adsb.lol)
 
-If you know the aircraft's ICAO 24-bit hex address (shown on most flight trackers, e.g. `a1b2c3`), **Contents → Import ADS-B Track...** fetches roughly the **last 24 hours** of its positions directly from [adsb.lol](https://adsb.lol) — no file export needed. The track is named from the aircraft's callsign or registration. You can also drag in a downloaded readsb/tar1090 `trace_full_*.json` file. Geometric (GPS) altitude is used when most of the trace carries it. Otherwise the whole track uses barometric altitude. Data is ODbL-licensed by adsb.lol; credit "adsb.lol" when publishing imagery made with it.
+If you know the aircraft's ICAO 24-bit hex address (shown on most flight trackers, e.g. `a1b2c3`), **Tracks → Import ADS-B Track...** fetches roughly the **last 24 hours** of its positions directly from [adsb.lol](https://adsb.lol) — no file export needed. The track is named from the aircraft's callsign or registration. You can also drag in a downloaded readsb/tar1090 `trace_full_*.json` file. Geometric (GPS) altitude is used when most of the trace carries it. Otherwise the whole track uses barometric altitude. Data is ODbL-licensed by adsb.lol; credit "adsb.lol" when publishing imagery made with it.
 
 ### DJI Drone Data (CSV)
 
@@ -793,7 +793,7 @@ control points already placed and editable. To edit it, see
 
 This is how a hand-drawn track moves between sitches as a data file instead of
 being hard-coded in a `Sit*.js`. Write one out with the **Export Spline** button, found
-in a hand-drawn track's folder under **Contents** and in the spline editor's own folder
+in a hand-drawn track's folder under **Tracks** and in the spline editor's own folder
 under **Physics**, or as **Spline Control Points (JSON)** in the track's sub-folder
 under **File → Export** — where it sits alongside the per-frame exports of the track
 the spline generates.

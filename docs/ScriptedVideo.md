@@ -143,7 +143,7 @@ Camera commands aim at a **target**, resolved (at the relevant frame) to a 3-D p
 - a **friendly alias** — `object` / `target` (the traverse object), `witness` / `camera` /
   `observer` (the look camera's position);
 - a **track short-name** — e.g. `OE-LNC` resolves to the node `Track_OE-LNC`. A loaded track's short
-  name is the name its folder has in the **Contents** menu when it loads;
+  name is the name its folder has in the **Tracks** menu when it loads;
 - a **node id** directly — e.g. `traverseObject`, `cameraObject` (a synthetic object/camera), or a
   [walker's](#walkers-a-marker-that-moves-along-a-path) name. Sitrec also tries a name with `_ob`
   added to it; or

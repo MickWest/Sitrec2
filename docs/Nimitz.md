@@ -57,7 +57,7 @@ the speck at the center of the view. The square at the top right is an enlargeme
 that center. It was added for this page, and Sitrec does not draw it. The speck is only
 a few pixels across, so the enlargement shows blur and not the shape of the object. The
 trails also draw in this view, and the white trail can cover the object. To hide them
-here, as in these figures, turn off Contents → **Show Tracks in Look**.
+here, as in these figures, turn off Tracks → **Show Tracks in Look**.
 
 ![Sitrec with Object Maneuvers (as described) selected. On the left, the main view seen from above and to the south: a blue orbit, a green spiral inside it, and a white path that goes from the center out to a circle, follows the circle, comes back in to the center beside the green line, and then runs straight down out of the picture. On the right, the look view: sea below a pale horizon, a very small white speck at the center, and an inset that shows the speck enlarged. The time on screen is 22:35:00 UTC](docimages/nimitz-hypothesis-a-as-described.jpg)
 

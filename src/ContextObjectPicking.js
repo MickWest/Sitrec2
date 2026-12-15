@@ -13,7 +13,7 @@ const pixelOffsets = [[2,0],[-2,0],[0,2],[0,-2],
 export function prepareObjectForPick(node, view) {
     if (!node.applyViewScale) return;
     const {rotateY,rotateX,rotateZ} = node.common ?? {};
-    const rotate = !node.needsUndo && (rotateY || rotateX || rotateZ);
+    const rotate = !node.needsUndo && (node.hasInstanceRotation || rotateY || rotateX || rotateZ);
     if (!rotate && node.baseScale !== undefined && (Globals.objectScaleMain ?? 1) === 1 && node.baseScale === node._viewScale) return;
     const group = node.group, quaternion = group.quaternion.clone(), scale = group.scale.clone(), viewScale = node._viewScale;
     const flock = node.flockEnabled ? node.flock : null;

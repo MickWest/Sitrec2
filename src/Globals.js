@@ -406,6 +406,8 @@ export function addGUIMenu(id, title, options) {
 export function addTranslatedGUIMenu(id, titleKey, options) {
     const gui = addGUIMenu(id, t(titleKey), options);
     gui._serializationAliases = getTranslationVariants(titleKey);
+    // Older layouts saved the translated Contents title.
+    if (id === "contents") gui._serializationAliases.push(...getTranslationVariants("menus.contents.legacyTitle"));
     return gui;
 }
 

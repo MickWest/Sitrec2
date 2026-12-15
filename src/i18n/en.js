@@ -901,7 +901,8 @@ const en = {
             tooltip: "Light in the scene: the Sun, ambient light and shadows.\nAlso the look view atmosphere and exposure, halos, city lights, and solar and lunar eclipses.",
         },
         contents: {
-            title: "Contents",
+            title: "Tracks",
+            legacyTitle: "Contents",
             tooltip: "The tracks and other loaded data in the scene. A track is a path: a position for each frame. Each track has a folder of display settings.\nA folder names the objects on its track, and a tag on its title says when the camera or the target uses it.\nAlso holds the live data feeds and the switches for all tracks.",
         },
         help: {
@@ -4997,7 +4998,7 @@ const en = {
             match: "{{id}} · {{time}} · abs mag {{magnitude}} · {{distance}} km · Δ {{hours}} h",
             unknownMagnitude: "unknown",
             loadPath: "Load observed path",
-            loadFinished: "Import request finished. If accepted, the path appears under Contents → Fireball with start/peak and source controls.",
+            loadFinished: "Import request finished. If accepted, the path appears under Tracks → Fireball with start/peak and source controls.",
             sourcePeakMethod: "Source / peak method",
             tooLarge: "Import exceeds 100 MB; choose a daily or smaller summary.",
             reading: "Reading records…",

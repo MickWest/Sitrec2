@@ -68,7 +68,7 @@ export options below are as they were at the time of writing; the providers can 
 > to reposition the view. To get the track from these sites, export the KML file.
 
 Sitrec can also fetch an aircraft's last ~24 hours of positions from adsb.lol, with no KML file. Use
-**Contents → Import ADS-B Track...** and enter the aircraft's ICAO hex address, which most flight
+**Tracks → Import ADS-B Track...** and enter the aircraft's ICAO hex address, which most flight
 trackers show. See [ADS-B Trace by Aircraft](Tracks.md#ads-b-trace-by-aircraft-adsblol).
 
 ### Altitude in the file
@@ -89,7 +89,7 @@ so does a camera that rides on it.
   applies to their files.
 
 **No setting reverses a pressure error after import.** The track's **Alt offset** control in
-**Contents** adds one fixed amount to every point, and a pressure error changes along the flight. If
+**Tracks** adds one fixed amount to every point, and a pressure error changes along the flight. If
 ADS-B Exchange has the flight, export it from there with *Geometric altitude (EGM96)*. For an
 aircraft seen in the last ~24 hours, **Import ADS-B Track...** uses geometric altitude when most of
 the trace carries it. If not, the whole track uses barometric altitude, with the same pressure error.
@@ -98,20 +98,20 @@ altitude error looks like.
 
 ### Check what you loaded
 
-A track adds a folder to both **Contents** and **Objects**. A file with no times gives only a static
-shape: a line in the 3D view, by default with a gray wall down to the ground, and a **Contents**
+A track adds a folder to both **Tracks** and **Objects**. A file with no times gives only a static
+shape: a line in the 3D view, by default with a gray wall down to the ground, and a **Tracks**
 folder whose name ends in `-display`, with nothing new in **Objects**. That line is not a track. Get
 a file with timestamps from the provider.
 
-![Two lines over Southern California. A gray wall stands under the upper line. The thin green line below it starts at the label N494SA. The Contents menu has a Route-display folder and an N494SA folder. The Objects menu has an N494SA folder, and nothing for Route.](docimages/kml-static-shape-and-track.jpg)
+![Two lines over Southern California. A gray wall stands under the upper line. The thin green line below it starts at the label N494SA. The Tracks menu has a Route-display folder and an N494SA folder. The Objects menu has an N494SA folder, and nothing for Route.](docimages/kml-static-shape-and-track.jpg)
 
 Both lines are one flight, from the FlightAware file named above. The green line is that file as
-exported: a track, with the name N494SA at its start and a folder in both **Contents** and
+exported: a track, with the name N494SA at its start and a folder in both **Tracks** and
 **Objects**. The short white piece at its start is the camera's track, in the **Camera Track**
 folder. Sitrec put the camera on N494SA, and this piece covers the sitch's time range: 900 frames at
 30 frames per second, which is 30 seconds of the flight. The gray wall is a copy of the same points
 with the times removed, moved north so that the lines do not overlap. It has only the `Route-display`
-folder in **Contents**. The KLAX Airport label and its red arrow come from a named point in the file.
+folder in **Tracks**. The KLAX Airport label and its red arrow come from a named point in the file.
 The file's KIPL Airport point is outside this view. The other folders in the two menus are part of
 the default sitch. The default line-of-sight, view frustum and measurement overlays are hidden here.
 

@@ -920,7 +920,7 @@ Each line gives a stream, the number of tracks that use it, and how those tracks
 by PES PTS, or by UnixTimeStamp at the nominal rate, which is the video's frame rate. A further line
 says whether the video frame times are real or synthetic, and whether frame patching is on.
 
-**Track names** then lists the name of each track, as in the Contents menu, with its stream. Below
+**Track names** then lists the name of each track, as in the Tracks menu, with its stream. Below
 the list, the report tells how Sitrec made the names. A track from a KLV stream in a TS file is named
 `S<n> LS<v>`, then the tail number of the platform track, or the kind of a derived track. For
 example, `S1 LS7 AF00371`, `S1 LS7 Frame Center` and `S0 LS5 Platform`:
@@ -940,7 +940,7 @@ example, `S1 LS7 AF00371`, `S1 LS7 Frame Center` and `S0 LS5 Platform`:
     it selects the `Target_` track as the truth track.
   - `Truth`: the truth columns.
 
-The truth marker follows the track's **Line Color** in **Contents**. The first truth
+The truth marker follows the track's **Line Color** in **Tracks**. The first truth
 track defaults to pink. Additional truth tracks get their own colors. When truth
 markers coincide, each matching Look view shows its own recording's marker.
 The default marker takes up about 5% of each Look view's image height as the camera zooms

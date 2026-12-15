@@ -67,3 +67,26 @@ test("the sway swings sinusoidally about the fixed tilt with the given period", 
         expect(node.leanAt(3)).toBeCloseTo(13, 12);
     } finally {setSit({fps: 30, simSpeed: 1});}
 });
+
+test("object banking, heading and lean controls share one collapsed folder", () => {
+    const node = controller({tiltType: "banking"});
+    const controls = {};
+    const folder = {
+        close: jest.fn().mockReturnThis(), destroy: jest.fn(),
+        add: (_, key) => controls[key] = {
+            name() {return this;}, tooltip() {return this;}, onChange() {return this;},
+            listen() {return this;}, hide: jest.fn(), show: jest.fn(),
+        },
+    };
+    const parent = {addFolder: jest.fn(() => folder)};
+    node._createTiltGui(parent, {});
+    expect(parent.addFolder).toHaveBeenCalledTimes(1);
+    expect(folder.close).toHaveBeenCalled();
+    expect(Object.keys(controls)).toEqual(["tiltType", "fixedHeading", "tiltAngle", "tiltDirection", "swayAmplitude", "swayPeriod"]);
+    expect(controls.fixedHeading.hide).toHaveBeenCalled();
+    node.tiltType = "fixedHeading";
+    node._updateFixedHeadingGui();
+    expect(controls.fixedHeading.show).toHaveBeenCalled();
+    node._destroyTiltGui();
+    expect(folder.destroy).toHaveBeenCalledTimes(1);
+});

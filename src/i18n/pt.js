@@ -86,7 +86,8 @@ const pt = {
             tooltip: "A iluminação da cena, como o sol e a luz ambiente",
         },
         contents: {
-            title: "Conteúdo",
+            title: "Trajetórias",
+            legacyTitle: "Conteúdo",
             tooltip: "O conteúdo da cena, usado principalmente para trilhas",
         },
         help: {

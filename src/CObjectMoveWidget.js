@@ -38,7 +38,7 @@ import {BufferGeometry, Float32BufferAttribute, Object3D, Vector3} from "three";
 import {PointEditorWidget} from "./PointEditorWidget";
 import {CNode3DObject} from "./nodes/CNode3DObject";
 import {GlobalScene} from "./LocalFrame";
-import {CustomManager, mainLoopCount, markShadowCastersDirty, NodeMan, setRenderOne} from "./Globals";
+import {CustomManager, mainLoopCount, NodeMan, setRenderOne} from "./Globals";
 import {par} from "./par";
 import {ViewMan} from "./CViewManager";
 import {getInteractiveViewAt, projectWorldToView, viewToClient} from "./ViewUtils";
@@ -66,10 +66,9 @@ const FADE_MS = 150;
 // The widget's handle materials are authored at this opacity; the fade scales it.
 const WIDGET_OPACITY = 0.6;
 
-function setObjectRotationY(node, angle) {
-    node.common.rotateY = angle; // Object Designer reads this value and preRender applies it in each view.
-    if (node.hasVisibleShadowCaster?.()) markShadowCastersDirty("object rotation");
-    setRenderOne(true);
+function setObjectPan(node, angle) {
+    node.instanceRotation.pan = angle;
+    node.instanceRotationChanged();
 }
 
 /**
@@ -523,7 +522,7 @@ class CObjectMoveWidget {
             this.widget = new PointEditorWidget(view?.camera, view?.renderer?.domElement);
             this.widget.drawOnTop = true;
             this.widget.pickObjectSurface = (raycaster, view) => this.pickObjectSurface(raycaster, view);
-            this.widget.canRotate = () => Number.isFinite(this.node?.common?.rotateY);
+            this.widget.canRotate = () => Number.isFinite(this.node?.instanceRotation?.pan);
             this.widget.addEventListener("rotateY", event => this.rotateByPixels(event.pixels));
 
             // Draw the handles after the object, including transparent materials.
@@ -664,7 +663,7 @@ class CObjectMoveWidget {
             this.dragging = true;
             this.dragPrepared = false;
             this.dragAnchor.copy(this.proxy.position);
-            this.rotationStart = this.widget.activeDragMode === "rotateY" ? this.node.common.rotateY : undefined;
+            this.rotationStart = this.widget.activeDragMode === "rotateY" ? this.node.instanceRotation.pan : undefined;
         } else {
             this.endDrag();
         }
@@ -685,7 +684,7 @@ class CObjectMoveWidget {
         const delta = Math.round(pixels / 2);
         const raw = this.rotationStart + delta;
         const angle = raw >= -180 && raw <= 180 ? raw : ((raw + 180) % 360 + 360) % 360 - 180;
-        if (angle !== this.node.common.rotateY) setObjectRotationY(this.node, angle);
+        if (angle !== this.node.instanceRotation.pan) setObjectPan(this.node, angle);
     }
 
     onWidgetMoved() {
@@ -816,7 +815,7 @@ class CObjectMoveWidget {
 
     rollbackDrag() {
         if (this.rotationStart !== undefined) {
-            setObjectRotationY(this.node, this.rotationStart);
+            setObjectPan(this.node, this.rotationStart);
             this.rotationStart = undefined;
         }
         if (this.dragPrepared) {
@@ -842,11 +841,11 @@ class CObjectMoveWidget {
         this.dragging = false;
 
         if (this.rotationStart !== undefined) {
-            const before = this.rotationStart, after = this.node.common.rotateY, id = this.node.id;
+            const before = this.rotationStart, after = this.node.instanceRotation.pan, id = this.node.id;
             this.rotationStart = undefined;
             if (after !== before) UndoManager.add({description: "Rotate " + (this.node.displayName ?? id),
-                undo: () => setObjectRotationY(NodeMan.get(id), before),
-                redo: () => setObjectRotationY(NodeMan.get(id), after)});
+                undo: () => setObjectPan(NodeMan.get(id), before),
+                redo: () => setObjectPan(NodeMan.get(id), after)});
         } else if (this.dragPrepared && UndoManager) {
             this.recordUndo();
         }

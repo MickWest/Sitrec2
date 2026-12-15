@@ -116,7 +116,7 @@ smaller view over the main view, or over the look view when the main view is hid
 | `V` (hold) | Set the **start** point of a measurement |
 | `B` (hold) | Set the **end** point of a measurement |
 | `T` (hold) | Move the terrain square: it follows the cursor while `T` is held (only when Dynamic Subdivision is off) |
-| `Alt`+`Shift`+`E` (`Option`+`E` on a Mac) | Extend all tracks to the ground, or, if any track is extended, stop extending all of them. The same as **Contents → Toggle ALL [E]xtend To Ground** |
+| `Alt`+`Shift`+`E` (`Option`+`E` on a Mac) | Extend all tracks to the ground, or, if any track is extended, stop extending all of them. The same as **Tracks → Toggle ALL [E]xtend To Ground** |
 
 **Surface** keeps the green disk at constant altitude, with red arrows for altitude changes.
 **Camera plane** uses the plane through the object, the Look camera, and its right vector.

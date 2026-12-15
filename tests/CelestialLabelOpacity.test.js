@@ -203,3 +203,17 @@ test("at opacity 0 the names are invisible, and the look view still records the 
     expect(satellite.visibleInLook).toBe(true);
     expect(ctx.globalAlpha).toBe(1);
 });
+
+test("Earth hides planet names in the sky view but leaves video annotations alone", () => {
+    const {overlay, drawn} = overlayAt(1);
+    overlay.onlyLabelPlanets = true;
+    const direction = overlay.nightSky.planets.planetSprites.Jupiter.equatorial.clone().normalize();
+    const earth = new Sphere(new Vector3(), 1);
+    const draw = (sphere, distance) => overlay.renderStarNames(overlay.overlayView.camera, sphere,
+        direction.clone().multiplyScalar(distance), DATE);
+    draw(earth, -2);
+    expect(drawn).toHaveLength(0);
+    draw(earth, 2);
+    draw(null, -2);
+    expect(drawn.map(label => label.text)).toEqual(["Jupiter", "Jupiter"]);
+});

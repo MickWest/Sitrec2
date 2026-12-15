@@ -161,7 +161,7 @@ export const helpDocs = [
     {
         file: "docs/KMLDataSources", labelKey: "menus.help.documentation.kmlDataSources",
         section: "data", role: "reference",
-        chatDesc: "Where to GET flight data, and which export option to choose. Read this for 'how do I find out if it was a plane', 'how do I get ADS-B data', 'how do I download a flight track', or any question naming ADS-B Exchange, FlightRadar24 or FlightAware. Says where to export the KML on each service, which ADS-B Exchange altitude option to pick (GIS has all three), and what pressure altitude does to a track. Warns that pasting a live map URL does not import a track, points to Contents → Import ADS-B Track... for the last ~24 hours, says how to check what loaded, and covers the KML/KMZ structures Sitrec understands.",
+        chatDesc: "Where to GET flight data, and which export option to choose. Read this for 'how do I find out if it was a plane', 'how do I get ADS-B data', 'how do I download a flight track', or any question naming ADS-B Exchange, FlightRadar24 or FlightAware. Says where to export the KML on each service, which ADS-B Exchange altitude option to pick (GIS has all three), and what pressure altitude does to a track. Warns that pasting a live map URL does not import a track, points to Tracks → Import ADS-B Track... for the last ~24 hours, says how to check what loaded, and covers the KML/KMZ structures Sitrec understands.",
     },
     {
         file: "docs/RecordedFireballs", labelKey: "menus.help.documentation.recordedFireballs",

@@ -86,7 +86,8 @@ const zh = {
             tooltip: "场景光照，如太阳光和环境光",
         },
         contents: {
-            title: "内容",
+            title: "轨迹",
+            legacyTitle: "内容",
             tooltip: "场景内容，主要用于轨迹",
         },
         help: {

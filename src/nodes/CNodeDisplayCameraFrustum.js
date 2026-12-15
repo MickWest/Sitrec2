@@ -586,7 +586,10 @@ export class CNodeDisplayCameraFrustum extends CNode3DGroup {
             this.matLine = makeMatLine(hexColor, this.lineWeigh);
             this.lastColor = hexColor;
         }
-        const fov = this.camera.renderedFOV || this.camera.fov;
+        // A maximized Main view can suppress Look between setup and deserialization.
+        // Only reuse a video-adjusted projection for the lens that produced it.
+        const fov = this.camera.renderedBaseFOV === this.camera.fov
+            ? (this.camera.renderedFOV ?? this.camera.fov) : this.camera.fov;
         let h = this.radius * tan(radians(fov/2));
         assert(!isNaN(h), "h is NaN, fov="+fov+" radius="+this.radius+" aspect="+this.camera.aspect+" units="+this.units+" step="+this.step);
         const effectiveAspect = this.videoAspect ?? this.camera.aspect;

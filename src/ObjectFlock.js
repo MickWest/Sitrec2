@@ -682,13 +682,13 @@ export class ObjectFlock {
         this.writtenScale = scale;
 
         const s = this.scratch;
-        const common = this.owner.common;
-        // The same fix-up rotations the single object gets, in the same order.
         const radians = Math.PI / 180;
-        s.userRotation.identity()
-            .multiply(s.axis.setFromAxisAngle(s.a.set(0, 1, 0), (common.rotateY ?? 0) * radians))
-            .multiply(s.axis.setFromAxisAngle(s.a.set(1, 0, 0), (common.rotateX ?? 0) * radians))
-            .multiply(s.axis.setFromAxisAngle(s.a.set(0, 0, 1), (common.rotateZ ?? 0) * radians));
+        s.userRotation.identity();
+        for (const r of [this.owner.localRotation, this.owner.common]) {
+            if (r?.rotateY) s.userRotation.multiply(s.axis.setFromAxisAngle(s.a.set(0, 1, 0), r.rotateY * radians));
+            if (r?.rotateX) s.userRotation.multiply(s.axis.setFromAxisAngle(s.a.set(1, 0, 0), r.rotateX * radians));
+            if (r?.rotateZ) s.userRotation.multiply(s.axis.setFromAxisAngle(s.a.set(0, 0, 1), r.rotateZ * radians));
+        }
         s.scale.setScalar(scale);
 
         // (poses can be left over from a bigger flock until the next update())

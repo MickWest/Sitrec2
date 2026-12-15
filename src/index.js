@@ -2098,6 +2098,8 @@ async function initializeOnce() {
         .tooltip(t("menus.objects.addObject.tooltip"))
         .perm();
     
+    addTranslatedGUIMenu("contents", "menus.contents.title")
+        .tooltip(t("menus.contents.tooltip"));
     addTranslatedGUIMenu("satellites", "menus.satellites.title")
         .tooltip(t("menus.satellites.tooltip"));
     addTranslatedGUIMenu("terrain", "menus.terrain.title")
@@ -2252,9 +2254,6 @@ async function initializeOnce() {
         .tooltip("How the atmosphere bends light on its way to the camera.\nThe checkbox on this title turns refraction on and off in every view. Model chooses Standard refraction or Ray-traced refraction, and shows the settings for that model.");
     addTranslatedGUIMenu("lighting", "menus.lighting.title", {closeFolders: true})
         .tooltip(t("menus.lighting.tooltip"));
-    addTranslatedGUIMenu("contents", "menus.contents.title")
-        .tooltip(t("menus.contents.tooltip"));
-
     addTranslatedGUIMenu("help", "menus.help.title")
         .tooltip(t("menus.help.tooltip"));
     addTranslatedGUIMenu("debug", "menus.debug.title")

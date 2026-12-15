@@ -86,7 +86,8 @@ const ja = {
             tooltip: "シーンの照明: 太陽光と環境光",
         },
         contents: {
-            title: "コンテンツ",
+            title: "トラック",
+            legacyTitle: "コンテンツ",
             tooltip: "シーンの内容（主にトラックに使用）",
         },
         help: {

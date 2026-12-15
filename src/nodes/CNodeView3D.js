@@ -2285,7 +2285,9 @@ export class CNodeView3D extends CNodeViewCanvas {
                     this.camera.updateProjectionMatrix();
                 }
 
-                // Store the rendered FOV for use in rendering celestial labels
+                // A hidden Look pane may never draw again after a saved FOV is restored.
+                // Remember which lens setting produced this view-specific projection.
+                this.camera.renderedBaseFOV = oldFOV;
                 this.camera.renderedFOV = this.camera.fov;
 
                 // popogate the view-specific camera setting to the current camera

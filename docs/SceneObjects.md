@@ -7,7 +7,7 @@ Start in a custom sitch. To open an empty one, choose **File → New Sitch (Empt
 
 A **track** gives a position for each frame. An **object** is a shape or model in the scene.
 An object can stay in one place or follow a track. Several objects can share a track, and a
-track can show a path even if nothing rides on it. Open **Contents** to edit a track and
+track can show a path even if nothing rides on it. Open **Tracks** to edit a track and
 **Objects** to change how an object looks or where it sits.
 
 | What you want to add | How to start |
@@ -25,7 +25,7 @@ track can show a path even if nothing rides on it. Open **Contents** to edit a t
 2. Move the playhead to a later frame. Right-click a second spot on the ground and choose
    **Add Point Here**. The two points now tell Sitrec where the object should be at those frames.
 3. Press **Escape** to finish editing. Drag the playhead between the two frames to see the object
-   move. To change the path later, open the track in **Contents** and turn on **Edit Track**.
+   move. To change the path later, open the track in **Tracks** and turn on **Edit Track**.
 
 To use a track you already have, choose **Add → Static 3D Object**, then select the track under
 **Location → Position** in the object's editor. [Object location](#location-a-manual-position-or-a-track)
@@ -65,12 +65,12 @@ You can select and copy this text.
 | **Set Target on Ground** | Moves the target's fixed position to the clicked point, on the ground | The target position |
 | **Add → Pin** | Places a labelled pin (a feature marker) and opens its edit window with the label text selected, ready to type | See [Pins](#pins) |
 | **Add → Static 3D Object** | Places a grey sphere, 5 m in radius (10 m across), that stays in one place. It has no track, but you can put it on one later: see [3D objects](#3d-objects) | **Objects** menu, as *Object 1*, *Object 2*, ... |
-| **Add (Legacy) → Moving Object** | Starts a new hand-drawn track at the clicked point, at the current frame, with a grey sphere, 5 m in radius, riding on it. The track opens in edit mode | Track in **Contents** and object in **Objects**, with the same number: *Track 3* and *Object 3*, one more than the highest track or object number |
-| **Add → Flying 3D Object** | Creates an In→Out track at one ellipsoid height, 100 m above the higher terrain endpoint. See [In→Out tracks](#in-out-tracks) | Track in **Contents**, object in **Objects** |
-| **Add → Grounded 3D Object** | Makes a straight track with an object riding on it, with control points at the In and Out frames. See [In→Out tracks](#in-out-tracks) | Track in **Contents**, object in **Objects**, named as above |
-| **Add (Legacy) → Flight Path** | Starts a new hand-drawn track, with no object, at the clicked point, at the current frame, in edit mode | **Contents**, as *Track 1*, *Track 2*, ... |
-| **Add → Balloon** | Adds a balloon that launches from the clicked point, rises and drifts with the wind. See [Balloons](#balloons) | **Contents**, as *Balloon*, *Balloon_1*, ...; its sphere in **Objects**, with the same name |
-| **Add → Kite** | Adds a kite on a line that is held at the clicked point. The kite flies downwind of that point, where the wind puts it. See [Kites](#kites) | **Contents**, as *Kite*, *Kite_1*, ...; the kite in **Objects**, with the same name |
+| **Add (Legacy) → Moving Object** | Starts a new hand-drawn track at the clicked point, at the current frame, with a grey sphere, 5 m in radius, riding on it. The track opens in edit mode | Track in **Tracks** and object in **Objects**, with the same number: *Track 3* and *Object 3*, one more than the highest track or object number |
+| **Add → Flying 3D Object** | Creates an In→Out track at one ellipsoid height, 100 m above the higher terrain endpoint. See [In→Out tracks](#in-out-tracks) | Track in **Tracks**, object in **Objects** |
+| **Add → Grounded 3D Object** | Makes a straight track with an object riding on it, with control points at the In and Out frames. See [In→Out tracks](#in-out-tracks) | Track in **Tracks**, object in **Objects**, named as above |
+| **Add (Legacy) → Flight Path** | Starts a new hand-drawn track, with no object, at the clicked point, at the current frame, in edit mode | **Tracks**, as *Track 1*, *Track 2*, ... |
+| **Add → Balloon** | Adds a balloon that launches from the clicked point, rises and drifts with the wind. See [Balloons](#balloons) | **Tracks**, as *Balloon*, *Balloon_1*, ...; its sphere in **Objects**, with the same name |
+| **Add → Kite** | Adds a kite on a line that is held at the clicked point. The kite flies downwind of that point, where the wind puts it. See [Kites](#kites) | **Tracks**, as *Kite*, *Kite_1*, ...; the kite in **Objects**, with the same name |
 | **Add → Spotlight** | Places a projector on the ground. Its beams light up clouds overhead as the timeline plays. See [Spotlights](#spotlights) | **Objects**, as *Spotlight 1*, *Spotlight 2*, … |
 | **Add → Building** | Opens the editor for a 15 × 15 m building, 4 m high, centered on the clicked point. [Buildings](#buildings) | **Objects**, as *Building: Building 1* |
 | **Add → Building Type → *type*** | Opens the editor for a building of that type, at the size of its preset, centered on the clicked point. The handles then set its footprint and heights. [Building types](#building-types) | **Objects**, as *Building:* plus the first words of the type and a number, for example *Building: Gabled warehouse 1* |
@@ -137,7 +137,7 @@ if you delete the track and choose to keep the object.
 
 ![The menu of an object, Object 1, in two states. Left: Position on Manual, with the Lat, Lon and Alt values in the Location group. Right: Position on Track 1, with those values hidden, and an On Track row above the Location group with a button "Track 1"](docimages/scene-objects-location.jpg)
 
-The **Banking** control of the object sets how it points on the track. With **Position** on
+The **Banking → Mode** control of the object sets how it points on the track. With **Position** on
 **Manual** the object does not move, so it keeps the heading that it has: north for a new object.
 Select **Fixed Heading** in **Banking** to turn it.
 
@@ -152,7 +152,7 @@ A fixed object can also serve as the camera position or the target. [Use a fixed
 Each point sets a position at a particular frame. The track opens in edit mode so you can
 place or adjust those points. [Edit hand-drawn tracks](Tracks.md#hand-drawn-tracks)
 
-A hand-drawn track's folder in **Contents** starts with **Name**, then an **Object** row for each
+A hand-drawn track's folder in **Tracks** starts with **Name**, then an **Object** row for each
 object on the track, then **Edit Track**. Next come **Go to Track**, **Focus Camera Here** and
 **Follow Camera Here**, then the **Path**, **Smoothing** and **Display** groups.
 **Add Custom Graph**, **Export Spline** and **Delete Track** are at the end.
@@ -202,7 +202,7 @@ A right-click in a 3D view picks the first thing it finds, in this order:
 1. a **pin**: opens the pin's edit window
 2. a **3D object** (including buildings): opens its edit window, as described below
 3. a **track** line, within about 10 pixels of the pointer: opens the track's menu, titled
-   **Track: *name***, with the same controls as the track's folder in **Contents**
+   **Track: *name***, with the same controls as the track's folder in **Tracks**
 4. a star, planet or satellite
 5. the **ground**: opens the ground menu
 
@@ -523,11 +523,11 @@ or import a cue from a QLC+ workspace. [Presets and beam counts](Spotlights.md#c
 
 | Thing | Menu folder | How to remove it |
 |---|---|---|
-| Loaded or hand-drawn track | **Contents → *track name*** | **Delete Track** (asks first). For a hand-drawn track with an object, you can keep the object or delete it too |
+| Loaded or hand-drawn track | **Tracks → *track name*** | **Delete Track** (asks first). For a hand-drawn track with an object, you can keep the object or delete it too |
 | 3D object you placed | **Objects → *object name*** | **Delete Object** at the end of its folder (asks first) |
-| Balloon | **Contents → *Balloon***, and its sphere in **Objects** with the same name | **Delete Track** (asks first) removes both |
-| Kite | **Contents → *Kite***, and the kite object in **Objects** with the same name | **Delete Track** (asks first) removes both |
-| Camera Track, Traverse Track | **Contents → Camera Track**, **Contents → Traverse Track** | A Custom sitch always has them. To hide a line, clear its **Show Track Line** title checkbox |
+| Balloon | **Tracks → *Balloon***, and its sphere in **Objects** with the same name | **Delete Track** (asks first) removes both |
+| Kite | **Tracks → *Kite***, and the kite object in **Objects** with the same name | **Delete Track** (asks first) removes both |
+| Camera Track, Traverse Track | **Tracks → Camera Track**, **Tracks → Traverse Track** | A Custom sitch always has them. To hide a line, clear its **Show Track Line** title checkbox |
 | Camera Object, Traverse Object | **Objects → Camera Object**, **Objects → Traverse Object** | A Custom sitch always has them. To hide one, clear its **Visible** title checkbox |
 | Spotlight | **Objects → *projector name*** | **Delete projector** |
 | Building | **Objects → Building: *name*** | **Delete Building**, or **Delete** / **Backspace** in edit mode. **Objects → Remove all Buildings** removes them all |
@@ -537,7 +537,7 @@ or import a cue from a QLC+ workspace. [Presets and beam counts](Spotlights.md#c
 | Ground grid | **Objects → Grid: *name*** | **Delete Grid**, or **Delete** / **Backspace** in edit mode |
 | Pin | none: right-click the pin | **Delete Pin** in its edit window |
 
-You can drag the **Objects** or **Contents** menu off the menu bar to keep it open while you work.
+You can drag the **Objects** or **Tracks** menu off the menu bar to keep it open while you work.
 See [The Menu System](UserInterface.md#the-menu-system).
 
 ### Saving
@@ -560,7 +560,7 @@ An overlay made with **Image URL** keeps that address. See
 | **Satellite**, **Satellite 2** | Shown when the satellite is in the loaded data | The orbit of the satellite. See [Satellites](Satellites.md) |
 
 Choose what serves as the target in **Target → Target Track**. If you choose an existing
-track, its folder in **Contents** carries the `Target` tag.
+track, its folder in **Tracks** carries the `Target` tag.
 
 ### The kinds of object
 
@@ -574,9 +574,9 @@ track, its folder in **Contents** carries the `Target` tag.
 
 ### How the menus show the links
 
-![The Contents menu and the Objects menu of one sitch, side by side. In Contents: Camera Track with the tag "follows Kite", Traverse Track, Balloon with the tag "Target", and Kite with the tag "Camera". The Kite folder is open, with the rows Name, Object (a button "Kite"), Used For "Camera position" and Wind Source "Manual". In Objects: Traverse Object, Camera Object, Balloon, Kite, and Object 1 with the tag "on Balloon". The Object 1 folder is open, with the rows Name and On Track (a button "Balloon"), and the Location group](docimages/scene-objects-links.jpg)
+![The Tracks menu and the Objects menu of one sitch, side by side. In Tracks: Camera Track with the tag "follows Kite", Traverse Track, Balloon with the tag "Target", and Kite with the tag "Camera". The Kite folder is open, with the rows Name, Object (a button "Kite"), Used For "Camera position" and Wind Source "Manual". In Objects: Traverse Object, Camera Object, Balloon, Kite, and Object 1 with the tag "on Balloon". The Object 1 folder is open, with the rows Name and On Track (a button "Balloon"), and the Location group](docimages/scene-objects-links.jpg)
 
-The **Contents** menu (left) and the **Objects** menu (right) of one sitch. The camera is on the
+The **Tracks** menu (left) and the **Objects** menu (right) of one sitch. The camera is on the
 kite's track, and the target is the balloon. *Object 1*, from **Add → Static 3D Object**, is on the
 balloon's track.
 
@@ -610,7 +610,7 @@ title has the same text in full.
 ### Names
 
 A loaded track and its marker share a name. So do a balloon and its sphere, and a kite and
-its model. Rename one in **Contents** or **Objects** and the name changes in both menus.
+its model. Rename one in **Tracks** or **Objects** and the name changes in both menus.
 
 A hand-drawn track and the object made with it have separate names, such as *Track 3* and
 *Object 3*. You can rename them independently and put the object on another track. The Camera
@@ -665,7 +665,7 @@ balloon the wind at its altitude. So does a sounding wind source, which uses win
 weather balloons. The **Manual** wind source gives it one wind at every altitude. The balloon is
 added to the camera and target track lists, so the camera can follow or look at it.
 
-The balloon and its sphere have one name. The balloon's folder in **Contents** has an **Object**
+The balloon and its sphere have one name. The balloon's folder in **Tracks** has an **Object**
 row, whose button opens the menu of the sphere, and a **Wind Source** row, which shows the wind
 source that moves the balloon. To change the wind, use **Physics → Wind → Wind Source**.
 
@@ -702,7 +702,7 @@ select **Object Designer… → Designs**, then the **Kites** type. See
 wind, and its tails or tentacles move with the wind at the kite: faster in a stronger wind, and
 slower for a larger kite.
 
-The kite's folder in **Contents** has these settings:
+The kite's folder in **Tracks** has these settings:
 
 | Control | Default | What it does |
 |---|---|---|
@@ -1057,7 +1057,7 @@ only lines, run the query above to include the tagged points where OpenStreetMap
 
 1. In **Main** or **Look** view, **right-click a leg, brace, crossarm or insulator** to open the tower editor. A narrow margin around thin members makes them easier to pick. Zoom in if the tower is small on screen. The rest of the network stays in the shared layer.
 2. To correct its **height or shape**, click **Object Designer… → Customize…**. Set **Height** in metres. For a tower, adjust **Crossarm span** or choose a different **Regional design**. Click **Apply to object**. To replace the whole design at its preset dimensions, use **Object Designer… → Designs**, select the preset, then **Use this object**. Search for `transmission` to compare tower silhouettes. [Ground object presets](CustomModels.md#ground-objects)
-3. To correct its **position**, use **Surface** move mode and drag the green disk. To turn the crossarms, **Control-click the widget** and drag the amber ring left or right. For an exact angle, use **Object Designer… → Size & rotation → Rotate Y°**. Control-click the ring again to return to moving. [Move and rotate controls](MovingObjects.md#rotate-an-object)
+3. To correct its **position**, use **Surface** move mode and drag the green disk. To turn the crossarms, **Control-click the widget** and drag the amber ring left or right. For an exact angle, use **Pan°** in the object menu. Control-click the ring again to return to moving. [Move and rotate controls](MovingObjects.md#rotate-an-object)
 4. Check the spans on either side. Their ends follow the insulators as you move, rotate, resize or change the design. **Save the sitch** to keep the edits and the layer visibility. The original KML stays as exported.
 
 **Height** in the designer changes the structure from base to top. **Location → Alt** moves

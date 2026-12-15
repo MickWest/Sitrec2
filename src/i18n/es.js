@@ -86,7 +86,8 @@ const es = {
             tooltip: "La iluminación de la escena, como el sol y la luz ambiental",
         },
         contents: {
-            title: "Contenido",
+            title: "Trayectorias",
+            legacyTitle: "Contenido",
             tooltip: "El contenido de la escena, usado principalmente para pistas",
         },
         help: {

@@ -648,8 +648,10 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
         for (const [name, planet] of Object.entries(this.nightSky.planets.planetSprites)) {
             if (labelList && !this.nightSky.labelPasses(name)) continue;
 
-            const pos = planet.equatorial.clone()
-            pos.applyMatrix4(this.nightSky.celestialSphere.matrix)
+            // CPlanets already applied atmospheric refraction to this direction.
+            // Test it against Earth before it can reserve space in the label layout.
+            const pos = planet.equatorial.clone().applyMatrix4(this.nightSky.celestialSphere.matrix);
+            if (earthSphere && intersectSphere2(new Ray(actualCameraPosition, pos.clone().normalize()), earthSphere, V3(), V3())) continue;
             projectForCamera(pos, camera)
 
             // Apply alpha to the planet's own color

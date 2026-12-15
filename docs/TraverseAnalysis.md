@@ -141,7 +141,7 @@ where there is no fixed averaging window. A Ground Track shows its interpolation
 and point spacing.
 
 Imported tracks with recorded camera angles have an **Angle Smooth Window
-(frames)** control in their Contents folder. This filters the platform and camera
+(frames)** control in their Tracks folder. This filters the platform and camera
 angles before constructing sightlines, independently of position smoothing;
 set it to zero to disable it. Ordinary MISB imports, including TS video metadata,
 default to 120 frames for smooth playback. Saved sitches retain their saved window;

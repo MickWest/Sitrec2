@@ -62,3 +62,20 @@ test("the ground video projection can update with a hidden frustum",()=>{
     expect(node.group.visible).toBe(false);
     node.line.geometry.dispose();
 });
+
+test("restoring a lens with Look hidden discards the setup frame's stale projection", () => {
+    const node = frustum();
+    node.show(true);
+    Object.assign(node.camera, {fov: 30, renderedBaseFOV: 30, renderedFOV: 30});
+    node.update(0);
+    expect(node._lastFrustumShape[0]).toBe(30);
+    node.camera.fov = 22.05275671875;
+    node.update(1);
+    expect(node._lastFrustumShape[0]).toBe(node.camera.fov);
+    // A new Look render can still widen the view to match a video.
+    node.camera.renderedBaseFOV = node.camera.fov;
+    node.camera.renderedFOV = 27;
+    node.update(2);
+    expect(node._lastFrustumShape[0]).toBe(27);
+    node.line.geometry.dispose();
+});

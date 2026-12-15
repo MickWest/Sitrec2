@@ -191,6 +191,24 @@ export class CNode3DObject extends CNode3DGroup {
         this.isThermalObject = true;
         installObjectDesign(this, readObjectDesign(v, Units?.small2M, this.modelLengthHint), resolveModelAlias);
         this.setupVehicleControls();
+        this.instanceRotation = {pan: 0, tilt: 0, roll: 0, ...v.instanceRotation};
+        this.rotationControls = [];
+        for (const [key, label, direction] of [
+            ["pan", "Pan°", "Negative turns to port (left), positive to starboard (right)."],
+            ["tilt", "Tilt°", "Positive raises the nose."],
+            ["roll", "Roll°", "Positive lowers the right side."],
+        ]) {
+            const control = this.gui.add(this.instanceRotation, key, -180, 180, 0.1).name(label).listen()
+                .tooltip("Local offset for this object only, relative to its track and banking. " + direction)
+                .onChange(() => this.instanceRotationChanged());
+            this.rotationControls.push(control);
+            const id = this.id;
+            bindControllerUndo(control, () => this.instanceRotation[key], value => {
+                const node = NodeMan.get(id);
+                node.instanceRotation[key] = value;
+                node.instanceRotationChanged();
+            });
+        }
 
         // "Flock": draw this object as many birds, in formation about its track, in place
         // of the one. The birds are whatever the model or geometry is. See ObjectFlock.js.
@@ -371,6 +389,9 @@ export class CNode3DObject extends CNode3DGroup {
     // A controller can add controls (ObjectTilt adds Banking, Tilt and Sway); Delete Object
     // stays below them.
     addControllerNode(node) {
+        if (node.moveGuiTo) {
+            for (const control of this.rotationControls ?? []) control.moveToEnd();
+        }
         super.addControllerNode(node);
         this.deleteController?.moveToEnd();
         return this;
@@ -1057,6 +1078,7 @@ ${trackPlacemark}    </Document>
             displayName: this.displayName,
             color: this.color,
             objectDesign: this.getObjectDesign(),
+            ...(this.hasInstanceRotation ? {instanceRotation: {...this.instanceRotation}} : {}),
             // Only once a flock has been used, so an object that never was one saves
             // exactly as it did before.
             ...(this.flockEnabled || !this.flock.isDefault()
@@ -1066,6 +1088,7 @@ ${trackPlacemark}    </Document>
 
     modDeserialize(v) {
         super.modDeserialize(v)
+        Object.assign(this.instanceRotation, {pan: 0, tilt: 0, roll: 0}, v.instanceRotation);
         const design = readObjectDesign(v, Units?.small2M, this.modelLengthHint);
         // Not linked: the track restores its own saved name. A name that the user never
         // chose is not restored (savedObjectName).
@@ -1540,7 +1563,7 @@ ${trackPlacemark}    </Document>
         }
 
         const target = this.group;
-        if (target && (common.rotateX || common.rotateY || common.rotateZ)) {
+        if (target && (this.hasInstanceRotation || common.rotateX || common.rotateY || common.rotateZ)) {
             this.needsUndo = true;
 
             this.origPosition = target.position.clone();
@@ -1986,11 +2009,31 @@ ${trackPlacemark}    </Document>
         this.group.scale.setScalar(wanted);
     }
 
+    get hasInstanceRotation() {
+        const r = this.instanceRotation;
+        return !!(r && (r.pan || r.tilt || r.roll));
+    }
+
+    get localRotation() {
+        if (!this.hasInstanceRotation) return null;
+        const {pan, tilt, roll} = this.instanceRotation;
+        return {rotateY: -pan, rotateX: -tilt, rotateZ: roll};
+    }
+
+    instanceRotationChanged() {
+        if (this.flockEnabled) this.flock.posesDirty = true;
+        if (this.hasVisibleShadowCaster?.()) markShadowCastersDirty("object rotation");
+        markSitchDirty();
+        setRenderOne(true);
+    }
+
     rotateForDisplay() {
-        const {rotateY, rotateX, rotateZ} = this.common;
-        if (rotateY) this.group.rotateY(rotateY * Math.PI / 180);
-        if (rotateX) this.group.rotateX(rotateX * Math.PI / 180);
-        if (rotateZ) this.group.rotateZ(rotateZ * Math.PI / 180);
+        // Track * instance * design. The design corrects the native axes first.
+        for (const r of [this.localRotation, this.common]) {
+            if (r?.rotateY) this.group.rotateY(r.rotateY * Math.PI / 180);
+            if (r?.rotateX) this.group.rotateX(r.rotateX * Math.PI / 180);
+            if (r?.rotateZ) this.group.rotateZ(r.rotateZ * Math.PI / 180);
+        }
     }
 
 }

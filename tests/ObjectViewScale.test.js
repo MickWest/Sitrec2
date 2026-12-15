@@ -81,3 +81,26 @@ test.each([1, 3])('main-view scale %s preserves rotation, material updates and l
     node.postRender(look);
     expect(node.group.quaternion.angleTo(new Quaternion())).toBeCloseTo(0);
 });
+
+test('instance pan turns to port at -50 and composes outside the reusable design', () => {
+    const methods = declaration.body.body.filter(node => selected.includes(node) ||
+        ['hasInstanceRotation', 'localRotation'].includes(node.key?.name));
+    const Lifecycle = new Function('Globals', 'effectiveRenderMode',
+        `return class {${methods.map(node => source.slice(node.start, node.end)).join('\n')}}`)({}, effectiveRenderMode);
+    const node = Object.assign(new Lifecycle(), {group: new Group(), common: {}, updateEnvMap() {},
+        instanceRotation: {pan: -50, tilt: 0, roll: 0}});
+    const view = {id: 'mainView'};
+    node.preRender(view);
+    expect(node.group.rotation.y).toBeCloseTo(50 * Math.PI / 180);
+    node.postRender(view);
+    expect(node.group.quaternion.angleTo(new Quaternion())).toBeCloseTo(0);
+    node.common.rotateX = 90;
+    Object.assign(node.instanceRotation, {tilt: 10, roll: 15});
+    const expected = new Group();
+    const rad = Math.PI / 180;
+    expected.rotateY(50 * rad).rotateX(-10 * rad).rotateZ(15 * rad).rotateX(90 * rad);
+    node.preRender(view);
+    expect(node.group.quaternion.angleTo(expected.quaternion)).toBeCloseTo(0);
+    node.postRender(view);
+    expect(node.common).toEqual({rotateX: 90});
+});

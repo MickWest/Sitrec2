@@ -21,12 +21,10 @@ export const reflectionMethods = {
         const common = this.common;
         let needsRotationUndo = false;
         let savedQuaternion;
-        if (common && this.group && (common.rotateX || common.rotateY || common.rotateZ)) {
+        if (!this.needsUndo && common && this.group && (this.hasInstanceRotation || common.rotateX || common.rotateY || common.rotateZ)) {
             needsRotationUndo = true;
             savedQuaternion = this.group.quaternion.clone();
-            if (common.rotateY) this.group.rotateY(common.rotateY * Math.PI / 180);
-            if (common.rotateX) this.group.rotateX(common.rotateX * Math.PI / 180);
-            if (common.rotateZ) this.group.rotateZ(common.rotateZ * Math.PI / 180);
+            this.rotateForDisplay();
             this.group.updateMatrix();
             this.group.updateMatrixWorld();
         }

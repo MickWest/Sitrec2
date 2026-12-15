@@ -117,26 +117,29 @@ test.each(['shiftKey','metaKey'])("Option plus %s does not pick objects", modifi
     expect(ObjectMoveWidget.altHeld).toBe(false);
 });
 
-test('Option-Control keeps the object active, and a rotation edits only Rotate Y with one undo', () => {
+test('Option-Control keeps the object active, and a rotation edits only instance pan with one undo', () => {
     const widget = startMove(balloon());
     widget.updateHeldKey({key: 'Control', code: 'ControlLeft', altKey: true, ctrlKey: true}, true);
     expect(widget.altHeld).toBe(true);
     const node = widget.node, position = widget.target.position.getLLA();
     moveNodes.set(node.id, node);
-    node.common = {rotateY: 175};
+    node.common = {rotateY: 30};
+    node.instanceRotation = {pan: 175};
+    node.instanceRotationChanged = jest.fn();
     widget.rotationStart = 175;
     widget.rotateByPixels(20);
-    expect(node.common.rotateY).toBe(-175);
+    expect(node.instanceRotation.pan).toBe(-175);
     widget.rotateByPixels(30);
     widget.endDrag();
     expect(widget.target.position.getLLA()).toEqual(position);
     expect(undoManager.add).toHaveBeenCalledTimes(1);
     const undo = undoManager.add.mock.calls[0][0];
-    undo.undo(); expect(node.common.rotateY).toBe(175);
-    undo.redo(); expect(node.common.rotateY).toBe(-170);
+    expect(node.common.rotateY).toBe(30);
+    undo.undo(); expect(node.instanceRotation.pan).toBe(175);
+    undo.redo(); expect(node.instanceRotation.pan).toBe(-170);
     widget.rotationStart = -170; widget.dragging = true;
     widget.rotateByPixels(-40); widget.rollbackDrag();
-    expect(node.common.rotateY).toBe(-170);
+    expect(node.instanceRotation.pan).toBe(-170);
     expect(undoManager.add).toHaveBeenCalledTimes(1);
 });
 
