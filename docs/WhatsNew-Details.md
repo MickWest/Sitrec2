@@ -9,6 +9,12 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.223.1 (2026-12-16)
+
+### Bug Fixes
+- Sitrec now clears the entire overlay canvas before redrawing. This removes traces of moving labels and time displays along the right and bottom edges at fractional zoom. (9dec9ef2; src/nodes/CNodeViewCanvas.js, src/nodes/CNodeVideoInfoUI.js, src/JetStuff.js)
+- The drawing scale now follows changes in the browser’s pixel ratio even when the canvas dimensions stay the same. Paused views redraw without a page reload. (9dec9ef2; src/nodes/CNodeViewCanvas.js)
+
 ## Version 2.223.0 (2026-12-16)
 
 ### New Features

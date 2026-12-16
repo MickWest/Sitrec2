@@ -9,6 +9,12 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.223.1 (2026-12-16)
+
+### Bug Fixes
+- Fixed satellite labels and time displays leaving trails when the browser is zoomed out.
+- Fixed overlays staying at the old scale after a browser zoom change, even when the view is paused.
+
 ## Version 2.223.0 (2026-12-16)
 
 ### New Features
