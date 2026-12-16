@@ -2,6 +2,33 @@ const {spawnSync} = require('node:child_process');
 const {pathToFileURL} = require('node:url');
 const path = require('node:path');
 
+test('regional counts include passing drift and preserve full-image comparison semantics', () => {
+    const runner = pathToFileURL(path.resolve(__dirname, '../tests_regression/fast-regression/run.mjs')).href;
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        import assert from 'node:assert/strict';
+        import pixelmatch from 'pixelmatch';
+        import {PNG} from 'pngjs';
+        const {comparePixels, CONFIG} = await import(${JSON.stringify(runner)});
+        const a = new PNG({width:200,height:200}), b = new PNG({width:200,height:200});
+        a.data.fill(255);
+        b.data.fill(255);
+        assert.equal(comparePixels(a,b).diffPixels, 0);
+        for (const [x,y] of [[99,99],[100,99],[100,100],[8,149],[8,150],[8,199]]) {
+            const offset = (y*200+x)*4;
+            b.data.fill(0,offset,offset+3);
+        }
+        const {regions, diffPixels} = comparePixels(a,b);
+        assert.equal(diffPixels,pixelmatch(a.data,b.data,null,200,200,{threshold:CONFIG.matchThreshold}));
+        assert(diffPixels/40000 < CONFIG.maxDiffRatio);
+        assert.deepEqual(regions,{top:2,middle:2,bottom:2,cells:{
+            '0,50':1,'100,50':1,'100,100':1,'0,100':1,'0,150':2
+        }});
+        assert.throws(()=>comparePixels(a,new PNG({width:400,height:100})), /dimensions/);
+    `], {encoding:'utf8'});
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+});
+
 test('compare-only checks coverage and uses the preview to resolve saved references', () => {
     const runner = pathToFileURL(path.resolve(__dirname, '../tests_regression/fast-regression/run.mjs')).href;
     const result = spawnSync(process.execPath, ['--input-type=module', '-e', `

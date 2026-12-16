@@ -136,6 +136,23 @@ context as the pixel runner, and are discovered by `npm run test-scenarios`.
 Use a scenario when the assertion is not "does this screenshot match?", such as
 API behavior, export completion, serialization shape, or Local Compute parity.
 
+## Reading small differences
+
+Every same-size comparison in `output/report.json` includes a baseline SHA-256,
+fixture version and regional counts, including passing results. For retries,
+`attempts` retains the initial comparison and the subsequent measurements.
+`regions.top` covers the first 100 cropped rows, `bottom` the last 50 and
+`middle` the remainder. The bottom takes precedence if the bands overlap.
+`regions.cells` counts changed pixels per 100 × 50 rectangle keyed by its
+top-left `x,y` in the cropped image. Missing cells have zero differences.
+Counts come from the full-frame diff using the same anti-alias rules as the gate.
+
+An older baseline can accumulate differences from several versions. Check the
+fixture version, baseline hash, frame, viewport, renderer and thresholds before
+comparing reports. Use matched captures of the previous build and the candidate
+to date changes. A threshold crossing alone cannot identify the release that
+introduced a particular difference.
+
 ## Layout
 
 ```

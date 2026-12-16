@@ -228,7 +228,7 @@ export async function fetchJson(url, {retries = 3, backoffMs = 300} = {}) {
     throw lastErr;
 }
 
-export async function enumerateSitches() {
+export async function enumerateSitches({onlySlug} = {}) {
     const server = CONFIG.base + 'sitrecServer/';
     // Append a testUserID to a URL (the param the sitch browser / endpoints use).
     const tu = (u, uid) => u + (u.includes('?') ? '&' : '?') + 'testUserID=' + uid;
@@ -268,6 +268,7 @@ export async function enumerateSitches() {
     }
 
     if (CONFIG.filter) names = names.filter(n => n.toLowerCase().includes(CONFIG.filter.toLowerCase()));
+    if (onlySlug) names = names.filter(n => slug(n) === onlySlug);
 
     const sitches = [];
     for (const name of names) {
@@ -579,14 +580,45 @@ export function preserveFailure(result, renderer, version, directory = outputDir
         files[key] = createHash('sha256').update(bytes).digest('hex');
     }
     const {slug, diffPixels, renderedFrame, drawState, loadMs, settleMs} = result;
-    const info = {slug, version, diffPixels, renderedFrame, renderer, drawState, files, loadMs, settleMs};
+    const info = {slug, version, diffPixels, regions:result.regions, renderedFrame, renderer, drawState, files, loadMs, settleMs};
     writeFileSync(join(folder, 'capture.json'), JSON.stringify(info, null, 2), {flag: 'wx', mode: 0o600});
     return basename(folder);
 }
 
-export async function processSitch(context, sitch) {
+// Use the same full-frame comparison for the gate and its diagnostics. Dividing
+// the inputs before comparison would change anti-alias detection at tile edges.
+export function comparePixels(baseline, actual) {
+    const {width, height} = actual;
+    if (baseline.width !== width || baseline.height !== height) throw Error('Capture dimensions differ');
+    const diff = new PNG({width, height});
+    const diffPixels = pixelmatch(baseline.data, actual.data, diff.data, width, height,
+        {threshold: CONFIG.matchThreshold, diffColor: [255, 0, 0]});
+    // Pixelmatch paints counted pixels red, excluded edges yellow and unchanged
+    // pixels gray. Store only nonempty cells in cropped screenshot coordinates.
+    const regions = {top:0, middle:0, bottom:0, cells:{}};
+    if (diffPixels) {
+        const data = diff.data;
+        for (let i = 0; i < data.length; i += 4) {
+            if (data[i] !== 255 || data[i+1] || data[i+2]) continue;
+            const x = (i / 4) % width, y = Math.floor(i / 4 / width);
+            const key = (x - x % 100) + ',' + (y - y % 50);
+            regions.cells[key] = (regions.cells[key] ?? 0) + 1;
+            if (y >= height - 50) regions.bottom++;
+            else if (y < 100) regions.top++;
+            else regions.middle++;
+        }
+        if (regions.top + regions.middle + regions.bottom !== diffPixels) throw Error('Unexpected diff palette');
+    }
+    return {diff, diffPixels, regions};
+}
+
+export function comparisonSummary({status, renderedFrame, diffPixels, regions, baselineSha256, version}) {
+    return {status, renderedFrame, diffPixels, regions, baselineSha256, version};
+}
+
+export async function processSitch(context, sitch, onCompared) {
     const result = {
-        name: sitch.name, slug: sitch.slug, status: 'error',
+        name: sitch.name, slug: sitch.slug, version: sitch.version, status: 'error',
         loadMs: 0, settleMs: 0, settleTimedOut: false, diffPixels: 0, diffRatio: 0,
         dims: null, renderedFrame: null, consoleErrors: [], note: '', cause: '',
         baselinePath: join(baselineDir, sitch.slug + '.png'),
@@ -730,7 +762,9 @@ export async function processSitch(context, sitch) {
             return result;
         }
 
-        const baseline = PNG.sync.read(readFileSync(baselinePath));
+        const baselineBytes = readFileSync(baselinePath);
+        result.baselineSha256 = createHash('sha256').update(baselineBytes).digest('hex');
+        const baseline = PNG.sync.read(baselineBytes);
         if (baseline.width !== actual.width || baseline.height !== actual.height) {
             result.status = 'fail';
             result.note = `size mismatch baseline ${baseline.width}x${baseline.height} vs ${actual.width}x${actual.height}`;
@@ -740,8 +774,9 @@ export async function processSitch(context, sitch) {
             return result;
         }
 
-        const diff = new PNG({width: actual.width, height: actual.height});
-        const diffPixels = pixelmatch(baseline.data, actual.data, diff.data, actual.width, actual.height, {threshold: CONFIG.matchThreshold});
+        const {diff, diffPixels, regions} = comparePixels(baseline, actual);
+        result.regions = regions;
+        if (onCompared) await onCompared(buf, page);
         const total = actual.width * actual.height;
         result.diffPixels = diffPixels;
         result.diffRatio = diffPixels / total;
@@ -845,7 +880,8 @@ export async function main() {
         const tag = {pass: '✓ PASS', baseline: '＋ BASE', updated: '↻ UPDT', fail: '✗ FAIL', error: '‼ ERR '}[r.status] || r.status;
         const extra = r.status === 'pass' || r.status === 'fail'
             ? ` diff=${r.diffPixels}px (${(r.diffRatio * 100).toFixed(3)}%)` : '';
-        console.log(`${tag}  ${r.name.padEnd(34)} ${(r.loadMs / 1000).toFixed(1)}s  settle=${(r.settleMs / 1000).toFixed(1)}s${r.settleTimedOut ? '*' : ''}${extra}${r.note ? '  [' + r.note + ']' : ''}`);
+        const bands = r.regions && r.diffPixels ? ` top/middle/bottom=${r.regions.top}/${r.regions.middle}/${r.regions.bottom}` : '';
+        console.log(`${tag}  ${r.name.padEnd(34)} ${(r.loadMs / 1000).toFixed(1)}s  settle=${(r.settleMs / 1000).toFixed(1)}s${r.settleTimedOut ? '*' : ''}${extra}${bands}${r.note ? '  [' + r.note + ']' : ''}`);
     };
 
     const context = await openContext();
@@ -907,14 +943,17 @@ export async function main() {
                 const idx = results.findIndex(x => x.slug === r.slug);
 
                 let rr, attempt = 0;
+                const attempts = [comparisonSummary(r)];
                 while (attempt < RETRY_ATTEMPTS) {
                     attempt++;
                     if (attempt > 1) await new Promise(res => setTimeout(res, RETRY_BACKOFF_MS));
                     const rc = await openContext();
                     try { rr = await processSitch(rc, sitch); } finally { await rc.close().catch(() => {}); }
+                    attempts.push(comparisonSummary(rr));
                     if (rr.status === 'pass') break;
                 }
 
+                rr.attempts = attempts;
                 if (r.firstFailure) rr.firstFailure = r.firstFailure;
                 if (rr.status === 'pass') {
                     rr.recoveredFromFlake = true;
@@ -940,6 +979,7 @@ export async function main() {
         timestamp: new Date(runStart).toISOString(),
         base: CONFIG.base, label: CONFIG.label, frame: CONFIG.frame,
         viewport: CONFIG.viewport, cropTop: CONFIG.cropTop,
+        matchThreshold: CONFIG.matchThreshold, maxDiffRatio: CONFIG.maxDiffRatio,
         concurrency: CONFIG.concurrency, headless: CONFIG.headless,
         ...(context.renderer ? {renderer: context.renderer} : {}),
         totalMs, counts, recovered, results,
