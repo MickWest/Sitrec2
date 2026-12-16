@@ -19,6 +19,7 @@ import {CNodeManager} from "../../src/nodes/CNodeManager";
 import {CNodeTrackFromMISB} from "../../src/nodes/CNodeTrackFromMISB";
 import {CNodeMISBDataTrack} from "../../src/nodes/CNodeMISBData";
 import {CNodeDisplayTrack} from "../../src/nodes/CNodeDisplayTrack";
+import {CNodeTrack, CNodeTrackFromLLAArray} from "../../src/nodes/CNodeTrack";
 import {Color, Group} from "three";
 import {MISB, MISBFields} from "../../src/MISBFields";
 import {setGlobalDateTimeNode, setNodeMan, setSit} from "../../src/Globals";
@@ -93,6 +94,67 @@ describe("CNodeTrackFromMISB timing source selection", () => {
                 getFrameTimeMs: frame => [0, 1000, 3000, 6000][frame] ?? null,
             },
         });
+    });
+
+    test("a skipped position keeps its slot without logging the track name", () => {
+        const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+        try {
+            const rows = [makeMISBRow(1700000000000, 35, -119), makeMISBRow(1700000001000, 0, 0)];
+            const data = new CNodeMISBDataTrack({id: "TrackData_PrivateMarker387", misb: rows});
+            expect(data.array[0].position.isVector3).toBe(true);
+            expect(data.array[1]).toEqual({});
+            expect(warn).toHaveBeenCalled();
+            expect(JSON.stringify(warn.mock.calls)).not.toContain("PrivateMarker387");
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
+    test.each([[1, false], [2, false], [2, true]])("short track with %i points and movement %p", (frames, moving) => {
+        const track = new CNodeTrack({id: "shortTrack", frames});
+        track.array = Array.from({length: frames}, (_, i) => ({
+            position: LLAToECEF(35, -119 + (moving ? i * 0.001 : 0), 120),
+        }));
+        const display = Object.assign(Object.create(CNodeDisplayTrack.prototype), {
+            _object: new Group(), trackDisplayStep: 10, extendToGround: false, ignoreAB: true,
+            depthFunc: 2, inputs: {track, color: {v: () => 0xffffff}},
+        });
+        display.recalculate();
+        if (moving) expect(display.trackGeometry.instanceCount).toBe(1);
+        else expect(display.trackGeometry).toBeNull();
+    });
+
+    test.each([true, false])("a KML track shorter than the display step still builds walls (cap %p)", showCap => {
+        const track = new CNodeTrackFromLLAArray({id: "shortKML", showCap});
+        const corners = [[35, -119, 120], [35, -118.999, 120], [35.001, -118.999, 120], [35.001, -119, 120]];
+        track.setArray(showCap ? [...corners, corners[0]] : corners.slice(0, 2));
+        const display = Object.assign(Object.create(CNodeDisplayTrack.prototype), {
+            _object: new Group(), trackDisplayStep: 10, extendToGround: true, ignoreAB: true,
+            minWallStep: 0, showCap, depthFunc: 2, depthWrite: true,
+            inputs: {track, color: {v: () => 0xffffff}, dropColor: {v: () => 0xaabbcc}},
+        });
+        display.recalculate();
+        if (showCap) expect(display.trackLine).toBeNull();
+        else expect(display.trackGeometry.instanceCount).toBe(1);
+        // Two triangles per wall and two more for the roof.
+        expect(display.trackWall.geometry.attributes.position.count).toBe(showCap ? 30 : 6);
+        expect(display.trackLines).toBeDefined();
+        display.recalculate();
+        expect(display.group.children).toHaveLength(showCap ? 2 : 3);
+    });
+
+    test.each([undefined, {position: null}])("an unavailable satellite track skips fractional samples (%p)", first => {
+        const track = new CNodeTrack({id: "satelliteTrack", frames: 4});
+        track.array = new Array(4);
+        track.array[0] = first;
+        const sample = jest.spyOn(track, "v");
+        const display = Object.assign(Object.create(CNodeDisplayTrack.prototype), {
+            _object: new Group(), trackDisplayStep: 0.5, extendToGround: false, ignoreAB: true,
+            inputs: {track, color: {v: () => 0xffffff}},
+        });
+        display.recalculate();
+        expect(sample.mock.calls).toEqual([[0]]);
+        expect(display.trackGeometry).toBeNull();
     });
 
     test("raw track display skips gaps at the fractional sampling threshold and clears stale lines", () => {

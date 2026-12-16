@@ -9,6 +9,30 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.223.0 (2026-12-16)
+
+### New Features
+- **AS532 SC Cougar · maritime camera**: The camera under the helicopter’s nose can follow the Look view as the helicopter turns.
+- **A340-600 · Trent 500 detail**: The four engines match the intake positions and spacing in Airbus drawings. The designer also offers an Iberia paint scheme.
+
+### Improvements
+- **Dock Script Editor**: The editor now opens to the left of the preview, above the full-width timeline. Drag the divider to resize it or double-click to restore the default width.
+- **Infrared view**: Scrubbing a level camera track now reuses the sea background when height and horizon changes are negligible.
+- **Infrared view**: Dragging the timeline now shows a simplified preview immediately. Release the slider to see the selected frame with full optics.
+- **Frequency Analysis** and **Tonal Range Graph**: Both graphs now explain which step failed and how to recover. Use Help → Export Debug Log to share the failed step, build information and error category for troubleshooting.
+
+### Bug Fixes
+- Fixed TS and MP4 videos failing to load when MISB data lacks frame center or target positions.
+- Fixed Save Local As failing when a track display has lost its connection to a track.
+- Fixed the scene and camera falling out of sync when dragging the script playhead.
+- Fixed arrow keys stepping through scene frames instead of script output frames during holds and reverse playback.
+- Fixed the script scrollbar jumping when pressed or snapping back when the playhead moves out of view.
+- Fixed video lagging behind the playhead after a long drag.
+- Fixed a delay of several seconds that could occur after changing lenses and seeking to another infrared frame.
+- Fixed missing positions at the start of a raw track hiding valid positions later in the track.
+- Fixed short track lines disappearing when the display interval spans the entire track.
+- Fixed missing walls and roofs on short KML shapes extended to the ground.
+
 ## Version 2.222.1 (2026-12-15)
 
 ### New Features

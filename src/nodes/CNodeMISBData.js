@@ -628,7 +628,7 @@ export class CNodeMISBDataTrack extends CNodeEmptyArray {
             }
         }
         if (invalid && invalid !== this.lastInvalidCount) {
-            console.warn(`Skipping ${invalid} invalid position(s) in ${this.id} (${points} rows)`);
+            console.warn("Skipping invalid MISB positions in the track display");
         }
         this.lastInvalidCount = invalid;
         this.frames = points;

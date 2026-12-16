@@ -20,16 +20,14 @@ async function describeFailure(error, context, result, config) {
     const clean = text => text?.replace(/(?:blob:)?(?:https?|file):\/\/[^\s"')]+/gi, url =>
         url.split(/[?#]/)[0].match(/[^/]+\.js(:\d+){0,2}$/i)?.[0] || '[URL]');
     const message = clean(error.message) || error.name || 'The browser gave no error details';
-    // DebugLog captures console.error in production. Never serialize the
-    // decoder config, video chunks, mask or tracking data.
+    // Export Debug Log includes every argument. Keep error details and
+    // video metadata local to the graph.
     console.error('[VideoTonalWorker]', {
         analysis: pointFrequency ? 'Frequency Analysis' : 'Tonal Range Graph',
-        ...context, build: build?.id, version: build?.version, buildCheck,
-        online: globalThis.navigator?.onLine, browser: globalThis.navigator?.userAgent,
-        codec: config?.codec, width: config?.codedWidth, height: config?.codedHeight,
-        first: result.first, last: result.last, done: result.done, frames: result.frames,
-        name: error.name, message, stack: clean(error.stack || error.error?.stack), file: clean(error.filename),
-        line: error.lineno, column: error.colno,
+        stage, build: build?.id, version: build?.version, buildCheck,
+        name: ['NotSupportedError', 'EncodingError', 'DataError', 'InvalidStateError', 'SecurityError']
+            .includes(error.name) ? error.name : 'Error',
+        message: 'Video analysis failed',
     });
     const detail = message.length > 160 ? message.slice(0, 160) + '…' : message.replace(/\.$/, '');
     const stageText = {
@@ -101,8 +99,7 @@ export function startTonalAnalysis(videoData, options, onUpdate) {
             };
             worker.onerror = event => waiting?.reject(event);
             worker.onmessageerror = () => waiting?.reject(new Error('Cannot read the worker reply'));
-            const ready = await request({type: 'init', config: source.config, ...options});
-            context.hardwareAcceleration = ready.hardwareAcceleration;
+            await request({type: 'init', config: source.config, ...options});
             context.stage = 'processing frames';
             for (let next = decode.start; next < decode.end;) {
                 if (cancelled) return;
@@ -110,7 +107,6 @@ export function startTonalAnalysis(videoData, options, onUpdate) {
                     throw new Error('The video changed during analysis');
                 }
                 const items = [];
-                context.firstChunk = next;
                 let bytes = 0;
                 while (next < decode.end && items.length < 64 && bytes < 4 * 1024 * 1024) {
                     const chunk = chunks[next];
@@ -122,7 +118,6 @@ export function startTonalAnalysis(videoData, options, onUpdate) {
                     next++;
                     bytes += data.byteLength;
                 }
-                context.lastChunk = next - 1;
                 const reply = await request({type: 'chunks', items, last: next === decode.end});
                 if (cancelled) return;
                 Object.assign(result, {mode: reply.mode, bits: reply.bits, width: reply.width, height: reply.height});
@@ -144,7 +139,6 @@ export function startTonalAnalysis(videoData, options, onUpdate) {
             if (result.done !== result.frames) throw new Error(`Decoded ${result.done} of ${result.frames} frames`);
         } catch (error) {
             if (!cancelled) {
-                context.elapsedMs = Math.round(performance.now() - started);
                 result.error = await describeFailure(error, context, result, source.config);
             }
         } finally {

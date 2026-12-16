@@ -834,7 +834,9 @@ export class CNodeDisplayTrack extends CNode3DGroup {
         const {start, end, limited} = this.drawnFrameRange(this.frames);
         const sampleFrames = [];
         for (let s = start; s < (limited ? end : this.frames); s += step) sampleFrames.push(s);
-        if (limited) sampleFrames.push(end);
+        // A short line can fit entirely inside one display step. Keep its
+        // endpoint. A closed KML footprint already ends where it starts.
+        if (limited || (!this.showCap && sampleFrames.length === 1 && end > start)) sampleFrames.push(end);
 
         // Raw samples can be empty objects (missing fix or filtered row).
         // The display cap and simulation speed can both give a fractional
@@ -842,6 +844,9 @@ export class CNodeDisplayTrack extends CNode3DGroup {
         const raw = this.isRawDataDisplay();
         for (var f of sampleFrames) {
             const trackPoint = drawablePoint(this.in.track.v(raw ? Math.floor(f) : f));
+            // An unavailable satellite track has no positions to interpolate.
+            // Raw tracks may start with gaps and still have valid rows later.
+            if (!raw && f === start && !trackPoint) return;
             if (trackPoint) {
                 const A = trackPoint.position;
 
@@ -900,21 +905,20 @@ export class CNodeDisplayTrack extends CNode3DGroup {
                 lastPos = A.clone();
                 lastLLA = currentLLA;
 
-                let dropColor;
-                if (this.in.dropColor === undefined) {
-                    dropColor = {r: color.r * 0.75, g: color.g * 0.75, b: color.b * 0.75}
-                } else {
-                    dropColor = this.in.dropColor.v(f)
-                }
             }
         }
-        dispose(this.trackGeometry)
-        this.trackGeometry = null;
+        // A short KML polygon can have only one sampled point. Its walls
+        // and roof use every vertex, independently of the line sampling.
+        if (line_points.length >= 6) this.makeTrackLine(line_points, line_colors);
+        if (!this.extendToGround || !color || (this.in.dataTrackDisplay && !limited)) return;
 
-        // An empty or stationary track has no segment. LineGeometry
-        // allocates 2 * (line_points.length - 3) floats for the segments.
-        if (line_points.length < 6) return;
+        // When limited to In/Out the data track is hidden, so use its wall color.
+        const dropColor = this.in.dropColor?.v(f) ?? color.clone().multiplyScalar(0.75);
+        const wallColor = limited ? this.in.dataTrackDisplay?.in.dropColor?.v(f) ?? dropColor : dropColor;
+        this.makeTrackWall(color, wallColor, this.lineOpacity, this.polyOpacity);
+    }
 
+    makeTrackLine(line_points, line_colors) {
         this.trackGeometry = new LineGeometry();
 
         // find the mid point of line_points, and make the track relative to that
@@ -959,27 +963,6 @@ export class CNodeDisplayTrack extends CNode3DGroup {
         this.group.add(this.trackLine);
 
         this.propagateLayerMask()
-
-        // check if this.in.track is a CNodeMISBDataTrack
-        // if so, then we need to update the track mesh
-
-
-        let dropColor;
-        if (this.in.dropColor === undefined) {
-            // if no color give, then use the main color * 0.75
-            dropColor = new Color(color.r * 0.75, color.g * 0.75, color.b * 0.75);
-        } else {
-            dropColor = this.in.dropColor.v(f)
-        }
-
-        // we don't display track walls for track that have a data track,
-        // as the data track will have the walls (spaced per track frame, like a KML track, so wide)
-        // When limited to In/Out the data track is hidden, so this track draws its own wall,
-        // in the data track's poly color.
-        if (this.in.dataTrackDisplay === undefined || limited) {
-            const wallColor = limited ? this.in.dataTrackDisplay?.in.dropColor?.v(f) ?? dropColor : dropColor;
-            this.makeTrackWall(color, wallColor, this.lineOpacity, this.polyOpacity)
-        }
     }
 
 

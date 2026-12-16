@@ -89,8 +89,10 @@ describe('video analysis diagnostics', () => {
             expect(result.error).toMatch(/worker did not start.*HTTP 404.*save your work and reload/i);
             expect(global.fetch.mock.calls[0][0]).toMatch(/^https:\/\/example.org\/sitrec\/build-info.json\?t=\d+$/);
             expect(log).toHaveBeenCalledTimes(1);
-            expect(log.mock.calls[0][1]).toMatchObject({analysis: 'Frequency Analysis', first: 1, last: 2,
+            expect(log.mock.calls[0][1]).toMatchObject({analysis: 'Frequency Analysis',
                 stage: 'starting worker', buildCheck: {status: 404, state: 'gone'}});
+            expect(log.mock.calls[0][1]).not.toHaveProperty('first');
+            expect(log.mock.calls[0][1]).not.toHaveProperty('last');
             expect(debugLog.buffer[0]).toContain('[VideoTonalWorker]');
             expect(debugLog.buffer[0]).not.toContain('private');
         } finally {
@@ -98,6 +100,20 @@ describe('video analysis diagnostics', () => {
             else global.window = previousWindow;
             global.fetch = previousFetch;
         }
+    });
+
+    test('error text stays on the graph and out of exported diagnostics', async () => {
+        Worker.prototype.postMessage = function () {
+            this.onerror({message: 'Cannot open PrivateMarker387.mp4', name: 'PrivateMarker387',
+                filename: 'PrivateMarker387.js', error: {stack: 'at PrivateMarker387'}});
+        };
+        const source = video();
+        source.config.codec = 'PrivateMarker387';
+        const result = await startTonalAnalysis(source, {}).promise;
+        expect(result.error).toContain('Cannot open PrivateMarker387.mp4');
+        expect(log).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(log.mock.calls)).not.toContain('PrivateMarker387');
+        expect(debugLog.buffer.join('')).not.toContain('PrivateMarker387');
     });
 
     test('a constructor exception remains visible as a completed failure', async () => {
@@ -118,20 +134,21 @@ describe('video analysis diagnostics', () => {
         expect(log.mock.calls[0][1]).toMatchObject({stage: 'initializing decoder', name: 'NotSupportedError'});
     });
 
-    test('a runtime failure logs the batch and script location without the URL query or video data', async () => {
+    test('a runtime failure logs the stage without the script URL, video metadata or frame range', async () => {
         const original = Worker.prototype.postMessage;
         Worker.prototype.postMessage = function (message) {
             if (message.type === 'init') return original.call(this, message);
             this.onerror({message: 'Failure', filename: 'https://example.org/worker.js?key=private', lineno: 7, colno: 9});
         };
         const source = video();
-        Object.assign(source.config, {codedWidth: 640, codedHeight: 480, description: 'private'});
+        Object.assign(source.config, {codedWidth: 1234, codedHeight: 678, description: 'private'});
         const result = await startTonalAnalysis(source, {targets: {0: 'private'}}).promise;
         expect(result.error).toMatch(/0 of 9 frames.*Failure/);
-        expect(log.mock.calls[0][1]).toMatchObject({analysis: 'Tonal Range Graph', stage: 'processing frames',
-            firstChunk: 0, lastChunk: 8, file: 'worker.js', line: 7, column: 9, hardwareAcceleration: 'prefer-hardware'});
-        expect(debugLog.buffer[0]).toContain('"width":640');
-        expect(debugLog.buffer[0]).not.toContain('private');
+        expect(log.mock.calls).toEqual([['[VideoTonalWorker]', {
+            analysis: 'Tonal Range Graph', stage: 'processing frames', name: 'Error',
+            message: 'Video analysis failed', build: undefined, version: undefined, buildCheck: undefined,
+        }]]);
+        expect(debugLog.buffer.join('')).not.toMatch(/private|"width":1234|"height":678|avc1|worker\.js/);
     });
 
     test('long messages wrap below the title and stay inside a small graph', () => {

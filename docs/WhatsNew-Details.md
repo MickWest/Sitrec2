@@ -9,6 +9,30 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.223.0 (2026-12-16)
+
+### New Features
+- The Cougar has two animated rotors and an independently pivoting nose camera. When tracking is enabled, `CNode3DObject` uses the Look camera direction to set yaw and pitch. (e5eab1e0; tools/vehicles/cougar.js, src/nodes/CNode3DObject.js)
+- The `a340-600-trent` preset places the four Trent 500 intakes using Airbus planning figures 009 and 022. The designer also includes an Iberia livery. (e5eab1e0; tools/vehicles/airlinerPresets.js, tools/vehicles/trent500.js, tools/vehicles/airlineLiveries.js)
+
+### Improvements
+- The editor starts in the left third of the screen and reserves space only above the timeline. Sitrec remembers the dock setting and width across sitches. The script text area also asks Grammarly to disable overlays. (ef643742; src/CScriptedVideo.js, src/scriptedVideo/ScriptEditorWindow.js)
+- Altitude rounding could trigger unnecessary sea table rebuilds during seeks. The renderer now retains the table when both changes are negligible and applies the exact horizon shift each frame. (7f880777; tools/thermal/ThermalPipeline.js, tools/thermal/atmosphere.js)
+- Sky calculations use shorter time slices while dragging so the slider stays responsive. The sensor and its caches survive a camera track switching to daylight and back. Full optics remain active as the selected frame settles. (97b4244d; src/rendering/ThermalViewAdapter.js, tools/thermal/ThermalPipeline.js)
+- If the analysis worker fails to start, Sitrec checks whether the page’s build is still on the server. The graph shows recovery instructions and error details. Exported diagnostics include the analysis stage, build ID, version, build check result and error category. (7060a9c2; src/videoTonal/VideoTonalAnalysis.js, src/videoTonal/AnalysisMessage.js)
+
+### Bug Fixes
+- Sitrec skips invalid positions and pairs each valid fix with its original timestamp. Missing frame centers and targets no longer prevent the platform track from loading. (85323276; src/TrackFiles/CTrackFileMISB.js, src/nodes/CNodeMISBData.js)
+- Disconnected displays now contribute no save data. This lets Save Local As finish even when a track is missing. (85323276; src/nodes/CNodeDisplayTrack.js)
+- Seeking now updates the scene and scripted camera together. Both reflect the selected time before the next preview tick. (9e6cf15e; src/CScriptedVideo.js)
+- Stepping pauses script playback and advances by output frame. Repeated key presses stay separate from scene playback controls. (9e6cf15e; src/CScriptedVideo.js, src/KeyBoardHandler.js)
+- The scrollbar now allows manual panning across the full script. Playback follows a visible playhead across the edge but respects a deliberate pan away. (9e6cf15e; src/scriptedVideo/ScriptTimelineWidget.js)
+- The decoder finishes its current group and takes only the most recent request. Seeking to a cached frame also clears pending playback requests. Analysis and export still wait for exact frames. (94fe826f; src/CVideoWebCodecBase.js, src/VideoScrubPreview.js)
+- If no validated result is available, optics calculations for the selected frame now take priority over earlier requests. Completed results remain available for reuse. (ef46256e; tools/thermal/sensorMath.js, tools/thermal/ThermalPipeline.js)
+- Raw tracks now skip gaps at the start and continue to later samples. An unavailable satellite track still stops before fractional sampling. (src/nodes/CNodeDisplayTrack.js)
+- When only one sample falls on an open track, the display now includes its endpoint. A stationary track or a single point produces no line. (src/nodes/CNodeDisplayTrack.js)
+- KML walls and roofs now use all vertices independently of line sampling. A closed footprint can still produce walls and a roof when only one point is sampled for the outline. (src/nodes/CNodeDisplayTrack.js)
+
 ## Version 2.222.1 (2026-12-15)
 
 ### New Features
