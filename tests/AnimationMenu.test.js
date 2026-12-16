@@ -617,6 +617,16 @@ test("Scene and Script share the dock height, including a resize made in Script"
         Object.defineProperty(root, "offsetHeight", {get:() => parseFloat(root.style.height)});
         script.click();
         expect(height()).toBe(start);
+        // The scene area is inset by the script editor inside the two sidebars.
+        // The timeline still spans both the editor and the scene.
+        const bounds = jest.spyOn(content, "getBoundingClientRect").mockReturnValue({
+            left:890, bottom:558, width:1280
+        });
+        content.style.marginLeft = "640px";
+        editor.layout();
+        expect([root.style.left, root.style.width, root.style.top]).toEqual(["250px", "1920px", "558px"]);
+        bounds.mockRestore();
+        content.style.marginLeft = "";
         grip.setPointerCapture = jest.fn();
         grip.onpointerdown({pointerId:1, clientY:300});
         grip.onpointermove({clientY:260});

@@ -62,6 +62,23 @@ afterEach(() => {
     jest.restoreAllMocks();
 });
 
+test("editor docking defaults on and persists independently of the sitch", () => {
+    const key = "sitrec_script_editor_docked";
+    expect(sv.dockScriptEditor).toBe(true);
+    const syncDock = jest.fn();
+    sv.editor = {syncDock};
+    try {
+        sv.setEditorDocked(false);
+        expect(localStorage.getItem(key)).toBe("false");
+        expect(syncDock).toHaveBeenCalledTimes(1);
+        sv.resetForSitch();
+        expect(sv.dockScriptEditor).toBe(false);
+    } finally {
+        sv.setEditorDocked(true);
+        localStorage.removeItem(key);
+    }
+});
+
 test("a cut and caption accumulated just past a frame start on that frame", async () => {
     const start = 141.66666666666669, edge = 8500 / 60;
     const beat = {type:"wait", start, dur:8, line:3};

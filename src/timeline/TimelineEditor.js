@@ -115,9 +115,11 @@ export class TimelineEditor extends GraphEditor {
         this.content.style.setProperty("--timeline-height", docked ? h + "px" : "0px");
         if (docked) {
             const r = this.content.getBoundingClientRect();
+            // The script editor reserves a left margin above the timeline only.
+            const inset = Math.round(parseFloat(getComputedStyle(this.content).marginLeft)) || 0;
             // Preserve the filename and attribution line below the inspector.
             const extra = Math.max(0, (this.footer?.offsetHeight ?? 0) - 8);
-            Object.assign(this.root.style, {left:r.left+"px", width:r.width+"px", top:r.bottom+"px", height:(h + extra)+"px"});
+            Object.assign(this.root.style, {left:(r.left-inset)+"px", width:(r.width+inset)+"px", top:r.bottom+"px", height:(h + extra)+"px"});
             this.alignTransport();
         } else if (this.mode === "float") this.root.style.height = h + "px";
         else if (this.mode === "window") Object.assign(this.root.style, {inset:"0"});

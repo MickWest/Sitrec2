@@ -3,9 +3,8 @@ import {registerSurfaceInteraction} from "../SurfaceInteraction";
 import {wheelPixels, WheelStepAccumulator} from "../GestureActions";
 // ScriptEditorWindow.js — the Scripted Video script editor UI.
 //
-// A floating draggable/resizable in-page panel (toolbar + textarea + status +
-// timeline canvas) that can also be popped out into a real separate browser
-// window (drag it to another monitor) and docked back.
+// A left-hand dock above the timeline. It can also float over the scene
+// or pop out into a separate browser window.
 //
 // The editor is a transparent textarea over a styled backdrop: the textarea keeps
 // native caret/typing/selection but renders its text transparent; the backdrop
@@ -20,7 +19,7 @@ import {wheelPixels, WheelStepAccumulator} from "../GestureActions";
 import {blockViewEvents, clampBelowMenuBar} from "../DragResizeUtils";
 import {showConfirm, showPrompt} from "../showError";
 import {CNodeView} from "../nodes/CNodeView";
-import {CustomManager, guiMenus, markSitchDirty, NodeMan, TrackManager} from "../Globals";
+import {CustomManager, guiMenus, markSitchDirty, NodeMan, setRenderOne, TrackManager} from "../Globals";
 import {VIEW_MAP} from "./ScriptCommands";
 import {scriptAutoComments} from "./ScriptAutoComments";
 import {
@@ -35,6 +34,9 @@ import {
 export const STORAGE_KEY = "sitrec_scripted_video_script";   // legacy single-script key (migrated to tabs)
 export const TABS_KEY = "sitrec_scripting_tabs";             // {tabs:[{name,text}], activeTab}
 const AUTO_COMMENTS_KEY = "sitrec_scripting_auto_comments"; // editor preference shared across scripts
+const DOCK_WIDTH_KEY = "sitrec_script_editor_fraction";
+const DEFAULT_FRACTION = 1 / 3;
+const MIN_FRACTION = .16, MAX_FRACTION = .7;
 
 export const DEFAULT_SCRIPT =
 `// Scripted Video demo  (Parse, then Preview or Render)
@@ -62,7 +64,7 @@ export class CScriptEditorWindow extends CNodeView {
         super({
             id: "scriptEditor",
             menuName: "Scripting",           // CUIBar title
-            draggable: true, resizable: true, freeAspect: true,
+            draggable: true, resizable: true, freeAspect: true, dockable: false,
             visible: false,
             alwaysOnTop: true,               // a tool window — keep it above the other views
             poppable: true,                  // ⧉ pop out into a window (same path as the other views)
@@ -78,6 +80,11 @@ export class CScriptEditorWindow extends CNodeView {
         this._content = null;        // movable editor content (view div <-> popup)
         this._palette = null;
         this._charW = null;          // cached character width for hover hit-testing
+        this.dockFraction = DEFAULT_FRACTION;
+        try {
+            const saved = Number(localStorage.getItem(DOCK_WIDTH_KEY));
+            if (saved >= MIN_FRACTION && saved <= MAX_FRACTION) this.dockFraction = saved;
+        } catch { /* browser storage unavailable */ }
         // A runtime tool window, NOT sitch content — never serialize it. (If it were saved, the
         // node-graph factory would recreate it via new CScriptEditorWindow(nodeDef), with no
         // manager reference.) The manager wires + builds it via ensureEditor() on first use.
@@ -122,7 +129,135 @@ export class CScriptEditorWindow extends CNodeView {
         this._content = content;
         content.style.position = 'absolute';
         content.style.inset = 'var(--sitrec-header-h, 26px) 0 0 0';   // fill below the header
+        content.style.overflow = "auto";
         this.div.appendChild(content);
+        this._buildDivider();
+        this.syncDock();
+    }
+
+    // Reserve space on #Content itself. The preview, its captions, the normal
+    // views and their mouse coordinates then share the same reduced viewport.
+    // Keep the floating fractions intact so undocking restores the old rect.
+    syncDock() {
+        if (!this._divider) return;
+        this._dockInput.checked = this.sv.dockScriptEditor;
+        const docked = this.sv.dockScriptEditor && this.visible && !this.windowed && !this._disposing;
+        this.setResizeHandlesVisible(!docked && !this.windowed);
+        if (docked === this.fixedLayout) return;
+        if (docked && this.doubled) this.undouble();
+        const scroller = this._scriptScroller();
+        const {scrollLeft, scrollTop} = scroller;
+        this.fixedLayout = docked;
+        const host = this.floatingParent;
+        if (docked) {
+            host.parentElement.appendChild(this.div);
+            host.style.marginLeft = "var(--script-dock-width)";
+            host.style.maxWidth = "calc(var(--workspace-width, 100%) - var(--script-dock-width))";
+            this._setFraction(this.dockFraction);
+        } else {
+            host.style.removeProperty("--script-dock-width");
+            host.style.marginLeft = host.style.maxWidth = "";
+            if (this.div.parentElement !== host) host.appendChild(this.div);
+        }
+        this._divider.hidden = !docked;
+        this._content.style.right = docked ? "8px" : "0";
+        this.uiBar.bar.style.cursor = docked ? "default" : "move";
+        const full = this.uiBar.bar.querySelector('[data-uibar-action="fullscreen"]');
+        if (full) full.style.display = docked ? "none" : "";
+        this.updateWH();
+        scroller.scrollLeft = scrollLeft;
+        scroller.scrollTop = scrollTop;
+        setRenderOne(true);
+    }
+
+    // The render loop reads back each movable view's CSS rect. This dock is
+    // outside the scene, so its rect must never overwrite the floating one.
+    setFromDiv(div) {
+        if (!this.fixedLayout) super.setFromDiv(div);
+    }
+
+    doubleClick() {
+        if (!this.fixedLayout) super.doubleClick();
+    }
+
+    updateDockedWH() {
+        if (!this.fixedLayout) return super.updateDockedWH();
+        const host = this.floatingParent;
+        const left = parseFloat(host.style.left) || 0;
+        const top = this.containerTop() + (parseFloat(host.style.top) || 0);
+        const width = host.offsetLeft - left;
+        const height = this.containerHeight();
+        const resized = this.widthPx !== width || this.heightPx !== height;
+        // Keep view coordinates relative to #Content, even though the dock
+        // itself is now its sibling and uses page coordinates.
+        if (!resized && this.leftPx === -width && this.topPx === this.containerTop()
+            && this.div.style.left === left + "px" && this.div.style.top === top + "px") return true;
+        this.leftPx = -width;
+        this.topPx = this.containerTop();
+        this.widthPx = width;
+        this.heightPx = height;
+        Object.assign(this.div.style, {left:left+"px", top:top+"px", width:width+"px", height:height+"px"});
+        if (resized) this.changedSize();
+        return true;
+    }
+
+    _setFraction(value) {
+        this.dockFraction = Math.min(MAX_FRACTION, Math.max(MIN_FRACTION, value));
+        this.floatingParent.style.setProperty("--script-dock-width",
+            `calc(var(--workspace-width, 100%) * ${this.dockFraction})`);
+        this._divider.setAttribute("aria-valuenow", Math.round(this.dockFraction * 100));
+        setRenderOne(true);
+    }
+
+    _buildDivider() {
+        const grip = this._divider = document.createElement("div");
+        grip.tabIndex = 0;
+        grip.setAttribute("role", "separator");
+        grip.setAttribute("aria-label", "Script editor width");
+        grip.setAttribute("aria-orientation", "vertical");
+        grip.setAttribute("aria-valuemin", MIN_FRACTION * 100);
+        grip.setAttribute("aria-valuemax", MAX_FRACTION * 100);
+        grip.title = "Drag to resize the script editor · Double-click to reset";
+        grip.style.cssText = "position:absolute; right:0; top:0; bottom:0; width:8px; cursor:col-resize;"
+            + "background:#343c4a; z-index:100; outline-offset:-2px;";
+        const handle = document.createElement("div");
+        handle.style.cssText = "width:2px; height:36px; background:#9aa9bc; border-radius:2px; margin:0 auto; position:relative; top:calc(50% - 18px);";
+        grip.appendChild(handle);
+        this.div.appendChild(grip);
+        const save = () => {
+            try { localStorage.setItem(DOCK_WIDTH_KEY, String(this.dockFraction)); } catch { /* session only */ }
+        };
+        const reset = () => { this._setFraction(DEFAULT_FRACTION); save(); };
+        grip.ondblclick = e => { e.stopPropagation(); reset(); };
+        grip.onkeydown = e => {
+            if (!["ArrowLeft", "ArrowRight", "Enter"].includes(e.key)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.key === "Enter") return reset();
+            this._setFraction(this.dockFraction + (e.key === "ArrowLeft" ? -.01 : .01));
+            save();
+        };
+        let start, width, fraction;
+        registerSurfaceInteraction(grip, {
+            view:this, model:this, profile:"layout", content:false,
+            intent:{priority:120}, cursor:"col-resize",
+            begin: e => {
+                start = e.clientX;
+                width = this.widthPx + this.containerWidth();
+                fraction = this.dockFraction;
+                grip.style.background = "#3379a5";
+            },
+            move: e => this._setFraction(fraction + (e.clientX - start) / width),
+            snapshot: () => this.dockFraction,
+            restore: value => this._setFraction(value),
+            end: () => { grip.style.background = "#343c4a"; save(); },
+        });
+    }
+
+    dispose() {
+        this._disposing = true;
+        this.syncDock();
+        super.dispose();
     }
 
     // Re-fit the timeline canvas whenever the view resizes (base fires changedSize on any resize).
@@ -174,6 +309,10 @@ export class CScriptEditorWindow extends CNodeView {
 
         const ta = document.createElement("textarea");
         ta.spellcheck = false;
+        // Grammarly overlays interfere with the editor's syntax and number highlights.
+        ta.setAttribute("data-gramm", "false");
+        ta.setAttribute("data-gramm_editor", "false");
+        ta.setAttribute("data-enable-grammarly", "false");
         ta.wrap = "off";   // match the backdrop's white-space:pre so rows line up
         ta.style.cssText = EDIT_CSS + " color:transparent; background:transparent; caret-color:#fff;" +
             " border-color:transparent; resize:none; z-index:1;";
@@ -207,7 +346,14 @@ export class CScriptEditorWindow extends CNodeView {
         editWrap.appendChild(backdrop);
         editWrap.appendChild(ta);
         // Restoring Auto comments needs both layers in their scroll container.
-        this._addAutoCommentsToggle(toolbar);
+        const options = document.createElement("div");
+        options.style.cssText = "display:flex; flex-wrap:wrap; gap:6px;";
+        toolbar.appendChild(options);
+        this._addAutoCommentsToggle(options);
+        const dock = this._dockInput = this._checkbox(options, "Dock Script Editor",
+            "Keep the editor to the left of the preview. Drag the divider to adjust its width.");
+        dock.checked = sv.dockScriptEditor;
+        dock.onchange = () => sv.setEditorDocked(dock.checked);
 
         const st = document.createElement("div");
         st.style.cssText = "font:11px sans-serif; color:#9aa; padding:0 10px 4px; flex:0 0 auto;";
@@ -282,22 +428,28 @@ export class CScriptEditorWindow extends CNodeView {
         bar.appendChild(add);
     }
 
-    _addAutoCommentsToggle(toolbar) {
+    _checkbox(toolbar, name, title) {
         const doc = toolbar.ownerDocument;
         const label = doc.createElement("label");
         label.style.cssText = "display:inline-flex; align-items:center; gap:5px; padding:0 4px; color:#dae2eb; font:12px sans-serif; cursor:pointer;";
-        label.title = "Show read-only explanations after script lines. They are never copied or saved with the script.";
+        label.title = title;
         const input = doc.createElement("input");
         input.type = "checkbox";
         input.style.cssText = "margin:0; cursor:pointer; accent-color:#6cc4ff;";
+        label.append(input, name);
+        toolbar.appendChild(label);
+        return input;
+    }
+
+    _addAutoCommentsToggle(toolbar) {
+        const input = this._checkbox(toolbar, "Auto comments",
+            "Show read-only explanations after script lines. They are never copied or saved with the script.");
         try { input.checked = localStorage.getItem(AUTO_COMMENTS_KEY) === "true"; } catch { /* storage unavailable */ }
         if (input.checked) this._setAutoComments(true);
         input.addEventListener("change", () => {
             this._setAutoComments(input.checked);
             try { localStorage.setItem(AUTO_COMMENTS_KEY, String(input.checked)); } catch { /* storage unavailable */ }
         });
-        label.append(input, "Auto comments");
-        toolbar.appendChild(label);
     }
 
     _setAutoComments(enabled) {
@@ -732,8 +884,9 @@ export class CScriptEditorWindow extends CNodeView {
             this.sv?._exitAllModes?.();      // closing the editor leaves preview mode
         }
         super.setVisible(visible);
+        this.syncDock();
         if (visible) {
-            clampBelowMenuBar(this.div);     // never open off the top of the screen
+            if (!this.fixedLayout) clampBelowMenuBar(this.div);
             // Revealing a timeline selection must keep the prepared preview
             // events, including the camera poses that a fresh parse would lose.
             if (this.sv?._previewing) {
@@ -764,6 +917,7 @@ export class CScriptEditorWindow extends CNodeView {
     // hit-testing's cached character width must be re-measured (popup DPI/zoom may differ).
     popOut() {
         super.popOut();
+        this.syncDock();
         const win = this._poppedWindow;
         if (win && !win.closed) {
             this._charW = null;
@@ -775,6 +929,7 @@ export class CScriptEditorWindow extends CNodeView {
 
     dockWindow() {
         super.dockWindow();
+        this.syncDock();
         this._charW = null;                      // remeasure back in the main document
         setTimeout(() => this.sv?.timeline?.draw?.(), 60);
     }

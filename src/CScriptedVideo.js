@@ -17,7 +17,7 @@
 //   ScriptJSCallSites.js    event → source-position mapping (wheel edit, errors)
 //   ScriptCameraEngine.js   camera pose computation (prepare/computeCamera)
 //   ScriptTimelineWidget.js timeline canvas widget (draw, scrub, zoom, wheel-edit)
-//   ScriptEditorWindow.js   floating script editor window (+ popout)
+//   ScriptEditorWindow.js   docked, floating or popped-out script editor
 //   ScriptRenderer.js       offline MP4 render
 //
 // This file is the manager: it owns the parsed model (events/beats/duration),
@@ -95,6 +95,9 @@ class CScriptedVideoManager {
         // true = freeze the tile set at preview start (the old behavior — no
         // LOD flicker, but holes anywhere not already loaded).
         this.freezeTerrainPreview = false;
+        this.dockScriptEditor = true;
+        try { this.dockScriptEditor = localStorage.getItem("sitrec_script_editor_docked") !== "false"; }
+        catch { /* browser storage unavailable */ }
 
         // Script-only options in the shared Render Preview dialog.
         this.terrainDetail = 1;
@@ -1510,6 +1513,14 @@ class CScriptedVideoManager {
     hideWindow() { this.editor?.hide(); }
     toggleWindow() { this.ensureEditor().toggle(); }
 
+    setEditorDocked(enabled) {
+        this.dockScriptEditor = enabled;
+        try { localStorage.setItem("sitrec_script_editor_docked", String(enabled)); }
+        catch { /* session only */ }
+        this.editor?.syncDock();
+        this.dockController?.updateDisplay();
+    }
+
     // The editor is a CNodeView, so it's disposed when the sitch reloads. Recreate it lazily
     // (registering a fresh 'scriptEditor' view, content built in its constructor) whenever it's
     // missing or has been disposed — the persistent manager outlives any single sitch.
@@ -1579,6 +1590,9 @@ class CScriptedVideoManager {
         folder.add({ open: () => this.toggleWindow() }, "open").name("Scripting Window…").perm()
             .tooltip("Open or close the Scripting editor. Write camera scripts in JavaScript or as one-line shortcut commands, on several tabs.\n"
                 + "The ⧉ icon in its header moves it to a separate window.");
+        this.dockController = folder.add(this, "dockScriptEditor").name("Dock Script Editor").perm()
+            .onChange(enabled => this.setEditorDocked(enabled))
+            .tooltip("Reserve the left side above the timeline for the editor. Drag the divider to resize it. Double-click the divider to reset.");
         folder.add({ render: () => this.openRenderPreview() }, "render").asAction("start").name("Render Video…").perm()
             .tooltip("Open Render Preview with the active script selected. Scrub the video and choose render settings.");
         folder.add(this, "freezeTerrainPreview").name("Freeze Terrain (Preview)").perm()

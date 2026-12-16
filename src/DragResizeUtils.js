@@ -630,6 +630,7 @@ export function makeDraggable(element, options = {}) {
     // The document router owns capture and all gesture termination paths.
     const unregisterInteraction = registerSurfaceInteraction(handleElement, {
         view: viewInstance, model: viewInstance ?? element, content: false, profile: "layout",
+        enabled: () => !viewInstance?.fixedLayout,
         intent: {priority: 100, zIndex: viewInstance?.zIndex ?? 0},
         hitTest: e => isEventInExcludedElement(e) || (options.shiftKey && !e.shiftKey)
             || (options.requiredKey && !isKeyHeld(options.requiredKey)) ? null : {},

@@ -24,6 +24,13 @@ function openEditor(source) {
     return {editor, input:content.querySelector("input[type=checkbox]")};
 }
 
+test("the script textarea opts out of Grammarly overlays", () => {
+    const {editor} = openEditor("wait 1");
+    for (const key of ["data-gramm", "data-gramm_editor", "data-enable-grammarly"]) {
+        expect(editor.textarea.getAttribute(key)).toBe("false");
+    }
+});
+
 test("fresh editors restore both Auto comments choices across scripts", () => {
     const first = openEditor("wait 1");
     expect(first.input.checked).toBe(false);

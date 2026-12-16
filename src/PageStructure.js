@@ -308,6 +308,8 @@ function updateContentWidth() {
     
     content.style.left = leftOffset + 'px';
     content.style.right = rightOffset + 'px';
+    // The script dock shares the space between the sidebars with the scene.
+    content.style.setProperty("--workspace-width", `calc(100% - ${leftOffset + rightOffset}px)`);
     content.style.width = `calc(100% - ${leftOffset + rightOffset}px)`;
     
     if (controls) {
