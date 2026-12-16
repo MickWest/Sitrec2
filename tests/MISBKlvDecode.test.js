@@ -1,5 +1,6 @@
 import {parseKLVFile} from "../src/MISBUtils";
 import {MISB} from "../src/MISBFields";
+import {CTrackFileMISB} from "../src/TrackFiles/CTrackFileMISB";
 
 // Real bytes through the real decoder. These faults were all on error paths, which
 // is why they can only be seen with the true library: a fault was shown as data.
@@ -38,6 +39,23 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe("KLV packets", () => {
+    test("LS5 unknown frame center and zero target keep just the platform", () => {
+        const unknown = [0x80, 0, 0, 0];
+        const zero = [0, 0, 0, 0];
+        const ls5 = time => packet([timestamp(time),
+            item(13, [0x40, 0, 0, 0]), item(14, [0x30, 0, 0, 0]), item(15, [0x20, 0]),
+            item(23, unknown), item(24, unknown),
+            item(40, zero), item(41, zero), item(42, [0x0b, 0x94]), item(65, [5])]);
+        const rows = parse([...ls5(1700000000000000), ...ls5(1700000000033333)]);
+        const file = new CTrackFileMISB(rows);
+        expect(file.doesContainTrack()).toBe(true);
+        expect(file.getTrackCount()).toBe(1);
+        expect(file.toMISB(0)).toBe(rows);
+        expect(rows[0][MISB.FrameCenterLatitude]).toBeNull();
+        expect(rows[0][MISB.TargetLocationLatitude]).toBe(0);
+        expect(rows[0][MISB.UASDatalinkLSVersionNumber]).toBe(5);
+    });
+
     test("decodes a clean stream, and counts it as clean", () => {
         const rows = parse([...record(), ...record()]);
         expect(rows).toHaveLength(2);

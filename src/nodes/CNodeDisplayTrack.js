@@ -31,6 +31,15 @@ import {CNodeContrail} from "./CNodeContrail";
 import {addCameraFocusControl, addCameraFollowControl} from "../CameraFocusUI";
 import {addCustomGraphControl} from "../CustomGraphUI";
 
+// A fixed position supplies a Vector3 directly. Data tracks leave gaps as
+// empty records, and some computed tracks temporarily have no position.
+function drawablePoint(point) {
+    if (point?.isVector3) point = {position: point};
+    const pos = point?.position;
+    return pos?.isVector3 && Number.isFinite(pos.x) && Number.isFinite(pos.y) && Number.isFinite(pos.z)
+        ? point : null;
+}
+
 export class CNodeDisplayTrack extends CNode3DGroup {
     constructor(v) {
         v.layers ??= LAYER.MASK_HELPERS;
@@ -625,9 +634,12 @@ export class CNodeDisplayTrack extends CNode3DGroup {
     }
 
     modSerialize() {
-
+        // An interrupted import can leave the display registered after its
+        // inputs were removed. Emit no modifications for that display.
+        const base = super.modSerialize();
+        if (!this.in.track || !this.in.color) return {rootTestRemove: base.rootTestRemove};
         const result = {
-            ...super.modSerialize(),
+            ...base,
             lineColor: hexColor(this.lineColor),
             polyColor: hexColor(this.polyColor),
             visible: this.visible,
@@ -652,6 +664,7 @@ export class CNodeDisplayTrack extends CNode3DGroup {
     }
 
     modDeserialize(v) {
+        if (!this.in.track || !this.in.color) return;
         super.modDeserialize(v);
 
 
@@ -767,10 +780,9 @@ export class CNodeDisplayTrack extends CNode3DGroup {
         this.trackLine = null;
         this.trackGeometry = null;
         this.removeTrackWall();
+        if (!this.in.track || !this.in.color) return;
         const line_points = [];
         const line_colors = [];
-        assert(this.inputs.track !== undefined, "CNodeDisplayTrack: track input is undefined, id="+this.id)
-
 
         // should have the same number of frames as the data track we are displaying
         this.frames = this.in.track.frames;
@@ -824,36 +836,14 @@ export class CNodeDisplayTrack extends CNode3DGroup {
         for (let s = start; s < (limited ? end : this.frames); s += step) sampleFrames.push(s);
         if (limited) sampleFrames.push(end);
 
+        // Raw samples can be empty objects (missing fix or filtered row).
+        // The display cap and simulation speed can both give a fractional
+        // step. Sample actual rows so interpolation never tries to clone {}.
+        const raw = this.isRawDataDisplay();
         for (var f of sampleFrames) {
-            let trackPoint = this.in.track.v(f)
-
-            // the track must have a valid first frame. If we have a situation
-            // where it all null, then we abort
-            // example scenario - satellite track is ISS,
-            // but the TLE data does not have ISS, or the date is far out of range
-            if ((trackPoint === undefined || trackPoint.position === null) && f === 0) {
-//                console.warn("CNodeDisplayTrack: trackPoint is undefined, id="+this.id+" frame="+f+" SKIPPING")
-                return;
-            }
-
-            assert(trackPoint !== undefined, "CNodeDisplayTrack: trackPoint is undefined, id="+this.id+" frame="+f)
-
-            // if it's a vector3 (e.g. from a fixed position), then fake the trackPoint structure
-            if (trackPoint.x !== undefined) {
-                trackPoint = {position: trackPoint}
-            }
-
-            // we skip over undefined points, so we can display tracks that
-            // don't fully have all the data
-            // like if we got a track from ADSBX, but stopped it in the middle of the video segments
-            // instead of playing it past the end.
-            // also skips over invalid points, which will return trackPoint = {},
-            // so we use .? to check both trackPoint being valid, and trackPoint.position being valid
-            if (trackPoint?.position !== undefined) {
-
-                var A = trackPoint.position
-                assert(A, "CNodeDisplayTrack: trackPoint.position is undefined or null, id=" + this.id + " frame=" + f);
-                assert(!isNaN(A.x) && !isNaN(A.y) && !isNaN(A.z), "CNodeDisplayTrack: trackPoint has NaNs in position, id=" + this.id + " frame=" + f);
+            const trackPoint = drawablePoint(this.in.track.v(raw ? Math.floor(f) : f));
+            if (trackPoint) {
+                const A = trackPoint.position;
 
                 var color = trackPoint.color
                 if (color === undefined) {
@@ -921,12 +911,11 @@ export class CNodeDisplayTrack extends CNode3DGroup {
         dispose(this.trackGeometry)
         this.trackGeometry = null;
 
-        // An In/Out range with no valid point, or with only one (In = Out), has no line to draw.
-        if (limited && line_points.length < 6) return;
+        // An empty or stationary track has no segment. LineGeometry
+        // allocates 2 * (line_points.length - 3) floats for the segments.
+        if (line_points.length < 6) return;
 
         this.trackGeometry = new LineGeometry();
-
-        assert(line_points.length > 0, "CNodeDisplayTrack: no points in track "+this.id)
 
         // find the mid point of line_points, and make the track relative to that
         var mid = {x: 0, y: 0, z: 0}
@@ -1045,16 +1034,8 @@ export class CNodeDisplayTrack extends CNode3DGroup {
 
 
         for (let f = start; f <= end; f++) {
-            let trackPoint = this.in.track.v(f);
-
-            if (trackPoint && trackPoint.x !== undefined) {
-                // If it's a Vector3, wrap it.
-                trackPoint = { position: trackPoint };
-            }
-
-            if (trackPoint?.position === undefined) {
-                continue;
-            }
+            const trackPoint = drawablePoint(this.in.track.v(f));
+            if (!trackPoint) continue;
 
             // find distance from last point
             const dist = trackPoint.position.distanceTo(lastPoint);
@@ -1067,7 +1048,6 @@ export class CNodeDisplayTrack extends CNode3DGroup {
             lastPoint = trackPoint.position.clone();
 
             const A = trackPoint.position;
-            assert(!isNaN(A.x) && !isNaN(A.y) && !isNaN(A.z), "CNodeDisplayTrack: trackPoint has NaNs, id=" + this.id + " frame=" + f);
 
             // The top point
             linePoints.push(A);
@@ -1087,9 +1067,7 @@ export class CNodeDisplayTrack extends CNode3DGroup {
             groundPoints.push(bottom);
         }
 
-        // A short In/Out range can leave a single point, which has no wall.
-        if (limited && linePoints.length < 2) return;
-        assert(linePoints.length > 1, "CNodeDisplayTrack: not enough points for mesh in track " + this.id);
+        if (linePoints.length < 2) return;
 
         // Find the midpoint as in recalculate()
         const mid = { x: 0, y: 0, z: 0 };

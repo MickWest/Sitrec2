@@ -91,6 +91,23 @@ describe('CTrackFileMISB', () => {
         expect(new CTrackFileMISB(rows).anglesSmoothing()).toBe(0);
     });
 
+    test("sparse center and target tracks skip bad fixes and retain the matching PTS", () => {
+        const rows = createTestMISBArray();
+        rows.pesPTSus = rows.map((_, i) => i * 1000000);
+        const fixes = [[0, 0], [0, -104], [NaN, 4], [45, 0], [91, 0], [30, Infinity],
+            ["N/A", "N/A"], ["0", "0"], [40, -104], [null, 30]];
+        rows.forEach((row, i) => {
+            [row[MISB.FrameCenterLatitude], row[MISB.FrameCenterLongitude]] = fixes[i];
+            [row[MISB.TargetLocationLatitude], row[MISB.TargetLocationLongitude]] = fixes[i];
+            row[MISB.TargetLocationElevation] = i === 8 ? NaN : 0;
+        });
+        const file = new CTrackFileMISB(rows);
+        expect(file.getTrackCount()).toBe(3);
+        expect(file.toMISB(1).pesPTSus).toEqual([1000000, 3000000, 8000000]);
+        expect(file.toMISB(2).pesPTSus).toEqual([1000000, 3000000]);
+        expect(file.toMISB(0)).toHaveLength(10);
+    });
+
     describe('canHandle', () => {
         test('returns true for valid MISB array data', () => {
             expect(CTrackFileMISB.canHandle('test.klv', misbArray)).toBe(true);

@@ -39,6 +39,10 @@ export class CNodeMISBDataTrack extends CNodeEmptyArray {
             this.misb = FileManager.get(v.misb)
         }
 
+        // Extracted center and target rows have already passed the coordinate
+        // pair check. Either axis alone may be zero, even on the first row.
+        this.allowZeroAxis = this.misb.derivedTrack === "center" || this.misb.derivedTrack === "target";
+
         // For tracks with relative timestamps (e.g., seconds from 0), store metadata
         // to enable user override of start time via GUI
         this.fireballObservedInterval = v.fireballObservedInterval ?? false;
@@ -373,12 +377,12 @@ export class CNodeMISBDataTrack extends CNodeEmptyArray {
         if (alt < -1000) return false
         if (alt > 36000000) return false
 
-        if (lat === 0 && !this.fireballObservedInterval) {
+        if (lat === 0 && !this.fireballObservedInterval && !this.allowZeroAxis) {
             if (this.lastValidSlot === undefined || Math.abs(this.getLat(this.lastValidSlot)) > 1.0) {
                 return false;
             }
         }
-        if (lon === 0 && !this.fireballObservedInterval) {
+        if (lon === 0 && !this.fireballObservedInterval && !this.allowZeroAxis) {
             if (this.lastValidSlot === undefined || Math.abs(this.getLon(this.lastValidSlot)) > 1.0) {
                 return false;
             }
@@ -611,24 +615,22 @@ export class CNodeMISBDataTrack extends CNodeEmptyArray {
     // and this array is just to display the shape of the track,
     makeArrayForTrackDisplay() {
         this.array = [];
-        var points = this.misb.length
-        for (var f = 0; f < points; f++) {
-            // we only handle rows that have valid data
+        const points = this.misb.length;
+        let invalid = 0;
+        for (let f = 0; f < points; f++) {
             if (this.isValid(f)) {
-                var pos = LLAToECEF(this.getLat(f), this.getLon(f), this.getAltHAE(f));
-                this.array.push({position: pos})
-            } else if (this.filteredSlots.has(f)) {
-                // Filtered out by g-force filter — skip silently
-                this.array.push({})
+                const pos = LLAToECEF(this.getLat(f), this.getLon(f), this.getAltHAE(f));
+                this.array.push({position: pos});
             } else {
-                // otherwise, just give it an empty structure
-                console.warn("CNodeMISBDataTrack: invalid data at frame " + f + " in track " + this.id + " lat=" + this.getLat(f) + " lon=" + this.getLon(f) + " alt=" + this.getAltMSL(f));
-                console.warn("Returning empty object {}")
-                assert(0, "CNodeMISBDataTrack: invalid data at frame " + f + " in track " + this.id);
-                this.array.push({})
+                // Preserve the row index for timestamps and the other columns.
+                if (!this.filteredSlots.has(f)) invalid++;
+                this.array.push({});
             }
-
         }
+        if (invalid && invalid !== this.lastInvalidCount) {
+            console.warn(`Skipping ${invalid} invalid position(s) in ${this.id} (${points} rows)`);
+        }
+        this.lastInvalidCount = invalid;
         this.frames = points;
 
     }
@@ -800,14 +802,14 @@ export class CNodeMISBDataTrack extends CNodeEmptyArray {
         if (alt > 36000000) return false
 
         // check for zeros, as they are likely to be invalid
-        if (lat ===0 && !this.fireballObservedInterval) {
+        if (lat ===0 && !this.fireballObservedInterval && !this.allowZeroAxis) {
             // check if the last valid slot's lat was near zero, if so we allow this
             if (this.lastValidSlot === undefined || Math.abs(this.getLat(this.lastValidSlot)) > 1.0) {
                 return false;
             }
         }
 
-        if (lon ===0 && !this.fireballObservedInterval) {
+        if (lon ===0 && !this.fireballObservedInterval && !this.allowZeroAxis) {
             // check if the last valid slot's lon was near zero, if so we allow this
             if (this.lastValidSlot === undefined || Math.abs(this.getLon(this.lastValidSlot)) > 1.0) {
                 return false;

@@ -18,6 +18,8 @@ import {CNode} from "../../src/nodes/CNode";
 import {CNodeManager} from "../../src/nodes/CNodeManager";
 import {CNodeTrackFromMISB} from "../../src/nodes/CNodeTrackFromMISB";
 import {CNodeMISBDataTrack} from "../../src/nodes/CNodeMISBData";
+import {CNodeDisplayTrack} from "../../src/nodes/CNodeDisplayTrack";
+import {Color, Group} from "three";
 import {MISB, MISBFields} from "../../src/MISBFields";
 import {setGlobalDateTimeNode, setNodeMan, setSit} from "../../src/Globals";
 import {LLAToECEF, ECEFToLLAVD_radii} from "../../src/LLA-ECEF-ENU";
@@ -91,6 +93,50 @@ describe("CNodeTrackFromMISB timing source selection", () => {
                 getFrameTimeMs: frame => [0, 1000, 3000, 6000][frame] ?? null,
             },
         });
+    });
+
+    test("raw track display skips gaps at the fractional sampling threshold and clears stale lines", () => {
+        // A 4001-row track makes the 4000-point display cap choose a non-integer step.
+        const rows = Array.from({length: 4001}, (_, i) => makeMISBRow(1700000000000 + i * 33, 0, 0));
+        rows[10][MISB.SensorLatitude] = rows[11][MISB.SensorLatitude] = 35;
+        rows[10][MISB.SensorLongitude] = -119;
+        rows[11][MISB.SensorLongitude] = -118.999;
+        const track = new CNodeMISBDataTrack({id: "sparseData", misb: rows});
+        const display = Object.assign(Object.create(CNodeDisplayTrack.prototype), {
+            _object: new Group(), trackDisplayStep: 1, extendToGround: false, ignoreAB: true,
+            inputs: {track, color: {v: () => 0xffffff}},
+        });
+        display.recalculate();
+        expect(display.trackGeometry.instanceCount).toBe(1);
+        track.array[10] = {};
+        display.recalculate();
+        expect(display.trackLine).toBeNull();
+        track.array[11] = {};
+        display.recalculate();
+        expect(display.trackGeometry).toBeNull();
+        expect(display.group.children).toHaveLength(0);
+    });
+
+    test("a detached track display contributes no save data and cannot block local saves", () => {
+        const display = Object.assign(Object.create(CNodeDisplayTrack.prototype), {
+            _object: new Group(), inputs: {track: {timeOffset: 1.25}, color: {}},
+            lineColor: new Color(), polyColor: new Color(), simpleSerials: ["trackDisplayStep"],
+            trackDisplayStep: 10,
+        });
+        expect(display.modSerialize(true)).toMatchObject({timeOffset: 1.25, trackDisplayStep: 10});
+        delete display.inputs.track;
+        expect(display.modSerialize(true)).toEqual({rootTestRemove: true});
+        display.modDeserialize({timeOffset: 2});
+        display.recalculate();
+        expect(display.trackLine).toBeNull();
+    });
+
+    test.each(["center", "target"])("%s can start on the equator or prime meridian", kind => {
+        const rows = [makeMISBRow(1700000000000, 0, -119), makeMISBRow(1700000001000, 35, 0)];
+        rows.derivedTrack = kind;
+        const data = new CNodeMISBDataTrack({id: kind, misb: rows});
+        expect(data.array.every(p => p.position?.isVector3)).toBe(true);
+        expect(data._isValidBasic(0)).toBe(true);
     });
 
     test("recorded fireballs interpolate in ECEF across the dateline and hold endpoints", () => {

@@ -37,6 +37,19 @@ function makeTruthCSV(rows = 5, truthHeaderCase = "truth_lat") {
     return csv;
 }
 
+test("N/A frame center and zero-filled target columns do not add tracks to a CSV", () => {
+    const csv = [
+        ["UnixTimeStamp", "SensorLatitude", "SensorLongitude", "SensorTrueAltitude",
+            "FrameCenterLatitude", "FrameCenterLongitude", "TargetLocationLatitude",
+            "TargetLocationLongitude", "TargetLocationElevation"],
+        ["1700000000000000", "35", "-119", "1500", "N/A", "N/A", "0", "0", "0"],
+        ["1700000000033333", "35", "-118.99997", "1500", "0", "0", "0", "0", "900"],
+    ];
+    const file = new CTrackFileMISB(parseMISB1CSV(csv));
+    expect(file.getTrackCount()).toBe(1);
+    expect(file.toMISB(0)).toHaveLength(2);
+});
+
 describe('parseMISB1CSV truth column aliases', () => {
     test('truth_* headers map to the Truth MISB fields as numbers', () => {
         const misb = parseMISB1CSV(makeTruthCSV());

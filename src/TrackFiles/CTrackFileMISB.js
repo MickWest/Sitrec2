@@ -3,6 +3,28 @@ import {MISB, MISBFields} from "../MISBFields";
 import {MISB_TRUTH_MISSION} from "../MISBEncoder";
 import {streamTrackName, streamTrackNameParts} from "../MISBStreamTrackName";
 
+// Some encoders fill optional coordinates with (0, 0) when there is no fix.
+// Apply the same checks during discovery and extraction. Keep the source rows
+// intact for the platform track, timing reports and export.
+function finiteField(value) {
+    return Number.isFinite(value) ||
+        (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value)));
+}
+
+function usableLocation(lat, lon) {
+    return finiteField(lat) && finiteField(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+        && (Number(lat) !== 0 || Number(lon) !== 0);
+}
+
+function hasCenterPosition(row) {
+    return usableLocation(row[MISB.FrameCenterLatitude], row[MISB.FrameCenterLongitude]);
+}
+
+function hasTargetPosition(row) {
+    return usableLocation(row[MISB.TargetLocationLatitude], row[MISB.TargetLocationLongitude])
+        && finiteField(row[MISB.TargetLocationElevation]);
+}
+
 export class CTrackFileMISB extends CTrackFile {
     constructor(data) {
         super(data);
@@ -83,21 +105,7 @@ export class CTrackFileMISB extends CTrackFile {
     }
 
     _hasCenter() {
-        if (!this.data || this.data.length === 0) {
-            return false;
-        }
-        // Like _hasTruth: frame-center cells can be sparse (e.g. an exported
-        // clip whose first frames look above the horizon leaves them empty),
-        // so scan for the first row with a usable lat/lon pair instead of
-        // only checking row 0 (early-exit keeps this cheap).
-        for (const row of this.data) {
-            const lat = row[MISB.FrameCenterLatitude];
-            const lon = row[MISB.FrameCenterLongitude];
-            if (lat !== undefined && lat !== null && lon !== undefined && lon !== null) {
-                return true;
-            }
-        }
-        return false;
+        return this.data?.some(hasCenterPosition) ?? false;
     }
 
     _hasTruth() {
@@ -118,24 +126,7 @@ export class CTrackFileMISB extends CTrackFile {
     }
 
     _hasTarget() {
-        if (!this.data || this.data.length === 0) {
-            return false;
-        }
-        // Target Location (tags 40/41) is reported only while the sensor has a
-        // target, so scan for the first usable pair like _hasCenter/_hasTruth.
-        for (const row of this.data) {
-            const lat = row[MISB.TargetLocationLatitude];
-            const lon = row[MISB.TargetLocationLongitude];
-            const elev = row[MISB.TargetLocationElevation];
-            // Elevation included deliberately: _targetTrackMISB skips a row
-            // without it, so testing only lat/lon here could advertise a
-            // sub-track that builds to nothing.
-            if (lat !== undefined && lat !== null && lon !== undefined && lon !== null
-                && elev !== undefined && elev !== null) {
-                return true;
-            }
-        }
-        return false;
+        return this.data?.some(hasTargetPosition) ?? false;
     }
 
     // Ordered list of derived supplementary sub-tracks present in a
@@ -308,10 +299,7 @@ export class CTrackFileMISB extends CTrackFile {
             const centerLon = row[MISB.FrameCenterLongitude];
             const centerElev = row[MISB.FrameCenterElevation];               // tag 25, MSL
             const centerHAE = row[MISB.FrameCenterHeightAboveEllipsoid];     // tag 78, HAE
-            if (centerLat === null || centerLat === undefined ||
-                centerLon === null || centerLon === undefined) {
-                return null;
-            }
+            if (!hasCenterPosition(row)) return null;
             const newRow = new Array(MISBFields).fill(null);
             newRow[MISB.UnixTimeStamp] = row[MISB.UnixTimeStamp];
             newRow[MISB.SensorLatitude] = centerLat;
@@ -322,9 +310,9 @@ export class CTrackFileMISB extends CTrackFile {
             // datum-aware column selection flags it HAE instead of adding the geoid
             // offset to a value that is already ellipsoidal. Only fall back to 0 when
             // neither is available.
-            if (centerElev !== null && centerElev !== undefined) {
+            if (finiteField(centerElev)) {
                 newRow[MISB.SensorTrueAltitude] = centerElev;
-            } else if (centerHAE !== null && centerHAE !== undefined) {
+            } else if (finiteField(centerHAE)) {
                 newRow[MISB.SensorEllipsoidHeight] = centerHAE;
             } else {
                 newRow[MISB.SensorTrueAltitude] = 0;
@@ -376,11 +364,7 @@ export class CTrackFileMISB extends CTrackFile {
             // there; a target can be anywhere in the air, and dropping a balloon
             // at 4.6 km to sea level is a materially false position that looks
             // like real data. A row without tag 42 is skipped instead.
-            if (lat === null || lat === undefined ||
-                lon === null || lon === undefined ||
-                elev === null || elev === undefined) {
-                return null;
-            }
+            if (!hasTargetPosition(row)) return null;
             const newRow = new Array(MISBFields).fill(null);
             newRow[MISB.UnixTimeStamp] = row[MISB.UnixTimeStamp];
             newRow[MISB.SensorLatitude] = lat;
