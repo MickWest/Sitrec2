@@ -158,6 +158,8 @@ export const proceduralObjectMethods = {
             }
         }
         this._vehicleSpinParts = collectVehicleSpinners(this.model);
+        const yaw = this.model.getObjectByName("Camera azimuth");
+        this._opticalHead = yaw?.userData.followLookCamera ? yaw.getObjectByName("Camera elevation") : undefined;
         this._exhaustMotion = createExhaustMotion(this.model, position => ({
             point: getVisiblePointBelow(position), up: getLocalUpVector(position),
         }));

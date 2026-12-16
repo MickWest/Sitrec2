@@ -46,6 +46,7 @@
     {"host": "muzeumsp.pl", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference; no automatic request and no referrer", "mayReceive": ["none"]},
     {"host": "onlinecfi.com", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference link, with no automatic request or referrer", "mayReceive": ["none"]},
     {"host": "openairdocs.org", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference link, with no automatic request or referrer", "mayReceive": ["none"]},
+    {"host": "revistamarina.cl", "purpose": "Vehicle Designer Cougar dimensions reference", "trigger": "only when the user opens the model reference link, with no automatic request or referrer", "mayReceive": ["none"]},
     {"host": "rostec.ru", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference; no automatic request and no referrer", "mayReceive": ["none"]},
     {"host": "safetyfirst.airbus.com", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference link, with no automatic request or referrer", "mayReceive": ["none"]},
     {"host": "skybrary.aero", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference link, with no automatic request or referrer", "mayReceive": ["none"]},

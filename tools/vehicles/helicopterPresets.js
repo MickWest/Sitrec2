@@ -33,4 +33,12 @@ add("aw109", "AW109-style · light executive twin", 11.0, 10.83, 4, "https://hel
 add("aw139", "AW139-style · medium transport", 13.8, 13.8, 5, "https://helicopters.leonardo.com/en/products/aw139", {diameter: 2.6, engineType: "jet", engineCount: 2, gearStyle: "tricycle", windowCount: 4, windowShape: "round"});
 add("s76", "S-76-style · executive / offshore", 13.2, 13.41, 4, "https://www.lockheedmartin.com/en-us/products/sikorsky-s-76-helicopter.html", {diameter: 2.5, engineType: "jet", engineCount: 2, gearStyle: "tricycle", windowCount: 4});
 add("s92", "S-92-style · offshore / rescue", 17.1, 17.17, 4, "https://www.lockheedmartin.com/en-us/products/sikorsky-s-92-helicopter.html", {diameter: 3.2, engineType: "jet", engineCount: 2, engineDiameter: 0.7, engineLength: 2, gearStyle: "tricycle", windowCount: 6, windowShape: "round", rotorHeight: 0.8});
+add("cougar", "AS532 SC Cougar · maritime camera", 14.1, 15.6, 4,
+    "https://revistamarina.cl/revistas/1989/4/gjordana.pdf", {
+        cougarCabin:true, cameraFollowsLook:false, diameter:2.24, bodyHeight:2.19/2.24,
+        rotorPosition:100*(7.05-2.821)/14.1, rotorHeight:.55, tailRotorRatio:100*3.05/15.6,
+        engineType:"jet", engineCount:2, gear:false, gearStyle:"tricycle", windowCount:5,
+        sensorTurret:true, landingLights:false, strobeLights:false, livery:"none",
+        bodyColor:"#99a5ad", accentColor:"#748491", roughness:.51,
+    });
 export const HELICOPTER_PRESETS = entries;

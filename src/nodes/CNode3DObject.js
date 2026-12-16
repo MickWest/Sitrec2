@@ -1503,6 +1503,7 @@ ${trackPlacemark}    </Document>
 
     destroyObject() {
         this.updateModelSkinning = undefined;
+        this._opticalHead = undefined;
         this.installedModel = undefined;
         this._vehicleSpinParts = [];
         this._exhaustMotion = undefined;
@@ -1585,6 +1586,19 @@ ${trackPlacemark}    </Document>
             target.updateMatrixWorld(true);
         } else if (target) {
             target.updateMatrixWorld(true);
+        }
+        // A stabilized optical head follows the Look axis independently of
+        // aircraft attitude. Use the final parent transform for this view.
+        if (this._opticalHead && this.model) {
+            const pitch = this._opticalHead, yaw = pitch.parent;
+            const camera = NodeMan.get("lookCamera", false)?.camera;
+            if (camera && yaw?.parent) {
+                const direction = camera.getWorldDirection(new Vector3());
+                direction.transformDirection(yaw.parent.matrixWorld.clone().invert());
+                yaw.rotation.y = Math.atan2(direction.x, direction.z);
+                pitch.rotation.x = -Math.atan2(direction.y, Math.hypot(direction.x, direction.z));
+                yaw.updateMatrixWorld(true);
+            }
         }
         this.updateModelSkinning?.();
 

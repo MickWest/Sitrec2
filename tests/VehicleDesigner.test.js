@@ -10,7 +10,7 @@ describe("Vehicle Designer", () => {
         expect(new Set(PRESETS.map(p=>p.id)).size).toBe(PRESETS.length);
         expect(PRESETS.filter(p=>p.vehicleType==="car").length).toBeGreaterThanOrEqual(15);
         expect(PRESETS.filter(p=>p.vehicleType==="truck").length).toBeGreaterThanOrEqual(18);
-        expect(PRESETS.filter(p=>p.id.startsWith("heli-")).length).toBe(15);
+        expect(PRESETS.filter(p=>p.id.startsWith("heli-")).length).toBe(16);
         expect(PRESETS.some(p=>p.id==="737")).toBe(true);
     });
     test.each(PRESETS.filter(p=>isRoad(p.parameters)||p.id.startsWith("heli-")).map(p=>[p.id,p]))("%s generates finite geometry and lights", (_,preset) => {

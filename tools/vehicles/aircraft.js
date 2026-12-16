@@ -1,5 +1,7 @@
 import {visibleVehicleBounds, tagThermalMesh, thermalPartition, addThermalOutlet, addSeparateFlowThermalOutlet} from "./thermalTags.js";
 import * as THREE from "three";
+import {buildCougar} from "./cougar.js";
+import {buildTrent500} from "./trent500.js";
 import {addJetExhaust} from "./jetExhaust.js";
 import {normalizeParameters, usesCanopy, usesAirlinerWindscreen} from "./aircraftSchema.js";
 import {airlinerTail, sectionAt} from "./aircraftSections.js";
@@ -44,6 +46,8 @@ function surface(rows, columns, point, reverse = false) {
 /** An isolated, exportable aircraft: metres, +Y up, +Z nose, +X port. */
 export function buildAircraft(input) {
     const p = normalizeParameters(input);
+    if (p.cougarCabin && p.bodyStyle === "helicopter") return buildCougar({...p, meshQuality:input.meshQuality});
+    const trent = p.trent500 && p.engineType === "jet" && p.engineMount === "wing" && p.engineCount === 4;
     const root = new THREE.Group();
     root.name = "Procedural aircraft";
     root.userData = {generator: "Sitrec Aircraft Designer", parameters: p, units: "metres", forward: "+Z", up: "+Y"};
@@ -1324,6 +1328,10 @@ export function buildAircraft(input) {
             thermalAnchors.push(buildConcordeDuct(p,group,index,{mesh,surface,nacelle,metal,dark}));
             return group;
         }
+        if (trent) {
+            thermalAnchors.push(buildTrent500(p, group, index, {mesh, surface, metal, dark, nacelle, propellers}));
+            return group;
+        }
         const r = p.engineDiameter / 2, length = p.engineLength;
         const cross = (radius, angle, z) => [Math.cos(angle) * radius, Math.max(Math.sin(angle), -1 + p.engineFlatness) * radius, z];
         // A continuous lip with a dark recessed inlet and a visible fan.
@@ -1567,6 +1575,11 @@ export function buildAircraft(input) {
                 attach = [side * x, wingY + Math.tan(p.dihedral * rad) * x, wingZ - Math.tan(p.sweep * rad) * x + (p.rootChord - chord) / 4];
                 y = attach[1] - p.engineDiameter * p.engineDrop;
                 z = attach[2] + p.engineOffset;
+                if (trent) {
+                    // The station is at the intake lip, measured from the nose.
+                    z = L/2 - (p.intakeStation ?? 27.32) - pair*(p.intakeStagger ?? 6.63) - p.engineLength/2;
+                    y = wingY - p.engineDrop*p.engineDiameter + pair*(p.outboardRise ?? 1.04);
+                }
             } else if (p.engineMount === "shoulder") {
                 x=R+p.engineDiameter*0.32;y=wingY;z=wingZ+p.engineOffset;
                 attach=[side*R*0.75,y,z];

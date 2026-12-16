@@ -212,6 +212,14 @@ export const AIRLINER_PRESETS = [
     // engineSpacing and engineStep place the nacelles there.
     model("a340-600", "A340-600 · stretched four-engine", "Airbus · A330 / A340", a330, 75.36, 63.45, airbusPlanning, "Long fuselage, larger wing and four Trent-style nacelles.",
         {rootChord: 13.2, engineCount: 4, engineDiameter: 2.95, engineLength: 5.5, engineSpacing: 30.5, engineStep: 32.2, finHeight: 12.1, finChord: 11, tailSpan: 22.6}),
+    // Airbus A340-500/-600 AC, figures 2-2-0-991-009 and 2-12-0-991-022.
+    model("a340-600-trent", "A340-600 · Trent 500 detail", "Airbus · A330 / A340", a330, 75.36, 63.45,
+        "https://www.aircraft.airbus.com/sites/default/files/2025-12/AC_A340-500-600.pdf",
+        "Four separate-flow engines. Intake stations and lateral separations from the Airbus planning drawings.",
+        {rootChord:13.2, wingPanels:true, fairings:true, bodyHeight:1, engineCount:4, trent500:true,
+            intakeStation:27.32, intakeStagger:6.63, outboardRise:1.04,
+            engineDiameter:3.14, engineLength:5, engineDrop:.36, span:61.4046, engineSpacing:1874/61.4046, engineStep:1980/61.4046,
+            finHeight:12.1, finChord:11, tailSpan:22.59, doorLayout:"five", wingLowerColor:"#a0a8ae", landingLights:false}),
     model("a350-900", "A350-900 · cockpit mask", "Airbus · A350 / A380", a350, 66.8, 64.75, airbus("a350/a350-900"), "Dark cockpit surround, curved tips and large Trent-style nacelles."),
     model("a350-1000", "A350-1000 · cockpit mask", "Airbus · A350 / A380", a350, 73.78, 64.75, airbus("a350/a350-1000"), "Stretched fuselage and larger nacelles.", {diameter: 5.94, engineDiameter: 4.05, engineLength: 6.4}),
     model("a380", "A380-800 · full double deck", "Airbus · A350 / A380", a380, 72.73, 79.75, airbusPlanning, "Full-length upper deck, four engines and tip fences."),

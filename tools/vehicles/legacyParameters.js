@@ -6,6 +6,12 @@ const number = (key,label,min,max,step,value) => ({key,label,min,max,step,value,
 const color = (key,label,value) => ({key,label,value,type:"color"});
 const check = (key,label) => ({type:"checkbox",key,label,value:false});
 const details = [
+    check("cougarCabin","Cougar cabin and rotor head"),
+    check("cameraFollowsLook","Aim optical head along Look camera"),
+    check("trent500","Trent 500 nacelles"),
+    number("intakeStation","Inner intake aft of nose · m",0,80,.01,27.32),
+    number("intakeStagger","Outer intake setback · m",0,24,.01,6.63),
+    number("outboardRise","Outer engine rise · m",-3,6,.01,1.04),
     check("rangerCabin","Raised boom and engine cover"),
     check("pusherDetails","Raised forebody and pusher details"),
     number("stabilizerPosition","Horizontal stabilizer · % from nose",55,95,.1,71),

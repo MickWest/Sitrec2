@@ -6,6 +6,7 @@ function airline(name, title, fin, engine = white, ink = fin, body = white, bell
 }
 export const AIRLINES = {
     airCanada: airline("Air Canada","AIR CANADA","#171b20","#171b20","#171b20",white,[-.53,"#171b20"]),
+    iberia: airline("Iberia","IBERIA","#c11932",white,"#b8102c"),
     airFrance: airline("Air France","AIR FRANCE","#112354"),
     american: airline("American Airlines","AMERICAN","#2165a3","#ced3d7","#364a60","#d7dce0"),
     ana: airline("All Nippon Airways","ANA","#17469a",white,"#17469a",white,[-.10,"#d9dfe2"]),
@@ -105,6 +106,11 @@ export function drawAirlineFin(id, patch, accent) {
         }
     }
     switch (id) {
+        case "iberia":
+            band(-.12,.32,.13,.6,"#ec7821",.042);
+            band(-.22,.095,-.02,.385,"#ffbd21",.053,2);
+            band(-.32,-.19,-.13,.117,white,.022,3);
+            break;
         case "american":
             for (let i=0;i<13;i++) band(i/13-.09,i/13+.04,(i+1)/13-.09,(i+1)/13+.04,
                 i%2 ? white : i<7 ? red : "#368bbd",.02);

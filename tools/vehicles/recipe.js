@@ -23,7 +23,7 @@ export function createVehicleRecipe(parameters, name = "My vehicle", presetId = 
     const generatorRevision = normalized.vehicleType === "ship" ? shipRevision(normalized) : legacyRevision(normalized) ?? (needsDelta ? 12 :
         ["house","garage"].includes(normalized.groundKind) ? 10 : needsDetail ? 9 : revision);
     return {format: "sitrec-procedural-vehicle", version: 1, generator: VEHICLE_GENERATOR,
-        generatorRevision: normalized.jetExhaust ? EXHAUST_REVISION : generatorRevision, name: String(name).slice(0, 100),
+        generatorRevision: normalized.jetExhaust ? Math.max(generatorRevision, EXHAUST_REVISION) : generatorRevision, name: String(name).slice(0, 100),
         presetId, parameters: normalized};
 }
 export function readVehicleRecipe(value) {
