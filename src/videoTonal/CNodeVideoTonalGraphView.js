@@ -7,6 +7,7 @@ import {VideoLoadingManager} from '../CVideoLoadingManager';
 import {getObjectTracker} from '../CObjectTracking';
 import {displayIndexForFrame, sourceVideoOf} from '../videoQP/VideoQPAnalysis';
 import {startTonalAnalysis} from './VideoTonalAnalysis';
+import {drawAnalysisError} from './AnalysisMessage';
 import {TONAL_FIELDS} from './TonalStatistics';
 import {TONAL_DEFAULTS} from '../VideoTonalGraph';
 
@@ -177,7 +178,7 @@ export class CNodeVideoTonalGraphView extends CNodeCustomGraphView {
         }
         CNodeTabbedCanvasView.prototype.renderCanvas.call(this, frame);
         if (this._plot) this.ctx.drawImage(this._plot, 0, 0);
-        this.drawCursor();
+        if (!this.result?.error) this.drawCursor();
     }
 
     point(frame, value) { return this.graphToScreenAxis(frame, value, this.minY, this.maxY); }
@@ -256,6 +257,10 @@ export class CNodeVideoTonalGraphView extends CNodeCustomGraphView {
         ctx.fillStyle = c.bg; ctx.fillRect(0, 0, width, height);
         ctx.fillStyle = c.text; ctx.textAlign = 'center'; ctx.font = '14px sans-serif';
         ctx.fillText(t('videoTonal.title') + ' — ' + t(this.result?.masked ? 'videoTonal.masked' : 'videoTonal.wholeFrame'), width / 2, 18, width - 20);
+        if (this.result?.error) {
+            drawAnalysisError(ctx, [this.statusMessage()], width, height);
+            return canvas;
+        }
         ctx.font = '11px sans-serif';
         const subtitle = {percentiles: 'bandLegend', histogram: 'density',
             contrast: 'contrastLegend', relativeContrast: 'relativeLegend'}[this.options.mode];

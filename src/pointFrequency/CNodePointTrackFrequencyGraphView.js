@@ -8,6 +8,7 @@ import {pointTracks} from '../PointTrackRegistry';
 import {abFrameRange} from '../TraverseAnalysisData';
 import {displayIndexForFrame, sourceVideoOf} from '../videoQP/VideoQPAnalysis';
 import {startTonalAnalysis} from '../videoTonal/VideoTonalAnalysis';
+import {drawAnalysisError, wrapText} from '../videoTonal/AnalysisMessage';
 import {clampApertureRadius, clampPeakFloor, FREQUENCY_DEFAULTS, pointFrequencyTargetColor, sharedPointTrackFrequencyMaxY} from '../PointTrackFrequencyGraph';
 import {amplitudeSpectrum, captureFrequencyTargets, frequencySampling, searchedMaximum} from './PointFrequencyStatistics';
 import {maxOf} from '../SafeArrays';
@@ -372,15 +373,6 @@ export class CNodePointTrackFrequencyGraphView extends CNodeCustomGraphView {
         CNodeTabbedCanvasView.prototype.renderCanvas.call(this, frame);
         if (this._plot) this.ctx.drawImage(this._plot, 0, 0);
     }
-    wrapText(ctx, text, limit) {
-        const lines = []; let line = '';
-        for (const word of text.split(/\s+/)) {
-            if (line && ctx.measureText(line + ' ' + word).width > limit) { lines.push(line); line = word; }
-            else line += (line ? ' ' : '') + word;
-        }
-        if (line) lines.push(line);
-        return lines;
-    }
     // The same text as the window's own graph has, with the track name in
     // front of it on the single graph.
     trackLine(analysis, text) { return this.single ? t('pointFrequency.trackLine', {name: analysis.trackName, text}) : text; }
@@ -431,7 +423,7 @@ export class CNodePointTrackFrequencyGraphView extends CNodeCustomGraphView {
         for (const warning of warnings) {
             ctx.font = warning.alert ? 'bold 12px sans-serif' : '11px sans-serif';
             // The box keeps its top right corner free for the ×.
-            warning.lines = warning.texts.flatMap(text => this.wrapText(ctx, text, w - 36 - (warning.alert ? 2 * CLOSE_SIZE : 0)));
+            warning.lines = warning.texts.flatMap(text => wrapText(ctx, text, w - 36 - (warning.alert ? 2 * CLOSE_SIZE : 0)));
             warning.step = warning.alert ? 16 : 14;
             warning.height = warning.lines.length * warning.step + (warning.alert ? 10 : 2);
             height += warning.height + 4;
@@ -450,7 +442,10 @@ export class CNodePointTrackFrequencyGraphView extends CNodeCustomGraphView {
                     frequencyUnit, amplitude: (s.peak.amplitude * this.scaleOf(analysis)).toFixed(2), unit: this.unitOf(analysis),
                     radius: analysis.radius, smoothing: analysis.inputs.smoothing});
                 else text = this.trackLine(analysis, t('pointFrequency.flat'));
-                rows.push({color: this.lineColor(analysis), text});
+                if (analysis.result?.error && shown.length) {
+                    ctx.font = '11px sans-serif';
+                    for (const line of wrapText(ctx, text, w - 44)) rows.push({color: this.lineColor(analysis), text: line});
+                } else rows.push({color: this.lineColor(analysis), text});
             }
             const background = this.backgroundAnalysis();
             if (background) rows.push({color: this.backgroundColor, text: t('pointFrequency.backgroundLegendOf', {name: background.trackName})});
@@ -472,6 +467,11 @@ export class CNodePointTrackFrequencyGraphView extends CNodeCustomGraphView {
         const shown = this.shownAnalyses(), first = shown[0] ?? null;
         const s = first?.spectrum ?? null, input = first?.inputs ?? null;
         const statuses = this.statusMessages(), status = statuses.join('\n');
+        this._warningClose = null;
+        if (!shown.length && this.analyses.some(analysis => analysis.result?.error)) {
+            drawAnalysisError(ctx, statuses, width, height);
+            return canvas;
+        }
         // Flashes per minute relabel the same axis: frequencies stay in Hz, only
         // the printed values and units change.
         const perMinute = this.options.perMinute, xUnit = perMinute ? 60 : 1;
@@ -492,7 +492,6 @@ export class CNodePointTrackFrequencyGraphView extends CNodeCustomGraphView {
             else peakText = t('pointFrequency.flat');
         }
         ctx.fillText(peakText, width / 2, 49, width - 20);
-        this._warningClose = null;
         const {warnings, rows} = this.overlayLayout();
         ctx.font = '11px sans-serif';
         const xs = this.calculateStep(this.maxX * xUnit, w) / xUnit, ys = this.calculateStep(this.maxY, h);
@@ -553,7 +552,7 @@ export class CNodePointTrackFrequencyGraphView extends CNodeCustomGraphView {
         ctx.lineWidth = 1;
         if (status) {
             ctx.font = '12px sans-serif'; ctx.textAlign = 'center';
-            const lines = statuses.flatMap(message => this.wrapText(ctx, message, w - 20));
+            const lines = statuses.flatMap(message => wrapText(ctx, message, w - 20));
             ctx.fillStyle = c.bg; ctx.fillRect(MARGIN + 5, height / 2 - 15, w - 10, lines.length * 18 + 8);
             ctx.fillStyle = c.text;
             lines.forEach((text, i) => ctx.fillText(text, width / 2, height / 2 + i * 18));

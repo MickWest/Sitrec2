@@ -30,7 +30,7 @@ import {CustomManager, FileManager, Globals, NodeMan, Sit} from "./Globals";
 import {showChoice, showError} from "./showError";
 import {t} from "./i18n";
 import {saveChannelHandoff} from "./release/channelHandoff";
-import {buildAssetURL} from "./release/assetURL";
+import {readBuildFile} from "./release/assetURL";
 import {buildLabel, cleanBuild} from "./release/channelModel";
 import {classifyServerBuild, ownChunkGlobal, readChunkManifest, unsavedLocalFiles} from "./StaleBuildModel";
 import {recordChunkFailure} from "./diagnostics/DiagnosticEvents";
@@ -42,18 +42,6 @@ const running = cleanBuild(process.env.SITREC_BUILD_INFO);
 let decision = null;
 // The names of the build whose chunks this page now loads, after Try to continue.
 let adopted = null;
-
-// Read a small JSON file of the build folder, never from a cache.
-async function readBuildFile(name) {
-    try {
-        const url = new URL(buildAssetURL(name), window.location.href);
-        url.searchParams.set("t", String(Date.now()));
-        const response = await fetch(url.href, {cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(8000)});
-        return {status: response.status, value: response.ok ? await response.json().catch(() => null) : null};
-    } catch {
-        return {status: 0, value: null};
-    }
-}
 
 function reloadPage() {
     Globals.allowUnload = true;         // the user chose this reload: no "Leave site?" question

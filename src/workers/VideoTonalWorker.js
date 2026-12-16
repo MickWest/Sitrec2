@@ -83,7 +83,10 @@ function evenBox(box, width, height) {
 self.onmessage = async ({data}) => {
     try {
         if (data.type === 'init') {
+            // Distinguish a script that never ran from a decoder that never became ready.
+            self.postMessage({type: 'started'});
             options = data;
+            if (typeof VideoDecoder === 'undefined') throw new Error('VideoDecoder is unavailable in this worker');
             const hardwareAcceleration = await chooseDecoderAcceleration(data.config);
             if (!hardwareAcceleration) throw new Error('This browser cannot decode this video codec');
             decoder = new VideoDecoder({
@@ -95,7 +98,7 @@ self.onmessage = async ({data}) => {
                 error(error) { failure = error; },
             });
             decoder.configure({...data.config, hardwareAcceleration});
-            self.postMessage({type: 'ready'});
+            self.postMessage({type: 'ready', hardwareAcceleration});
             return;
         }
         if (data.type !== 'chunks') return;
@@ -115,6 +118,6 @@ self.onmessage = async ({data}) => {
     } catch (error) {
         failure = error;
         if (decoder && decoder.state !== 'closed') decoder.close();
-        self.postMessage({type: 'error', message: error.message});
+        self.postMessage({type: 'error', name: error.name, message: error.message || String(error), stack: error.stack});
     }
 };
