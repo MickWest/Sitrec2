@@ -19,9 +19,9 @@ const close = (actual, expected, tolerance) => expect(Math.abs(actual - expected
 // No noise, shading, fixed pattern, dark current, pedestal or blur.
 const quiet = extra => normalizeSettings({noiseEnabled: false, shadingK: 0, fixedPatternFraction: 0,
     darkElectronsPerS: 0, adcOffsetCounts: 0, systemBlurRmsUrad: 0, jitterRmsUrad: 0, diffusionSigmaPx: 0, turbulenceR0M: 0, ...extra});
-const cpuPipeline = () => {
-    const pipeline = new ThermalPipeline(null, {analysis: true});
-    pipeline.resources = {surfaces: new Map(), textures: new Set()};
+const cpuPipeline = (analysis = true) => {
+    const pipeline = new ThermalPipeline(null, {analysis});
+    pipeline.resources = {surfaces: new Map(), textures: new Set(), targets: new Map(), materials: new Map()};
     return pipeline;
 };
 
@@ -97,6 +97,35 @@ test("inverse projection handles a coverage tile and orthographic directions", (
     close(skyRayElevation(0, 0, tile), skyRayElevation(0.5, 0.5, plain), 1e-14);
     const ortho = skyViewGeometry(settings, null, new OrthographicCamera());
     close(skyRayElevation(-1, 1, ortho), skyRayElevation(1, -1, ortho), 0);
+});
+
+test("a level track can scrub the thermal horizon without rebuilding the sea for altitude roundoff", () => {
+    const pipeline = cpuPipeline(false);
+    pipeline.fastPhysicalPreview = true;
+    // Exercise the real angular cache without the cost of the ocean spectrum.
+    pipeline.atmosphere = createAtmosphere();
+    pipeline.seaWind = [1, 0, 0];
+    pipeline.statisticalSea = {evaluate: () => ({kind: "sea", radiance: [1e19], photonRadiance: 1e19})};
+    pipeline._statisticalSea = () => pipeline.statisticalSea;
+    const settings = normalizeSettings({sensorAltitudeM: 1382.00673858, pathElevationDeg: 1.71,
+        verticalFovDeg: 4.35, bandMinUm: 3, bandMaxUm: 5, seaMode: "statistical", skyGradient: true});
+    const prepare = (delta, tilt = 0) => {
+        const s = {...settings, sensorAltitudeM: settings.sensorAltitudeM + delta,
+            pathElevationDeg: settings.pathElevationDeg + tilt};
+        pipeline._prepareSkyBackground(s, skyViewGeometry(s));
+        return pipeline.skyTable;
+    };
+    const first = prepare(0);
+    expect(pipeline.roughSky).toBe(true);
+    expect(prepare(9e-8, .001) === first).toBe(true);
+    expect(prepare(-8e-8, -.001) === first).toBe(true);
+    expect(pipeline.skyCacheRebuilt).toBe(false);
+    expect(pipeline.skySensorAltitudeM).toBe(settings.sensorAltitudeM - 8e-8);
+    // Compare with the original table's height, never a rolling last frame.
+    expect(prepare(8e-7) === first).toBe(true);
+    expect(prepare(1.4e-6) === first).toBe(false);
+    expect(prepare(0, -3) === first).toBe(false);
+    pipeline.dispose();
 });
 
 test("background cache keys track atmosphere content, field, band and sky direction; uniform mode is retained", () => {

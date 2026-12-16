@@ -1403,6 +1403,15 @@ export function createSeaSkyTable(view, wind, settings, atmosphere, sea, rayGeom
             (cached.maxAzimuth-cached.minAzimuth < 2*Math.PI &&
             Math.abs(azimuthDelta)+halfAzimuth+azimuthPaddingRad > (cached.maxAzimuth-cached.minAzimuth)/2)) continue;
         if (cached.sensorAltitudeM === settings.sensorAltitudeM) return cached;
+        if (altitudeReuse === "level") {
+            // Converting a level track from Earth coordinates can move its height
+            // by fractions of a micrometre. Compare to the table's original height
+            // so motion cannot accumulate. Bound horizon motion near sea level too.
+            // The shader and center ray still apply this frame's exact horizon shift.
+            if (Math.abs(settings.sensorAltitudeM - cached.sensorAltitudeM) < 1e-6 && Math.abs(shift) < 1e-10)
+                return cached;
+            continue;
+        }
         if (altitudeReuse === "none") continue;
         if (altitudeReuse === "linear") {
             const table = samplePlaybackHeight(cached, settings.sensorAltitudeM, atmosphere, sea, band);

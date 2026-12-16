@@ -1254,7 +1254,7 @@ export class ThermalPipeline {
         if (gradient) {
             const key = JSON.stringify([this.analysis || this.synchronous, this.profileKey, settings.sensorAltitudeM, range, this.seaSettingsKey, rough ? [this.seaWind, view] : null,
                 settings.surfaceTemperatureK, settings.bandMinUm, settings.bandMaxUm, this.rayGeometry?.key,
-                this.seaSkyCacheEnabled, this.seaSkyCache.builds, !!playbackSea]);
+                this.seaSkyCacheEnabled, this.seaSkyCache.builds, !!playbackSea, !!quickDepth]);
             if (key !== this.skyTableKey) {
                 const started = performance.now();
                 const options = {view, sensorAltitudeM: settings.sensorAltitudeM,
@@ -1270,10 +1270,10 @@ export class ThermalPipeline {
                         table = createSeaSkyTable(view, this.seaWind, settings, this.atmosphere, sea.playback, this.rayGeometry,
                             {initialSamples: 9, maxPaddingRad: .012, azimuthMarginRad: .075, altitudeReuse: "linear"});
                     } else if (quickDepth) {
-                        // A paused preview needs a full table for just one pose. Do not
-                        // start a large moving-camera worker domain it will never use.
+                        // A paused preview can scrub a level track. Keep the full
+                        // angular table without building a moving altitude domain.
                         table = createSeaSkyTable(view, this.seaWind, settings, this.atmosphere, sea, this.rayGeometry,
-                            {altitudeReuse: "none"});
+                            {altitudeReuse: "level"});
                     } else if (!this.analysis && !this.synchronous && this.seaSkyCacheEnabled) {
                         table = this.seaSkyCache.table(view, this.seaWind, settings, this.atmosphere, sea, this.rayGeometry, this.workerAtmosphere);
                     } else table = createSeaSkyTable(view, this.seaWind, settings, this.atmosphere, sea, this.rayGeometry);
