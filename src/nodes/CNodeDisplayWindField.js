@@ -598,7 +598,11 @@ export class CNodeDisplayWindField extends CNode3DGroup {
         const missing = [];
         if (!jsonLo) missing.push(lo.level);
         if (!jsonHi && hi.level !== lo.level) missing.push(hi.level);
-        const loading = this._requestLevels(sourceKey, dateStr, hour, missing);
+        // During restore a wind node can still point at the template's
+        // position. Use the saved values now and let the first live sample
+        // request missing levels at the actual height. Explicit loads for
+        // the field, tracks and balloon still run through _fetchLevel.
+        const loading = Globals.deserializing || this._requestLevels(sourceKey, dateStr, hour, missing);
         // Meanwhile: the loaded levels of this column, sampled here.
         const loaded = [];
         for (const level of gridColumn(groundM, heights)) {
@@ -2952,12 +2956,8 @@ export class CNodeDisplayWindField extends CNode3DGroup {
             entry.dataType = "windGrid";
             entry.filename = `wind-${src}-${suffix}.json.deflate`;
             entry.compressed = true;
-            // Skip URL-based serialization: the staticURL we'd write here is
-            // synthetic (data/wind/...) and only happens to exist when
-            // windProxy.php cached the response server-side at exactly that
-            // path. On reload we re-fetch via _fetchLevel using the
-            // loadedWindFiles catalog (modSerialize/Deserialize) and
-            // windProxy's cache, which is cheaper and reliable.
+            // This synthetic path may not exist on another server. The wind
+            // node saves the grids with the scene instead of linking here.
             entry.skipSerialization = true;
             const refDate = (json.refTime ?? "").replace(/[-T:Z]/g, "").slice(0, 8);
             const refHour = (json.refTime ?? "").slice(11, 13);
@@ -3027,31 +3027,43 @@ export class CNodeDisplayWindField extends CNode3DGroup {
         return null;
     }
 
-    // Local scenes carry their source grids in the scene file, compressed so
-    // they work with a folder save or a single-file save. Include levels used
-    // by calculations, not only the levels of the displayed streamlines.
-    _serializeLocalWindGrids() {
-        const grids = {...this._levelCache};
+    // Include levels used by calculations as well as the displayed field.
+    // Only local files may carry an installation's custom wind data.
+    _serializeWindGrids(local) {
+        if (!local && this.source !== "gfs" && this.sourceKeyFor("local") !== "gfs") return;
+        const grids = {};
+        for (const [key, grid] of Object.entries(this._levelCache)) {
+            if (local || key.startsWith("gfs:")) grids[key] = grid;
+        }
         for (const [fileId, meta] of this._loadedWindFiles) {
+            if (!meta || (!local && meta.sourceKey !== "gfs")) continue;
             const entry = FileManager.list[fileId];
-            if (!entry || !meta) continue;
+            if (!entry) continue;
             const key = levelKey(meta.sourceKey, meta.dateStr, meta.hour, meta.level);
             if (!grids[key]) {
                 const json = CNodeDisplayWindField._parseWindEntry(entry);
                 if (json?.u && json?.v) grids[key] = json;
             }
         }
-        if (Object.keys(grids).length === 0) return undefined;
-        // A local snapshot retains the data actually used, including an
-        // earlier-cycle fallback. Only Refresh should replace that snapshot.
+        const keys = Object.keys(grids);
+        if (!keys.length) return undefined;
+        // Grids are replaced on refresh. Reuse the compressed bytes across
+        // saves while the same grids are loaded, without retaining evicted grids.
+        const last = this._windSnapshot;
+        if (last?.count === keys.length && keys.every(key => last.entries.get(grids[key]) === key)) {
+            return last.encoded;
+        }
+        // Retain the data actually used, including an earlier-cycle fallback.
         const snapshot = Object.fromEntries(Object.entries(grids).map(([key, json]) => {
             const {_earlierCycle, _fetchedAt, ...data} = json;
             return [key, data];
         }));
-        return Buffer.from(pako.deflate(JSON.stringify(snapshot))).toString("base64");
+        const encoded = Buffer.from(pako.deflate(JSON.stringify(snapshot))).toString("base64");
+        this._windSnapshot = {encoded, count:keys.length, entries:new WeakMap(keys.map(key => [grids[key], key]))};
+        return encoded;
     }
 
-    _restoreLocalWindGrids(encoded) {
+    _restoreWindGrids(encoded) {
         if (typeof encoded !== "string") return false;
         let restored = false;
         try {
@@ -3100,7 +3112,8 @@ export class CNodeDisplayWindField extends CNode3DGroup {
             windLevel: this.windLevel,
             windFileIds: isGrid ? (this._windFileIds ?? []) : [],
             loadedWindFiles,
-            localWindGrids: local ? this._serializeLocalWindGrids() : undefined,
+            // Keep the original wire name so older builds can read server snapshots.
+            localWindGrids: this._serializeWindGrids(local),
             hasWindData: isGrid && !!this._lastWindJSON,
             // GUI / behaviour state — single source of truth for save/load.
             // These used to live in par.* and were synced post-deserialize;
@@ -3207,12 +3220,7 @@ export class CNodeDisplayWindField extends CNode3DGroup {
             this.lockAltitudeTo = v.lockAltitudeTo;
         }
 
-        // Rebuild the catalog of saved wind files. Keep entries even when
-        // FileManager doesn't currently have the blob (the new normal —
-        // wind grids set skipSerialization so they're not URL-saved). The
-        // metadata still drives the post-deserialize re-fetch, and once
-        // _fetchLevel pulls each level back, _storeWindFiles re-populates
-        // FileManager under the same deterministic fileIds.
+        // Keep the catalog for older saves and sources without embedded grids.
         if (Array.isArray(v.loadedWindFiles)) {
             this._loadedWindFiles = new Map(
                 v.loadedWindFiles
@@ -3221,7 +3229,7 @@ export class CNodeDisplayWindField extends CNode3DGroup {
                     .map(({fileId, ...meta}) => [fileId, meta])
             );
         }
-        const restoredLocalGrids = this._restoreLocalWindGrids(v.localWindGrids);
+        const restoredGrids = this._restoreWindGrids(v.localWindGrids);
 
         // Non-grid sources don't persist file blobs — they're recomputed on
         // demand. If the saved sitch had the wind field visible, re-fetch
@@ -3247,10 +3255,9 @@ export class CNodeDisplayWindField extends CNode3DGroup {
             return;
         }
 
-        // The local snapshot already holds the requested times and all loaded
-        // levels. Build the field after the remaining nodes are restored,
-        // without re-fetching the server-save catalog's cycles.
-        if (restoredLocalGrids) {
+        // Rebuild the display from the snapshot after all nodes are ready.
+        // A separate camera source alone may have supplied the saved grids.
+        if (restoredGrids && Object.keys(this._levelCache).some(key => key.startsWith(this.source + ":"))) {
             if (this.visible) this._needsPostDeserializeFetch = true;
             return;
         }
@@ -3267,11 +3274,8 @@ export class CNodeDisplayWindField extends CNode3DGroup {
             if (json && json.u && json.v) jsons.push(json);
         }
 
-        // Wind grids are no longer URL-serialized (skipSerialization is set
-        // in _storeWindFiles), so a saved-and-reloaded sitch arrives here
-        // with no FileManager entries. Re-fetch each saved level via
-        // windProxy on next tick so the wind reappears at the saved altitude
-        // AND the per-level cache is rewarmed for instant altitude scrubbing.
+        // Older server saves may have just the catalog. Fetch its levels on
+        // the next tick so the wind reappears at the saved altitude.
         if (jsons.length === 0) {
             if (v.hasWindData && this.visible) {
                 const savedLevels = Array.isArray(v.loadedWindFiles)

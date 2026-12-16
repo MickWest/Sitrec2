@@ -101,12 +101,13 @@ test('only Save as Template keeps the template options of a custom scene', () =>
     expect(reload).not.toHaveProperty('templateSource');
 });
 
-test('the scene serializer includes wind snapshots only for a local save', () => {
+test('the scene serializer includes GFS snapshots in both local and server saves', () => {
     const windField = Object.assign(Object.create(CNodeDisplayWindField.prototype), {
         id:'windField', simpleSerials:[], source:'gfs', inspectObjects:{}, inspectPoints:[], _loadedWindFiles:new Map(),
         _levelCache:{'gfs:20201230_6_surface':{nx:2, ny:2, u:[8,8,8,8], v:[0,0,0,0]}},
     });
     const nodes = {windField};
-    expect(typeof save({custom:true, local:true, nodes}).mods.windField.localWindGrids).toBe('string');
-    expect(save({custom:true, nodes}).mods.windField.localWindGrids).toBeUndefined();
+    const snapshot = save({custom:true, local:true, nodes}).mods.windField.localWindGrids;
+    expect(typeof snapshot).toBe('string');
+    expect(save({custom:true, nodes}).mods.windField.localWindGrids).toBe(snapshot);
 });

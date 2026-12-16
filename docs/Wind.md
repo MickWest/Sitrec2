@@ -360,5 +360,5 @@ Sitrec reads one position and one profile from a file. Wind direction is taken a
 
 ### Save / load
 
-- **The chosen source persists with the sitch.** Saving a sitch with `Wind Source = GFS` and `Altitude = 18,000 ft` saves those settings; reloading restores them and re-fetches the data (cache-served if available).
+- **GFS data travels with the sitch.** Both local and server saves include the loaded GFS grids, including both times of a blend. Reopening uses those values. **Refresh Wind Data** requests new data. Other times or altitudes may need a download. Older saves that contain only a list of levels still fetch the grids when opened.
 - **Override is saved, with its values.** Under a source other than **Manual**, Target Wind and Local Wind without Override are read from the source again when the sitch opens; the numbers on the sliders at the save are not used.

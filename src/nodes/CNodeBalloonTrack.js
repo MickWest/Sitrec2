@@ -83,7 +83,21 @@ export class CNodeBalloonTrack extends CNodeTrack {
     }
 
     _currentWindFingerprint() {
-        return sceneWindFingerprint();
+        const wind = sceneWindFingerprint();
+        const field = NodeMan.get("windField", false);
+        if (!field?._isGridSource?.()) return wind;
+
+        // A saved grid can load before the terrain. Its lowest wind level is
+        // 10 m above ground, so a change in launch-site elevation changes the
+        // drift. Unrelated tile arrivals should not re-integrate the flight.
+        const terrain = NodeMan.get("TerrainModel", false);
+        const revision = terrain?.elevationRevision;
+        const prev = this._launchGround;
+        const lat = this.startLat, lon = this.startLon;
+        if (!prev || prev.terrain !== terrain || prev.revision !== revision || prev.lat !== lat || prev.lon !== lon) {
+            this._launchGround = {terrain, revision, lat, lon, height: field._groundMSL(lat, lon)};
+        }
+        return `${wind}|${this._launchGround.height}`;
     }
 
     update(f) {
