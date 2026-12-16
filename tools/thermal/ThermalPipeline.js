@@ -530,9 +530,9 @@ export class ThermalPipeline {
             kernelReach([kernels.farCore,kernels.farScatter]),!this.analysis && !this.synchronous && this.packedFarOptics!==false) : null;
     }
 
-    _prepareOptics(settings, width, height) {
+    _prepareOptics(settings, width, height, prioritizeOptics = false) {
         const synchronous = this.analysis || this.synchronous;
-        const request = synchronous ? null : this.opticsScheduler.request(settings, width, height, this.atmosphere);
+        const request = synchronous ? null : this.opticsScheduler.request(settings, width, height, this.atmosphere, prioritizeOptics);
         let kernels = synchronous ? this.opticalCache.candidate(settings, width, height, this.atmosphere) : request.kernels;
         const key = synchronous ? this.opticalCache.key : request.key;
         if (!kernels) {
@@ -2123,7 +2123,7 @@ export class ThermalPipeline {
      */
     render({scene, camera, settings: input = {}, sounding = null, skyUp = null, target = null, frame = 0,
         radianceAdapter = null, presentation = null, psfRangeM = undefined, reuseKey = null, holdFrame = false, pace = false,
-        framesInFlight = 1, viewportVideo = false}) {
+        framesInFlight = 1, viewportVideo = false, prioritizeOptics = false}) {
         const renderStart = performance.now();
         if (this.disposed) throw new Error("ThermalPipeline has been disposed");
         if (!scene || !camera) throw new TypeError("ThermalPipeline requires a scene and camera");
@@ -2196,7 +2196,7 @@ export class ThermalPipeline {
             const pathSettings = {...settings, pathElevationDeg: axisElevationDeg};
             this._stage("atmosphere", () => this._prepareAtmosphere(pathSettings, sounding));
             // The optical spectrum uses the same profile and ray as scene transfer.
-            this._stage("prepareOptics", () => this._prepareOptics(pathSettings, fineWidth, fineHeight));
+            this._stage("prepareOptics", () => this._prepareOptics(pathSettings, fineWidth, fineHeight, prioritizeOptics));
             this.hasFrame = false;
             const radiance = this._target("radiance", fineWidth, fineHeight, true);
             const optics = this._target("optics", fineWidth, fineHeight);

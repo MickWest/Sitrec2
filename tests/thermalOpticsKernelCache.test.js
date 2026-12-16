@@ -144,6 +144,34 @@ function domainWorker() {
 }
 const settle = async scheduler => {await scheduler.workerPromise; await Promise.resolve(); await Promise.resolve();};
 
+test.each([{focalLengthM: .675}, {turbulenceR0M: .2}])("a released seek prioritizes missing optics for %o", async change => {
+    const workers = [], atmosphere = createAtmosphere();
+    const scheduler = new OpticsScheduler({createWorker: () => {
+        const worker = domainWorker();
+        workers.push(worker);
+        return worker;
+    }});
+    const first = compact({focalLengthM: .135, turbulenceR0M: .574}), selected = {...first, ...change};
+    try {
+        scheduler.request(first, 32, 24, atmosphere);
+        await settle(scheduler);
+        scheduler.request(selected, 32, 24, atmosphere);
+        expect(workers[0].terminate).not.toHaveBeenCalled();
+        scheduler.request(selected, 32, 24, atmosphere, true);
+        await settle(scheduler);
+        expect(workers[0].terminate).toHaveBeenCalledTimes(1);
+        scheduler.request(selected, 32, 24, atmosphere, true);
+        expect(workers).toHaveLength(2);
+        // A late reply to the displaced request cannot replace the new one.
+        workers[0].complete();
+        expect(scheduler.pending.id).toBe(2);
+        workers[1].complete();
+        const result = scheduler.request(selected, 32, 24, atmosphere, true);
+        expect(result.kernels).not.toBeNull();
+        expect(result.pending).toBe(false);
+    } finally {scheduler.dispose();}
+});
+
 test("completed domains are kept per lens within a byte budget: A, B, then A again builds nothing, and the least recently used is evicted", async () => {
     expect(OPTICS_DOMAIN_CACHE_BYTES).toBe(128 * 2 ** 20);
     const worker = domainWorker(), atmosphere = createAtmosphere();

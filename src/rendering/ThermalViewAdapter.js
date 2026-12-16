@@ -512,6 +512,7 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
             // The selected frame must stay at reference quality while optics,
             // gain and GPU fences settle. Leave playback and movie settings alone.
             const released = !viewportVideo && par.paused && slider()?.scrubReleaseFrame === frame;
+            inputs.prioritizeOptics = released;
             const fast = !released && view.fastPhysicalPreview === true && (inputs.pace || viewportVideo) && !pipeline.synchronous;
             // Capture pauses the playhead. Only a repeat draw needs a scene
             // key to preserve the temporal filter and settle gain on that frame.

@@ -1303,7 +1303,7 @@ export class OpticsScheduler {
         if (domain) {this.domain = domain; this._remember(domain);}
         return domain;
     }
-    request(settings, width, height, atmosphere) {
+    request(settings, width, height, atmosphere, prioritize = false) {
         const key = opticalStructureKey(settings, width, height);
         const synchronous = () => this.synchronousRequest(settings, width, height, atmosphere, key);
         if (this.workerUnavailable) return synchronous();
@@ -1318,6 +1318,16 @@ export class OpticsScheduler {
         const needsBuild = !kernels || q !== 0 && (q < domain.anchor - (domain.anchor-low)/4 || q > domain.anchor + (high-domain.anchor)/4);
         if (needsBuild) {
             this.latest = {settings: {...settings}, width, height, spectrum, key};
+            // After a seek the old worker can spend seconds validating a
+            // different lens or turbulence interval. Only interrupt that work
+            // if the selected frame has no usable response. Keep completed
+            // domains and let normal playback prefetch without interruption.
+            if (prioritize && !kernels && this.worker && this.pending &&
+                (this.pending.key !== key || turbulenceStrength(this.pending.settings.turbulenceR0M) !== q)) {
+                this.worker.onerror = this.worker.onmessageerror = null;
+                this.worker.terminate();
+                this.worker = this.workerPromise = this.pending = null;
+            }
             if (!this.pending) this.start(this.latest);
         }
         if (this.workerUnavailable) return synchronous();
