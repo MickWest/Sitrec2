@@ -138,3 +138,27 @@ export class GroundAnchorRegion {
         return tile.geometricError - this.errorTarget + tilesRenderer.errorTarget;
     }
 }
+
+// A cube map sees all directions. Request nearby tiles even outside the
+// screen frustum, at the pixel density of a 90 degree face. Bound both
+// range and detail so a mirror cannot demand full detail across a city.
+export class ReflectionRegion {
+    constructor(point, resolution) {
+        this.mask = false;
+        this.sphere = new Sphere(point, 1200);
+        this.resolution = resolution;
+    }
+
+    intersectsTile(volume) {
+        return volume.intersectsSphere(this.sphere);
+    }
+
+    calculateDistance(volume) {
+        return volume.distanceToPoint(this.sphere.center);
+    }
+
+    calculateError(tile) {
+        const distance = Math.max(1, this.calculateDistance(tile.engineData.boundingVolume));
+        return tile.geometricError * Math.min(384, this.resolution) / (2 * distance);
+    }
+}

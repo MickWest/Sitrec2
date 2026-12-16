@@ -717,6 +717,7 @@ export const materialTypes = {
             roughness: [[0, 0, 1, 0.01], "Roughness - 0 is a perfect mirror"],
             metalness: [[1, 0, 1, 0.01], "Metalness - 1 is fully metallic/reflective"],
             envMapResolution: [[256, 64, 1024, 64], "Cube map resolution per face (higher = sharper reflections, slower)"],
+            sceneReflections: [false, "Reflect the view's cloud layers and nearby 3D buildings in linear light. Keeps nearby tiles loaded even when the camera points away."],
             flatShading: [false, "Shade each face as one flat facet, instead of smoothing across the faces."],
             fog: [true, "Let three.js scene fog fade this object with distance. No Sitrec view sets scene fog, so this has no visible effect."],
         }

@@ -59,6 +59,8 @@ In **Material**, choose a surface with **Material Type**. To replace a model's o
 | gradient | A color ramp across the shape, with palettes such as Ironbow and Black Hot |
 | checkerboard | A pattern of two colors |
 
+For a close view of a reflective object, choose **envMap** and enable **Scene Reflections**. The surface reflects the view's cloud layers and nearby 3D tiles. The Sun supplies the moving highlight. A low **Roughness** keeps roofs and clouds distinct. Sitrec keeps nearby tiles loaded even when the camera faces the sky, so this option can increase tile traffic. The designer preview still uses studio lighting.
+
 Use **Thermal** for the physical thermal image in Look View. You can keep the model's thermal properties or set one temperature and emissivity for the object. Some designs have separate controls for individual surfaces. For solid shapes, **Solar surface heating (estimated)** can calculate a temperature for each face from the sunlight, air flow and internal heat. This replaces the uniform settings. The preview in the picker shows visible light.
 
 ### Built-in Models

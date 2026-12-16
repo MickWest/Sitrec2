@@ -42,6 +42,7 @@ export function createObjectMaterial(type, values, flags, uniforms) {
         delete params.color2;
     }
     delete params.envMapResolution;
+    delete params.sceneReflections;
     const material = new materialTypes[type].m(params);
     if (params.map) material.addEventListener("dispose", () => params.map.dispose());
     material.depthTest = flags.depthTest;

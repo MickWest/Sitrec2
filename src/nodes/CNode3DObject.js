@@ -1462,7 +1462,9 @@ ${trackPlacemark}    </Document>
         else this.disposeCubeCamera();
         this.material = createObjectMaterial(type, this.materialParams, this.common, sharedUniforms);
         if (this.material.isShaderMaterial) installTerrestrialRefractionOnShaderMaterial(this.material);
-        else patchMaterialForLinearOutput(this.material);
+        // The half-float scene capture already contains linear radiance.
+        // Applying the legacy sRGB decode again crushes the reflected ground.
+        else if (!this.materialParams.sceneReflections) patchMaterialForLinearOutput(this.material);
     }
 
     setupCubeCamera() {
@@ -1488,6 +1490,7 @@ ${trackPlacemark}    </Document>
     }
 
     disposeCubeCamera() {
+        this.clearReflectionRegion();
         if (this._perViewEnvMaps) {
             for (const entry of this._perViewEnvMaps.values()) {
                 entry.renderTarget.dispose();
@@ -1719,37 +1722,44 @@ ${trackPlacemark}    </Document>
         this.material.envMap = renderTarget.texture;
         this.applyEnvMapToModel(renderTarget.texture);
 
-        // Hidden while the cube camera renders around it, then restored to what it was:
-        // the object may be hidden (Visible off, or Hide Outside Track Data).
         const wasVisible = this.group.visible;
-        this.group.visible = false;
-
-        cubeCamera.position.setFromMatrixPosition(this.group.matrixWorld);
-
-        for (const child of cubeCamera.children) {
-            if (child.isCamera) {
-                child.layers.mask = LAYER.MASK_LOOKRENDER;
-            }
-        }
-
+        const scene = this.materialParams?.sceneReflections && !view.isIR;
+        const main = scene && view.id === "mainView";
+        const renderer = view.renderer;
         const savedBackground = GlobalScene.background;
-        if (view.isIR) {
-            GlobalScene.background = new Color(0xFFFFFF);
-        } else {
-            const sunNode = NodeMan.get("theSun", true);
-            if (sunNode) {
-                GlobalScene.background = sunNode.calculateSkyColor(cubeCamera.position);
+        const savedRenderTarget = renderer.getRenderTarget();
+        const shadowAuto = renderer.shadowMap?.autoUpdate;
+        // The wind grid uses MAIN instead of HELPERS. Keep it out of the mirror.
+        const wind = main && NodeMan.get("windField", false)?.group;
+        const windVisible = wind?.visible;
+        const restoreTiles = scene && NodeMan.get("buildings3DTiles", false)?.scopeView(view.id);
+        try {
+            this.group.visible = false;
+            if (wind) wind.visible = false;
+            cubeCamera.position.setFromMatrixPosition(this.group.matrixWorld);
+            // Use the same tile tree and clouds as the scene being drawn.
+            // The physical material gets its solar glint from the scene light.
+            for (const child of cubeCamera.children) {
+                if (child.isCamera) child.layers.mask = main
+                    ? LAYER.MASK_MAINRENDER & ~LAYER.MASK_HELPERS : LAYER.MASK_LOOKRENDER;
             }
+            if (view.isIR) {
+                GlobalScene.background = new Color(0xFFFFFF);
+            } else {
+                const sunNode = NodeMan.get("theSun", true);
+                if (sunNode) GlobalScene.background = sunNode.calculateSkyColor(cubeCamera.position);
+            }
+            // Reuse the view's shadows instead of fitting new ones to each face.
+            if (scene && renderer.shadowMap) renderer.shadowMap.autoUpdate = false;
+            cubeCamera.update(renderer, GlobalScene);
+        } finally {
+            if (scene && renderer.shadowMap) renderer.shadowMap.autoUpdate = shadowAuto;
+            if (restoreTiles) restoreTiles();
+            if (wind) wind.visible = windVisible;
+            GlobalScene.background = savedBackground;
+            this.group.visible = wasVisible;
+            renderer.setRenderTarget(savedRenderTarget);
         }
-
-        const savedRenderTarget = view.renderer.getRenderTarget();
-
-        cubeCamera.update(view.renderer, GlobalScene);
-
-        view.renderer.setRenderTarget(savedRenderTarget);
-        GlobalScene.background = savedBackground;
-
-        this.group.visible = wasVisible;
     }
 
     // Find the source track that drives this object's position via controllers
@@ -1938,9 +1948,25 @@ ${trackPlacemark}    </Document>
 
     }
 
+    clearReflectionRegion() {
+        if (!this._reflectionPoint) return;
+        NodeMan.get("buildings3DTiles", false)?.clearGroundAnchor(this.id);
+        this._reflectionPoint = null;
+    }
+
     update(f) {
         super.update(f);
         this.applyTrackDataVisibility(f);
+        if (this._perViewEnvMaps && this.materialParams.sceneReflections && this.group.visible) {
+            const tiles = NodeMan.get("buildings3DTiles", false);
+            if (tiles) {
+                this._reflectionPoint ??= new Vector3();
+                this.group.getWorldPosition(this._reflectionPoint);
+                tiles.setGroundAnchor(this.id, this._reflectionPoint, this._envMapResolution);
+            }
+        } else if (this._reflectionPoint) {
+            this.clearReflectionRegion();
+        }
         this.updateVehicleAnimation(f);
         if (this.flockEnabled) this.flock.update(f);
 

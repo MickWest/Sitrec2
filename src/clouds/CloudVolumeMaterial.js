@@ -208,15 +208,18 @@ function stretchAlong(point, direction, stretch, out) {
 export function setMarchPixelSize(uniforms, camera, marchHeight, lens) {
     const projection = camera.projectionMatrix.elements;
     const height = Math.max(1, marchHeight);
+    // CubeCamera flips its faces with a negative FOV. Pixel footprints
+    // are lengths, so the flipped projection must not look infinitely wide.
+    const pixelSpan = 2 / Math.max(Math.abs(projection[5]), 1e-12) / height;
     if (projection[15] === 1) {
         uniforms.cloudPixelAngle.value = 0;
-        uniforms.cloudPixelSize.value = 2 / Math.max(projection[5], 1e-12) / height;
+        uniforms.cloudPixelSize.value = pixelSpan;
     } else if (lens) {
         // A fisheye images about its field across the circle; a pixel is that over its pixels.
         uniforms.cloudPixelAngle.value = Math.max(1e-5, (lens.fovRadians ?? Math.PI) / height);
         uniforms.cloudPixelSize.value = 0;
     } else {
-        uniforms.cloudPixelAngle.value = Math.max(1e-6, 2 / Math.max(projection[5], 1e-12) / height);
+        uniforms.cloudPixelAngle.value = Math.max(1e-6, pixelSpan);
         uniforms.cloudPixelSize.value = 0;
     }
 }

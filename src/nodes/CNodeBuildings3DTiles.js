@@ -28,7 +28,7 @@ import {getLocalUpVector} from "../SphericalMath";
 import {getPointBelow} from "../threeExt";
 import {EventManager} from "../CEventManager";
 import {intersectDisplayed} from "../raycastGround";
-import {GroundAnchorRegion, pickGroundHit, TILE_DETAIL_KEY, tileDetailOf} from "../TileGround";
+import {GroundAnchorRegion, ReflectionRegion, pickGroundHit, TILE_DETAIL_KEY, tileDetailOf} from "../TileGround";
 import {undoManager as UndoManager} from "../UndoManager";
 import {
     excludeFromTerrestrialRefraction,
@@ -1505,14 +1505,17 @@ export class CNodeBuildings3DTiles extends CNode {
     //
     // `point` is a ground point in world coordinates (the elevation-map ground is
     // near enough: the column reaches GROUND_TOLERANCE above and below it).
-    setGroundAnchor(id, point) {
+    // Reflective objects use the same plugin, with a bounded region at
+    // the object instead of a full-detail column under the observer.
+    setGroundAnchor(id, point, reflectionSize = 0) {
         const anchor = this._groundAnchors.get(id);
         if (anchor) {
-            if (anchor.point.distanceToSquared(point) < 0.01) return;
+            if (anchor.reflectionSize === reflectionSize && anchor.point.distanceToSquared(point) < 0.01) return;
+            anchor.reflectionSize = reflectionSize;
             anchor.point.copy(point);
             anchor.moved = true;
         } else {
-            this._groundAnchors.set(id, {point: point.clone(), moved: true});
+            this._groundAnchors.set(id, {point: point.clone(), moved: true, reflectionSize});
         }
         this._groundAnchorsDirty = true;
     }
@@ -1544,11 +1547,16 @@ export class CNodeBuildings3DTiles extends CNode {
                 const region = pv.groundAnchorRegions.get(id);
                 if (region && !anchor.moved) continue;
                 const point = anchor.point.clone().applyMatrix4(toLocal);
-                const up = getLocalUpVector(anchor.point).clone().transformDirection(toLocal);
-                if (region) {
-                    region.setColumn(point, up);
+                if (anchor.reflectionSize && region instanceof ReflectionRegion) {
+                    region.sphere.center.copy(point);
+                    region.resolution = anchor.reflectionSize;
+                } else if (!anchor.reflectionSize && region instanceof GroundAnchorRegion) {
+                    region.setColumn(point, getLocalUpVector(anchor.point).transformDirection(toLocal));
                 } else {
-                    const added = new GroundAnchorRegion(point, up, GROUND_TOLERANCE);
+                    if (region) pv.groundAnchorPlugin.removeRegion(region);
+                    const added = anchor.reflectionSize
+                        ? new ReflectionRegion(point, anchor.reflectionSize)
+                        : new GroundAnchorRegion(point, getLocalUpVector(anchor.point).transformDirection(toLocal), GROUND_TOLERANCE);
                     pv.groundAnchorRegions.set(id, added);
                     pv.groundAnchorPlugin.addRegion(added);
                 }
@@ -1808,6 +1816,8 @@ export class CNodeBuildings3DTiles extends CNode {
     // waits, this can install parsed tiles and request their children without
     // running the whole scene graph or drawing any of the views.
     advanceExportTiles(viewIds, finishFades, frame) {
+        // Object controllers may have moved after the tiles node updated.
+        if (this._groundAnchorsDirty) this._syncGroundAnchors();
         const filter = viewIds?.length ? new Set(viewIds.map(id => this.viewOwners?.get(id) ?? id)) : null;
         let changed = false, pending = false, backlog = 0;
         for (const [id, pv] of Object.entries(this._perView)) {
