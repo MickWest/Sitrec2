@@ -1,6 +1,7 @@
 import {GlobalDateTimeNode, Globals, incrementMainLoopCount, NodeMan, setRenderOne, Sit} from "./Globals";
 import {GlobalScene, LocalFrame} from "./LocalFrame";
 import {par} from "./par";
+import {applyTimeline} from "./timeline/MenuTimeline";
 import {waitForClipFrame} from "./VideoTiming";
 
 // Only rendered exports own the scene. Recording the window still relies
@@ -20,6 +21,7 @@ export function beginVideoCapture() {
         par.frame = frame;
         par.time = time;
         par.paused = paused;
+        if (!Globals.scriptedVideoRendering) applyTimeline();
         setRenderOne(true);
     };
 }
@@ -47,6 +49,9 @@ async function updateCaptureScene(frame) {
         par.el = Frame2El(frame);
         UpdatePRFromEA();
     }
+    // Match renderMain's order: advance the playhead, apply animation, then
+    // update nodes. ScriptRenderer already samples before its camera overrides.
+    if (!Globals.scriptedVideoRendering) applyTimeline();
     for (const {data: node} of Object.values(NodeMan.list)) {
         if (node.isController && !node.allowUpdate) continue;
         node.update?.(frame);

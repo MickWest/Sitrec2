@@ -347,7 +347,8 @@ export function applyTimeline() {
             console.warn("Timeline: could not update a control.");
         }
     }
-    editor?.tick();
+    // The encoder needs the control values, but never draws the editor.
+    if (!Globals.capturingVideo) editor?.tick();
 }
 
 export function serializeTimeline() {

@@ -1,11 +1,12 @@
 /** @jest-environment jsdom */
 import {PerspectiveCamera, Vector3} from "three";
-import {GlobalDateTimeNode, Globals, NodeMan, setGlobalDateTimeNode, setNodeMan, setSit} from "../src/Globals";
+import {GlobalDateTimeNode, Globals, guiMenus, NodeMan, setGlobalDateTimeNode, setNodeMan, setSit} from "../src/Globals";
 import {par, resetPar} from "../src/par";
 import {CNodeManager} from "../src/nodes/CNodeManager";
 import {VideoExportManager} from "../src/VideoExporter";
 import {ViewMan} from "../src/CViewManager";
 import {beginVideoCapture, drawCaptureView} from "../src/VideoCaptureFrame";
+import {applyTimeline, disposeTimeline, loadTimeline} from "../src/timeline/MenuTimeline";
 import {clipFrame, clipRange} from "../src/VideoTiming";
 import {updateLockTrack} from "../src/updateLockTrack";
 import GUI from "../src/js/lil-gui.esm";
@@ -118,6 +119,45 @@ test.each([null, "mainView"])("No wait capture %s follows the aircraft on every 
     expect(Globals.capturingVideo).toBe(false);
     expect(Globals.lastNodeUpdateFrame).toBeUndefined();
     expect(mockDispose).toHaveBeenCalledTimes(1);
+});
+
+test.each([null, "mainView"])("capture %s applies animated controls before node updates and restores the playhead", async viewId => {
+    window.matchMedia ??= () => ({matches: false});
+    const state = {fov: 60, pan: 0, focus: 0};
+    const camera = guiMenus.camera = new GUI({autoPlace: false});
+    const effects = guiMenus.effects = new GUI({autoPlace: false});
+    camera._menuId = "camera";
+    effects._menuId = "effects";
+    try {
+        camera.add(state, "fov", 1, 90, 1);
+        camera.add(state, "pan", 0, 180, 1);
+        effects.add(state, "focus", 0, 10, 0.1);
+        loadTimeline([
+            {menu: "camera", path: "fov", keys: [[1, 50], [5, 10]]},
+            {menu: "camera", path: "pan", keys: [[1, 60], [5, 80]]},
+            {menu: "effects", path: "focus", keys: [[1, 0], [5, 4]]},
+        ]);
+        applyTimeline();
+        const initial = {...state};
+        const draws = [];
+        let pose;
+        NodeMan.add("observer", {update() { pose = [state.fov, state.pan, state.focus]; }});
+        view.renderCanvas.mockImplementation(() => draws.push(pose));
+        manager.backgroundLoadingMode = "off";
+        const frames = [1, 5, 3, 3, 1];
+        const plan = {totalFrames: frames.length, totalSourceFrames: 5, frameAt: i => frames[i], fps: 30};
+        await manager.exportViewportVideo({download: false, viewId, plan});
+        expect(draws.slice(-frames.length)).toEqual([
+            [50, 60, 0], [10, 80, 4], [30, 70, 2], [30, 70, 2], [50, 60, 0],
+        ]);
+        expect(state).toEqual(initial);
+    } finally {
+        disposeTimeline();
+        camera.destroy();
+        effects.destroy();
+        delete guiMenus.camera;
+        delete guiMenus.effects;
+    }
 });
 
 test("a nested capture or a failed pane cannot leak viewport movie settings to another draw", () => {
