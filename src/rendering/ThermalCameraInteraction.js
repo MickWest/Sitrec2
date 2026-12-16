@@ -22,7 +22,7 @@ export class ThermalPreview {
                 if (!camera.inputPulse && !camera.holdingCamera()) camera.finish();
             }
         }
-        if (timelineDrag || this.cameras.size) this.measureLag(drawStart);
+        if (!timelineDrag && this.cameras.size) this.measureLag(drawStart);
     }
 
     finish(interaction) {
@@ -31,7 +31,7 @@ export class ThermalPreview {
     }
 
     get simplified() {
-        return this.slowFrames >= 2 && (this.timelineDrag || this.cameras.size > 0);
+        return this.slowFrames >= 2 && this.cameras.size > 0;
     }
 
     // Time the draw through the next display refresh. Measuring until the next

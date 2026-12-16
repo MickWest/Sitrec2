@@ -469,6 +469,9 @@ export class CNodeFrameSlider extends CNode {
         this.endScrub = () => {
             if (!this.scrubbing) return;
             this.scrubbing = false;
+            // Retain the release frame through asynchronous sensor redraws,
+            // including a first IR draw that loads after pointerup.
+            this.scrubReleaseFrame = par.frame;
             setRenderOne(true); // replace the proxy even when the selected frame is unchanged
         };
         this.scrubListeners = new AbortController();
@@ -885,6 +888,7 @@ export class CNodeFrameSlider extends CNode {
     }
 
     update(frame) {
+        if (!par.paused || frame !== this.scrubReleaseFrame) this.scrubReleaseFrame = undefined;
         this.updatePlaybackControls();
         // Update audio button visibility and state
         this.updateAudioButton();

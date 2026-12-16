@@ -274,6 +274,30 @@ test('motion toward a prefetched center does not schedule another strip', () => 
     cache.dispose();
 });
 
+test("a drag shortens the current sky build's time slices and release resumes its normal budget", async () => {
+    let dragging = true, steps = 0, elapsed = 0;
+    const pipeline = new ThermalPipeline(null, {analysis: false, isScrubbing: () => dragging});
+    const cache = pipeline.skyCache;
+    const clock = jest.spyOn(performance, "now").mockImplementation(() => elapsed);
+    cache.build = function* () {
+        while (steps < 16) { steps++; elapsed++; yield; }
+        return {complete: true};
+    };
+    try {
+        cache.start({}, {});
+        await new Promise(resolve => setTimeout(resolve, 10));
+        expect(steps).toBe(2);
+        expect(cache.domain).toBeUndefined();
+        dragging = false;
+        await new Promise(resolve => { cache.onReady = resolve; });
+        expect(cache.domain.complete).toBe(true);
+        expect(cache.builds).toBe(1);
+    } finally {
+        clock.mockRestore();
+        cache.dispose();
+    }
+});
+
 test('cooperative sky work preserves a factory whose returned rays have no factory', async () => {
     const mapped = sensorAltitudeM => createThermalRayGeometry({sensorAltitudeM, earthRadiusM: EARTH_RADIUS_M,
         lift: () => 0, key: `sky-height-${sensorAltitudeM}`});

@@ -130,30 +130,23 @@ test("a timeline drag follows the bound camera and cannot replace a captured fra
     const context = jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({});
     const draw = jest.spyOn(ThermalScrubRenderer.prototype, "render").mockImplementation(() => {});
     const scene = new Scene(), previous = Globals.inMainViewRender;
-    const clock = jest.spyOn(performance, "now").mockReturnValue(0);
-    const refresh = jest.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
+    const paused = par.paused;
     try {
+        par.paused = true;
         Globals.inMainViewRender = true;
         adapter.render(scene, 0);
         expect(adapter.pipeline.fastPhysicalPreview).toBe(true);
         nodes.FrameSlider.scrubbing = true;
         view.cameraNode = {cameraIndex: 2, thermalSensor: sensor(3)};
-        for (const end of [251, 501, 752, 1003]) {
-            expect(adapter.prepareCameraPreview()).toBe(false);
-            expect(adapter.wantsScrub()).toBe(false);
-            adapter.render(scene, 1);
-            clock.mockReturnValue(end);
-            refresh.mock.calls.at(-1)[0]();
-        }
-        expect(draw).not.toHaveBeenCalled();
-        expect(physical).toHaveBeenCalledTimes(5);
+        // The video pane can ask first, even before the Look pane prepares.
+        expect(adapter.wantsScrub()).toBe(true);
         expect(adapter.prepareCameraPreview()).toBe(true);
         expect(adapter.wantsScrub()).toBe(true);
         adapter.render(scene, 1);
         expect(draw.mock.calls[0][3]).toMatchObject({polarity: "whiteHot", digitalZoom: 3});
         adapter.render(scene, 2, 30);
         expect(draw.mock.calls[1][3].polarity).toBe("blackHot");
-        expect(physical).toHaveBeenCalledTimes(5);
+        expect(physical).toHaveBeenCalledTimes(1);
 
         // A capture renders outside the main loop even if a pointer is still down.
         Globals.inMainViewRender = false;
@@ -163,18 +156,30 @@ test("a timeline drag follows the bound camera and cannot replace a captured fra
         expect(adapter.scrubFrame).toBeNull();
         expect(adapter.scrubCanvas.hidden).toBe(true);
         expect(adapter.pipeline.fastPhysicalPreview).toBe(false);
-        expect(physical).toHaveBeenCalledTimes(6);
+        expect(physical).toHaveBeenCalledTimes(2);
         expect(draw.mock.calls[1][3].focalLengthM).toBe(physical.mock.calls.at(-1)[0].settings.focalLengthM);
 
         Globals.inMainViewRender = true;
+        adapter.render(scene, 2, 30);
+        expect(adapter.scrubFrame).toBe(2);
         nodes.FrameSlider.scrubbing = false;
-        expect(adapter.prepareCameraPreview()).toBe(false);
-        nodes.FrameSlider.scrubbing = true;
-        expect(adapter.prepareCameraPreview()).toBe(false);
+        nodes.FrameSlider.scrubReleaseFrame = 2;
         expect(adapter.wantsScrub()).toBe(false);
+        // Render the same pose again as the physical sensor settles.
+        for (let i = 0; i < 2; i++) {
+            expect(adapter.prepareCameraPreview()).toBe(false);
+            adapter.render(scene, 2, 30);
+            expect(adapter.scrubFrame).toBeNull();
+            expect(adapter.scrubCanvas.hidden).toBe(true);
+            expect(adapter.pipeline.fastPhysicalPreview).toBe(false);
+            expect(physical.mock.calls.at(-1)[0]).toMatchObject({frame: 2, holdFrame: false});
+        }
+        expect(physical).toHaveBeenCalledTimes(4);
+        par.paused = false;
+        adapter.render(scene, 3);
+        expect(adapter.pipeline.fastPhysicalPreview).toBe(true);
     } finally {
-        refresh.mockRestore();
-        clock.mockRestore();
+        par.paused = paused;
         Globals.inMainViewRender = previous;
         draw.mockRestore();
         context.mockRestore();
@@ -182,7 +187,7 @@ test("a timeline drag follows the bound camera and cannot replace a captured fra
     }
 });
 
-test.each(["timeline", "second camera"])("two slow display updates switch all thermal panes together during a %s drag", gesture => {
+test.each(["timeline", "second camera"])("thermal panes switch together during a %s drag", gesture => {
     const slider = {scrubbing: false};
     NodeMan.get.mockImplementation(id => id === "FrameSlider" ? slider : null);
     const views = [1, 2].map(cameraIndex => {
@@ -203,20 +208,23 @@ test.each(["timeline", "second camera"])("two slow display updates switch all th
     try {
         Globals.inMainViewRender = true;
         expect(prepare()).toEqual([false, false]);
-        if (gesture === "timeline") slider.scrubbing = true;
-        else {
+        if (gesture === "timeline") {
+            slider.scrubbing = true;
+            expect(prepare()).toEqual([true, true]);
+            expect(refresh).not.toHaveBeenCalled();
+        } else {
             for (const type of ["pointerdown", "pointermove"])
                 views[1].canvas.dispatchEvent(new MouseEvent(type, {bubbles: true, buttons: 1}));
             views[1].camera.rotation.y += .01;
-        }
-        for (const time of [0, 300]) {
-            Globals.viewRenderStart = time;
-            clock.mockReturnValue(time + 180);
-            expect(prepare()).toEqual([false, false]);
-            expect(refresh).toHaveBeenCalledTimes(1);
-            clock.mockReturnValue(time + 300);
-            refresh.mock.calls[0][0]();
-            refresh.mockClear();
+            for (const time of [0, 300]) {
+                Globals.viewRenderStart = time;
+                clock.mockReturnValue(time + 180);
+                expect(prepare()).toEqual([false, false]);
+                expect(refresh).toHaveBeenCalledTimes(1);
+                clock.mockReturnValue(time + 300);
+                refresh.mock.calls[0][0]();
+                refresh.mockClear();
+            }
         }
         expect(prepare()).toEqual([true, true]);
         expect(panes.map(pane => pane.wantsScrub())).toEqual([gesture === "timeline", gesture === "timeline"]);

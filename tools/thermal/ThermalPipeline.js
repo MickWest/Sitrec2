@@ -301,7 +301,7 @@ function material(fragmentShader, values = {}, vertexShader = shaders.fullscreen
 export class ThermalPipeline {
     /** renderer is a shared WebGLRenderer. No GPU resources or Three objects yet. */
     constructor(renderer, {analysis = true, synchronous = analysis, gpuTiming = false, createOpticsWorker, createAtmosphereWorker, onReady = () => {},
-        packedOptics = !analysis, gpuGain = !analysis, opticsToleranceL1 = OPTICS_L1_TOLERANCE} = {}) {
+        packedOptics = !analysis, gpuGain = !analysis, opticsToleranceL1 = OPTICS_L1_TOLERANCE, isScrubbing} = {}) {
         this.renderer = renderer;
         // Analysis explicitly requests same-render gain for reference captures.
         // Interactive rendering never performs a synchronous pixel readback.
@@ -325,6 +325,7 @@ export class ThermalPipeline {
         this.rangeCache = new RangeTableCache(onReady, {createWorker: createAtmosphereWorker});
         this.skyCache = new SkyBackgroundCache(onReady);
         this.seaSkyCache = new SeaSkyBackgroundCache(onReady,{createWorker:createAtmosphereWorker});
+        for (const cache of [this.rangeCache, this.skyCache, this.seaSkyCache]) cache.isScrubbing = isScrubbing;
         this.seaSkyCacheEnabled = true;
         this.resources = null;
         this.lastFrame = null;

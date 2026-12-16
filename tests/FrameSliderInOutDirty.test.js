@@ -3,7 +3,7 @@
 // a limit, or double-clicking outside the range to reset one) marks the sitch as changed, as
 // does undoing or redoing a drag.
 import {jest} from '@jest/globals';
-import {resetPar} from '../src/par';
+import {par, resetPar} from '../src/par';
 import {CNodeFrameSlider} from '../src/nodes/CNodeFrameSlider';
 import {GraphEditor} from '../src/timeline/GraphEditor';
 import {markSitchDirty, NodeMan, setRenderOne, Sit} from '../src/Globals';
@@ -135,12 +135,14 @@ test('double-clicking outside the range resets that limit and marks the sitch ch
 
 test('a released or cancelled playhead drag requests the selected frame at normal quality', () => {
     const down = () => slider.sliderInput.dispatchEvent(new MouseEvent('pointerdown', {button:0, bubbles:true}));
+    par.frame = 55;
     for (const end of ['pointerup', 'pointercancel', 'blur']) {
         down();
         expect(slider.scrubbing).toBe(true);
         setRenderOne.mockClear();
         window.dispatchEvent(new Event(end));
         expect(slider.scrubbing).toBe(false);
+        expect(slider.scrubReleaseFrame).toBe(55);
         expect(setRenderOne).toHaveBeenCalledTimes(1);
     }
     // A programmatic seek or keyboard adjustment does not enter the drag path.

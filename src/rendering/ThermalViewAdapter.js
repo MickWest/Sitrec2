@@ -269,12 +269,15 @@ export function thermalGeometry(camera, target, geoidHeight = meanSeaLevelOffset
 }
 
 const preview = new ThermalPreview();
+const slider = () => NodeMan.get("FrameSlider", false);
+const timelineDrag = () => slider()?.scrubbing === true;
 
 // reuseBudgetMs: the CPU time a paused frame's reuse key may take (see below).
 export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
     // Unit-mass kernel L1 error bounds radiance error by 0.1% of maximum scene contrast. Retaining this certified
     // response longer avoids frequent spectrum rebuilds; synchronous captures still use the exact current kernel.
     const pipeline = new ThermalPipeline(view.renderer, {analysis: false, opticsToleranceL1: .001, onReady: () => setRenderOne(true),
+        isScrubbing: timelineDrag,
         createAtmosphereWorker: () => import("./ThermalWorkerFactory.js").then(module => module.createAtmosphereWorker())});
     let scrubRenderer;
     const cameraInteraction = new ThermalCameraInteraction(view, () => guiMenus.camera?.domElement, () => setRenderOne(true), preview);
@@ -371,9 +374,10 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
     const detachDebug = typeof window === "undefined" ? () => {} : attachThermalDebug(window, debug, "lookThermal");
     const interactive = () => Globals.inMainViewRender && Globals.viewportVideoDraw?.view !== view &&
         !pipeline.synchronous && !comparisonPipeline;
-    const timelineDrag = () => NodeMan.get("FrameSlider", false)?.scrubbing === true;
-    const wantsPreview = () => interactive() && preview.simplified;
-    const wantsScrub = () => wantsPreview() && timelineDrag();
+    // Video may draw before Look. Read the live slider on both paths so the
+    // first drag and release don't depend on a previous pane's lag sample.
+    const wantsScrub = () => interactive() && timelineDrag();
+    const wantsPreview = () => interactive() && (timelineDrag() || preview.simplified);
     return {pipeline, set, wantsScrub,
         prepareCameraPreview() {
             if (interactive()) cameraInteraction.observe(par.frame, par.paused, timelineDrag(), Globals.viewRenderStart);
@@ -505,7 +509,10 @@ export function createThermalViewAdapter(view, {reuseBudgetMs = 10} = {}) {
             framesInFlight: !par.paused && (pipeline.gpuGain || !["automatic", "plateau"].includes(configured.gainMode)) ? 2 : 1,
         };
         withThermalRefraction(camera, options, () => withThermalScene(objects, () => {
-            const fast = view.fastPhysicalPreview === true && (inputs.pace || viewportVideo) && !pipeline.synchronous;
+            // The selected frame must stay at reference quality while optics,
+            // gain and GPU fences settle. Leave playback and movie settings alone.
+            const released = !viewportVideo && par.paused && slider()?.scrubReleaseFrame === frame;
+            const fast = !released && view.fastPhysicalPreview === true && (inputs.pace || viewportVideo) && !pipeline.synchronous;
             // Capture pauses the playhead. Only a repeat draw needs a scene
             // key to preserve the temporal filter and settle gain on that frame.
             const needKey = par.paused && (!viewportVideo || !fast || Globals.viewportVideoDraw.mayRepeat);

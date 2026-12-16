@@ -7,6 +7,7 @@ import {parse} from "@babel/parser";
 import {BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Vector2, Vector3} from "three";
 import {captureObjectDesign, installObjectDesign, readObjectDesign} from "../src/ObjectDesign";
 import {thermalRenderMode, thermalUnavailable, objectThermalState, setupObjectThermalMenu, setupThermalMenu} from "../src/rendering/ThermalLoader";
+import {applyAnimatedChange} from "../src/timeline/AnimationControls";
 import {savedObjectName} from "../src/UserObjects";
 import {effectiveRenderMode} from "../src/rendering/ViewRenderMode";
 import {createThermalViewAdapter, lensStepValidated, saveThermalSettings, setupThermalVehicleControls, thermalFieldMapping, thermalGeometry,
@@ -65,9 +66,10 @@ test("old modes default to visible; unsupported projections cannot select the th
 });
 
 test("the real view routes physical mode ahead of panorama and raytraced visible passes", () => {
+    const ensureThermalView = jest.fn();
     const View = methods("src/nodes/CNodeView3D.js", "CNodeView3D", ["thermalRouteUnavailable", "renderTargetAndEffects"], {
         thermalUnavailable, thermalStatus: jest.fn(), isPanoramicCamera: () => false, isFisheyeCamera: () => false,
-        Globals: {}, PanoramicRenderer: jest.fn(), effectiveRenderMode,
+        Globals: {}, PanoramicRenderer: jest.fn(), effectiveRenderMode, ensureThermalView,
     });
     const view = Object.assign(new View(), {id: "lookView", camera: cameraFor(native()), renderMode: "physicalThermal",
         renderTargetAndEffectsInternal: jest.fn(), clearThermalOutput: jest.fn(), isXRPresenting: () => false,
@@ -78,6 +80,14 @@ test("the real view routes physical mode ahead of panorama and raytraced visible
     view.id = "mainView"; view.renderTargetAndEffects(); expect(view.clearThermalOutput).toHaveBeenCalledTimes(1);
     view.renderMode = "visible"; const restore = jest.fn(); view.raytracedRefraction.begin.mockReturnValue(restore);
     view.renderTargetAndEffects(); expect(restore).toHaveBeenCalledTimes(1);
+    expect(ensureThermalView).not.toHaveBeenCalled();
+    view.id = "lookView";
+    view._thermalModeControl = {_timelineChange: jest.fn()};
+    view.renderTargetAndEffects();
+    expect(ensureThermalView).toHaveBeenCalledWith(view);
+    view._thermalAdapter = {hideScrub: jest.fn()};
+    view.renderTargetAndEffects();
+    expect(ensureThermalView).toHaveBeenCalledTimes(1);
 });
 
 test("camera preparation precedes thermal draw; pan, compression and offset restore on a throw", () => {
@@ -488,6 +498,16 @@ test("choosing Visible releases the thermal pipeline; an open settings folder ke
         expect(undoManager.canUndo()).toBe(false);
         control._callOnFinishChange();
         const dispose=jest.spyOn(first,"dispose");
+        mode._timelineChange = jest.fn();
+        first.scrubFrame = 13;
+        view.thermalStatus = "IR";
+        applyAnimatedChange(() => mode.setValue("visible"));
+        expect(first.scrubFrame).toBeNull();
+        expect(view.thermalStatus).toBeNull();
+        applyAnimatedChange(() => mode.setValue("physicalThermal"));
+        expect(await loaded()).toBe(first);
+        expect(dispose).not.toHaveBeenCalled();
+        delete mode._timelineChange;
         // Visible with the folder open: the old pipeline is disposed and a new adapter (no GPU memory yet) keeps the controls.
         mode.setValue("visible");
         expect(dispose).toHaveBeenCalledTimes(1); expect(view._thermalDisposed).toBe(false);

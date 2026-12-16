@@ -2145,9 +2145,12 @@ export class CNodeView3D extends CNodeViewCanvas {
         }
         this._thermalAdapter?.hideScrub();
         if (this.thermalStatus) clearThermalStatus(this);
-        // A physical thermal view on a visible-light frame of camera data (frameRenderMode) loads the sensor now, so
-        // that its first infrared frame is not drawn black while the module loads.
-        if (this.frameRenderMode && !this._thermalError && !this.thermalRouteUnavailable()) ensureThermalView(this);
+        // Warm the sensor on daylight frames when camera data or an active
+        // mode track can switch to IR. GPU targets still wait for a physical draw.
+        if ((this.frameRenderMode || this._thermalModeControl?._timelineChange) &&
+            !this._thermalAdapter && !this._thermalLoading && !this._thermalError && !this.thermalRouteUnavailable()) {
+            ensureThermalView(this);
+        }
         if (isPanoramicCamera(this.camera) && !this.isXRPresenting()) {
             return (this.panoramicRenderer ??= new PanoramicRenderer()).render(this);
         }

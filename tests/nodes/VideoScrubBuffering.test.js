@@ -56,6 +56,24 @@ test("regular video previews only during interactive drags, without starting ful
     }
 });
 
+test("the first IR drag uses video preview even while the thermal module is loading", () => {
+    const {view, nodes} = setup("visible", "physicalThermal");
+    const {inMainViewRender, viewportVideoDraw} = Globals;
+    try {
+        delete nodes.lookView2._thermalAdapter;
+        Globals.inMainViewRender = true;
+        Globals.viewportVideoDraw = null;
+        expect(view.usesTimelineVideoPreview()).toBe(true);
+        Globals.viewportVideoDraw = {view};
+        expect(view.usesTimelineVideoPreview()).toBe(false);
+        Globals.inMainViewRender = false;
+        Globals.viewportVideoDraw = null;
+        expect(view.usesTimelineVideoPreview()).toBe(false);
+    } finally {
+        Object.assign(Globals, {inMainViewRender, viewportVideoDraw});
+    }
+});
+
 test("Video 2 uses the preview of the Look pane that references its clip", () => {
     const {view, nodes} = setup("physicalThermal", "visible");
     expect(view.usesTimelineVideoPreview()).toBe(false);

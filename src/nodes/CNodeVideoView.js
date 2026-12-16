@@ -2754,7 +2754,10 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         const look = lookViewForVideo(this);
         // Keep the physical pipeline's own quality and capture controls.
         if (look && effectiveRenderMode(look) === "physicalThermal") {
-            return look.visible && look._effectivelyVisible !== false && look._thermalAdapter?.wantsScrub() === true;
+            if (!look.visible || look._effectivelyVisible === false) return false;
+            // On the first IR frame the module can still be loading. Avoid a
+            // full group decode while waiting for the interactive adapter.
+            if (look._thermalAdapter) return look._thermalAdapter.wantsScrub() === true;
         }
         // Analysis and capture also draw the video pane, outside the interactive loop.
         return Globals.inMainViewRender === true && !Globals.viewportVideoDraw;

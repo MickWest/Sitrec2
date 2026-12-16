@@ -1860,6 +1860,10 @@ function scheduleThermalBuild(owner, steps, publish) {
     const advance = () => {
         thermalBuildTimer = null; thermalBuildRunning = true;
         const started = performance.now(), work = new Map();
+        // A queued atmosphere build can outlive the physical frame that
+        // requested it. Leave time for pointer input and preview draws, then
+        // resume the same integration at the normal budget on release.
+        const budget = thermalBuildJobs.some(job => !job.owner.disposed && job.owner.isScrubbing?.()) ? 2 : 24;
         do {
             const next = thermalBuildJobs.shift();
             if (!next) break;
@@ -1870,7 +1874,7 @@ function scheduleThermalBuild(owner, steps, publish) {
                 let result;
                 // Share CPU time, not yield counts: a sky validation step can
                 // contain more integrations than one range sample.
-                const quantum = Math.min(started+24, before+4);
+                const quantum = Math.min(started+budget, before+4);
                 do {result = next.steps.next();} while (!result.done && performance.now() < quantum);
                 if (result.done) {
                     owner.pending = null; owner.buildWallMs = performance.now()-next.started;
@@ -1881,7 +1885,7 @@ function scheduleThermalBuild(owner, steps, publish) {
                 owner.pending = null; owner.onReady?.();
             }
             work.set(owner, (work.get(owner) ?? 0)+performance.now()-before);
-        } while (thermalBuildJobs.length && performance.now()-started < 24);
+        } while (thermalBuildJobs.length && performance.now()-started < budget);
         for (const [owner, ms] of work) {
             owner.workMs = (owner.workMs ?? 0)+ms; owner.maxSliceMs = Math.max(owner.maxSliceMs ?? 0, ms);
         }

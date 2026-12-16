@@ -17,7 +17,7 @@ const en = {
         "visible": "Visible",
         "scrubPreview": "Simplified infrared preview",
         "fastPreview": "Fast physical IR preview",
-        "fastPreviewTooltip": "Speed up infrared playback and viewport video export at the selected detector resolution. Reuse water reflections and interpolate nearby camera heights. Pause to recompute the background at the current pose. Turn off for reference optics and subpixel sampling. During timeline drags or camera adjustments, all thermal views switch to a simplified scene together only after two consecutive frames each take more than 250 ms. Synchronous captures use reference quality.",
+        "fastPreviewTooltip": "Speed up infrared playback and viewport video export at the selected detector resolution. Reuse water reflections and interpolate nearby camera heights. Pause to recompute the background at the current pose. Turn off for reference optics and subpixel sampling. Timeline drags use a simplified scene immediately. Release to see the selected frame at reference quality. Camera adjustments use a simplified scene after two consecutive frames over 250 ms. Synchronous captures use reference quality.",
         "physicalThermal": "Physical thermal",
         "loading": "Loading thermal sensor…",
         "unavailable": "Physical thermal unavailable for this projection or view.",

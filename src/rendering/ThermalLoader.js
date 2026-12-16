@@ -1,5 +1,6 @@
 import {markSitchDirty, NodeMan, setRenderOne} from "../Globals";
 import {t} from "../i18n";
+import {applyingAnimation} from "../timeline/AnimationControls";
 
 export function thermalRenderMode(value) {
     return value === "physicalThermal" ? value : "visible";
@@ -59,13 +60,18 @@ export function releaseThermalView(view) {
 export function setupThermalMenu(view, parent, readoutView) {
     const folder = parent.addFolder(t("thermal.title")).close().tooltip(t("thermal.titleTooltip"));
     view._thermalFolder = folder;
-    folder.add(view, "renderMode", {[t("thermal.visible")]: "visible", [t("thermal.physicalThermal")]: "physicalThermal"})
+    view._thermalModeControl = folder.add(view, "renderMode", {[t("thermal.visible")]: "visible", [t("thermal.physicalThermal")]: "physicalThermal"})
         .name(t("thermal.mode")).tooltip(t("thermal.modeTooltip")).listen().onChange(() => {
             view._thermalError = null;
             // The saved choice, not this frame's route: a choice made on a visible-light frame of camera data
             // still loads the sensor for the infrared frames, and keeps it while the camera data shows visible light.
             if (view.renderMode === "physicalThermal") ensureThermalView(view);
-            else releaseThermalView(view);
+            else if (applyingAnimation && view._thermalModeControl._timelineChange) {
+                // A keyed daylight interval is temporary. Keep the view's one
+                // sensor and its keyed caches for the next IR interval.
+                view._thermalAdapter?.hideScrub();
+                clearThermalStatus(view);
+            } else releaseThermalView(view);
             markSitchDirty(); setRenderOne(true);
         });
     view.fastPhysicalPreview ??= true;
