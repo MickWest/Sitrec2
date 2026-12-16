@@ -171,6 +171,13 @@ export const SCREEN_PRESETS = {
     },
 };
 
+// Keep the original 8 Mbit/s floor for small renders and the scripted
+// 1080p60 budget of 16 Mbit/s. Scale with the actual encoded raster.
+export function recommendedBitrateMbps(width, height, fps) {
+    const rate = 8 * (width * height / (1920 * 1080)) * Math.max(1, fps / 30);
+    return Math.min(120, Math.max(8, Math.round(rate * 2) / 2));
+}
+
 export const DEFAULT_ENCODING = {
     formatId: "mp4-h264",
     bitrateMbps: 8,

@@ -223,10 +223,11 @@ Choose **Single Image**. **None (PNG)** preserves the rendered pixels without qu
 | Control | Default | What it does |
 |---|---|---|
 | **Container / codec** | MP4 (H.264) | Choose a [format](#format) when the browser supports more than one |
-| **Bitrate** | 8 Mbit/s | Used for every render started from this menu or a view header. The render type and the HD/Retina setting do not change it, so raise it by hand for HD/Retina exports |
+| **Automatic bitrate** | On | Scales with output size and frame rate, from 8 to 120 Mbit/s. A 1080p60 movie uses 16 Mbit/s and a 4K60 movie uses 64 Mbit/s |
+| **Bitrate** | Automatic | Adjust the value to set a fixed bitrate. Check **Automatic bitrate** to follow the output size again |
 | **Keyframe interval** | 30 frames | Frames between keyframes. Lower seeks better and compresses worse |
 
-**Defaults** puts the three back where they started, without touching the signal format or
+**Defaults** restores automatic bitrate and the initial compression settings, without touching the signal format or
 the off-a-screen settings. If your browser cannot encode MP4 it restores the container it
 can encode instead.
 
@@ -264,7 +265,7 @@ Metadata describes the camera before image cropping, rotation, and simulated len
 | Control | Default | What it does |
 |---|---|---|
 | **Loops** | 1 | Repeat the clip up to 20 times in one file. Useful for short events you want people to be able to watch repeatedly |
-| **Use HD/Retina Export** | off | Renders at your display's device pixel ratio (2 on a Retina display, so 4× the pixels). It applies to **Viewport**, **Fullscreen**, a whole-viewport **Render Fade**, **Render Widening Video** and a single-view render of the video view. Raise **Bitrate** for larger video frames to keep the same quality |
+| **Use HD/Retina Export** | off | Renders at your display's device pixel ratio (2 on a Retina display, so 4× the pixels). It applies to **Viewport**, **Fullscreen**, a whole-viewport **Render Fade**, **Render Widening Video** and a single-view render of the video view. **Automatic bitrate** accounts for larger frames |
 | **Include Audio** | None selected | Check each recording you want in this export. Leave all unchecked for silent video. The mix includes checked recordings even when hidden or muted during playback. **Source Video** offers only its own sound. Each new preview starts with no selection. Audio requires decoded sound, one forward pass at 1× speed and no skipped frames. **Render Fade** is silent. |
 | **Unique frames only** | off | Scans the In/Out range of the source video first and skips source frames that duplicate the previous one (for example, repeated frames from a frame-rate conversion). The output keeps its frame rate, so the clip becomes shorter. Has no effect without a video |
 | **Unique threshold** | 1.0 | How different a frame has to be to be kept, as mean absolute difference in grey level. Lower keeps more frames |

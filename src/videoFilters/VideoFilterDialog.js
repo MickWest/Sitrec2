@@ -7,7 +7,7 @@ import {padVideoFrame} from "../VideoFrameCanvas";
 import {AnalogVideoFilter} from "./AnalogVideoFilter";
 import {
     applyScreenPreset, applySignalPreset, BARREL_DISTORTION, DEFAULT_ENCODING,
-    filterOutputSize, isVideoFilterActive, loadVideoFilterPreferences, SCREEN_PRESETS, SIGNAL_FORMATS,
+    filterOutputSize, isVideoFilterActive, loadVideoFilterPreferences, recommendedBitrateMbps, SCREEN_PRESETS, SIGNAL_FORMATS,
 } from "./VideoFilterSettings";
 import {checkbox, dropdown, element, part, previewTransport, renderControls, section, slider, smallButton} from "./RenderControls";
 import {renderPreviewStyle} from "./RenderPreviewStyle";
@@ -18,6 +18,8 @@ const STORAGE_KEY = "sitrec-video-filter-settings";
 // third-generation tape look twice.
 function loadSavedSettings() {
     const settings = loadVideoFilterPreferences(STORAGE_KEY);
+    // Older preferences stored the former fixed default even if untouched.
+    settings.encoding.autoBitrate ??= settings.encoding.bitrateMbps === DEFAULT_ENCODING.bitrateMbps;
     settings.image = {...DEFAULT_IMAGE_ENCODING, ...settings.image, format: "png"};
     // Keep the tuning, but require an explicit choice to apply effects on each export.
     settings.signal.format = "digital";
@@ -272,13 +274,25 @@ export function showVideoFilterDialog({title, preview, formatOptions, formatId})
                 });
             }
         }
-        const bitrateControl = slider(encodingBody, "Bitrate (Mbit/s)", settings.encoding, "bitrateMbps", 0.5, 60, 0.5, () => {}, 1);
+        const auto = checkbox(encodingBody, "Automatic bitrate", settings.encoding, "autoBitrate", () => refreshBitrate());
+        auto.input.parentElement.title = "Scale the bitrate with output size and frame rate. Adjust the value to set a fixed bitrate.";
+        const bitrateControl = slider(encodingBody, "Bitrate (Mbit/s)", settings.encoding, "bitrateMbps", 0.5, 120, 0.5, () => {
+            settings.encoding.autoBitrate = false;
+            auto.refresh();
+        }, 1);
+        function refreshBitrate() {
+            if (!settings.encoding.autoBitrate || barsInput.checked) return;
+            settings.encoding.bitrateMbps = recommendedBitrateMbps(previewCanvas.width, previewCanvas.height, preview.plan.fps);
+            bitrateControl.refresh();
+        }
         const keyframeControl = slider(encodingBody, "Keyframe interval (frames)", settings.encoding, "keyFrameInterval", 1, 120, 1, () => {}, 0);
         controls.push(bitrateControl, keyframeControl);
 
         const encodingDefaultsRow = element("div", "display: flex; justify-content: flex-end; margin-top: 8px;", encodingBody);
         smallButton(encodingDefaultsRow, "Defaults").onclick = () => {
-            Object.assign(settings.encoding, DEFAULT_ENCODING);
+            Object.assign(settings.encoding, DEFAULT_ENCODING, {autoBitrate: true});
+            auto.refresh();
+            refreshBitrate();
             // The default container is MP4, which not every browser can encode. Restoring
             // it blindly would hand the export a codec this one has no encoder for.
             if (encodableFormatIds && !encodableFormatIds.includes(settings.encoding.formatId)) {
@@ -372,6 +386,7 @@ export function showVideoFilterDialog({title, preview, formatOptions, formatId})
                 if (previewCanvas.width !== width) previewCanvas.width = width;
                 if (previewCanvas.height !== height) previewCanvas.height = height;
                 ctx.drawImage(display, 0, 0);
+                if (preview.output === "video") refreshBitrate();
                 imageBlob = blob;
                 const fps = Number(preview.plan.fps.toFixed(2));
                 const details = preview.output === "video" ? " · " + fps + " fps · before compression" : "";

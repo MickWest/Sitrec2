@@ -7,7 +7,7 @@ import {showError} from "./showError";
 import {t} from "./i18n";
 // Pure data and pure functions with no imports of their own, so this stays out of
 // the way; the heavy filter chain and its dialog are loaded on demand below.
-import {isVideoFilterActive, videoFilterFilenameSuffix} from "./videoFilters/VideoFilterSettings";
+import {filterOutputSize, isVideoFilterActive, recommendedBitrateMbps, videoFilterFilenameSuffix} from "./videoFilters/VideoFilterSettings";
 import {appendAll} from "./SafeArrays";
 import {yieldToBrowser, pauseFor} from "./YieldToBrowser";
 import {browserVideoSize, drawBrowserVideoFrame} from "./BrowserVideoCapture";
@@ -77,7 +77,10 @@ export async function createVideoExporter(formatId, options) {
         const encoding = options.videoFilter.encoding;
         if (encoding) {
             // An explicit choice in the dialog outranks the caller's default bitrate.
-            if (encoding.bitrateMbps > 0) exporterOptions.bitrate = Math.round(encoding.bitrateMbps * 1e6);
+            if (encoding.autoBitrate) {
+                const {width, height} = filterOutputSize(options.videoFilter, options.width, options.height);
+                exporterOptions.bitrate = recommendedBitrateMbps(width, height, options.fps) * 1e6;
+            } else if (encoding.bitrateMbps > 0) exporterOptions.bitrate = Math.round(encoding.bitrateMbps * 1e6);
             if (encoding.keyFrameInterval > 0) exporterOptions.keyFrameInterval = Math.round(encoding.keyFrameInterval);
         }
         if (isVideoFilterActive(options.videoFilter)) {
