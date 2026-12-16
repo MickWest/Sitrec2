@@ -6,14 +6,17 @@ import {waitForClipFrame} from "./VideoTiming";
 
 // Only rendered exports own the scene. Recording the window still relies
 // on the live animation loop. Always release in finally, including Abort.
-export function beginVideoCapture() {
+export function beginVideoCapture({includeFrameSkipIndicator = false} = {}) {
     if (Globals.capturingVideo || Globals.scriptedVideoRendering || par.playbackLocked) {
         throw new Error("Another render or analysis is controlling playback.");
     }
     const {frame, time, paused} = par;
+    const previousIndicator = Globals.showFrameSkipIndicator;
+    Globals.showFrameSkipIndicator = includeFrameSkipIndicator;
     Globals.capturingVideo = true;
     par.paused = true;
     return () => {
+        Globals.showFrameSkipIndicator = previousIndicator;
         Globals.capturingVideo = false;
         // A render-only tick may be the first live tick. Its cached frame
         // predates the export, and the nodes still hold the last output pose.

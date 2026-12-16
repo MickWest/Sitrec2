@@ -1200,6 +1200,10 @@ const en = {
             label: "Include Audio",
             tooltip: "Select the recordings to include in this export. Leave all unchecked for silent video.",
         },
+        includeFrameSkipIndicator: {
+            label: "Include Frame Skip Indicator",
+            tooltip: "Show a red square when the video holds a frame while a separate timing stream advances.",
+        },
         uniqueFramesOnly: {
             label: "Unique frames only",
             tooltip: "Scan the frames from the In frame to the Out frame before the export, and skip source video frames that repeat the frame before them.\nThe output keeps the selected or original frame rate, so the video becomes shorter.",

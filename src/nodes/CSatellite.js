@@ -922,6 +922,10 @@ export class CSatellite {
 
         this.lightCloud.points.layers.mask = LAYER.MASK_LOOK;
         this.lightCloud.mainViewPoints.layers.mask = LAYER.MASK_MAIN;
+        // Draw Main markers after the transparent flare rays. The cloud's cached
+        // bounds can include transient positions at load time, so depth sorting
+        // alone can put the rays on top. Opaque geometry still occludes markers.
+        this.lightCloud.mainViewPoints.renderOrder = 1;
 
         for (let i = 0; i < len; i++) {
             const sat = this.renderTLEData.satData[i];

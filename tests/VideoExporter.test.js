@@ -33,6 +33,7 @@ describe('per-view render dialog', () => {
         manager.videoExportView = 'lookView';
         manager.videoFormat = 'mp4-h264';
         manager.videoExportLoops = 3;
+        manager.includeFrameSkipIndicator = true;
         manager.uniqueFramesOnly = true;
         manager.waitForBackgroundLoading = true;
         const view = {canvas: {}, exportVideo: jest.fn()};
@@ -44,6 +45,7 @@ describe('per-view render dialog', () => {
         expect(manager.promptExportSettings).toHaveBeenCalledWith('Render Preview', {viewId: 'mainView', target: 'single'});
         expect(view.exportVideo).toHaveBeenCalledWith('mp4-h264', true, true, {
             backgroundLoadingMode: 'full',
+            includeFrameSkipIndicator: true,
             loops: 3, uniqueFramesOnly: true, uniqueFrameMeanAbsDiffThreshold: 1, videoFilter,
         });
         expect(manager.videoExportView).toBe('lookView');

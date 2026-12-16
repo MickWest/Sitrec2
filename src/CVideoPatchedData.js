@@ -1,11 +1,6 @@
 import {CVideoData} from "./CVideoData";
 import {assert} from "./assert";
 
-// When true, held frames are returned with a 20px red square in the top-right
-// corner so dropped-frame bursts are visually obvious during debugging.
-// Flip to false (or wire to a Globals flag) once the patch layer is validated.
-const DEBUG_HELD_MARKER = true;
-
 // CVideoPatchedData wraps a source CVideoData (typically CVideoH264Data with
 // real PES-PTS chunks) and presents a virtualized timeline whose frame index
 // advances at the nominal 1/Sit.fps cadence. Slots that fall inside a
@@ -64,7 +59,6 @@ export class CVideoPatchedData extends CVideoData {
         // vfr: a VFR Fix wrap (VFRTimeline.js) of a variable-frame-rate video, rather than
         // a dropped-frame wrap. Its held frames are normal, so they get no debug marker.
         this.vfr = !!options.vfr;
-        this.heldMarker = DEBUG_HELD_MARKER && !this.vfr;
         this.map = map;
         this.virtualPTSus = virtualPTSus;
         this.framePTSus = virtualPTSus;
@@ -191,9 +185,6 @@ export class CVideoPatchedData extends CVideoData {
         // source has none of it, so it is drawn here. Not when the source has its own, as
         // the picture from the source is then already moved.
         if (img && this.ownsStabilization()) img = this.getStabilizedImage(V, img);
-        if (this.heldMarker && img && this.isHeldFrame(V)) {
-            return this._withHeldMarker(S, img);
-        }
         return img;
     }
 
@@ -236,31 +227,22 @@ export class CVideoPatchedData extends CVideoData {
         this.source.requestFrame(this.virtualToSource(frame));
     }
 
-    // Single-slot cache: held bursts run consecutively over the same source
-    // frame, so a 1-entry cache eliminates redraw cost during the burst.
-    // Scrubbing across bursts recomputes once per landing, which is fine.
-    _withHeldMarker(sourceFrame, img) {
-        const w = img.width || img.videoWidth;
-        const h = img.height || img.videoHeight;
-        if (!w || !h) return img;  // image not yet decoded
-        // The picture under the marker can be stabilized, so a stabilization change is a new picture.
-        const stab = this.getStabilizationKey();
-        if (this._heldMarkerCache &&
-            this._heldMarkerCache.sourceFrame === sourceFrame && this._heldMarkerCache.stab === stab &&
-            this._heldMarkerCache.w === w && this._heldMarkerCache.h === h) {
-            return this._heldMarkerCache.canvas;
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0);
-        const size = 60;
-        const margin = 4;
-        ctx.fillStyle = 'red';
-        ctx.fillRect(w - size - margin, margin, size, size);
-        this._heldMarkerCache = {sourceFrame, stab, w, h, canvas};
-        return canvas;
+    // Paint only on the finished view. Analysis, echo and cached filter pixels
+    // must always see the clean picture, even after previewing the same frame.
+    drawFrameSkipIndicator(ctx, sx, sy, sw, sh, dx, dy, dw, dh) {
+        if (!(sw > 0 && sh > 0)) return;
+        // Clip the original 60-pixel square to the same source crop as drawImage.
+        const right = this.videoWidth - 4;
+        const x = Math.max(sx, right - 60, 0);
+        const y = Math.max(sy, 4);
+        const w = Math.min(sx + sw, right) - x;
+        const h = Math.min(sy + sh, 64, this.videoHeight) - y;
+        if (w <= 0 || h <= 0) return;
+        ctx.save();
+        ctx.filter = "none";
+        ctx.fillStyle = "red";
+        ctx.fillRect(dx + (x - sx) * dw / sw, dy + (y - sy) * dh / sh, w * dw / sw, h * dh / sh);
+        ctx.restore();
     }
 
     getFrameTimeMs(frame) {
@@ -339,7 +321,6 @@ export class CVideoPatchedData extends CVideoData {
         this.imageDataCache = [];
         this.frameCache = [];
         this.stabilizedImageCache = [];
-        this._heldMarkerCache = null;
         // Source flushing is intentionally NOT propagated here — multiple
         // wrappers could in principle share a source, and source flushing is
         // the caller's responsibility (e.g. via stopStreaming/dispose).
@@ -357,7 +338,6 @@ export class CVideoPatchedData extends CVideoData {
         this.virtualPTSus = null;
         this.framePTSus = null;
         this.firstVForS = null;
-        this._heldMarkerCache = null;
         super.dispose();
     }
 
@@ -365,7 +345,6 @@ export class CVideoPatchedData extends CVideoData {
 
     getPatchStats() {
         const sourceFrames = this.source ? this.source.frames : 0;
-        const heldFrames = this.frames - sourceFrames;
         // Identify each contiguous held run as a "patch": a span of virtual
         // frames [vStart..vEnd] whose underlying source frame is
         // sourceFrame, sandwiched by canonical frames at vStart-1 and
@@ -397,6 +376,9 @@ export class CVideoPatchedData extends CVideoData {
                 length: currentRun,
             });
         }
+        // A variable-rate clip can skip some source pictures and repeat others
+        // even when the source and virtual frame counts are identical.
+        const heldFrames = patches.reduce((total, p) => total + p.length, 0);
         const longestRun = patches.reduce((m, p) => Math.max(m, p.length), 0);
         return {
             sourceFrames,

@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import {comparisonFrame, misbVideoPlan, tileMISBViews} from "../src/MISBVideoSync";
-import {misbFrameClock, videoForMISB} from "../src/MISBVideoTiming";
+import {isPairedFrameHold, misbFrameClock, videoForMISB} from "../src/MISBVideoTiming";
 import {restoreVideoSlot, restoringVideoAsset, savedVideoSlots, saveVideoSlots, videoSlotForFile} from "../src/VideoSlots";
 import {clipFrame, videoGaps, videoTimelineLength, videoViews} from "../src/VideoTiming";
 import {mediaRow} from "../src/timeline/MediaPlacement";
@@ -62,6 +62,26 @@ test("four overlapping imports line up on UTC independently of drop order or rep
         expect(misbFrameClock(view, sit)(frame)).toBeCloseTo(local * 1000 / 30);
     });
     expect(videoForMISB(nodes, {sourceFile: "other.ts", pesPTSus: [0]})).toBeUndefined();
+});
+
+test("only a held frame with its own synchronized timing stream gets an indicator", () => {
+    const {nodes, views, sources} = split();
+    const data = views[1].videoData;
+    data.isHeldFrame = frame => frame === 2;
+    data.framePTSFromPES = true; // Also true for streamed MP4.
+    nodes.list = {};
+    expect(isPairedFrameHold(nodes, data, 2)).toBe(false);
+    const pairingInfo = {mode: "pts", misbNode: sources[0].trackDataNode};
+    nodes.list.track = {data: {pairingInfo}};
+    expect(isPairedFrameHold(nodes, data, 2)).toBe(false);
+    pairingInfo.misbNode = sources[1].trackDataNode;
+    expect(isPairedFrameHold(nodes, data, 2)).toBe(true);
+    expect(isPairedFrameHold(nodes, data, 1)).toBe(false);
+    data.vfr = true;
+    expect(isPairedFrameHold(nodes, data, 2)).toBe(false);
+    data.vfr = false;
+    pairingInfo.mode = "uts";
+    expect(isPairedFrameHold(nodes, data, 2)).toBe(false);
 });
 
 test("interpolates the owning clip's presentation clock at a different frame rate", () => {

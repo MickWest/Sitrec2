@@ -19,6 +19,19 @@ export function videoForMISB(nodes, rows) {
     return first;
 }
 
+// MP4 timestamps can also trigger frame patching. Only warn when a separate
+// metadata stream is actually advancing against this clip's presentation clock.
+// Resolve at draw time because tracks can load after the video or be removed.
+export function isPairedFrameHold(nodes, data, frame) {
+    if (data.vfr || !data.isHeldFrame?.(frame)) return false;
+    for (const {data: node} of Object.values(nodes.list)) {
+        const info = node.pairingInfo;
+        if (info?.mode === "pts" && info.misbNode?.misb?.pesPTSus &&
+            videoForMISB(nodes, info.misbNode.misb)?.videoData === data) return true;
+    }
+    return false;
+}
+
 // Interpolate fractional offsets on the source clock, extrapolating only for
 // measuring coverage. Never compare an epoch timestamp to stream-relative PTS.
 export function misbFrameClock(view, sit) {

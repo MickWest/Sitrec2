@@ -122,6 +122,16 @@ test.each([null, "mainView"])("No wait capture %s follows the aircraft on every 
     expect(mockDispose).toHaveBeenCalledTimes(1);
 });
 
+test.each([false, true])("viewport render includes frame skip indicators only on request (%s)", async include => {
+    if (include) manager.includeFrameSkipIndicator = true;
+    manager.backgroundLoadingMode = "off";
+    const draws = [];
+    view.renderCanvas.mockImplementation(() => draws.push(Globals.showFrameSkipIndicator));
+    await manager.exportViewportVideo({download: false});
+    expect(new Set(draws)).toEqual(new Set([include]));
+    expect(Globals.showFrameSkipIndicator).toBe(true);
+});
+
 test.each([null, "mainView"])("capture %s applies animated controls before node updates and restores the playhead", async viewId => {
     window.matchMedia ??= () => ({matches: false});
     const state = {fov: 60, pan: 0, focus: 0};
@@ -492,6 +502,11 @@ describe("interactive render preview", () => {
         await advance();
         expect(field("Preview timeline").max).toBe("4");
         expect(field("Background loading").value).toBe("balanced");
+        expect(field("Include Frame Skip Indicator").checked).toBe(false);
+        expect(Globals.showFrameSkipIndicator).toBe(false);
+        field("Include Frame Skip Indicator").click();
+        await advance();
+        expect(Globals.showFrameSkipIndicator).toBe(true);
         scrub(3);
         await advance();
         expect(par.frame).toBe(4);
@@ -517,6 +532,8 @@ describe("interactive render preview", () => {
         await request;
         expect(par).toMatchObject({frame: 2.5, time: 2.5 / 30, paused: false});
         expect(manager.retinaExport).toBe(false);
+        expect(manager.includeFrameSkipIndicator).toBe(false);
+        expect(Globals.showFrameSkipIndicator).toBe(true);
         expect(mockAddFrame).not.toHaveBeenCalled();
     });
 
@@ -627,7 +644,10 @@ describe("interactive render preview", () => {
         expect(document.querySelector("[data-render-preview]").width).toBe(960);
         key("End");
         await advance();
-        expect(video.drawAdjustedSourceFrame).toHaveBeenLastCalledWith(2, expect.any(HTMLCanvasElement));
+        expect(video.drawAdjustedSourceFrame).toHaveBeenLastCalledWith(2, expect.any(HTMLCanvasElement), false);
+        field("Include Frame Skip Indicator").click();
+        await advance();
+        expect(video.drawAdjustedSourceFrame).toHaveBeenLastCalledWith(2, expect.any(HTMLCanvasElement), true);
         expect(annotation.renderToVideoCanvas).toHaveBeenLastCalledWith(expect.any(HTMLCanvasElement), 4);
         click("Single Image");
         await advance();
@@ -641,6 +661,7 @@ describe("interactive render preview", () => {
         click("Render Video");
         await request;
         expect(exportSource).toHaveBeenCalledWith(expect.objectContaining({target: "source"}));
+        expect(manager.includeFrameSkipIndicator).toBe(true);
         expect(par.frame).toBe(2.5);
     });
 

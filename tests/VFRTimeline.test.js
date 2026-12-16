@@ -9,6 +9,7 @@ jest.mock('../src/assert', () => ({
 import {Sit} from '../src/Globals';
 import {par} from '../src/par';
 import {CVideoPatchedData} from '../src/CVideoPatchedData';
+import {isPairedFrameHold} from '../src/MISBVideoTiming';
 import {TimelineMarkers} from '../src/TimelineMarkers';
 import {
     analyzeFrameTiming, registerFrameRemap, remapFrameEntries, remapFrameNumber, remapTimelineFrames,
@@ -68,9 +69,9 @@ test('the VFR Fix timeline keeps every frame of the clip, and converts frame num
     for (let s = 0; s < source.frames; s++) expect(wrapper.virtualToSource(wrapper.sourceToVirtual(s))).toBe(s);
     // Source frame 117 is at 4.38 s, so frame 131 or 132 of a 30 fps timeline.
     expect([131, 132]).toContain(wrapper.sourceToVirtual(117));
-    // VFR holds are normal frames, so they get no debug marker.
-    expect(wrapper.heldMarker).toBe(false);
-    expect(new CVideoPatchedData(source, {fps: 30}).heldMarker).toBe(true);
+    const held = wrapper.map.findIndex((_, i) => wrapper.isHeldFrame(i));
+    expect(held).toBeGreaterThan(0);
+    expect(isPairedFrameHold({list: {}}, wrapper, held)).toBe(false);
 });
 
 test('audio of a wrapped video plays at its real time and rate', () => {

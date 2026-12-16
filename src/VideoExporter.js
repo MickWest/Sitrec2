@@ -628,6 +628,7 @@ async function waitForStableViewportLayout(ViewMan, updateSize, {stableTicks = 5
 
 const renderDefaults = {
     retinaExport: false,
+    includeFrameSkipIndicator: false,
     exportAudio: true,
     uniqueFramesOnly: false,
     uniqueFrameMeanAbsDiffThreshold: DEFAULT_UNIQUE_FRAME_MEAN_ABS_DIFF_THRESHOLD,
@@ -664,8 +665,8 @@ export function sourceExportRange(view, sit) {
     return {firstShown, startFrame, endFrame, projectOffset: firstShown - startFrame};
 }
 
-export function drawSourceVideoFrame(view, canvas, projectFrame, annotateOverlay) {
-    if (!view.drawAdjustedSourceFrame(view.streamFrame(projectFrame), canvas)) return false;
+export function drawSourceVideoFrame(view, canvas, projectFrame, annotateOverlay, includeFrameSkipIndicator = false) {
+    if (!view.drawAdjustedSourceFrame(view.streamFrame(projectFrame), canvas, includeFrameSkipIndicator)) return false;
     annotateOverlay?.renderToVideoCanvas?.(canvas, projectFrame);
     return true;
 }
@@ -791,6 +792,7 @@ export class VideoExportManager {
                 if (!view?.canvas) return;
                 if (!view.exportVideo) return this.exportViewportVideo({viewId, videoFilter});
                 return view.exportVideo(this.videoFormat, this.exportAudio, this.waitForBackgroundLoading, {
+                    includeFrameSkipIndicator: this.includeFrameSkipIndicator,
                     backgroundLoadingMode: this.backgroundLoadingMode,
                     loops: this.videoExportLoops,
                     uniqueFramesOnly: this.uniqueFramesOnly,
@@ -870,6 +872,7 @@ export class VideoExportManager {
                 await this.exportViewportVideo({ plan, fadeOverlay, includeAudio: false, videoFilter });
             } else {
                 await view.exportVideo(this.videoFormat, false, this.waitForBackgroundLoading, {
+                    includeFrameSkipIndicator: this.includeFrameSkipIndicator,
                     plan, fadeOverlay, videoFilter, backgroundLoadingMode: this.backgroundLoadingMode,
                 });
             }
@@ -993,7 +996,8 @@ export class VideoExportManager {
                 if (GlobalDateTimeNode) GlobalDateTimeNode.update(projectFrame);
                 await requestSourceFrameForExport(videoData, frame);
 
-                if (drawSourceVideoFrame(videoView, sourceCanvas, projectFrame, NodeMan.get("annotateOverlay", false))) {
+                if (drawSourceVideoFrame(videoView, sourceCanvas, projectFrame, NodeMan.get("annotateOverlay", false),
+                    this.includeFrameSkipIndicator)) {
                     await exporter.addFrame(sourceCanvas, i);
                 }
 
@@ -1148,7 +1152,7 @@ export class VideoExportManager {
 
         let capture, endCapture, exporter;
         try {
-            endCapture = beginVideoCapture();
+            endCapture = beginVideoCapture(this);
             if (plan.createCapture) {
                 capture = plan.createCapture({loading: this.backgroundLoadingMode});
             } else if (exportView) {
@@ -1331,7 +1335,7 @@ export class VideoExportManager {
     }
 
     async recordBrowserVideo(videoEl, videoTrack, videoFilter) {
-        const {GlobalDateTimeNode, NodeMan, Sit, setRenderOne} = await import("./Globals");
+        const {GlobalDateTimeNode, Globals, NodeMan, Sit, setRenderOne} = await import("./Globals");
         const {par} = await import("./par");
         const {drawVideoWatermark, getDocumentTitle} = await import("./utils");
         const {drawAttributionOnCanvas} = await import("./AttributionOverlay");
@@ -1394,10 +1398,12 @@ export class VideoExportManager {
 
         const saved = {frame: par.frame, time: par.time, paused: par.paused};
         const savedTitle = document.title;
+        const previousIndicator = Globals.showFrameSkipIndicator;
         par.paused = true;
         document.addEventListener('keydown', onKeyDown);
         let exporter;
         try {
+            Globals.showFrameSkipIndicator = this.includeFrameSkipIndicator;
             exporter = await createVideoExporter(formatId, {
                 width,
                 height,
@@ -1482,6 +1488,7 @@ export class VideoExportManager {
             }
 
         } finally {
+            Globals.showFrameSkipIndicator = previousIndicator;
             document.removeEventListener('keydown', onKeyDown);
             document.title = savedTitle;
             Object.assign(par, saved);

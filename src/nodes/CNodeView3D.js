@@ -596,7 +596,7 @@ export class CNodeView3D extends CNodeViewCanvas {
         let capture = null;
         let endCapture, exporter;
         try {
-            endCapture = beginVideoCapture();
+            endCapture = beginVideoCapture(options);
             capture = await createSingleViewCapture(this, {width, height, fps: plan.fps});
             exporter = await createVideoExporter(formatId, {
                 width,

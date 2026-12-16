@@ -69,19 +69,17 @@ describe('CVideoPatchedData mapping algorithm', () => {
     });
 
 
-    test('source cache flushes invalidate held and stabilized wrapper images', () => {
+    test('source cache flushes invalidate stabilized wrapper images', () => {
         const source = fakeSource(makePTS(30, 4));
         source.frameCacheGeneration = 1;
         const wrapper = new CVideoPatchedData(source, {fps: 30});
         wrapper.getImage(0);
-        wrapper._heldMarkerCache = {old: true};
         wrapper.stabilizedImageCache = ['old'];
         source.frameCacheGeneration++;
         source.videoWidth = 1280; source.videoHeight = 720;
         // Dimensions are available even before a frame has decoded.
         expect([wrapper.videoWidth, wrapper.videoHeight]).toEqual([1280, 720]);
         wrapper.getImage(0);
-        expect(wrapper._heldMarkerCache).toBeNull();
         expect(wrapper.stabilizedImageCache).toEqual([]);
         expect(wrapper.frameCacheGeneration).toBe(2);
     });
@@ -191,9 +189,9 @@ describe('CVideoPatchedData mapping algorithm', () => {
     test('getImage delegates with mapped source frame', () => {
         const fps = 30;
         const pts = makePTS(fps, 20, [{at: 9, count: 2}]);
-        // Source returns objects without width/height so the held-marker
-        // canvas path is skipped (returns underlying object as-is).
-        const wrapper = new CVideoPatchedData(fakeSource(pts), {fps});
+        const source = fakeSource(pts);
+        source.getImage = sourceFrame => ({sourceFrame, width: 1920, height: 1080});
+        const wrapper = new CVideoPatchedData(source, {fps});
 
         expect(wrapper.getImage(9).sourceFrame).toBe(9);
         // Held virtual 10 and 11 still resolve to source 9.
@@ -312,6 +310,21 @@ describe('CVideoPatchedData mapping algorithm', () => {
         expect(wrapper.isHeldFrame(10)).toBe(true);
         expect(wrapper.isHeldFrame(11)).toBe(true);
         expect(wrapper.isHeldFrame(12)).toBe(false);
+    });
+
+    test("holds count even when skipped pictures cancel them out", () => {
+        const source = fakeSource([0, 147489, 151000, 155000, 160000, 170000]);
+        const wrapper = new CVideoPatchedData(source, {fps: 29.63087});
+        expect(wrapper.getPatchStats()).toMatchObject({sourceFrames: 6, virtualFrames: 6, heldFrames: 3});
+    });
+
+    test("the display marker follows the picture scale and crop", () => {
+        const data = new CVideoPatchedData(fakeSource(makePTS(30, 4)), {fps: 30});
+        const ctx = {save() {}, restore() {}, fillRect: jest.fn()};
+        data.drawFrameSkipIndicator(ctx, 0, 0, 1920, 1080, 10, 20, 960, 540);
+        expect(ctx.fillRect).toHaveBeenCalledWith(938, 22, 30, 30);
+        data.drawFrameSkipIndicator(ctx, 480, 270, 960, 540, 0, 0, 960, 540);
+        expect(ctx.fillRect).toHaveBeenCalledTimes(1);
     });
 
     test('getPatchStats reports hold totals correctly', () => {

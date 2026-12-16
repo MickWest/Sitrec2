@@ -1333,10 +1333,13 @@ pixels is wasted work.
 The Timing Analysis report's Video Timing section gains a "Frame
 patching" block reporting source frame count, virtual frame count, held
 frame count and percent, and longest hold. The PTS pairing log line
-prints `[wrapped]` when `videoData.getPatchStats` is available. During
-the current build, held frames are returned with a 60-px red square in the
-top-right corner because the module constant `DEBUG_HELD_MARKER` is `true` in
-`CVideoPatchedData.js`; set that constant to `false` to hide the marker.
+prints `[wrapped]` when `videoData.getPatchStats` is available. A held frame
+shows a 60-pixel red square at the top right of the picture only when a
+separate metadata stream uses PTS pairing with that clip. Variable frame
+durations alone do not trigger the indicator. The video view draws the
+square after adjustments so the source pixels stay clean for analysis.
+Video previews and renders omit it unless **Include Frame Skip Indicator**
+is checked in Render Options.
 
 ### 12h. Where to look in the code
 
@@ -1344,6 +1347,7 @@ top-right corner because the module constant `DEBUG_HELD_MARKER` is `true` in
 |---|---|
 | `src/CVideoPatchedData.js` | The decorator class: mapping algorithm, source/virtual translation, held detection, stabilization-key canonicalization, held marker, `shouldWrap` predicate, `getPatchStats` |
 | `src/Globals.js` | `useVideoPatching` flag (default true) |
+| `src/MISBVideoTiming.js` | Match the timing stream to the video and check whether to mark a hold |
 | `src/nodes/CNodeVideoView.js` | Wrap decision in `loadedCallback` once `framePTSus[]` is populated; updates `Sit.videoFrames` and runs `updateSitFrames()` inline |
 | `src/nodes/CNodeTrackingOverlay.js` | Source/virtual save/load translation; held-frame placement guard |
 | `src/CObjectTracking.js` | Held-frame skip in `runFastTrackingLoop` |

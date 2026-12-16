@@ -9,6 +9,17 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.222.1 (2026-12-15)
+
+### New Features
+- **Include Frame Skip Indicator** defaults to off for video previews and exports. The preview and capture paths apply the selected setting and restore the live indicator afterward (`src/RenderPreview.js`, `src/VideoExporter.js`, `src/videoFilters/RenderControls.js`).
+
+### Bug Fixes
+- Fixed false frame warnings on clips patched from video timestamps alone. At draw time, `isPairedFrameHold` requires a held frame and a MISB stream synchronized to that clip by presentation timestamps. It excludes variable-rate correction (`src/MISBVideoTiming.js`, `src/nodes/CNodeVideoView.js`).
+- Fixed the red square entering analysis and cached filter images. The view now draws it over the finished picture using the same crop and scale as the video (`src/CVideoPatchedData.js`, `src/nodes/CNodeVideoView.js`).
+- Fixed held-frame counts when a variable-rate clip skips some pictures and repeats others. `getPatchStats` sums the lengths of held runs so skipped pictures cannot cancel out repeats (`src/CVideoPatchedData.js`).
+- Fixed flare rays obscuring satellite markers when cached bounds affect depth sorting. The Main view now draws markers after transparent rays while opaque objects still block them (`src/nodes/CSatellite.js`).
+
 ## Version 2.222.0 (2026-12-15)
 
 ### New Features

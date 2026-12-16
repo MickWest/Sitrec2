@@ -58,6 +58,7 @@ import {getFlowAlignRotation} from "../FlowAlignment";
 import {VideoLoadingManager} from "../CVideoLoadingManager";
 import {addVideoControl, updateVideoMenuTitle} from "../VideoMenu";
 import {clipFrame, clipRange, clipRate, clipStart, readTimelineClip, videoColor, videoNumber, videoTimelineLength, videoViews} from "../VideoTiming";
+import {isPairedFrameHold} from "../MISBVideoTiming";
 import {clampSitFrameRange, setSitFpsFromVideo, updateSitFrames} from "../UpdateSitFrames";
 import {applyImportedImageMetadata, extractJPEGImportMetadata, stripImageRotationMetadata} from "../EXIFUtils";
 import {EXIFInfoPanel} from "../EXIFInfoPanel";
@@ -2330,7 +2331,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         this.dispatchVideoAvailabilityChanged();
     }
 
-    drawAdjustedSourceFrame(frame, canvas) {
+    drawAdjustedSourceFrame(frame, canvas, includeFrameSkipIndicator = false) {
         if (!this.videoData) return false;
 
         this.videoData.update();
@@ -2386,6 +2387,9 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         }
         ctx.imageSmoothingEnabled = true;
         ctx.filter = "none";
+        if (includeFrameSkipIndicator && isPairedFrameHold(NodeMan, this.videoData, frame)) {
+            this.videoData.drawFrameSkipIndicator(ctx, srcX, srcY, srcWidth, srcHeight, 0, 0, outputWidth, outputHeight);
+        }
         return true;
     }
 
@@ -2969,37 +2973,24 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
                 ctx.translate(-this.widthPx / 2, -this.heightPx / 2);
             }
 
-            // TODO - combine this zoom input with the mouse zoom
+            // All overlays, including the frame skip indicator, follow the same crop and pan.
+            let rect;
             if (this.in.zoom !== undefined) {
-
                 this.getSourceAndDestCoords(clip);
-                ctx.drawImage(sourceImage, this.sx, this.sy, this.sWidth, this.sHeight,
-                    this.dx, this.dy, this.dWidth, this.dHeight);
-
+                rect = [this.sx, this.sy, this.sWidth, this.sHeight, this.dx, this.dy, this.dWidth, this.dHeight];
             } else {
-                // Here the zoom is being controlled by zoomView
-                // which zooming in and out around the mouse
-                ctx.drawImage(sourceImage,
-                    0, 0, clip.videoWidth, clip.videoHeight,
+                rect = [0, 0, clip.videoWidth, clip.videoHeight,
                     this.widthPx * (0.5 + this.posLeft), this.heightPx * 0.5 + this.widthPx * this.posTop,
-                    this.widthPx * (this.posRight - this.posLeft), this.widthPx * (this.posBot - this.posTop))
-                ctx.imageSmoothingEnabled = true;
-
+                    this.widthPx * (this.posRight - this.posLeft), this.widthPx * (this.posBot - this.posTop)];
             }
+            ctx.drawImage(sourceImage, ...rect);
+            if (this.in.zoom === undefined) ctx.imageSmoothingEnabled = true;
 
             if (fullABOverlay) {
                 ctx.save();
                 ctx.filter = 'none';
                 ctx.globalAlpha = fullABOverlay.opacity;
-                if (this.in.zoom !== undefined) {
-                    ctx.drawImage(fullABOverlay.image, this.sx, this.sy, this.sWidth, this.sHeight,
-                        this.dx, this.dy, this.dWidth, this.dHeight);
-                } else {
-                    ctx.drawImage(fullABOverlay.image,
-                        0, 0, clip.videoWidth, clip.videoHeight,
-                        this.widthPx * (0.5 + this.posLeft), this.heightPx * 0.5 + this.widthPx * this.posTop,
-                        this.widthPx * (this.posRight - this.posLeft), this.widthPx * (this.posBot - this.posTop));
-                }
+                ctx.drawImage(fullABOverlay.image, ...rect);
                 ctx.restore();
             }
 
@@ -3007,15 +2998,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
                 ctx.save();
                 ctx.filter = 'none';
                 ctx.globalAlpha = elaOverlay.opacity;
-                if (this.in.zoom !== undefined) {
-                    ctx.drawImage(this._elaResultCanvas, this.sx, this.sy, this.sWidth, this.sHeight,
-                        this.dx, this.dy, this.dWidth, this.dHeight);
-                } else {
-                    ctx.drawImage(this._elaResultCanvas,
-                        0, 0, clip.videoWidth, clip.videoHeight,
-                        this.widthPx * (0.5 + this.posLeft), this.heightPx * 0.5 + this.widthPx * this.posTop,
-                        this.widthPx * (this.posRight - this.posLeft), this.widthPx * (this.posBot - this.posTop));
-                }
+                ctx.drawImage(this._elaResultCanvas, ...rect);
                 ctx.restore();
             }
 
@@ -3023,19 +3006,14 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
                 ctx.save();
                 ctx.filter = 'none';
                 ctx.globalAlpha = noiseOverlay.opacity;
-                if (this.in.zoom !== undefined) {
-                    ctx.drawImage(this._noiseResultCanvas, this.sx, this.sy, this.sWidth, this.sHeight,
-                        this.dx, this.dy, this.dWidth, this.dHeight);
-                } else {
-                    ctx.drawImage(this._noiseResultCanvas,
-                        0, 0, clip.videoWidth, clip.videoHeight,
-                        this.widthPx * (0.5 + this.posLeft), this.heightPx * 0.5 + this.widthPx * this.posTop,
-                        this.widthPx * (this.posRight - this.posLeft), this.widthPx * (this.posBot - this.posTop));
-                }
+                ctx.drawImage(this._noiseResultCanvas, ...rect);
                 ctx.restore();
             }
 
             this.drawClipWarningMask(this.getClipWarningMask(image, adjustedFrame), ctx);
+            if (Globals.showFrameSkipIndicator && isPairedFrameHold(NodeMan, data, frame)) {
+                data.drawFrameSkipIndicator(ctx, ...rect);
+            }
 
             if (flowRotation !== 0) {
                 ctx.restore();

@@ -9,6 +9,17 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.222.1 (2026-12-15)
+
+### New Features
+- **Include Frame Skip Indicator** (off by default in video previews and exports) shows a red square when the video holds a frame while a separate timing stream advances.
+
+### Bug Fixes
+- Fixed the red square appearing during playback on videos without a separate synchronized timing stream.
+- Fixed the red square affecting video analysis and filters.
+- Fixed undercounting repeated frames when a variable-rate video also skips frames.
+- Fixed flare rays sometimes covering satellite markers in the Main view.
+
 ## Version 2.222.0 (2026-12-15)
 
 ### New Features

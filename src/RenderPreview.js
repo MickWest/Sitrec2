@@ -43,6 +43,7 @@ export class RenderPreview {
         this.fadeViews = this.views.filter(view => view.exportVideo && findFadeOverlayView(ViewMan, view));
         this.viewId = this.views.find(v => v.id === viewId)?.id ?? this.views[0]?.id;
         this.saved = {frame: par.frame, time: par.time, paused: par.paused};
+        this.liveIndicator = Globals.showFrameSkipIndicator;
         this.frame = Math.floor(par.frame);
         this.output = "video";
         this.setTarget(target);
@@ -194,11 +195,13 @@ export class RenderPreview {
                 this.scriptCapture = this.plan.createCapture({preview: true});
                 this.scriptKey = key;
             }
+            Globals.showFrameSkipIndicator = this.options.includeFrameSkipIndicator;
             await this.scriptCapture.render(this.frame, null, true, this.index);
             this.viewIds = this.scriptCapture.visible3DViewIds;
             this.loading = this.tilesPending();
             return this.scriptCapture.finish();
         }
+        Globals.showFrameSkipIndicator = this.output === "image" ? this.liveIndicator : this.options.includeFrameSkipIndicator;
         if (target === "source" || target === "frame") {
             this.lastFrame = frame;
             await prepareCaptureFrame(frame);
@@ -211,7 +214,7 @@ export class RenderPreview {
                 return videoFrameCanvas(this.video, annotation);
             }
             this.sourceCanvas ??= document.createElement("canvas");
-            if (!drawSourceVideoFrame(this.video, this.sourceCanvas, frame, annotation)) {
+            if (!drawSourceVideoFrame(this.video, this.sourceCanvas, frame, annotation, this.options.includeFrameSkipIndicator)) {
                 throw new Error("The source frame is unavailable.");
             }
             return this.sourceCanvas;
@@ -260,6 +263,7 @@ export class RenderPreview {
         this.closed = true;
         this.scriptCapture?.dispose();
         this.capture?.dispose();
+        Globals.showFrameSkipIndicator = this.liveIndicator;
         if (par.frame === this.lastFrame) {
             par.frame = this.saved.frame;
             par.time = this.saved.time;

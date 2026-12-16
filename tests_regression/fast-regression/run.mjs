@@ -50,7 +50,7 @@ process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 import {chromium} from 'playwright';
 import pixelmatch from 'pixelmatch';
 import {PNG} from 'pngjs';
-import {existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, unlinkSync} from 'fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, readdirSync, unlinkSync} from 'fs';
 import {basename, dirname, join} from 'path';
 import {fileURLToPath, pathToFileURL} from 'url';
 import {createRequire} from 'module';
@@ -552,6 +552,38 @@ export function isBlank(pngBuffer) {
 // ---------------------------------------------------------------------------
 // Per-sitch processing
 // ---------------------------------------------------------------------------
+// Read the last Main draw on the failing page. Do not recompute bounds or
+// render another frame: either could remove the very condition being measured.
+export function satelliteDrawState() {
+    const points = window.NodeMan?.list?.SatelliteLightCloud?.data?.mainViewPoints;
+    const renderer = window.ViewMan?.list?.mainView?.data?.renderer;
+    if (!points || !renderer?.renderLists || !window.GlobalScene) return null;
+    const entries = renderer.renderLists.get(window.GlobalScene, 0).transparent;
+    const index = entries.findIndex(item => item.object === points);
+    if (index < 0) return null;
+    const isLine = item => item.material?.isSceneLineMaterial;
+    return {index, depth: entries[index].z, lines: entries.filter(isLine).length,
+        linesBefore: entries.slice(0, index).filter(isLine).length,
+        center: points.geometry.boundingSphere?.center.toArray() ?? null};
+}
+
+// Keep a unique local copy before any solo retry can replace or unlink the PNGs.
+export function preserveFailure(result, renderer, version, directory = outputDir) {
+    const folder = mkdtempSync(join(directory, 'failure-'));
+    const files = {};
+    for (const [key, file] of Object.entries({baseline: result.baselinePath,
+            actual: result.actualPath, diff: result.diffPath})) {
+        if (!file) continue;
+        const bytes = readFileSync(file);
+        writeFileSync(join(folder, key + '.png'), bytes, {flag: 'wx', mode: 0o600});
+        files[key] = createHash('sha256').update(bytes).digest('hex');
+    }
+    const {slug, diffPixels, renderedFrame, drawState, loadMs, settleMs} = result;
+    const info = {slug, version, diffPixels, renderedFrame, renderer, drawState, files, loadMs, settleMs};
+    writeFileSync(join(folder, 'capture.json'), JSON.stringify(info, null, 2), {flag: 'wx', mode: 0o600});
+    return basename(folder);
+}
+
 export async function processSitch(context, sitch) {
     const result = {
         name: sitch.name, slug: sitch.slug, status: 'error',
@@ -721,6 +753,7 @@ export async function processSitch(context, sitch) {
             result.diffPath = join(outputDir, sitch.slug + '_Diff.png');
             writeFileSync(result.actualPath, buf);
             writeFileSync(result.diffPath, PNG.sync.write(diff));
+            result.drawState = await page.evaluate(satelliteDrawState).catch(() => null);
         } else {
             result.status = 'pass';
             for (const suf of ['_Bad', '_Diff']) {
@@ -822,6 +855,10 @@ export async function main() {
         console.log(`\nRunning (concurrency=${CONFIG.concurrency}, ${CONFIG.headless ? 'headless' : 'headed'} Chrome)...\n`);
         results = await runPool(sitches, CONFIG.concurrency, async (sitch) => {
             const r = await processSitch(context, sitch);
+            if (r.status === 'fail' && r.actualPath) {
+                r.firstFailure = preserveFailure(r, context.renderer, sitch.version);
+                console.log('First failure saved:', r.slug, join(outputDir, r.firstFailure));
+            }
             logResult(r);
             return r;
         });
@@ -878,6 +915,7 @@ export async function main() {
                     if (rr.status === 'pass') break;
                 }
 
+                if (r.firstFailure) rr.firstFailure = r.firstFailure;
                 if (rr.status === 'pass') {
                     rr.recoveredFromFlake = true;
                     rr.firstRunCause = r.cause;
@@ -912,7 +950,7 @@ export async function main() {
     console.log(`Done in ${(totalMs / 1000).toFixed(1)}s — ` +
         Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(', '));
     if (recovered.length) {
-        console.log(`↻ ${recovered.length} flake(s) recovered on solo retry (not real regressions): ${recovered.join(', ')}`);
+        console.log(`↻ ${recovered.length} comparison(s) recovered on solo retry: ${recovered.join(', ')}`);
     }
     // Show a one-line cause for anything that didn't pass, so an agent (or a
     // human skimming) sees *why* without opening report.json.

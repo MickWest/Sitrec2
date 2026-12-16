@@ -210,6 +210,7 @@ export function renderControls({header, scroll, preview, canEncode, update}) {
             "Render each dimension at this multiple before downsampling. Higher values take longer.";
     }
     const retina = flag(general, "retinaExport", "retinaExport", update);
+    const indicator = flag(general, "includeFrameSkipIndicator", "includeFrameSkipIndicator", update);
     const loops = range(general, "loops", "videoExportLoops", 1, 20, 1, 0, replan);
     const audio = part(general, "audio");
     audio.setAttribute("role", "group");
@@ -250,6 +251,7 @@ export function renderControls({header, scroll, preview, canEncode, update}) {
         const scene = !["source", "frame", "panorama"].includes(target);
         wait.parentElement.hidden = !scene;
         retina.parentElement.hidden = scripted || !scene || target === "browser" || (!preview.wholeViewport && !!preview.view?.exportVideo);
+        indicator.parentElement.hidden = still;
         general.parentElement.hidden = !scene && !ordinaryVideo;
         loops.hidden = unique.parentElement.hidden = !ordinaryVideo;
         threshold.hidden = !ordinaryVideo || !options.uniqueFramesOnly;
