@@ -314,6 +314,11 @@ export function initKeyboard() {
             return;
         }
 
+        // A pointer drag can leave focus on the document. Route frame steps
+        // (including repeats) before KeyMan starts stepping the scene itself.
+        const script = Globals.scriptedVideo;
+        if ((script?._previewing || script?.timeline?.panel?.active) && script.handleStepKey(e)) return;
+
         // Camera altitude keys must not scroll the page, including key repeats.
         if ((e.code === 'PageUp' || e.code === 'PageDown')
             && NodeMan.get("lookView", false)?.controls?.enabled) {

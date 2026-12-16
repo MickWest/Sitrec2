@@ -169,6 +169,31 @@ describe('Skip Video Gaps', () => {
     });
 });
 
+test('script frame steps and key repeats stay out of the scene playback controls', () => {
+    const step = jest.fn(() => true);
+    Globals.scriptedVideo = {_previewing:true, handleStepKey:step};
+    try {
+        par.paused = true;
+        par.frame = 4.5;
+        updateFrame(0);
+        press('ArrowLeft', 'ArrowLeft');
+        press('ArrowRight', 'ArrowRight', true);
+        expect(step.mock.calls.map(([e]) => e.code)).toEqual(['ArrowLeft', 'ArrowRight']);
+        expect(KeyMan.isKeyHeld('arrowright')).toBe(false);
+        expect(par.frame).toBe(4.5);
+        const input = document.body.appendChild(document.createElement('textarea'));
+        input.focus();
+        press('ArrowRight', 'ArrowRight');
+        expect(step).toHaveBeenCalledTimes(2);
+        input.blur();
+        Globals.scriptedVideo._previewing = false;
+        press('ArrowRight', 'ArrowRight');
+        expect(par.frame).toBe(5);
+    } finally {
+        delete Globals.scriptedVideo;
+    }
+});
+
 test('Space stops the analysis once; another Space resumes only normal playback', () => {
     const stop = jest.fn(() => control.release());
     const control = acquirePlaybackControl(stop);

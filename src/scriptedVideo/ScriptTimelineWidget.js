@@ -39,12 +39,16 @@ export class CScriptTimelineWidget {
         this.tlZoom = 1;              // 1 = whole timeline visible; >1 = zoomed in
         this.tlOffset = 0;            // left-edge time (seconds) of the visible window
         this._tlDragging = false;     // dragging the playhead
+        this._scrollDragging = false;
         this._dragCanvas = null;
         this._editDragging = false;   // dragging a segment edge/body edit
     }
 
     draw() {
-        if (this.sv._previewing) this._followPlayhead();
+        // A script edit can shrink the range. Repainting must otherwise leave
+        // the user's scroll position alone, even when the playhead is offscreen.
+        const total = this.sv.totalDuration || 0;
+        this.tlOffset = clamp(this.tlOffset, 0, total - total / this.tlZoom);
         this.panel?.draw();
         if (this.editorCanvas && this.editorCanvas.clientWidth > 0) this._drawTimelineTo(this.editorCanvas);
         if (this.bottomCanvas && this.bottomCanvas.clientWidth > 0) this._drawTimelineTo(this.bottomCanvas);
@@ -104,7 +108,7 @@ export class CScriptTimelineWidget {
         // the bottom strip is the scrollbar when zoomed — don't treat it as a segment
         const sb = this.tlZoom > 1.001 ? CScriptTimelineWidget.SCROLLBAR_H : 0;
         // the top ruler is the dedicated scrub zone — never a segment
-        if (py < g.padTop || py > g.h - sb) return null;
+        if (py < g.padTop || py >= g.h - sb) return null;
         for (const e of this.sv.events) {
             if (!(e.dur > 0)) continue;
             const y0 = g.padTop + (e._lane || 0) * (g.laneH + g.gap);
@@ -244,9 +248,9 @@ export class CScriptTimelineWidget {
         // scrollbar showing/controlling the visible window when zoomed in
         if (this.tlZoom > 1.001) {
             const sbH = CScriptTimelineWidget.SCROLLBAR_H;
-            const bx0 = (this.tlOffset / total) * w, bw = (span / total) * w;
+            const {left, width} = this._scrollbarGeom(g);
             ctx.fillStyle = "rgba(255,255,255,0.12)"; ctx.fillRect(0, h - sbH, w, sbH);
-            ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.fillRect(bx0, h - sbH, Math.max(10, bw), sbH);
+            ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.fillRect(left, h - sbH, width, sbH);
         }
 
         // current-time / duration label (only where there's room)
@@ -358,9 +362,9 @@ export class CScriptTimelineWidget {
 
     _onTimelineMouseDown(c, ev, hit) {
         const r = c.getBoundingClientRect();
-        const y = ev.clientY - r.top;
+        const y = ev.clientY - r.top - (c.clientTop || 0);
         // bottom strip drags the scrollbar (only meaningful when zoomed in)
-        if (this.tlZoom > 1.001 && y >= r.height - CScriptTimelineWidget.SCROLLBAR_H) {
+        if (this.tlZoom > 1.001 && y >= (c.clientHeight || r.height) - CScriptTimelineWidget.SCROLLBAR_H) {
             this._beginScrollDrag(c, ev);
             return;
         }
@@ -452,20 +456,33 @@ export class CScriptTimelineWidget {
         this._gestureMove = move; this._gestureEnd = up;
     }
 
+    // At high zoom the minimum thumb width changes the available travel.
+    // Use the same scale for painting and dragging so both ends stay reachable.
+    _scrollbarGeom({w, span, total}) {
+        const width = Math.min(w, Math.max(10, w * span / total));
+        const travel = w - width;
+        const maxOffset = total - span;
+        const left = maxOffset > 0 ? travel * this.tlOffset / maxOffset : 0;
+        return {left, width, travel, maxOffset};
+    }
+
     _beginScrollDrag(c, ev) {
         ev.preventDefault();
         if (this.sv.totalDuration <= 0) return;
-        const pan = (e) => {
-            const r = c.getBoundingClientRect();
-            const fx = clamp((e.clientX - r.left) / r.width, 0, 1);
-            const span = this.sv.totalDuration / this.tlZoom;
-            this.tlOffset = clamp(fx * this.sv.totalDuration - span / 2, 0, Math.max(0, this.sv.totalDuration - span));
+        const {left, width, travel, maxOffset} = this._scrollbarGeom(this._timelineGeom(c));
+        if (travel <= 0) return;
+        const x = ev.clientX - c.getBoundingClientRect().left - (c.clientLeft || 0);
+        const onThumb = x >= left && x <= left + width;
+        // A track click centres the thumb. A thumb press keeps the grab point.
+        const start = onThumb ? left : x - width / 2;
+        this._scrollDragging = true;
+        this._gestureMove = e => {
+            const position = start + (e.clientX - ev.clientX);
+            this.tlOffset = clamp(position / travel, 0, 1) * maxOffset;
             this.draw();
         };
-        pan(ev);
-        const up = () => {
-        };
-        this._gestureMove = pan; this._gestureEnd = up;
+        this._gestureEnd = () => { this._scrollDragging = false; };
+        if (!onThumb) this._gestureMove(ev);
     }
 
     // Cmd/Ctrl + '=' / '-' zoom the timeline (and suppress the browser's own zoom).
@@ -545,11 +562,14 @@ export class CScriptTimelineWidget {
         this.draw();
     }
 
-    // keep the playhead in view while previewing if zoomed in
-    _followPlayhead() {
-        if (this.tlZoom <= 1.001) return;
+    // Explicit seeks and Play reveal the playhead. During continuous playback
+    // follow it across an edge only if it was visible before the tick.
+    revealPlayhead(previousTime) {
+        if (this.tlZoom <= 1.001 || this._scrollDragging) return;
         const span = this.sv.totalDuration / this.tlZoom;
-        if (this.sv._currentT < this.tlOffset || this.sv._currentT >= this.tlOffset + span) {
+        const visible = t => t >= this.tlOffset && t < this.tlOffset + span;
+        if (previousTime !== undefined && !visible(previousTime)) return;
+        if (!visible(this.sv._currentT)) {
             this.tlOffset = clamp(this.sv._currentT - span / 2, 0, Math.max(0, this.sv.totalDuration - span));
         }
     }

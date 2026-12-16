@@ -4,6 +4,7 @@ import {Vector3} from "three";
 import {addScriptedVideoMenu, deserializeScriptedVideo} from "../src/CScriptedVideo";
 import {ViewMan} from "../src/CViewManager";
 import {NodeMan} from "../src/Globals";
+import {par} from "../src/par";
 import {sitrecAPI} from "../src/CSitrecAPI";
 import {mouseInView} from "../src/ViewUtils";
 import {runScriptViaWorker} from "../src/scriptedVideo/ScriptRunnerClient";
@@ -171,6 +172,88 @@ test("editor navigation seeks the visible block, keeps the caret and clears the 
     sv.selectEvent(events[3]);
     expect(sv._selectedFromEditor).toBe(false);
     expect(sv.selectedEvent()).toBe(events[3]);
+});
+
+test("a seek synchronizes the scene and scripted camera even before the preview tick", async () => {
+    const view = {visible:true, updateWH() {}, setVisible(v) { this.visible = v; }};
+    NodeMan.get.mockImplementation(id => id === "mainView" ? view : undefined);
+    jest.spyOn(sv, "sitFrameAt").mockImplementation(t => 100 + 30 * t);
+    const samples = [];
+    jest.spyOn(sv, "applyCameraForTime").mockImplementation(t => samples.push([t, par.frame]));
+    await sv.startPreview(1, true);
+    view.preRenderFunction();
+    // A pointer event can land between the script and scene animation callbacks.
+    sv._scrubTo(2.04);
+    view.preRenderFunction();
+    sv._scrubTo(.25);
+    view.preRenderFunction();
+    expect(samples).toEqual([[1, 130], [2.04, 161.2], [.25, 107.5]]);
+});
+
+test("stepping pauses and moves by output frames through a hold and a reversed shot", async () => {
+    sv.outFps = 24;
+    jest.spyOn(sv, "sitFrameAt").mockImplementation(t => t < 1 ? 80 : 80 - (t - 1) * 12);
+    await sv.startPreview(1);
+    const step = key => sv.handleStepKey(new KeyboardEvent("keydown", {key, code:key}));
+    step("ArrowLeft");
+    expect(sv._previewPaused).toBe(true);
+    expect(sv._currentT).toBeCloseTo(23 / 24);
+    expect(par.frame).toBe(80);
+    step("ArrowRight");
+    step("ArrowRight");
+    expect(sv._currentT).toBeCloseTo(25 / 24);
+    expect(par.frame).toBeCloseTo(79.5);
+});
+
+test.each([4, 100])("the scrollbar keeps the grab point and pans past a paused playhead at %dx", async zoom => {
+    await sv.startPreview(2.5, true);
+    const w = sv.timeline;
+    w.tlZoom = zoom;
+    const max = sv.totalDuration - sv.totalDuration / zoom;
+    w.tlOffset = max / 2;
+    const canvas = {clientWidth:400, clientHeight:80, clientLeft:1, clientTop:1,
+        getBoundingClientRect:() => ({left:20, top:5, width:402, height:82})};
+    const pointer = x => ({clientX:21 + x, clientY:83, preventDefault() {}});
+    const width = Math.max(10, 400 / zoom);
+    const travel = 400 - width;
+    const grab = travel / 2 + 2;
+    w._onTimelineMouseDown(canvas, pointer(grab), null);
+    expect(w.tlOffset).toBe(max / 2);
+    w._gestureMove(pointer(grab + 1));
+    expect(w.tlOffset).toBeCloseTo(max / 2 + max / travel, 8);
+    w._gestureMove(pointer(2));
+    expect(w.tlOffset).toBe(0);
+    w._gestureMove(pointer(travel + 2));
+    w._gestureEnd(pointer(travel + 2));
+    w.draw();
+    expect(w.tlOffset).toBeCloseTo(max, 8);
+    expect(sv._currentT).toBe(2.5);
+    expect(sv._previewPaused).toBe(true);
+    sv.togglePreviewPause();
+    expect(w.tlOffset).toBeCloseTo(max / 2);
+});
+
+test("playback follows a visible playhead across an edge and respects a manual pan away", async () => {
+    const now = jest.spyOn(performance, "now").mockReturnValue(0);
+    const w = sv.timeline;
+    w.tlZoom = 5;
+    await sv.startPreview(.9);
+    jest.spyOn(sv, "sitFrameAt").mockReturnValue(0);
+    jest.spyOn(sv, "applyCameraForTime").mockImplementation(() => {});
+    jest.spyOn(sv, "_drawPreviewOverlay").mockImplementation(() => {});
+    const tick = window.requestAnimationFrame.mock.calls.at(-1)[0];
+    now.mockReturnValue(200);
+    tick();
+    expect(w.tlOffset).toBeCloseTo(.6);
+    const canvas = {clientWidth:500, getBoundingClientRect:() => ({left:0})};
+    const press = {clientX:400, preventDefault() {}};
+    w._beginScrollDrag(canvas, press);
+    w._gestureEnd(press);
+    now.mockReturnValue(300);
+    tick();
+    expect(w.tlOffset).toBeCloseTo(3.5);
+    await sv._scrubTo(1.2);
+    expect(w.tlOffset).toBeCloseTo(.7);
 });
 
 test("scrubbing away from a selected caption clears it even if the editor caret stays put", async () => {

@@ -1337,8 +1337,7 @@ class CScriptedVideoManager {
                 visible: v.visible, z: v.div ? v.div.style.zIndex : undefined};
         }).filter(Boolean);
 
-        this._currentT = clamp(startAt, 0, Math.max(0, this.totalDuration - 1e-3));
-        this._previewStart = performance.now() - this._currentT * 1000;
+        this._seekPreview(startAt);
         this._lastTickT = null;
         const tick = () => {
             if (!this._previewing) return;
@@ -1365,14 +1364,16 @@ class CScriptedVideoManager {
             } else {
                 t = (performance.now() - this._previewStart) / 1000;
                 if (t >= this.totalDuration) t = this.totalDuration;
+                const previousTime = this._currentT;
                 this._currentT = t;
+                this.timeline.revealPlayhead(previousTime);
             }
             this._lastTickT = t;
             this._lastForceLine = forceLine;
 
             // advance the world
             const sf = this.sitFrameAt(t);
-            par.frame = sf;
+            if (par.frame !== sf) par.frame = sf;
             GlobalDateTimeNode?.update(sf);
             this.applySettingsForTime(t);
 
@@ -1427,6 +1428,7 @@ class CScriptedVideoManager {
     togglePreviewPause() {
         if (!this._previewing) return;
         this._previewPaused = !this._previewPaused;
+        if (!this._previewPaused) this.timeline.revealPlayhead();
         this.timeline.draw();
         this.setStatus(this._previewPaused
             ? `Preview paused at ${this._currentT.toFixed(1)}s (space to play)`
@@ -1647,25 +1649,44 @@ class CScriptedVideoManager {
         await this._scrubTo(target?.start ?? 0);
     }
 
-    // Scrub the timeline + viewport to scripted time t. The scripted timeline
-    // being visible means we are ALWAYS in preview mode: if no preview is
-    // running, enter one paused at t — so view layouts (e.g. full-screen video)
-    // apply exactly as they do during playback. While previewing, this just
-    // re-anchors the clock; the tick applies world/camera/layout/captions for
-    // the new time (the held branch runs a full pass whenever t changes).
+    // Both the timeline and the document can receive transport keys. Step on
+    // the output clock, including when the source is frozen or running backwards.
+    handleStepKey(e) {
+        if (e.ctrlKey || e.metaKey || par.playbackLocked || Globals.scriptedVideoRendering) return false;
+        let frames;
+        switch (e.code || e.key) {
+            case "ArrowLeft": case "Comma": frames = -1; break;
+            case "ArrowRight": case "Period": frames = 1; break;
+            case "ArrowUp": frames = -10; break;
+            case "ArrowDown": frames = 10; break;
+            default: return false;
+        }
+        e.preventDefault();
+        if (this._previewing) this._previewPaused = true;
+        this._scrubTo(snapFrameEdge(this._currentT + frames / this.outFps, this.outFps));
+        return true;
+    }
+
+    // The scene can render between a pointer/key event and the next preview
+    // tick. Its nodes read par.frame while the camera reads _currentT in
+    // preRender, so publish both times together, including on the first seek.
+    _seekPreview(t) {
+        this._currentT = clamp(t, 0, Math.max(0, this.totalDuration - 1e-3));
+        this._previewStart = performance.now() - this._currentT * 1000;
+        par.frame = this.sitFrameAt(this._currentT);
+        this.timeline.revealPlayhead();
+    }
+
+    // Enter preview paused if necessary. The preview tick also updates the
+    // layout, settings and captions for the new time.
     async _scrubTo(t) {
         if (!this._previewing) {
             await this.startPreview(t, true);
             return;
         }
         if (this.totalDuration <= 0) return;
-        // reconcile against the (possibly just-shrunk) total so a wheel-edit of a late
-        // beat during playback can't push the clock past the end and auto-stop preview
-        t = clamp(t, 0, this.totalDuration);
-        if (t >= this.totalDuration) t = Math.max(0, this.totalDuration - 1e-3);
-        this._previewStart = performance.now() - t * 1000;  // re-anchor running clock
-        this._currentT = t;
-        if (this._previewPaused) this.setStatus(`Preview paused at ${t.toFixed(1)}s (space to play)`);
+        this._seekPreview(t);
+        if (this._previewPaused) this.setStatus(`Preview paused at ${this._currentT.toFixed(1)}s (space to play)`);
         this.timeline.draw();
         setRenderOne(true);
     }

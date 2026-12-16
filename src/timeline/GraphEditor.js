@@ -46,10 +46,7 @@ export class GraphEditor {
                     e.preventDefault();
                     this.script.togglePlay();
                 }
-                if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-                    e.preventDefault();
-                    this.script.seek(this.script.sv._currentT + (e.key === "ArrowLeft" ? -1 : 1) / 60);
-                }
+                this.script.sv.handleStepKey(e);
             } else if (e.key === "Delete" || e.key === "Backspace") this.deleteKey(this.selected, model.frame());
             else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
                 e.preventDefault();
