@@ -728,6 +728,7 @@ export class VideoExportManager {
             });
             if (!settings) return null;
             Object.assign(this, draft);
+            if (preview.target === "script") Object.assign(preview.script, preview.scriptOptions);
             if (settings.encoding?.formatId) this.videoFormat = settings.encoding.formatId;
             if (preview.viewChanged) this.videoExportView = preview.viewId;
             // Keep the selection out of saved filter preferences and later renders.
@@ -743,7 +744,21 @@ export class VideoExportManager {
 
     // All entry points seed the same preview. Dispatch from the final choice,
     // since a user can change the target after clicking a camera icon.
-    async openRenderPreview(target = "viewport", viewId = this.videoExportView) {
+    async openRenderPreview(target, viewId = this.videoExportView) {
+        const {Globals} = await import("./Globals");
+        const sv = Globals.scriptedVideo;
+        const live = sv?._previewing && {time: sv._currentT, paused: sv._previewPaused};
+        // The live script owns the pane layout and playhead. Release them
+        // before the dialog takes over, then resume at the same script time.
+        if (live) sv.stopPreview();
+        try {
+            return await this.chooseRenderTarget(target ?? (live ? "script" : "viewport"), viewId);
+        } finally {
+            if (live && Globals.scriptedVideo === sv) await sv.startPreview(live.time, live.paused);
+        }
+    }
+
+    async chooseRenderTarget(target, viewId) {
         const {ViewMan} = await import("./CViewManager");
         if (target === "single" && !ViewMan.get(viewId, false)?.canvas) return;
         const videoFilter = await this.promptExportSettings(t("videoExport.preview"), {target, viewId});
@@ -762,6 +777,10 @@ export class VideoExportManager {
             });
         }
         switch (target) {
+            case "script": {
+                const {Globals} = await import("./Globals");
+                return this.exportScriptVideo(Globals.scriptedVideo, {videoFilter});
+            }
             case "viewport": return this.exportViewportVideo({videoFilter});
             case "fullscreen": return this.exportFullscreenViewportVideo(videoFilter);
             case "browser": return this.exportWindowVideo(videoFilter);
@@ -779,6 +798,27 @@ export class VideoExportManager {
                     videoFilter,
                 });
             }
+        }
+    }
+
+    async exportScriptVideo(sv, {videoFilter = null, download = true} = {}) {
+        const {parseRenderScript, scriptRenderPlan} = await import("./scriptedVideo/ScriptRenderer");
+        sv._exitAllModes();
+        const status = sv._renderProgress = {i: 0, total: 0, done: false, error: null, blobSize: 0, filename: null};
+        try {
+            await parseRenderScript(sv);
+            const plan = scriptRenderPlan(sv);
+            status.total = plan.totalFrames;
+            plan.onFrame = count => { status.i = count; };
+            const result = await this.exportViewportVideo({plan, includeAudio: false, videoFilter, download});
+            if (result) Object.assign(status, {blobSize: result.size, filename: result.filename});
+            return result;
+        } catch (error) {
+            status.error = error.message;
+            if (!download) throw error;
+            showError("Script render failed. " + error.message);
+        } finally {
+            status.done = true;
         }
     }
 
@@ -1020,7 +1060,8 @@ export class VideoExportManager {
     // options.download=false runs the export programmatically (e.g. from the regression
     // harness): the encoded blob is returned as {filename, size, totalFrames} instead of
     // being downloaded, and errors are rethrown instead of shown in an alert().
-    // options.plan supplies a pre-built frame plan (Render Fade) instead of the A-B one, and
+    // options.plan supplies a pre-built frame plan (fade, widening or script).
+    // A script also supplies layout and createCapture for its animated panes.
     // options.fadeOverlay is the video overlay whose opacity that plan animates.
     // A plan can also have (Render Widening Video uses all three):
     //   prepareFrame(index)  awaited before each output frame is rendered
@@ -1042,10 +1083,11 @@ export class VideoExportManager {
 
         // Don't size the encoder until the viewport layout has settled (fullscreen
         // transition / menu-bar hide may still be animating when we get here).
-        await waitForStableViewportLayout(ViewMan, updateSize);
+        if (!injectedPlan?.layout) await waitForStableViewportLayout(ViewMan, updateSize);
 
         const exportView = viewId === null ? null : ViewMan.get(viewId);
-        const layout = viewportCaptureLayout({retina: this.retinaExport, view: exportView, footer: injectedPlan?.footer});
+        const layout = injectedPlan?.layout ??
+            viewportCaptureLayout({retina: this.retinaExport, view: exportView, footer: injectedPlan?.footer});
         const {width, height, scale} = layout;
         let plan = injectedPlan;
         if (!plan) {
@@ -1076,10 +1118,10 @@ export class VideoExportManager {
             return;
         }
 
-        const bestFormat = await getBestFormatForResolution(this.videoFormat, width, height);
+        const bestFormat = await getBestFormatForResolution(this.videoFormat ?? DefaultVideoFormat, width, height);
         if (!bestFormat.formatId) {
             const msg = `Video export failed: ${bestFormat.reason}`;
-            if (!download) throw new Error(msg);
+            if (!download || plan.createCapture) throw new Error(msg);
             alert(msg);
             return;
         }
@@ -1107,7 +1149,9 @@ export class VideoExportManager {
         let capture, endCapture, exporter;
         try {
             endCapture = beginVideoCapture();
-            if (exportView) {
+            if (plan.createCapture) {
+                capture = plan.createCapture({loading: this.backgroundLoadingMode});
+            } else if (exportView) {
                 const {createSingleViewCapture} = await import("./SingleViewCapture");
                 capture = await createSingleViewCapture(exportView, {width, height, fps: plan.fps});
             } else {
@@ -1117,7 +1161,7 @@ export class VideoExportManager {
                 width,
                 height,
                 fps: plan.fps,
-                bitrate: 8_000_000 * scale * scale,
+                bitrate: plan.layout ? recommendedBitrateMbps(width, height, plan.fps) * 1e6 : 8_000_000 * scale * scale,
                 keyFrameInterval: 30,
                 videoFilter,
                 misbView: exportView,
@@ -1153,12 +1197,12 @@ export class VideoExportManager {
                 // it for warm-up, settling and plans that repeat a source frame.
                 const mayRepeat = i === 0 || !!settleFrame || plan.gaps?.length > 0 ||
                     plan.totalSourceFrames === 1;
-                await capture.render(frame, settleFrame, mayRepeat);
-                if (settleFrame) {
+                await capture.render(frame, settleFrame, mayRepeat, i);
+                if (settleFrame && (!plan.createCapture || viewIds.length)) {
                     await settleFrame.wait({
                         frame,
                         viewIds,
-                        renderFrame: () => capture.render(frame),
+                        renderFrame: () => capture.render(frame, null, true, i),
                         logPrefix: "Viewport video export",
                     });
                     if (progress.shouldStop()) break;
@@ -1166,7 +1210,10 @@ export class VideoExportManager {
 
                 const compositeCanvas = capture.finish();
                 drawVideoGapNotice(compositeCanvas, plan, frame, Sit.fps);
-                await exporter.addFrame(compositeCanvas, frame);
+                // A held scene can span many moving script frames. Space its
+                // keyframes by the movie clock, including during a hold.
+                await exporter.addFrame(compositeCanvas, plan.createCapture ? i : frame);
+                plan.onFrame?.(i + 1);
 
                 if (settleFrame || i % 10 === 0) {
                     progress.update(i + 1);
@@ -1183,7 +1230,7 @@ export class VideoExportManager {
                 );
 
                 const { getExportPrefix } = await import("./utils");
-                const filename = `${getExportPrefix()}_${exportView?.id ?? "viewport"}${getVideoExportSpeedSuffix(plan)}${videoFilterFilenameSuffix(videoFilter)}_${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.${extension}`;
+                const filename = `${getExportPrefix()}_${plan.outputName ?? exportView?.id ?? "viewport"}${getVideoExportSpeedSuffix(plan)}${videoFilterFilenameSuffix(videoFilter)}_${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.${extension}`;
                 exportResult = { filename, size: blob.size, totalFrames: exporter.getFrameCount() };
                 if (download) {
                     const url = URL.createObjectURL(blob);
@@ -1201,7 +1248,7 @@ export class VideoExportManager {
 
         } catch (e) {
             console.error('Export failed:', e);
-            if (!download) throw e;
+            if (!download || plan.createCapture) throw e;
             alert('Viewport video export failed: ' + e.message);
         } finally {
             endCapture?.();

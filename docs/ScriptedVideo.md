@@ -10,8 +10,8 @@ You'll find it under **Video → Scripting**:
 
 - **Scripting Window…** opens the editor (a floating, draggable, resizable panel; its ⧉ header
   icon pops it out into a separate browser window so you can drag it to another monitor).
-- **Render Video** renders the active script at the resolution selected in **Render Quality**.
-- **Render Quality** holds the render knobs (see [Rendering](#rendering)).
+- **Render Video…** opens [Render Preview](Video.md) with **Script** selected.
+- **Freeze Terrain (Preview)** controls tile loading during live playback.
 
 All your scripts travel **with the saved custom sitch**, so a shared or reloaded sitch carries
 its scripts.
@@ -52,7 +52,7 @@ linger 1
 3. Press **Preview** in the editor toolbar to play the script. Press **Stop** to end the preview.
    **Space** pauses and resumes a preview when the keyboard focus is outside the script text. In
    the script text, space types a space.
-4. Choose **Render Video** or press **Render** in the toolbar.
+4. Press **Render** in the toolbar. Check the framing in **Render Preview**, then press **Render Video**.
 
 ![The Scripting window. Two tabs, Overview and Flythrough, sit above the buttons Parse, Preview, Stop, Render, Insert and Capture. Below the buttons is the Quick start script, then a status line that reads "Ready — 21.0s, 7 beats", then a timeline of colored blocks in two rows](docimages/scripted-video-window.jpg)
 
@@ -499,24 +499,30 @@ These gestures work in the panel, in the text editor's timeline and on the compa
 
 ## Rendering
 
-Choose **Render Quality → Resolution** to set **1080p60** (1920 × 1080, 16 Mbit/s)
-or **4K60** (3840 × 2160, 64 Mbit/s). Both use the same script framing and Scene keys.
-**Render Video** renders an H.264 MP4. If the browser cannot encode H.264 at the chosen
-resolution it tries WebM (VP8) instead. It does not open
-the Render Preview dialog, so no signal-format filter is applied. A progress box counts
-the frames: **Enough** stops early and keeps what is done, and **Abort** gives no file. When the
-render ends, the browser downloads the file, named `Sitrec-<sitch>_scripted_<date and time>.mp4`.
-Quality knobs live under **Render Quality**:
+Open **Video → Render Video → Script** or press **Render** in the scripting window.
+The preview shows the active script. Scrub its timebar to check camera moves, layouts
+and captions. Export starts at the beginning of the script, even if you scrub to a later shot.
+The script controls timing, so loops, duplicate removal and source audio are unavailable.
 
-- **Wait For Terrain** — ON (default) settles each frame so terrain is stable and correct (no
-  pop or edge-tile toggling), slower. OFF is fast/rough; terrain may pop.
-- **Terrain Detail** — LOD multiplier; lower loads far fewer tiles → much faster, slightly
-  coarser. `1` = full detail.
-- **Freeze Terrain (Preview)** — OFF (default) keeps terrain tiles loading during the live
-  preview as the camera moves. ON freezes the tile set at preview start: no LOD flicker, but
-  areas the camera had not already looked at have missing tiles.
-- **Motion Blur** — sub-frames averaged per output frame; `1` = off.
-- **Super-sample** — render at N×N then downscale for extra anti-aliasing; slower.
+Start with **1080p** at 60 fps and **Background loading → Balanced**. This gives a
+new view time to load while small refinements can continue during a move.
+Use **Wait for all** for more consistent detail on each frame, or **No wait** for
+a quick draft. The loading choice applies during export. Live previews keep moving
+as tiles arrive.
+
+- **Resolution** selects 1080p or 4K. Both use the same framing and Scene keys.
+  **Automatic bitrate** selects 16 Mbit/s at 1080p60 or 64 Mbit/s at 4K60.
+- **Terrain detail** starts at `1`. Lower it to load fewer terrain tiles.
+- **Motion blur** averages several samples per output frame. The default of `1` turns it off.
+- **Supersampling** draws a larger image before scaling it down. Start at `1`.
+  A setting of `2` draws four times as many pixels.
+
+The [compression and filter controls](Video.md#video-compression) work the same way as
+for viewport exports. Press **Render Video** to download the movie. **Enough** keeps
+the frames completed so far. **Abort** discards the movie.
+
+**Video → Scripting → Freeze Terrain (Preview)** affects only live script playback.
+Leave it off to load new tiles along the camera path.
 
 ## Implementation
 
@@ -532,7 +538,7 @@ caption overlay, menu) and `src/scriptedVideo/`:
 | `ScriptCameraEngine.js` | camera pose computation (`targetPos`, prepare/compute) |
 | `ScriptTimelineWidget.js` | the timeline canvas (draw, scrub, wheel-edit) |
 | `ScriptEditorWindow.js` | the floating script editor window |
-| `ScriptRenderer.js`, `ScriptOutputSize.js` | the offline render and output pane sizes |
+| `ScriptRenderer.js`, `ScriptOutputSize.js` | the shared script preview and export compositor and its pane sizes |
 | `ScriptTimeMap.js` | maps script time to sitch frames (`world` windows, the even In/Out mapping) |
 | `ScriptCinematics.js` | framing checks: measures sampled shots against framing rules and returns findings. No menu item or button runs them |
 | `ScriptJSCallSites.js` | finds where each API call is in the script text, for timeline↔editor highlighting and wheel-editing |

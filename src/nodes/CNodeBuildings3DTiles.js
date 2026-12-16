@@ -928,6 +928,12 @@ class PerViewTiles {
             width: size.x, height: size.y,
             frusta: panoramaFrusta(cam, panoramic.hfov, panoramic.vfov, group.matrixWorld),
         } : null;
+        // A scripted output frame may traverse many times while waiting for
+        // coverage. Only the first tick advances its video-time cross-fade.
+        if (this.scriptFadeStep !== undefined && this.fadePlugin?._fadeManager) {
+            this.fadePlugin._fadeManager._lastTick = performance.now() - this.scriptFadeStep;
+            this.scriptFadeStep = 0;
+        }
         this.renderer.update();
     }
 

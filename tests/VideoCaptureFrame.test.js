@@ -14,6 +14,7 @@ import "../src/lil-gui-extras";
 // Exercise the real frame plan and both compositors without a GPU or codecs.
 const mockViews = [];
 const mockAddFrame = jest.fn();
+const mockEncoderOptions = jest.fn();
 const mockDispose = jest.fn();
 jest.mock("../src/CViewManager", () => ({ViewMan: {
     widthPx: 640, heightPx: 360, topPx: 0,
@@ -32,6 +33,7 @@ jest.mock("../src/videoFilters/VideoFormatLayer", () => ({
 }));
 jest.mock("mediabunny", () => ({Mp4OutputFormat: class {}}));
 jest.mock("../src/MediabunnyExporter", () => ({MediabunnyExporter: class {
+    constructor(options) { mockEncoderOptions(options); }
     initialize() {}
     addFrame(...args) {return mockAddFrame(...args);}
     getFrameCount() {return mockAddFrame.mock.calls.length;}
@@ -302,6 +304,116 @@ describe("interactive render preview", () => {
         if (document.querySelector("[data-render-dialog]")) key("Escape");
         await advance();
         jest.useRealTimers();
+    });
+
+    describe("script target", () => {
+        let sv, tiles, video;
+        beforeEach(() => {
+            video = addVideo();
+            video.videoData.waitForFrame = jest.fn();
+            video.setVisibleRaw = visible => { video.visible = visible; };
+            view.setVisibleRaw = visible => { view.visible = visible; };
+            view.visible = true;
+            NodeMan.add("mainView", view);
+            NodeMan.add("mainCamera", view.cameraNode);
+            tiles = {
+                advanceExportTiles: jest.fn(() => ({pending: false, changed: false, backlog: 0})),
+                getPendingLoadState: jest.fn(() => ({hasPending: false})),
+            };
+            NodeMan.add("buildings3DTiles", tiles);
+            sv = Globals.scriptedVideo = {
+                outW: 1920, outH: 1080, outFps: 60, motionBlurSamples: 1, superSample: 1, terrainDetail: 1,
+                tabs: [{name: "Held frame"}], activeTab: 0, totalDuration: 0.05, _currentT: 0,
+                parse: async () => [], prepare() {}, _exitAllModes() {}, _enterScriptedMode: () => jest.fn(),
+                sitFrameAt: () => 4, applySettingsForTime() {}, _drawTexts: jest.fn(),
+                applyCameraForTime(t) { view.camera.position.x = 100 + t; },
+                viewOpacityAt: () => 1,
+                activeLayoutAt: t => ({
+                    mainView: {left: t === 0 ? -1 : 0, top: 0, width: 1, height: 1},
+                    video: {left: 0.5, top: 0.5, width: 0.5, height: 0.5},
+                }),
+            };
+        });
+        afterEach(() => { delete Globals.scriptedVideo; });
+
+        test("the script clock, captions and draft quality follow the shared preview and restore on Cancel", async () => {
+            const request = manager.openRenderPreview();
+            await advance();
+            const x = view.camera.position.x;
+            click("Script");
+            await advance();
+            expect(field("Preview timeline").max).toBe("2");
+            expect(field("Background loading").value).toBe("balanced");
+            expect(field("Bitrate (Mbit/s)").value).toBe("16");
+            expect(field("Loops").closest("[hidden]")).toBeTruthy();
+            expect(field("Resolution").value).toBe("1080");
+            expect(par.frame).toBe(4);
+            expect(video.videoData.waitForFrame).toHaveBeenLastCalledWith(2);
+            scrub(2);
+            await advance();
+            expect(sv._drawTexts).toHaveBeenLastCalledWith(expect.anything(), 1920, 1080, 2 / 60);
+            field("Resolution").value = "2160";
+            field("Resolution").dispatchEvent(new Event("change"));
+            await advance();
+            expect(field("Bitrate (Mbit/s)").value).toBe("64");
+            expect(sv._drawTexts).toHaveBeenLastCalledWith(expect.anything(), 3840, 2160, 2 / 60);
+            click("Viewport");
+            await advance();
+            expect(Globals.scriptedVideoRendering).toBe(false);
+            expect(view.camera.position.x).toBe(x);
+            expect(field("Preview timeline").max).toBe("4");
+            click("Cancel");
+            await request;
+            expect(sv.outH).toBe(1080);
+            expect(view.scriptPixelRatio).toBeUndefined();
+            expect(par).toMatchObject({frame: 2.5, time: 2.5 / 30, paused: false});
+        });
+
+        test("accept uses the selected script, common codec options and loading policy", async () => {
+            const render = jest.spyOn(manager, "exportScriptVideo").mockResolvedValue({});
+            const request = manager.openRenderPreview("script");
+            await advance();
+            field("Background loading").value = "full";
+            field("Background loading").dispatchEvent(new Event("change"));
+            field("Bitrate (Mbit/s)").value = "24";
+            field("Bitrate (Mbit/s)").dispatchEvent(new Event("input"));
+            field("Resolution").value = "2160";
+            field("Resolution").dispatchEvent(new Event("change"));
+            await advance();
+            expect(field("Automatic bitrate").checked).toBe(false);
+            click("Render Video");
+            await request;
+            expect(manager.backgroundLoadingMode).toBe("full");
+            expect(sv.outW).toBe(3840);
+            expect(render).toHaveBeenCalledWith(sv, {videoFilter: expect.objectContaining({
+                target: "script", encoding: expect.objectContaining({autoBitrate: false, bitrateMbps: 24}),
+            })});
+        });
+
+        test.each(["balanced", "off", "full"])("%s exports the actual scripted frames and waits only on visible cameras", async mode => {
+            jest.useRealTimers();
+            manager.backgroundLoadingMode = mode;
+            const scriptTimes = [];
+            mockAddFrame.mockImplementation(canvas => {
+                expect(canvas).toMatchObject({width: 1920, height: 1080});
+                scriptTimes.push(sv._currentT);
+            });
+            const result = await manager.exportScriptVideo(sv, {download: false});
+            expect(result).toMatchObject({totalFrames: 3, filename: expect.stringContaining("_scripted_")});
+            expect(scriptTimes).toEqual([0, 1 / 60, 2 / 60]);
+            expect(mockAddFrame.mock.calls.map(([, index]) => index)).toEqual([0, 1, 2]);
+            expect(mockEncoderOptions).toHaveBeenLastCalledWith(expect.objectContaining({bitrate: 16e6, fps: 60}));
+            expect(tiles.advanceExportTiles).toHaveBeenCalledTimes(mode === "off" ? 0 : 2);
+            if (mode !== "off") {
+                expect(tiles.advanceExportTiles).toHaveBeenCalledWith(["mainView"], mode === "full", undefined);
+                expect(tiles.getPendingLoadState).toHaveBeenCalledWith(["mainView"], {allowTileStreaming: mode === "balanced"});
+            }
+            expect(Globals.capturingVideo).toBe(false);
+            expect(Globals.scriptedVideoRendering).toBe(false);
+            expect(view.widthPx).toBe(640);
+            expect(par).toMatchObject({frame: 2.5, time: 2.5 / 30, paused: false});
+            jest.useFakeTimers();
+        });
     });
 
     test("seeking and playback stay in the dialog and Cancel restores the project and settings", async () => {

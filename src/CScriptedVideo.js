@@ -47,7 +47,7 @@ import {elevationAtLL} from "./threeExt";
 import {Box3, Matrix4, Vector3} from "three";
 import {CScriptTimelineWidget} from "./scriptedVideo/ScriptTimelineWidget";
 import {CScriptEditorWindow, STORAGE_KEY, TABS_KEY, DEFAULT_SCRIPT} from "./scriptedVideo/ScriptEditorWindow";
-import {renderScriptedVideo} from "./scriptedVideo/ScriptRenderer";
+import {VideoExportManager} from "./VideoExporter";
 import {ScriptMapLayers} from "./scriptedVideo/ScriptMapLayers";
 import {ScriptPeople} from "./scriptedVideo/ScriptPerson";
 
@@ -96,28 +96,13 @@ class CScriptedVideoManager {
         // LOD flicker, but holes anywhere not already loaded).
         this.freezeTerrainPreview = false;
 
-        // render quality knobs (read by ScriptRenderer.js)
-        this.waitForLoading = true;   // true (default) = settle each frame: subdivision
-                                      // converges for that frame's camera + tiles finish
-                                      // loading before capture (stable, no pop/toggle;
-                                      // slower). false = fast/rough, terrain may pop.
-        this.terrainDetail = 1;       // terrain LOD detail multiplier; <1 loads fewer
-                                      // tiles → much faster render, slightly coarser.
-        this.tilesErrorTarget = 80;   // 3D-tiles screen-space-error for the moving (main)
-                                      // view during render; higher = coarser but settles
-                                      // (stops the photorealistic-tile fade flicker).
+        // Script-only options in the shared Render Preview dialog.
+        this.terrainDetail = 1;
         this.motionBlurSamples = 1;   // optional cinematic motion blur (1 = off)
         this.superSample = 1;         // optional render at N x resolution then downscale
 
-        // 3D-tiles (Google buildings) LOD during render. renderTilesError is the
-        // screen-space-error the render requests for the MOVING (main) view —
-        // LOWER = finer/best LOD (the live preview uses ~20; the old render coarsened
-        // to tilesErrorTarget=80, which is why renders looked blobby). The render
-        // now uses best LOD and instead handles the cross-fade per frame: a START
-        // frame or a CUT settles fully at best LOD with NO fade (crisp keyframe),
-        // while CONTINUOUS frames stream tiles and play the LOD cross-fade so they
-        // don't pop. cutJumpThreshold (m) is the camera position jump that counts as
-        // a cut. renderMaxFrames>0 renders only the first N frames (for fast tests).
+        // Native building detail. Cuts finish tile fades immediately, while
+        // moving shots advance fades on the output clock.
         this.renderTilesError = 20;
         this.cutJumpThreshold = 300;   // m; a smoothed-camera jump above this = a cut (fast moves are ~50 m/frame)
         this.renderMaxFrames = 0;
@@ -1505,7 +1490,15 @@ class CScriptedVideoManager {
     // OFFLINE RENDER (lives in ScriptRenderer.js)
     // -----------------------------------------------------------------------
 
-    async renderVideo() { return renderScriptedVideo(this); }
+    get exportManager() {
+        return CustomManager?.videoExportManager ?? (this._exportManager ??= new VideoExportManager());
+    }
+
+    // Preserve direct render calls and the old boolean for automation.
+    get waitForLoading() { return this.exportManager.waitForBackgroundLoading; }
+    set waitForLoading(wait) { this.exportManager.waitForBackgroundLoading = wait; }
+    renderVideo(options) { return this.exportManager.exportScriptVideo(this, options); }
+    openRenderPreview() { return this.exportManager.openRenderPreview("script"); }
 
     // -----------------------------------------------------------------------
     // UI plumbing
@@ -1586,30 +1579,12 @@ class CScriptedVideoManager {
         folder.add({ open: () => this.toggleWindow() }, "open").name("Scripting Window…").perm()
             .tooltip("Open or close the Scripting editor. Write camera scripts in JavaScript or as one-line shortcut commands, on several tabs.\n"
                 + "The ⧉ icon in its header moves it to a separate window.");
-        folder.add({ render: () => this.renderVideo() }, "render").asAction("start").name("Render Video").perm()
-            .tooltip("Render the script frame by frame at 60 frames per second, and download it. "
-                + "The file is MP4, or WebM when the browser cannot encode MP4.\n"
-                + "Uses the Render Quality settings. Slow.");
-
-        // --- quality knobs ---
-        const q = folder.addFolder("Render Quality").close().perm()
-            .tooltip("Speed and quality settings for Render Video, and how terrain loads during the live preview.");
-        q.add(this, "outH", {"1080p60 (1920 × 1080)":1080, "4K60 (3840 × 2160)":2160})
-            .name("Resolution").perm().onChange(h => { this.outW = Math.round(h * 16 / 9); });
-        q.add(this, "waitForLoading").name("Wait For Terrain").perm()
-            .tooltip("ON (default) = settle each frame so terrain is stable & correct (no pop or edge-tile toggling), slower. OFF = fast/rough render, terrain may pop.");
-        q.add(this, "terrainDetail", 0.25, 1, 0.05).name("Terrain Detail").perm()
-            .tooltip("Terrain level of detail during Render Video, as a multiple of the normal detail. 1 = full detail.\n"
-                + "Lower values load far fewer tiles: a much faster render, with slightly coarser terrain.");
-        q.add(this, "freezeTerrainPreview").name("Freeze Terrain (Preview)").perm()
+        folder.add({ render: () => this.openRenderPreview() }, "render").asAction("start").name("Render Video…").perm()
+            .tooltip("Open Render Preview with the active script selected. Scrub the video and choose render settings.");
+        folder.add(this, "freezeTerrainPreview").name("Freeze Terrain (Preview)").perm()
             .tooltip("OFF (default) = terrain tiles keep loading during the live preview as the camera moves. "
                 + "ON = freeze the tile set at preview start — no LOD flicker, but any area the camera "
                 + "hadn't already looked at will have missing tiles.");
-        q.add(this, "motionBlurSamples", 1, 16, 1).name("Motion Blur").perm()
-            .tooltip("Optional cinematic motion blur: sub-frames averaged per output frame. 1 = off.");
-        q.add(this, "superSample", 1, 3, 1).name("Super-sample").perm()
-            .tooltip("Render at NxN resolution then downscale (extra anti-aliasing). Higher = crisper, much slower.");
-
         // initial parse so the timeline shows immediately (no prepare() here:
         // the scene/Sit may not exist yet at menu-build time — prepare() runs
         // on Parse/Preview/Render, once a sitch is loaded)

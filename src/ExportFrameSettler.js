@@ -247,8 +247,8 @@ function detect3DTileVisibilityChurn(state, visibilityVersions) {
     return changed;
 }
 
-// Only movie exports own this state. Still images, measurements and
-// scripted renders keep their independent, complete settle checks.
+// All movie captures share this policy. Still images and measurements
+// keep their independent, complete settle checks.
 export function createVideoFrameSettler(mode, progress) {
     const video = {balanced: mode === "balanced", progress, terrain: new Map(), visibility: new Map()};
     return {

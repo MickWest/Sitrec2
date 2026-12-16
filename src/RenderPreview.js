@@ -7,6 +7,7 @@ import {drawCaptureView, prepareCaptureFrame} from "./VideoCaptureFrame";
 import {waitForExportFrameSettled} from "./ExportFrameSettler";
 import {audioChoices} from "./ExportAudio";
 import {playbackVideoGaps} from "./VideoTiming";
+import {parseRenderScript, scriptRenderPlan} from "./scriptedVideo/ScriptRenderer";
 import {
     createVideoExportFramePlan, drawSourceVideoFrame, drawVideoGapNotice, fadePlanForSettings,
     findFadeOverlayView, sourceExportRange, videoFrameCanvas,
@@ -22,6 +23,12 @@ export class RenderPreview {
         this.options = options;
         this.audioSources = audioChoices(NodeMan);
         this.fixed = fixed;
+        this.script = !fixed && Globals.scriptedVideo;
+        if (this.script) {
+            const {outW, outH, terrainDetail, superSample, motionBlurSamples} = this.script;
+            this.scriptOptions = {outW, outH, terrainDetail, superSample, motionBlurSamples};
+            this.scriptTime = this.script._currentT < this.script.totalDuration ? this.script._currentT : 0;
+        }
         this.video = NodeMan.get("video", false);
         this.source = this.video?.videoData && this.video.drawAdjustedSourceFrame
             ? sourceExportRange(this.video, Sit) : null;
@@ -50,6 +57,7 @@ export class RenderPreview {
 
     unavailable(target) {
         switch (target) {
+            case "script": return !this.script && "Scripting is unavailable.";
             case "single": return !this.views.length && "No view is available.";
             case "source": return !this.source && "Load a source video that overlaps the In/Out range.";
             case "frame": return !this.video?.videoData && "Load a video to save its displayed frame.";
@@ -67,6 +75,11 @@ export class RenderPreview {
     }
 
     setTarget(target) {
+        if (this.target === "script" && target !== "script") {
+            this.scriptTime = this.index / this.plan.fps;
+            this.frame = this.sceneFrame;
+        }
+        if (target === "script" && this.target !== "script") this.sceneFrame = this.frame;
         if (target === "fade" && this.target !== target) {
             this.fadeFrame = this.frame;
             if (!this.fadeViews.includes(this.view)) this.viewId = this.fadeViews[0]?.id;
@@ -78,6 +91,11 @@ export class RenderPreview {
     replan() {
         const {target, options} = this;
         this.offset = 0;
+        if (target === "script" && this.script) {
+            this.plan = scriptRenderPlan(this.script, this.scriptOptions);
+            this.seek(Math.round((this.scriptTime || 0) * this.plan.fps));
+            return;
+        }
         if (target === "fade") {
             this.plan = fadePlanForSettings(options, Sit, this.fadeFrame);
             this.seek(0);
@@ -111,7 +129,7 @@ export class RenderPreview {
     // New terrain can arrive even when paused. A sitch that was still loading
     // at open may also finish restoring its saved playhead.
     poll() {
-        if (this.lastFrame !== undefined && par.frame !== this.lastFrame) {
+        if (this.target !== "script" && this.lastFrame !== undefined && par.frame !== this.lastFrame) {
             this.saved.frame = par.frame;
             this.saved.time = par.time;
             this.frame = Math.floor(par.frame);
@@ -124,8 +142,11 @@ export class RenderPreview {
     }
 
     tilesPending() {
-        return this.viewIds?.length && NodeMan.get("buildings3DTiles", false)
-            ?.getPendingLoadState?.(this.viewIds)?.hasPending;
+        if (!this.viewIds?.length) return false;
+        // The script compositor suspends live scene updates. Drive its terrain
+        // refinement here as well as the normal 3D tile refresh.
+        if (this.scriptCapture && NodeMan.get("terrainUI", false)?.updateWhilePaused) return true;
+        return NodeMan.get("buildings3DTiles", false)?.getPendingLoadState?.(this.viewIds)?.hasPending;
     }
 
     async getCapture(view, viewport, fps) {
@@ -152,6 +173,32 @@ export class RenderPreview {
         this.viewIds = [];
         this.sceneEffectsIncluded = false;
         this.loading = false;
+        if (this.scriptCapture && target !== "script") {
+            this.scriptCapture.dispose();
+            this.scriptCapture = null;
+            this.lastFrame = undefined;
+        }
+        if (target === "script") {
+            this.capture?.dispose();
+            this.capture = this.captureKey = null;
+            if (!this.scriptParsed) {
+                await parseRenderScript(this.script);
+                if (this.closed || this.target !== "script") return;
+                this.scriptParsed = true;
+                this.replan();
+            }
+            const key = JSON.stringify(this.scriptOptions);
+            if (!this.scriptCapture || key !== this.scriptKey) {
+                this.scriptCapture?.dispose();
+                this.scriptCapture = null;
+                this.scriptCapture = this.plan.createCapture({preview: true});
+                this.scriptKey = key;
+            }
+            await this.scriptCapture.render(this.frame, null, true, this.index);
+            this.viewIds = this.scriptCapture.visible3DViewIds;
+            this.loading = this.tilesPending();
+            return this.scriptCapture.finish();
+        }
         if (target === "source" || target === "frame") {
             this.lastFrame = frame;
             await prepareCaptureFrame(frame);
@@ -211,6 +258,7 @@ export class RenderPreview {
 
     dispose() {
         this.closed = true;
+        this.scriptCapture?.dispose();
         this.capture?.dispose();
         if (par.frame === this.lastFrame) {
             par.frame = this.saved.frame;

@@ -104,6 +104,7 @@ function selectChoice(group, value) {
 const targets = {
     viewport: ["Viewport", "renderViewport"],
     single: ["Single View", "renderSingleVideo"],
+    script: ["Script", null],
     fullscreen: ["Fullscreen", "renderFullscreen"],
     browser: ["Browser", "recordWindow"],
     source: ["Source Video", "renderSource"],
@@ -115,6 +116,7 @@ const targets = {
 const descriptions = {
     viewport: "All visible views, including insets and overlays.",
     single: "One view, with its labels and overlays.",
+    script: "The active script with its camera moves, layouts and captions.",
     fullscreen: "Viewport sample. At export, Sitrec hides the menus and enters fullscreen before drawing the views.",
     browser: "Viewport sample. When you render, choose the tab or window to record, including its menus.",
     source: "Original video size with adjustments, stabilization and annotations.",
@@ -149,7 +151,7 @@ export function renderControls({header, scroll, preview, canEncode, update}) {
         const key = targets[btn.value][1];
         const reason = preview.unavailable(btn.value);
         btn.disabled = !!reason;
-        btn.title = reason || (key ? tip(key) : t("panoramaExport.exportLookPanorama.tooltip"));
+        btn.title = reason || (key ? tip(key) : btn.value === "script" ? descriptions.script : t("panoramaExport.exportLookPanorama.tooltip"));
         btn.dataset.renderTarget = btn.value;
     }
     const viewNames = Object.fromEntries(preview.views.map(view =>
@@ -190,6 +192,23 @@ export function renderControls({header, scroll, preview, canEncode, update}) {
         Object.fromEntries(["off", "balanced", "full"].map(mode => [mode, t("videoExport.waitForLoading." + mode)])),
         options.backgroundLoadingMode, value => { options.backgroundLoadingMode = value; });
     wait.title = tip("waitForLoading");
+    const scriptFields = part(general, "script");
+    if (preview.script) {
+        const draft = preview.scriptOptions;
+        dropdown(scriptFields, "Resolution", {1080: "1080p · 1920 × 1080", 2160: "4K · 3840 × 2160"},
+            draft.outH, value => {
+                draft.outH = Number(value);
+                draft.outW = Math.round(draft.outH * 16 / 9);
+                preview.scriptTime = preview.index / preview.plan.fps;
+                replan();
+            });
+        slider(scriptFields, "Terrain detail", draft, "terrainDetail", 0.25, 1, 0.05, update).input.title =
+            "1 uses normal detail. Lower values load fewer terrain tiles.";
+        slider(scriptFields, "Motion blur", draft, "motionBlurSamples", 1, 16, 1, update, 0).input.title =
+            "Samples per output frame. 1 turns motion blur off.";
+        slider(scriptFields, "Supersampling", draft, "superSample", 1, 3, 1, update, 0).input.title =
+            "Render each dimension at this multiple before downsampling. Higher values take longer.";
+    }
     const retina = flag(general, "retinaExport", "retinaExport", update);
     const loops = range(general, "loops", "videoExportLoops", 1, 20, 1, 0, replan);
     const audio = part(general, "audio");
@@ -209,10 +228,12 @@ export function renderControls({header, scroll, preview, canEncode, update}) {
         const {target, output: kind, viewId} = preview;
         const still = kind === "image";
         const fading = target === "fade";
-        const ordinaryVideo = !still && !fading && !fixed;
+        const scripted = target === "script";
+        const ordinaryVideo = !still && !fading && !scripted && !fixed;
         selectChoice(output, kind);
         for (const btn of group.children) {
-            btn.hidden = !["viewport", "single"].includes(btn.value) && still !== ["frame", "panorama"].includes(btn.value);
+            btn.hidden = btn.value === "script" ? still || !preview.script
+                : !["viewport", "single"].includes(btn.value) && still !== ["frame", "panorama"].includes(btn.value);
         }
         selectChoice(group, target);
         views.parentElement.hidden = target !== "single" && !fading;
@@ -221,10 +242,14 @@ export function renderControls({header, scroll, preview, canEncode, update}) {
         }
         views.value = viewId;
         desc.textContent = preview.unavailable(target) || descriptions[target];
+        if (scripted && preview.script?.tabs) {
+            desc.textContent = "Active script · " + preview.script.tabs[preview.script.activeTab].name;
+        }
+        scriptFields.hidden = !scripted;
         fade.parentElement.hidden = !fading;
         const scene = !["source", "frame", "panorama"].includes(target);
         wait.parentElement.hidden = !scene;
-        retina.parentElement.hidden = !scene || target === "browser" || (!preview.wholeViewport && !!preview.view?.exportVideo);
+        retina.parentElement.hidden = scripted || !scene || target === "browser" || (!preview.wholeViewport && !!preview.view?.exportVideo);
         general.parentElement.hidden = !scene && !ordinaryVideo;
         loops.hidden = unique.parentElement.hidden = !ordinaryVideo;
         threshold.hidden = !ordinaryVideo || !options.uniqueFramesOnly;

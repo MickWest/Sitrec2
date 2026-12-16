@@ -150,7 +150,7 @@ export class CScriptEditorWindow extends CNodeView {
         if (sv.openTimeline) toolbar.appendChild(this._winButton("Timeline", sv.openTimeline));
         toolbar.appendChild(this._winButton("Preview", () => sv.startPreview()));
         toolbar.appendChild(this._winButton("Stop", () => sv.stopAll()));
-        toolbar.appendChild(this._winButton("Render", () => sv.renderVideo()));
+        toolbar.appendChild(this._winButton("Render", () => sv.openRenderPreview()));
         toolbar.appendChild(this._winButton("Insert", () => this.openInsertPalette()));
         // author by flying: capture the live main-view camera as a `moveto` line
         const capBtn = this._winButton("Capture", () => {

@@ -11,7 +11,7 @@ Standards Board) metadata, and the optional simulations of analog video and of f
 ## Quick export
 
 1. Set the In and Out frames (`Alt`+`I` and `Alt`+`O`) around the part you want.
-2. Press the green **Render Video** button in **Video**. The preview opens with **Viewport** selected.
+2. Press the green **Render Video** button in **Video**. The preview opens with **Viewport** selected, or **Script** during scripted playback.
 3. Drag the timebar to check the shot. Press **Render Video** in the preview to export it.
 
 The viewport preview shows all visible views at the current frame and updates
@@ -31,6 +31,7 @@ Choose **Video** or **Single Image** at the top of the sidebar, then choose what
 |---|---|
 | **Viewport** | All visible views, insets and overlays in the current layout, as a video or still image |
 | **Single View** | The view selected in *View to Render* with its labels and overlays, as a video or still image |
+| **Script** | The [active camera script](ScriptedVideo.md#rendering) with its own timeline, layouts and captions, at 1080p60 or 4K60 |
 | **Fullscreen** | The viewport after Sitrec hides the menus and enters fullscreen |
 | **Browser** | The tab or window you choose in the browser's sharing prompt, including its visible controls |
 | **Source Video** | The source recording at its original resolution with adjustments and annotations applied |
@@ -266,7 +267,7 @@ Metadata describes the camera before image cropping, rotation, and simulated len
 |---|---|---|
 | **Loops** | 1 | Repeat the clip up to 20 times in one file. Useful for short events you want people to be able to watch repeatedly |
 | **Use HD/Retina Export** | off | Renders at your display's device pixel ratio (2 on a Retina display, so 4× the pixels). It applies to **Viewport**, **Fullscreen**, a whole-viewport **Render Fade**, **Render Widening Video** and a single-view render of the video view. **Automatic bitrate** accounts for larger frames |
-| **Include Audio** | None selected | Check each recording you want in this export. Leave all unchecked for silent video. The mix includes checked recordings even when hidden or muted during playback. **Source Video** offers only its own sound. Each new preview starts with no selection. Audio requires decoded sound, one forward pass at 1× speed and no skipped frames. **Render Fade** is silent. |
+| **Include Audio** | None selected | Check each recording you want in this export. Leave all unchecked for silent video. The mix includes checked recordings even when hidden or muted during playback. **Source Video** offers only its own sound. Each new preview starts with no selection. Audio requires decoded sound, one forward pass at 1× speed and no skipped frames. **Render Fade** and **Script** omit audio. |
 | **Unique frames only** | off | Scans the In/Out range of the source video first and skips source frames that duplicate the previous one (for example, repeated frames from a frame-rate conversion). The output keeps its frame rate, so the clip becomes shorter. Has no effect without a video |
 | **Unique threshold** | 1.0 | How different a frame has to be to be kept, as mean absolute difference in grey level. Lower keeps more frames |
 | **Background loading** | Balanced | Controls how long the exporter waits for the scene to load before it captures each frame |

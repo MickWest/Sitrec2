@@ -387,6 +387,7 @@ export function showVideoFilterDialog({title, preview, formatOptions, formatId})
                 if (previewCanvas.height !== height) previewCanvas.height = height;
                 ctx.drawImage(display, 0, 0);
                 if (preview.output === "video") refreshBitrate();
+                if (preview.target === "script") transport.refresh();
                 imageBlob = blob;
                 const fps = Number(preview.plan.fps.toFixed(2));
                 const details = preview.output === "video" ? " · " + fps + " fps · before compression" : "";
