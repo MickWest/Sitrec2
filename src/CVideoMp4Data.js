@@ -305,21 +305,6 @@ export class CVideoMp4Data extends CVideoWebCodecBase {
     }
 
     /**
-     * Override group completion handling for MP4-specific nextRequest logic
-     */
-    handleGroupComplete() {
-        if (this.groupsPending === 0 && this.nextRequest != null) {
-            const group = this.nextRequest;
-            this.nextRequest = null;
-            this.requestGroup(group);
-        }
-    }
-
-    handleBusyDecoder(group) {
-        this.nextRequest = group;
-    }
-
-    /**
      * Push a milestone to the VideoLoadingManager so the pending-actions
      * diagnostic can surface where a stalled load is stuck. `_loadingId` is
      * assigned by CNodeVideoView *after* this constructor runs, so early

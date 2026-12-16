@@ -93,7 +93,6 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
         this.frameCache = [];
         this.groupsPending = 0;
         this.nextRequest = null;
-        this.requestQueue = [];
         this.incomingFrame = 0;
         this.lastTimeStamp = -1;
         this.lastDecodeInfo = "";
@@ -134,12 +133,8 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
             // Trigger a re-request for the current frame on next render
             setRenderOne(true);
         }
-        // Requests made while the worker was being (re)configured were queued by
-        // handleBusyDecoder, and that queue is otherwise drained only when a group
-        // completes. After a flush (a decode-resolution change) nothing is in
-        // flight, so without this the queued groups wait forever: waitForFrame
-        // requests its group once, then times out. Analyse Object at the start of
-        // a reduced-resolution clip failed every time for this reason.
+        // A resolution change can leave no group in flight to trigger the
+        // deferred request. Start it as soon as the worker is configured.
         this.handleGroupComplete();
     }
 
@@ -492,9 +487,6 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
         }
         this.groupsPending = 0;
         this.nextRequest = null;
-        if (this.requestQueue) {
-            this.requestQueue = [];
-        }
         this._activeGroupMap?.clear();
         this.flushing = false;
 
@@ -831,15 +823,10 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
     }
 
     handleGroupComplete() {
-        if (this.groupsPending === 0) {
-            if (this.nextRequest != null) {
-                const group = this.nextRequest;
-                this.nextRequest = null;
-                this.requestGroup(group);
-            } else if (this.requestQueue && this.requestQueue.length > 0) {
-                const nextGroup = this.requestQueue.shift();
-                this.requestGroup(nextGroup);
-            }
+        if (this.groupsPending === 0 && this.nextRequest != null) {
+            const group = this.nextRequest;
+            this.nextRequest = null;
+            this.requestGroup(group);
         }
     }
 
@@ -1186,18 +1173,10 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
         }
     }
 
-    /**
-     * Handle busy decoder - different strategies for different subclasses
-     */
+    // Let the in-flight group finish. Only the newest position should run
+    // next, otherwise a long seek decodes every intermediate group on release.
     handleBusyDecoder(group) {
-        // CVideoMp4Data uses nextRequest
-        if (this.nextRequest !== undefined) {
-            this.nextRequest = group;
-        }
-        // CVideoH264Data uses requestQueue
-        if (this.requestQueue && !this.requestQueue.includes(group)) {
-            this.requestQueue.push(group);
-        }
+        this.nextRequest = group;
     }
 
     purgeGroupsExcept(keep) {
@@ -1342,6 +1321,8 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
         const lookaheadGroup = this.getDecodeGroup(Math.min(frame + cacheWindow, this.chunks.length - 1));
         if (lookaheadGroup) groupsToRequest.add(lookaheadGroup);
 
+        // A seek back into cache may issue no new decoder request at all.
+        if (!groupsToRequest.has(this.nextRequest)) this.nextRequest = null;
         this.purgeGroupsExcept(groupsToKeep);
 
         // The first request starts immediately on an idle worker. A busy
@@ -1507,6 +1488,11 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
                 return false;
             }
             await pauseFor(10);
+            // Analysis/export waits for a specific frame. A simultaneous seek
+            // can replace its deferred request. Retry once the decoder is idle.
+            if (!this.groupsPending && !this.nextRequest && !this.flushing && !this.isDecodeFinished(group)) {
+                this.requestGroup(group);
+            }
         }
         
         return this.isFrameCached(frame);
@@ -1820,7 +1806,6 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
 
         this.groupsPending = 0;
         this.nextRequest = null;
-        this.requestQueue = [];
         this._activeGroupMap?.clear();
         this.flushing = false;
 
@@ -1865,7 +1850,6 @@ export class CVideoWebCodecBase extends CVideoAndAudio {
 
         this.groupsPending = 0;
         this.nextRequest = null;
-        this.requestQueue = [];
         this._activeGroupMap?.clear();
 
         if (this._workerManager) {

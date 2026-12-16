@@ -20,7 +20,7 @@ const DECODE_ORDER = [
 function video() {
     const v = Object.assign(Object.create(CVideoWebCodecBase.prototype), {
         imageCache: [], imageDataCache: [], frameCache: [], chunks: [], groups: [],
-        _activeGroupMap: new Map(), groupsPending: 0, requestQueue: [], nextRequest: null,
+        _activeGroupMap: new Map(), groupsPending: 0, nextRequest: null,
         flushing: false, isAudioActive: () => false, videoSpeed: 1,
     });
     for (const timestamps of DECODE_ORDER) {
@@ -75,6 +75,23 @@ test('purging a group keeps the leading frames its predecessor decoded', () => {
     v.requestGroup = jest.fn();
     v.requestFrame(8);
     expect(v.requestGroup).toHaveBeenCalledWith(g0);
+});
+
+test('an explicit frame wait retries when a more recent seek displaced its group', async () => {
+    const v = video();
+    v.config = {};
+    v.requestGroup = jest.fn()
+        .mockImplementationOnce(group => {
+            v.handleBusyDecoder(group);
+            v.handleBusyDecoder(v.groups[0]);
+            v.handleGroupComplete();
+        })
+        .mockImplementation(group => {
+            group.loaded = true;
+            if (group === v.groups[1]) v.imageCache[12] = {width: 10};
+        });
+    expect(await v.waitForFrame(12, 1000)).toBe(true);
+    expect(v.requestGroup.mock.calls.map(([g]) => g.frame)).toEqual([8, 0, 8]);
 });
 
 test('a frame wait ends at once when its group has failed for good', async () => {

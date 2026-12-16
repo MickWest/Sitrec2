@@ -161,24 +161,6 @@ export class CVideoH264Data extends CVideoWebCodecBase {
     }
 
     /**
-     * Override group completion handling for H.264-specific nextRequest logic
-     */
-    handleGroupComplete() {
-        if (this.groupsPending === 0 && this.nextRequest != null) {
-            const group = this.nextRequest;
-            this.nextRequest = null;
-            this.requestGroup(group);
-        }
-    }
-
-    /**
-     * Override busy decoder handling for H.264-specific nextRequest logic
-     */
-    handleBusyDecoder(group) {
-        this.nextRequest = group;
-    }
-
-    /**
      * Override to show H.264-specific additional debug information
      */
     getAdditionalDebugInfo() {

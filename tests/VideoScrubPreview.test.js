@@ -50,6 +50,27 @@ function finish(groupId, bitmap) {
     preview.worker._handleMessage({type: "groupFlushed", groupId});
 }
 
+test("a busy playback worker dispatches only the latest group and never replays earlier seeks", () => {
+    source.groupsPending = 1;
+    for (const group of source.groups) source.handleBusyDecoder(group);
+    source.handleGroupComplete();
+    expect(source.requestGroup).not.toHaveBeenCalled();
+    source.groupsPending = 0;
+    source.handleGroupComplete();
+    source.handleGroupComplete();
+    expect(source.requestGroup.mock.calls).toEqual([[source.groups.at(-1)]]);
+});
+
+test("dragging back to a cached frame cancels deferred playback even without a new decode", () => {
+    source.imageCache[15] = image();
+    source.groupsPending = 0;
+    for (const group of source.groups) source.handleBusyDecoder(group);
+    expect(preview.get(source, 15)).toBe(source.imageCache[15]);
+    source.handleGroupComplete();
+    expect(source.requestGroup).not.toHaveBeenCalled();
+    expect(messages).toHaveLength(0);
+});
+
 test("one pending seek skips intermediate positions and converts only the requested neighborhood", () => {
     expect(preview.get(source, 10)).toBeNull();
     preview.get(source, 60);

@@ -69,13 +69,12 @@ test('a group queued while the worker is reconfigured is decoded once the worker
     v.groups = [group];
     v.chunks = [];
     v.groupsPending = 0;
-    v.requestQueue = [];
     v.nextRequest = null;
     v.flushing = false;
     // Being reconfigured after a resolution change: the request can only be queued.
     v._workerManager = {configured: false, configFailed: false, busy: false};
     v.requestGroup(group);
-    expect(v.requestQueue).toContain(group);
+    expect(v.nextRequest).toBe(group);
 
     v._workerManager.configured = true;
     v._requestGroupViaWorker = jest.fn();

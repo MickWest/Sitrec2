@@ -18,6 +18,8 @@ export class VideoScrubPreview {
     }
 
     get(source, frame) {
+        // A cached seek also supersedes the playback worker's old lookahead.
+        source.nextRequest = null;
         const index = Math.floor(frame / source.videoSpeed);
         const cached = source.getCachedStabilizedImage(frame);
         this.wanted = cached ? null : index;
@@ -27,8 +29,6 @@ export class VideoScrubPreview {
             return cached;
         }
 
-        // Don't queue playback lookahead for the position we just left.
-        source.nextRequest = null;
         this.request(source);
         let best = source.lastGoodFrameIndex;
         let image = source.lastGoodFrame;
