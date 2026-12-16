@@ -10,10 +10,11 @@ import {captureModalKeyboard} from "./ModalKeyboard";
  *        plain string there drops it silently and yields a blank dialog, so
  *        concatenate extra text into `message` instead.
  * @param {Error} [error] - The Error whose stack to append
+ * @param {string} [localDetail] - Extra text for the dialog only. Keep it out of logs and agent replies.
  * @returns {boolean} true if a dialog was put on screen, false if the text was
  *        routed to waiting AI agent calls instead (see Globals.errorDialogSinks).
  */
-export function showError(message, error=null) {
+export function showError(message, error=null, localDetail="") {
 
     // if message is an error object, extract its message,
     // otherwise use it as-is
@@ -96,7 +97,7 @@ export function showError(message, error=null) {
 
     // Create textarea for error message
     const textarea = document.createElement('textarea');
-    textarea.value = message;
+    textarea.value = localDetail ? message + localDetail : message;
     textarea.readOnly = true;
     textarea.style.cssText = `
         width: 100%;
@@ -134,7 +135,7 @@ export function showError(message, error=null) {
 
     copyButton.onclick = async () => {
         try {
-            await navigator.clipboard.writeText(message);
+            await navigator.clipboard.writeText(textarea.value);
             copyButton.textContent = 'Copied!';
             setTimeout(() => {
                 copyButton.textContent = 'Copy Error';
@@ -182,7 +183,7 @@ export function showError(message, error=null) {
     modal.setAttribute('aria-label', title);
     releaseKeyboard = captureModalKeyboard(modal, {initialFocus: closeButton, onCancel: () => closeButton.click()});
 
-    console.error(message);
+    console.error(localDetail ? message.trimEnd() : message);
     return true;
 }
 

@@ -735,7 +735,7 @@ export class VideoExportManager {
             return {...settings, target: preview.target, viewId: preview.viewId, fadeFrame: preview.fadeFrame,
                 audioSources: selectedAudio(preview.audioSources, preview.target)};
         } catch (error) {
-            showError(`Render preview failed: ${error.message}`);
+            showError("Render preview failed.", null, error.message);
             return null;
         } finally {
             preview?.dispose();
@@ -816,7 +816,7 @@ export class VideoExportManager {
         } catch (error) {
             status.error = error.message;
             if (!download) throw error;
-            showError("Script render failed. " + error.message);
+            showError("Script render failed.", null, error.message);
         } finally {
             status.done = true;
         }
@@ -1247,8 +1247,10 @@ export class VideoExportManager {
             }
 
         } catch (e) {
-            console.error('Export failed:', e);
-            if (!download || plan.createCapture) throw e;
+            // The script caller reports the error and keeps the details in its local status.
+            if (plan.createCapture) throw e;
+            console.error('Viewport video export failed.');
+            if (!download) throw e;
             alert('Viewport video export failed: ' + e.message);
         } finally {
             endCapture?.();

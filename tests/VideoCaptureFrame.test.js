@@ -7,6 +7,7 @@ import {VideoExportManager} from "../src/VideoExporter";
 import {ViewMan} from "../src/CViewManager";
 import {beginVideoCapture, drawCaptureView} from "../src/VideoCaptureFrame";
 import {applyTimeline, disposeTimeline, loadTimeline} from "../src/timeline/MenuTimeline";
+import {allowAnimation} from "../src/timeline/AnimationControls";
 import {clipFrame, clipRange} from "../src/VideoTiming";
 import {updateLockTrack} from "../src/updateLockTrack";
 import GUI from "../src/js/lil-gui.esm";
@@ -129,9 +130,9 @@ test.each([null, "mainView"])("capture %s applies animated controls before node 
     camera._menuId = "camera";
     effects._menuId = "effects";
     try {
-        camera.add(state, "fov", 1, 90, 1);
-        camera.add(state, "pan", 0, 180, 1);
-        effects.add(state, "focus", 0, 10, 0.1);
+        allowAnimation(camera.add(state, "fov", 1, 90, 1));
+        allowAnimation(camera.add(state, "pan", 0, 180, 1));
+        allowAnimation(effects.add(state, "focus", 0, 10, 0.1));
         loadTimeline([
             {menu: "camera", path: "fov", keys: [[1, 50], [5, 10]]},
             {menu: "camera", path: "pan", keys: [[1, 60], [5, 80]]},
@@ -375,6 +376,36 @@ describe("interactive render preview", () => {
             };
         });
         afterEach(() => { delete Globals.scriptedVideo; });
+
+        test.each(["preview", "parse", "encode"])("script %s errors keep details out of the debug log", async phase => {
+            const detail = 'include: no script tab named "PrivateTab-8371"';
+            const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+            const error = jest.spyOn(console, "error").mockImplementation(() => {});
+            if (phase === "encode") mockAddFrame.mockRejectedValueOnce(new Error(detail));
+            else sv.parse = async () => [detail];
+            if (phase === "preview") {
+                const request = manager.openRenderPreview("script");
+                await advance();
+                expect(document.querySelector("[data-render-dialog]").textContent).toContain(detail);
+                expect(document.querySelector(".rp-render").disabled).toBe(true);
+                click("Cancel");
+                await request;
+                expect(warn.mock.calls).toEqual([["Render preview failed"]]);
+                expect(error).not.toHaveBeenCalled();
+            } else {
+                jest.useRealTimers();
+                try {
+                    await manager.exportScriptVideo(sv);
+                    expect(sv._renderProgress).toMatchObject({done: true, error: detail});
+                    expect(document.querySelector('[aria-label="Error"] textarea').value).toContain(detail);
+                    expect(error.mock.calls).toEqual([["Script render failed."]]);
+                    expect(warn).not.toHaveBeenCalled();
+                } finally {
+                    key("Escape");
+                    jest.useFakeTimers();
+                }
+            }
+        });
 
         test("the script clock, captions and draft quality follow the shared preview and restore on Cancel", async () => {
             const request = manager.openRenderPreview();

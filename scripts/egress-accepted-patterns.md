@@ -62,8 +62,15 @@ entry here: an id, what the code does, where the data goes, the release, and its
 - **Limits:** that report, and only when the user selects Copy, Download or Export Reports.
   Export Reports with the names shown is a finding, and so is a longer value in the form with
   the checkbox off. These values in another log, export, save or shared link are findings (see
-  "Refused": descriptor names in a shared copy of a save). The report shows no position, only
-  the median distance between two streams and the sun height; a position in it is a finding.
+  "Refused": descriptor names in a shared copy of a save).
+- **Position exception accepted in 2.222.0.** Only when the user selects Copy Analysis or
+  Download Analysis with "Show Filename and Names" on, the local text may include precise
+  coordinates already present in the decoded local sets (including RVT grid coordinates)
+  and positions encoded in the raw values of undecoded KLV tags (including georegistration
+  sets). The five-value limits above still apply. This does not permit adding separate
+  position fields. A position anywhere else, including a names-hidden report, Export Reports,
+  a log, a save, a shared link or a network request, is a finding. The median distance
+  between streams and the sun height are not coordinates.
 
 ### `debug-log-file-names` — accepted 2.183.12
 - **Code:** `src/CFileManagerParse.js` and other loaders write console lines that name the file
@@ -345,7 +352,23 @@ entry here: an id, what the code does, where the data goes, the release, and its
   Manual camera position while the camera follows a loaded track), a wider region, a request
   while the layer is hidden, another tile host, or any other data in the requests is a finding.
 
-### `overlay-image-url` — accepted 2.210.0, widened 2.221.0
+### `scene-reflection-tiles` — accepted 2.222.0
+- **Trigger** — In `src/nodes/CNode3DObject.js`, an object with a visible group, an active
+  environment map and Scene Reflections enabled registers its world position with the 3D
+  buildings node. This applies during playback, after loading saved settings and during
+  export, even when the object is offscreen. The position can move with a track.
+- **Data** — `src/nodes/CNodeBuildings3DTiles.js` gives the active tile renderers a
+  `ReflectionRegion` from `src/TileGround.js`. Requests for intersecting tiles can reveal
+  the object's location and movement to tile precision to the selected provider
+  (`tile.googleapis.com` or the Cesium Ion tile host under `*.cesium.com`). The object ID
+  stays in the local anchor map.
+- **Limits** — This separate use of the ground anchor plugin selects tiles intersecting
+  one sphere of radius 1,200 m per qualifying object. The reflection detail calculation
+  caps the cube face resolution at 384 pixels. The column rules in `ground-anchor-tiles`
+  still apply to ordinary anchors. A larger region, another trigger or provider, or any
+  additional user data in tile requests is a finding.
+
+### `overlay-image-url` — accepted 2.210.0, widened 2.221.0 and 2.222.0
 - **Code:** `src/CSitrecAPI.js` (`_updateSynthElement`) and `src/nodes/CNodeGroundOverlay.js`
   (`loadTexture`). A ground overlay shows a picture from the URL in its `imageURL`. When an
   `updateSynthElement` call changes that URL, the overlay now loads the picture at once. Undo
@@ -375,6 +398,13 @@ entry here: an id, what the code does, where the data goes, the release, and its
   in that address. No scene fields are appended. Chat and browser WebMCP cannot
   invoke this method (`llmCallable: false`). This permission covers only that
   explicit bridge call and the exact image addresses in it.
+- **Video preview and export (2.222.0)** — Sampling an enabled Image URL track in
+  Render Preview, during video export (including viewport, single view and script
+  rendering), or when restoring the original frame can fetch the image for that
+  key. See `src/VideoCaptureFrame.js` and `src/scriptedVideo/ScriptRenderer.js`.
+  The same source restrictions apply. A restored external track still requires
+  Enable. Only the exact image URL on the active track goes to its named host,
+  including any identifiers already in that URL. Sitrec adds no scene data.
 - **Limits** — Only a ground overlay image supplied in the call or field above or the exact
   saved overlay URL under the preceding conditions. An automatic change from an external
   sitch, a URL assembled from user data, an address read from the page URL or a link,

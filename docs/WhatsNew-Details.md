@@ -9,6 +9,29 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.222.0 (2026-12-15)
+
+### New Features
+- **Script** in Render Preview (Video → Render Video) uses the standard video controls to scrub camera moves and captions. The script editor opens the same preview, and export uses the preview layout. (6be5b580; `src/RenderPreview.js`, `src/scriptedVideo/ScriptRenderer.js`)
+- **Scene Reflections** on an `envMap` material keeps nearby 3D tiles in reflections when the camera looks up. Reflections use the current view’s cloud layers, account for inverted cube faces when sampling clouds and retain detail in dark areas. (b3729805; `src/nodes/CNode3DObject.js`, `src/nodes/CNodeBuildings3DTiles.js`, `src/clouds/CloudVolumeMaterial.js`)
+
+### Improvements
+- **Render Preview** selects 16 Mbit/s for 1080p60 and 64 Mbit/s for 4K60 to retain detail at higher resolutions. You can override the automatic bitrate and restore it later. (001c7f36; `src/videoFilters/VideoFilterSettings.js`, `src/VideoExporter.js`)
+- **Background loading → Balanced** allows time for a new camera angle to load. Small changes in detail can continue during camera moves. (6be5b580; `src/ExportFrameSettler.js`, `src/VideoExporter.js`)
+- Server saves now preserve GFS snapshots so a reopened sitch uses the original wind grids. Snapshots include both times of a blend and any separate camera GFS data. (142e8364; `src/nodes/CNodeDisplayWindField.js`)
+- Restoring a wind snapshot skips requests for GFS levels at the temporary template position. This avoids unnecessary downloads during sitch loading. (142e8364; `src/nodes/CNodeDisplayWindField.js`)
+
+### Bug Fixes
+- Fixed delays from views outside the rendered picture. Rendering no longer waits for those views to load. (6be5b580; `src/VideoExporter.js`, `src/ExportFrameSettler.js`)
+- Fixed tile fade timing during script rendering. Fades now follow the video clock through `scriptFadeStep`. (6be5b580; `src/scriptedVideo/ScriptRenderer.js`, `src/nodes/CNodeBuildings3DTiles.js`)
+- Fixed frame selection for recordings with different start times. Script rendering uses each recording’s own start time to load its frame. (6be5b580; `src/scriptedVideo/ScriptRenderer.js`)
+- Fixed animation pauses when the scene clock stops. Camera moves and keyframes continue on the script timeline. (6be5b580; `src/scriptedVideo/ScriptRenderer.js`)
+- Fixed animated controls in viewport and single-view exports. Capture applies zoom, heading and focus for each requested frame before updating the scene, skips editor redraws and restores the controls after capture. (e8834895; `src/VideoCaptureFrame.js`, `src/timeline/MenuTimeline.js`)
+- Fixed stale balloon drift after launch terrain updates. A change in launch height triggers recalculation, while changes to distant terrain no longer do. (142e8364; `src/nodes/CNodeBalloonTrack.js`)
+
+### Security
+- Render preview and script render failures pass exception text to `showError` as `localDetail`, so the dialog and **Copy Error** retain the details while logs and agent replies get the short message. The preview panel and viewport export log fixed messages, and script captures pass failures back to the script caller without logging the exception. (src/VideoExporter.js, src/showError.js, src/videoFilters/VideoFilterDialog.js)
+
 ## Version 2.221.1 (2026-12-15)
 
 ### Improvements

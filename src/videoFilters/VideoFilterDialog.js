@@ -407,7 +407,7 @@ export function showVideoFilterDialog({title, preview, formatOptions, formatId})
             status.hidden = false;
             status.textContent = error.message;
             renderButton.disabled = true;
-            console.warn("Render preview failed", error);
+            console.warn("Render preview failed");
         }
 
         function schedule(delay = 0) {

@@ -9,6 +9,29 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.222.0 (2026-12-15)
+
+### New Features
+- Choose **Script** in Render Preview (Video → Render Video) or open the preview from the script editor to scrub through camera moves and captions in the export layout.
+- Enable **Scene Reflections** on a material with an environment map to reflect nearby buildings and the current view’s clouds even when the camera points at the sky.
+
+### Improvements
+- **Render Preview** now adjusts the bitrate to the output resolution and frame rate, and you can switch between automatic and fixed rates.
+- **Background loading → Balanced** gives a new camera angle time to load while fine detail continues to appear as the camera moves.
+- Sitches saved on the server now keep the original GFS wind grids, including both times in a blend and separate camera winds.
+- Loading a sitch now skips wind downloads for the temporary starting location.
+
+### Bug Fixes
+- Fixed views outside the picture delaying video renders.
+- Fixed tile fades falling out of step with the video when rendering a script.
+- Fixed scripts showing the wrong frame when recordings start at different times.
+- Fixed camera moves and keyframe animations stopping when the scene clock pauses.
+- Fixed viewport and single-view video exports missing changes in zoom, heading and focus.
+- Fixed balloon drift staying unchanged when more precise terrain data changes the launch height.
+
+### Security
+- **Render Preview**, script rendering and viewport video export now keep error details out of debug logs, and you can still use **Copy Error** to copy the full message from the error dialog.
+
 ## Version 2.221.1 (2026-12-15)
 
 ### Improvements
