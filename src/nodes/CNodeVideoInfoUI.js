@@ -218,7 +218,7 @@ export class CNodeVideoInfoUI extends CNodeViewUI {
         // last thing drawn just stays on the screen, and the switch looks like it did nothing.
         // Clear it on the way out instead of relying on a frame that will never come.
         if (!visible && this.ctx) {
-            this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+            this.paintCanvasBackground();
         }
         // Sitrec is render-on-demand: without this the host view has no reason to repaint.
         setRenderOne(true);
@@ -683,7 +683,7 @@ export class CNodeVideoInfoUI extends CNodeViewUI {
 
         if (!shouldRender) {
             if (this.ctx) {
-                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                this.paintCanvasBackground();
             }
             return;
         }

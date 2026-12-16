@@ -308,33 +308,26 @@ export class CNodeViewCanvas extends CNodeView {
                 // this is just resizing, so don't need to recalculate, just redraw.
                 this.editor.dirty = true;
             }
-        } else {
-            // Size hasn't changed, so context scaling is still valid
-            this._contextScaled = true;
         }
     }
-    
-    applyPendingResize() {
-        if (!this._pendingCanvasResize) {
-            return;
-        }
 
-        // Scale canvas backing store by devicePixelRatio for high DPI displays
-        // Logical dimensions (widthPx, heightPx) stay the same for coordinate calculations
-        // Physical canvas size is scaled for better resolution
+    applyPendingResize() {
+        if (!this._pendingCanvasResize) return;
         if (this.canvas) {
-            // Rounded: a fractional ratio would otherwise give a size that the canvas
-            // truncates, and ensureContextScaled would then resize it on every frame.
-            this.canvas.width = Math.round(this.widthPx * this.devicePixelRatio);
-            this.canvas.height = Math.round(this.heightPx * this.devicePixelRatio);
-            // Scale the 2D context so drawing commands work with logical coordinates
-            // Setting canvas.width/height automatically resets the transform and clears the canvas
+            // Setting the dimensions resets the transform and clears the backing store.
+            const ratio = this.devicePixelRatio;
+            this.canvas.width = Math.round(this.widthPx * ratio);
+            this.canvas.height = Math.round(this.heightPx * ratio);
             if (this.ctx) {
-                this.ctx.scale(this.devicePixelRatio, this.devicePixelRatio);
-                this._contextScaled = true;
+                this.ctx.scale(ratio, ratio);
+                this._appliedPixelRatio = ratio;
+            }
+            // A resize can bypass adjustSize when setFromDiv already synced the CSS size.
+            if (this.editor) {
+                this.editor.devicePixelRatio = ratio;
+                this.editor.dirty = true;
             }
         }
-
         this._pendingCanvasResize = false;
     }
 
@@ -351,7 +344,6 @@ export class CNodeViewCanvas extends CNodeView {
     forceContextRescale() {
         if (this.canvas) this.canvas.width = 0;
         this._pendingCanvasResize = true;
-        this._contextScaled = false;
     }
 
 }
@@ -372,47 +364,42 @@ class CNodeViewCanvas2D extends CNodeViewCanvas {
         this.autoClear = v.autoClear;
         this.autoFill = v.autoFill;
         this.autoFillColor = v.autoFillColor;
-
-        this.devicePixelRatio = window.devicePixelRatio || 1;
-        this._lastScaledWidth = 0;
-        this._lastScaledHeight = 0;
     }
 
-    // Backing pixels per CSS pixel of this canvas. The value set is the display's ratio. A 2D
-    // overlay on a software renderer uses fewer (overlayPixelRatio in PerformancePresets.js);
-    // a change takes effect at the next render, through ensureContextScaled().
-    set devicePixelRatio(ratio) {
-        this._displayPixelRatio = ratio;
-    }
-
+    // Read the live ratio so browser zoom takes effect without recreating the view.
     get devicePixelRatio() {
         if (this.scriptPixelRatio) return this.scriptPixelRatio;
-        const display = this._displayPixelRatio ?? (window.devicePixelRatio || 1);
+        const display = window.devicePixelRatio || 1;
         return this.overlayView ? overlayPixelRatio(display) : display;
     }
 
-    // Helper method: ensures canvas dimensions and context scaling match current display requirements
-    // This should be called before direct drawing operations when the context needs to be scaled
-    // It will only re-scale if canvas dimensions have actually changed
+    // Zoom can change the CSS size and scale in opposite directions, leaving the
+    // backing dimensions unchanged. The transform still needs to be replaced.
     ensureContextScaled() {
-        if (!this.widthPx || !this.heightPx) return;
-
-        const requiredWidth = Math.round(this.widthPx * this.devicePixelRatio);
-        const requiredHeight = Math.round(this.heightPx * this.devicePixelRatio);
-
-        if (this.canvas.width !== requiredWidth || this.canvas.height !== requiredHeight) {
-            this.canvas.width = requiredWidth;
-            this.canvas.height = requiredHeight;
-            this.ctx.scale(this.devicePixelRatio, this.devicePixelRatio);
-            // Setting canvas.width clears the backing store. Mark the editor
-            // dirty so the next editor.update() repaints — without this,
-            // resizing the panel via the corner handle blanks the graph
-            // (the user's resize path bypasses adjustSize's `changed`
-            // detection because setFromDiv has already synced widthPx
-            // to div.clientWidth before adjustSize runs, so editor.dirty
-            // never gets set on the adjustSize path either).
-            if (this.editor) this.editor.dirty = true;
+        const ratio = this.devicePixelRatio;
+        if (this.widthPx && this.heightPx && (this._appliedPixelRatio !== ratio ||
+            this.canvas.width !== Math.round(this.widthPx * ratio) ||
+            this.canvas.height !== Math.round(this.heightPx * ratio))) {
+            this._pendingCanvasResize = true;
         }
+        this.applyPendingResize();
+    }
+
+    // Canvas dimensions are backing pixels. Applying the drawing scale to them
+    // again leaves stale pixels at the right and bottom when zoomed out.
+    paintCanvasBackground({clear = true, fill = false} = {}) {
+        const {ctx, canvas} = this;
+        ctx.save();
+        ctx.resetTransform();
+        if (clear) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            this._drawnSinceClear = false;
+        }
+        if (fill) {
+            ctx.fillStyle = this.autoFillColor ?? "black";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+        ctx.restore();
     }
 
     // Record when anything is drawn on the canvas, so that autoClear can skip the clear of a
@@ -445,32 +432,14 @@ class CNodeViewCanvas2D extends CNodeViewCanvas {
         super.renderCanvas(frame)
 
         if (this.visible) {
-            // 1. adjustSize() updates widthPx/heightPx based on container or canvasWidth input
-            //    and sets _pendingCanvasResize flag if dimensions changed
-            this.adjustSize()
-            
-            // 2. applyPendingResize() applies the deferred canvas.width/height update
-            //    Setting canvas.width/height clears the canvas, so we do this before rendering
-            this.applyPendingResize()
+            this.adjustSize();
+            this.ensureContextScaled();
 
-            // 3. Ensure context is properly scaled for high DPI displays
-            //    This handles cases where canvas was just resized or context needs re-scaling
-            this.ensureContextScaled()
-
-            // autoClear clears to transparent before rendering, if anything was drawn since the
-            // last clear (trackDrawing)
-            if (this.autoClear && this._drawnSinceClear) {
-                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-                this._drawnSinceClear = false;
-            }
-
-            // autoFill fills with a solid color (after clear if both are set)
-            if (this.autoFill) {
-                this.ctx.fillStyle = this.autoFillColor ?? "black";
-                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+            const clear = !!this.autoClear && this._drawnSinceClear;
+            if (clear || this.autoFill) {
+                this.paintCanvasBackground({clear, fill: this.autoFill});
             }
         }
-
     }
 
     drawCrosshairIfKeyHeld() {
