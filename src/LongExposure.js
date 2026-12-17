@@ -65,7 +65,8 @@ import {CNodeViewUI} from "./nodes/CNodeViewUI";
 import {radians} from "./mathUtils";
 import {altitudeHAE, getLocalUpVector} from "./SphericalMath";
 import {
-    erf, EXT_RGB, exposureSampleOffsets, extinctionRGB, psfRadiusPx, psfSigmaPx,
+    CLEAR_AIR_EXTINCTION, POINT_SPREAD_SIGMA, erf, EXT_RGB, exposureSampleOffsets, extinctionRGB, observerExtinction,
+    psfRadiusPx, psfSigmaPx,
     satelliteExposureFlux, starTintRGB,
 } from "./ExposurePhotometry";
 import {setupTimelapsePreviewMenu} from "./TimelapsePreview";
@@ -101,14 +102,14 @@ const defaultParams = () => ({
                          // "2000+ on a 0-255 scale" point source)
     lightGain: 1,        // candela multiplier on model-light intensity
     moonGain: 1,         // user multiplier on the magnitude-calibrated moon disk
-    psfSigma: 0.6,       // Gaussian PSF sigma in pixels
-    extinctionK: 0.15,   // V-band extinction, mag/airmass (clear sea-level air;
+    psfSigma: POINT_SPREAD_SIGMA,       // Gaussian PSF sigma in pixels
+    extinctionK: CLEAR_AIR_EXTINCTION,   // V-band extinction, mag/airmass (clear sea-level air;
                          // 0.2+ = humid/hazy, 0.12 = pristine mountain site)
     starTint: 1.0,       // intrinsic star color: 0 = flat white, 1 = blue-white
                          // bright-star population average (hot A/B stars dominate
                          // prominent trails) — reddening then neutralizes before
                          // it warms, matching real star-trail photos
-    reddening: false,    // chromatic horizon extinction (dim AND redden); off =
+    reddening: true,     // chromatic horizon extinction (dim AND redden); off =
                          // achromatic dimming only (V coefficient on all channels)
     settle: true,        // settle terrain/tiles per frame before capture
     step: 30,            // sample every Nth frame; interpolate source position and
@@ -192,11 +193,6 @@ class CLongExposureManager {
                 "calibration makes this renderable, and the result window opens with\n" +
                 "the EV pre-set to a developed moonlit exposure. Moon below the\n" +
                 "horizon = a dark scene (stars still record).");
-        folder.add(this.params, "reddening").name("Horizon Reddening").perm().listen().onChange(dirty)
-            .tooltip("Chromatic extinction: sources near the horizon redden as well as dim\n" +
-                "(Rayleigh removes blue first, with broadband Forbes correction). Off =\n" +
-                "achromatic dimming only. In real star-trail photos the reddening is\n" +
-                "largely masked by blue star colors and sky glow.");
         folder.add(this.params, "starTint", 0, 2, 0.05).name("Star Tint").perm().listen().onChange(dirty)
             .tooltip("Intrinsic blue-white tint of splatted stars. 0 = flat white,\n" +
                 "1 = bright-star population average (hot blue-white stars dominate\n" +
@@ -404,6 +400,10 @@ export function serializeLongExposure() {
 export function deserializeLongExposure(data) {
     if (data?.params) Object.assign(LongExposure.params, data.params);
     const defaults = defaultParams();
+    // These controls are also used by the live sky. Never carry the previous
+    // scene's air across a load, and respect explicit zero and false values.
+    LongExposure.params.extinctionK = data?.params?.extinctionK ?? defaults.extinctionK;
+    LongExposure.params.reddening = data?.params?.reddening ?? defaults.reddening;
     // New scenes use the current default. Exposure saves from before capture
     // modes existed keep their original continuous-integration behavior.
     LongExposure.params.captureMode = data?.params?.captureMode ??
@@ -1279,11 +1279,9 @@ async function renderLongExposure(mgr) {
                 const up = getLocalUpVector(camera.position);
                 const previousUp = getLocalUpVector(pPose.pos);
                 const camAltM = Math.max(0, altitudeHAE(camera.position));
-                const kAltScale = Math.exp(-camAltM / 8400);
-                const horizonSin = -(Math.sqrt(2 * camAltM / 6371000) + 0.01);
-                const previousAltM = Math.max(0, altitudeHAE(pPose.pos));
-                const previousKAltScale = Math.exp(-previousAltM / 8400);
-                const previousHorizonSin = -(Math.sqrt(2 * previousAltM / 6371000) + 0.01);
+                const {kAltScale, horizonSin} = observerExtinction(camAltM);
+                const {kAltScale: previousKAltScale, horizonSin: previousHorizonSin} =
+                    observerExtinction(altitudeHAE(pPose.pos));
 
                 // celestial sources (skip in full daylight, like renderSky)
                 const skyOp = NodeMan.get("theSun", false)?.skyOpacity ?? 0;
@@ -1307,6 +1305,7 @@ async function renderLongExposure(mgr) {
                     const celSrc = {isDir: true, x: 0, y: 0, z: 0, prevDir: {x: 0, y: 0, z: 0}, prevRGB: [0, 0, 0]};
                     const previousDir = new Vector3();
                     const darkRGB = [0, 0, 0];
+                    const previousTransmission = new Float32Array(3);
                     // chromatic extinction rides in the splat color channels:
                     // per-channel transmittance × source color, so horizon
                     // sources dim AND redden together
@@ -1321,7 +1320,7 @@ async function renderLongExposure(mgr) {
                         const previousSinAlt = previousDir.dot(previousUp);
                         const ex = sinAlt >= horizonSin ? extinctionRGB(sinAlt, P.extinctionK, kAltScale, P.reddening) : darkRGB;
                         const previousEx = previousSinAlt >= previousHorizonSin ?
-                            extinctionRGB(previousSinAlt, P.extinctionK, previousKAltScale, P.reddening) : darkRGB;
+                            extinctionRGB(previousSinAlt, P.extinctionK, previousKAltScale, P.reddening, previousTransmission) : darkRGB;
                         if (flux * Math.max(ex[0], previousEx[0]) < 1e-5) return;
                         celSrc.x = _v2.x; celSrc.y = _v2.y; celSrc.z = _v2.z;
                         celSrc.prevDir.x = previousDir.x; celSrc.prevDir.y = previousDir.y; celSrc.prevDir.z = previousDir.z;

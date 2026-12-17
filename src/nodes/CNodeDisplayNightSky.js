@@ -29,7 +29,9 @@ import {disableFreeLook} from "../FreeLookGuard";
 // npm install three-text2d --save-dev
 // https://github.com/gamestdio/three-text2d
 //import { MeshText2D, textAlign } from 'three-text2d'
-import {newSitchStarsMain} from "../StartupDefaults";
+import {observerExtinction} from "../ExposurePhotometry";
+import {LongExposure} from "../LongExposure";
+import {isNewCustomSitch, newSitchStarsMain} from "../StartupDefaults";
 import * as LAYER from "../LayerMasks";
 import {par} from "../par";
 
@@ -314,6 +316,11 @@ export class CNodeDisplayNightSky extends CNode3DGroup {
             markSitchDirty();
             setRenderOne(true);
         };
+        this.realisticSatellites = isNewCustomSitch();
+        this.addSimpleSerial("realisticSatellites");
+        this.realisticController = brightnessGUI.add(this, "realisticSatellites").listen()
+            .name(t("nightSky.realisticSatellites.label")).tooltip(t("nightSky.realisticSatellites.tooltip"))
+            .asListCheckbox().onChange(changedPhotometry);
         this.satelliteMagnitudeLimitEnabled = false;
         this.satelliteMagnitudeLimit = 7.5;
         this.addSimpleSerial("satelliteMagnitudeLimitEnabled");
@@ -664,6 +671,15 @@ export class CNodeDisplayNightSky extends CNode3DGroup {
         // that intensity into apparent size. See docs/DiffractionGlare.md.
         if (Sit.physicalPointSources === undefined) Sit.physicalPointSources = false;
 
+        // Keep one saved pair of controls for Look, trail preview and stacking.
+        const atmosphereChanged = () => { markSitchDirty(); setRenderOne(true); };
+        this.starsAndPlanetsGUI.add(LongExposure.params, "extinctionK", 0, 0.5, 0.01).listen()
+            .name(t("nightSky.extinction.label")).tooltip(t("nightSky.extinction.tooltip"))
+            .onChange(atmosphereChanged);
+        this.starsAndPlanetsGUI.add(LongExposure.params, "reddening").listen()
+            .name(t("nightSky.reddening.label")).tooltip(t("nightSky.reddening.tooltip"))
+            .asListCheckbox().onChange(atmosphereChanged);
+
         // Create star brightness slider and store reference
         this.guiStarScale = this.starsAndPlanetsGUI.add(Sit, "starScale", 0, 3, 0.01).name(t("nightSky.starBrightness.label")).listen()
             .tooltip(t("nightSky.starBrightness.tooltip"))
@@ -996,7 +1012,7 @@ export class CNodeDisplayNightSky extends CNode3DGroup {
         const filterRow = satGUI.controllers.find(controller => controller.property === "filterTLEs");
         filterRow.domElement.after(selectionGUI.domElement);
         for (const folder of [satelliteLabelsGUI, brightnessGUI, tracksGUI, orbitDataGUI]) folder.moveToEnd();
-        for (const property of ["satScale", "satelliteMagnitudeLimitEnabled", "satelliteMagnitudeLimit"].reverse()) {
+        for (const property of ["satScale", "realisticSatellites", "satelliteMagnitudeLimitEnabled", "satelliteMagnitudeLimit"].reverse()) {
             brightnessGUI.controllers.find(controller => controller.property === property)?.moveToFirst();
         }
         modelsGUI.controllers.find(controller => controller.property === "brightnessModel")?.moveToFirst();
@@ -1517,6 +1533,7 @@ export class CNodeDisplayNightSky extends CNode3DGroup {
 
     updatePhotometryControls() {
         const photometric = this.satellites.brightnessModel === "Photometric estimate";
+        this.realisticController?.enable(photometric);
         this.starlinkProfileController?.[photometric ? "show" : "hide"]();
         this.magnitudeLimitEnabledController?.[photometric ? "show" : "hide"]();
         this.magnitudeLimitController?.[photometric ? "show" : "hide"]();
@@ -1539,6 +1556,9 @@ export class CNodeDisplayNightSky extends CNode3DGroup {
 
     modDeserialize(v) {
         super.modDeserialize(v);
+        // Keep the original marker appearance in scenes saved before this option.
+        this.realisticSatellites = v.realisticSatellites ?? false;
+        this.fullBrightnessUpdate = true;
         this.celestialLabelDensity = celestialLabelDensity(this.celestialLabelDensity);
         this.autoloadSatellites = v.autoloadSatellites ?? this.defaultAutoloadSatellites ?? false;
         if (this.satellites.TLEData && !this.satellites.TLEData.simulated) {
@@ -1790,6 +1810,11 @@ export class CNodeDisplayNightSky extends CNode3DGroup {
 
     }
 
+    useRealisticSatellites() {
+        return !!this.realisticSatellites && this.satellites.brightnessModel === "Photometric estimate"
+            && !this.satellites.usingSimulatedSatellites;
+    }
+
     updateSatelliteBrightness() {
         if (!this.satellites.showSatellites || !this.satellites.renderTLEData) {
             return;
@@ -1804,6 +1829,7 @@ export class CNodeDisplayNightSky extends CNode3DGroup {
         const mainMagnitudes = this.satellites.lightCloud.mainBrightnessArray;
         const cameraPos = this.camera.position;
 
+        const realistic = this.useRealisticSatellites();
         this.satTimeStep = 10;
         if (this.satStartTime === undefined) {
             this.satStartTime = 0;
@@ -1904,11 +1930,11 @@ export class CNodeDisplayNightSky extends CNode3DGroup {
             let mainBrightness = brightness;
             if (this.satellites.brightnessModel === "Photometric estimate") {
                 satData.apparentMagnitude = appearance?.magnitude ?? Infinity;
-                // The live cloud is a visibility aid whose disk area represents
-                // flux. Compensate its old shader distance factor: the model
-                // already includes inverse-square range in the incident flux.
-                brightness = appearance ? Math.min(1, FLARE.base * Math.sqrt(appearance.flux / Math.pow(10, -2.4))) *
-                    appearance.rangeM / 3000000 : 0;
+                // Markers compensate for the shader's distance scaling. Realistic
+                // points only use this value as a visibility gate, with the same
+                // cut-off as a marker at 1000 km. Their flux already includes range.
+                const scale = appearance ? FLARE.base * Math.sqrt(appearance.flux / Math.pow(10, -2.4)) : 0;
+                brightness = Math.min(1, scale) * (realistic ? 1 / 3 : (appearance?.rangeM ?? 0) / 3000000);
             }
             // need the /5 as brightness calculation has changed
             const cutOff = Sit.satCutOff / 5;
@@ -1921,6 +1947,8 @@ export class CNodeDisplayNightSky extends CNode3DGroup {
                 mainBrightness = 0;
             }
 
+            // In Realistic mode send linear flux to the shader after filtering.
+            if (realistic && brightness > 0) brightness = appearance?.flux ?? 0;
             satData.lastScale = brightness;
             satData.lastMainScale = mainBrightness;
             magnitudes[i] = brightness;
@@ -1951,7 +1979,27 @@ export class CNodeDisplayNightSky extends CNode3DGroup {
         return nvg.in.satBoost?.v(0) ?? 1;
     }
 
+    updatePointAtmosphere(view) {
+        // Called before either sky pass, even without a loaded satellite catalog.
+        const look = view.isLookView || view.id === "lookView";
+        const stars = this.starField?.lightCloud?.material?.uniforms;
+        const satellites = this.satellites.lightCloud?.material?.uniforms;
+        const realistic = !!(look && this.realisticSatellites);
+        if (stars?.realistic) stars.realistic.value = realistic;
+        if (satellites?.realistic) satellites.realistic.value = realistic && this.useRealisticSatellites();
+        if (!realistic) return;
+        const {extinctionK, reddening} = LongExposure.params;
+        const height = ECEFToLLAVD_radii((view.camera ?? this.camera).position).z;
+        const k = view.atmosphereEnabled === false ? 0 : extinctionK * observerExtinction(height).kAltScale;
+        for (const uniforms of [stars, satellites]) {
+            if (!uniforms?.extinctionK) continue;
+            uniforms.extinctionK.value = k;
+            uniforms.reddening.value = reddening;
+        }
+    }
+
     updateSatelliteScales(view) {
+        this.updatePointAtmosphere(view);
         if (!this.satellites.showSatellites || !this.satellites.renderTLEData) {
             return;
         }
@@ -1964,18 +2012,28 @@ export class CNodeDisplayNightSky extends CNode3DGroup {
 
         if (isLookView) {
             const uniforms = this.satellites.lightCloud.material.uniforms;
-            let shaderScale = Sit.satScale * this.nvgSatBoost(view);
-            shaderScale = view.adjustPointScale(shaderScale * 2);
+            const gain = Sit.satScale * this.nvgSatBoost(view);
+            let skyFactor = 1;
 
             if (this.satellites.lightCloud.useSkyAttenuation) {
                 const sunNode = NodeMan.get("theSun", true);
                 if (sunNode) {
                     const skyBrightness = sunNode.calculateSkyBrightness(view.camera.position);
-                    shaderScale *= Math.max(0, 1 - skyBrightness);
+                    skyFactor = Math.max(0, 1 - skyBrightness);
                 }
             }
 
-            uniforms.baseScale.value = shaderScale;
+            if (uniforms.realistic?.value) {
+                // Sat Brightness 2 is unity relative to the stars. Apply the
+                // camera scale only to standard points, never to HDR energy.
+                const scale = this.starField.displayScale(Sit.starScale) * skyFactor * gain / 2;
+                uniforms.physical.value = !!Sit.physicalPointSources;
+                uniforms.pointScale.value = Sit.physicalPointSources
+                    ? scale * this.starField.magnitudeToHDRFlux(0)
+                    : view.adjustPointScale(scale) * this.starField.magnitudeToFlux(0);
+                return;
+            }
+            uniforms.baseScale.value = view.adjustPointScale(gain * 2) * skyFactor;
             uniforms.distanceReference.value = 3000000;
         }
     }

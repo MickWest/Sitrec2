@@ -75,6 +75,7 @@ import {sharedUniforms} from "../js/map33/material/SharedUniforms";
 import {refractionUniforms, REFRACTION_VERTEX_GLSL} from "../atmosphere/refraction";
 import {aberrationUniforms, ABERRATION_VERTEX_GLSL} from "../CelestialMath";
 import {fisheyeUniforms, FISHEYE_VERTEX_GLSL} from "../FisheyeProjection";
+import {pointAlpha, pointVertex, pointVertexInputs} from "../SatellitePointSource";
 import {STABLE_POINT_SAMPLING_GLSL} from "../PointSpriteSampling";
 
 /**
@@ -128,6 +129,7 @@ export class CPointLightCloud extends CNode3D {
         this.useSkyAttenuation = v.useSkyAttenuation ?? true;
         /** @type {boolean} */
         this.useSizeRange = v.useSizeRange ?? false;
+        this.photometry = v.photometry; // "star" or "satellite" for astronomical Look points
         /**
          * HDR POINT MODE. Brightness becomes INTENSITY rather than area: every point is drawn
          * at a fixed small size and its magnitude is carried by a linear value that is free to
@@ -220,8 +222,10 @@ export class CPointLightCloud extends CNode3D {
                }`
             : '';
 
+        const satellite = this.photometry === "satellite";
+        const astronomical = satellite || this.photometry === "star";
         const stableSubpixel = this.useSizeRange && !this.hdrPoint;
-        const subpixelVaryings = stableSubpixel ? 'varying float vSourceSize; varying float vRasterSize;' : '';
+        const subpixelVaryings = stableSubpixel || astronomical ? 'varying float vSourceSize; varying float vRasterSize;' : '';
         const sizeCalc = this.hdrPoint
             // Fixed size, intensity carries the magnitude. minPointSize stays a couple of
             // pixels rather than one: a true 1-pixel point aliases badly as the camera moves,
@@ -247,6 +251,8 @@ export class CPointLightCloud extends CNode3D {
 
         const vertexShader = `
             attribute float brightness;
+            ${satellite ? 'uniform vec3 uZenithECEF;' : ''}
+            ${astronomical ? pointVertexInputs : ''}
             ${usesPerPointColor ? 'attribute vec3 color;' : ''}
 
             uniform float baseScale;
@@ -286,6 +292,7 @@ export class CPointLightCloud extends CNode3D {
                 if (uFishOn > 0.0) { gl_Position = fisheyeClip(mvPosition); }
                 ${this.useLogDepth ? 'vDepth = gl_Position.w;' : ''}
 
+                ${astronomical ? pointVertex(satellite) : ''}
                 float effectiveBrightness = brightness;
                 ${distanceAttenuationCalc}
                 ${sizeCalc}
@@ -294,6 +301,7 @@ export class CPointLightCloud extends CNode3D {
 
         const fragmentShader = `
             uniform float uRadius;
+            ${astronomical ? 'uniform bool realistic; uniform bool physical;' : ''}
             ${this.hdrPoint ? 'uniform float uIntensityScale;' : ''}
             ${this.useLogDepth ? `
             uniform float nearPlane;
@@ -313,10 +321,13 @@ export class CPointLightCloud extends CNode3D {
                 }
                 
                 vec2 centered = gl_PointCoord - 0.5;
-                ${stableSubpixel
-                    ? 'float alpha = stablePointAlpha(centered * vRasterSize, vSourceSize, uRadius);'
-                    : `float dist = length(centered) * 2.0;
-                       float alpha = 1.0 - smoothstep(uRadius, 1.0, dist);`}
+                float alpha;
+                ${astronomical ? pointAlpha + ' else' : ''} {
+                    ${stableSubpixel
+                        ? 'alpha = stablePointAlpha(centered * vRasterSize, vSourceSize, uRadius);'
+                        : `float dist = length(centered) * 2.0;
+                           alpha = 1.0 - smoothstep(uRadius, 1.0, dist);`}
+                }
                 alpha *= vAlpha;
                 ${this.hdrPoint
                     // Intensity, not coverage. uIntensityScale carries the global brightness
@@ -368,6 +379,15 @@ export class CPointLightCloud extends CNode3D {
             uniforms.distanceReference = { value: this.distanceReference };
         }
 
+        if (astronomical) {
+            if (satellite) uniforms.uZenithECEF = refractionUniforms.uZenithECEF;
+            uniforms.realistic = {value: false};
+            uniforms.extinctionK = {value: 0};
+            uniforms.reddening = {value: true};
+            uniforms.physical = {value: this.hdrPoint};
+            uniforms.pointScale = {value: 1};
+        }
+
         if (this.hdrPoint) {
             uniforms.uIntensityScale = { value: 1.0 };
         }
@@ -395,6 +415,7 @@ export class CPointLightCloud extends CNode3D {
         if (this.colorArray) {
             this.geometry.setAttribute('color', new BufferAttribute(this.colorArray, 3));
         }
+
 
         this.points = new Points(this.geometry, this.material);
         this.points.frustumCulled = false;

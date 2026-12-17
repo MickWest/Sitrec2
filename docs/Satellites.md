@@ -264,6 +264,22 @@ detail fails a checked filter.
 
 Use **Brightness** on the main menu to adjust the Look view. Open **Satellites → Advanced → Brightness** for the magnitude limit and **Lighting & Flare Models** for model settings, including **Sat Cut-Off**.
 
+**Realistic** uses the same magnitude scale as the stars. A soft point spreads the
+light over nearby pixels. With physical point sources on, a fixed core instead
+feeds linear light into the optical effects. The Main view retains its markers.
+
+In **Show → Celestial → Stars and Planets**, **Extinction** and **Horizon Reddening**
+apply to stars, satellites and flares together. The Realistic Look view, trail
+preview and long-exposure renderer share these settings. At the same apparent
+elevation they lose the same fraction of light in each color channel. Less air
+above a high observer reduces this effect. Turning off **Atmosphere** in a Look
+view bypasses both effects there.
+
+The sunlight model separately determines how much light reaches a satellite.
+The magnitude filter
+uses the estimate before this local dimming. The display cannot predict an
+individual satellite’s attitude or exact color.
+
 A flare is sunlight reflected from a flat surface on the satellite, as from a mirror. The flare
 calculation assumes that this surface faces straight down. The **off-specular angle** is how many
 degrees the reflected ray misses the camera.
@@ -271,11 +287,14 @@ degrees the reflected ray misses the camera.
 | Control | Default | What it does |
 |---|---|---|
 | **Satellite Brightness Model** | Photometric estimate | Continuous Starlink flare curves, an estimated flare curve for Kuiper satellites, estimated diffuse light, range and phase. **Legacy cone** adds a set flare brightness only inside **Flare Angle Spread** |
+| **Realistic** | On for new custom scenes | Draw satellites and flares as points of light in the Look view. Requires **Photometric estimate**. Turn off for colored markers. Older saves and simulated catalogs retain their markers |
+| **Extinction (mag/airmass)** | 0.15 | Shared clear-air extinction at sea level. Set 0 to remove atmospheric dimming and reddening |
+| **Horizon Reddening** | On | Low points lose more blue light than red. Turn off to keep dimming without a color shift |
 | **Limit by Magnitude** | Off | Use estimated apparent magnitude to filter satellite dots in the look view, instead of **Sat Cut-Off**. Requires **Photometric estimate** |
 | **Satellite Magnitude Limit** | 7.5 | Faintest estimated apparent magnitude to draw when **Limit by Magnitude** is on. Higher values include fainter satellites. The limit is independent of dot size, zoom and **Sat Brightness**; it does not limit separately enabled labels or arrows |
 | **Starlink Design** | Unknown design (estimated mixture) | The Starlink version, if another source tells you: **Original V1.0**, **VisorSat**, **V1.5**, **V2 Mini** or **V2 Mini Direct to Cell**. **Per satellite (GCAT catalog)** uses each satellite's own version from the GCAT catalog (see below). **Unknown design** averages the first four. It does not work out a satellite's version |
 | **Satellite Sunlight** | Finite Sun + atmosphere | Integrates the solar disk through a clear standard atmosphere at Earth's limb (the edge of the Earth, as seen from the satellite). **Finite Sun** omits atmosphere; **Legacy fade** uses the adjustable shadow depth |
-| **Sat Brightness** | 2 | Scale factor for the brightness of the satellites in the look view. 0 is invisible. It does not change the main view |
+| **Sat Brightness** | 2 | At 2, Realistic follows Star Brightness. Otherwise this scales the colored markers. 0 is invisible. It does not change the main view |
 | **Flare Brightness** | 0.2 | Scale factor for extra flare brightness in the Legacy cone calculation. 0 adds nothing |
 | **Sat Cut-Off** | 0.06 | Cut-off in rendering scale units, not apparent magnitude. With **Photometric estimate**, the default hides each satellite that would be fainter than about magnitude 6.2 at 1000 km. Set 0 to draw every sunlit satellite above the horizon. **Limit by Magnitude** replaces this cut-off in the look view; the main view still uses it |
 | **Flare Angle Spread** | 5 | A satellite counts as flaring when its off-specular angle is less than this many degrees. This sets **Sun Angle Arrows**, **Flare Lines**, **Label Flares Only** and the Legacy cone model. Photometric estimates include continuous light outside this angle |

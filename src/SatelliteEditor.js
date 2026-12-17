@@ -78,6 +78,7 @@ export class SatelliteEditor {
         };
         const group = this.group = createNativeControlGroup(this.el("controls"), {onChange: changed});
         mirrorControl(source("satScale"), group, {name: text("brightness")});
+        mirrorControl(source("realisticSatellites"), group);
         for (const [property, view] of [["showSatelliteNamesMain", "mainView"], ["showSatelliteNames", "lookView"]]) {
             mirrorControl(source(property), group)?.asViewCheckbox(view, text("labels"));
         }

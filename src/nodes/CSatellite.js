@@ -896,6 +896,7 @@ export class CSatellite {
 
         this.lightCloud = new CPointLightCloud({
             id: "SatelliteLightCloud",
+            photometry: "satellite",
             mode: 'world',
             singleColor: null,  // per-satellite colors
             useLogDepth: true,

@@ -208,6 +208,7 @@ export class CStarField {
             minPointSize: hdr ? 3.0 : 2.0,
             uRadius: hdr ? 0.5 : 0.4,
             hdrPoint: hdr,
+            photometry: "star",
             count: visibleCount,
             scene: scene,
         });
@@ -371,9 +372,13 @@ export class CStarField {
         }
     }
 
+    displayScale(scale) {
+        return this._baseScale(scale, (1.4 / 1.78) * 2);
+    }
+
     updateStarScales(view) {
         if (this.lightCloud) {
-            this.lightCloud.baseScale = this._baseScale(Sit.starScale, (1.4 / 1.78) * 2);
+            this.lightCloud.baseScale = this.displayScale(Sit.starScale);
             this.lightCloud.preRender(view);
         }
     }

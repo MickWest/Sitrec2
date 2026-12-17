@@ -11,6 +11,10 @@ import {degrees, radians} from "./mathUtils";
 import {flareRamp} from "../tools/shf/flarePhysics.js";
 import {satelliteAppearance, satelliteSunlitFraction} from "./SatelliteBrightness";
 
+// Shared live and long-exposure clear-sky defaults.
+export const CLEAR_AIR_EXTINCTION = 0.15; // V-band magnitudes per airmass
+export const POINT_SPREAD_SIGMA = 0.6; // sensor pixels
+
 // Abramowitz & Stegun 7.1.26, |error| < 1.5e-7
 export function erf(x) {
     const sign = x < 0 ? -1 : 1;
@@ -120,26 +124,45 @@ const EXT_FORBES_A = [0.0012, 0.0030, 0.0058];
 // airborne camera sits above most of the extinction.
 // Targets the observed horizon differential B−R ≈ 3.5-4 mag (B/R ~25-60),
 // not the naive monochromatic ~6.7 mag (~470) which looks blood-red.
-// Returns a SHARED buffer, overwritten by the next call: copy what you keep.
+// By default returns scratch storage. Pass a separate buffer when two
+// samples must remain valid together (e.g. the endpoints of a trail).
 const _ext3 = new Float32Array(3);
-export function extinctionRGB(sinAlt, kBase, kAltScale, chromatic) {
-    if (kBase <= 0) { _ext3[0] = _ext3[1] = _ext3[2] = 1; return _ext3; }
+export function extinctionRGB(sinAlt, kBase, kAltScale, chromatic, out = _ext3) {
+    if (kBase <= 0) { out[0] = out[1] = out[2] = 1; return out; }
     const X = airmassKY(sinAlt);
     const kEff = kBase * kAltScale;
     const aScale = kEff / 0.16;            // Forbes curvature scales with the coefficient
     if (!chromatic) {
         // achromatic: V-band dimming on all channels, no color shift
         const Xe = X / (1 + EXT_FORBES_A[1] * aScale * X);
-        _ext3[0] = _ext3[1] = _ext3[2] = Math.pow(10, -0.4 * kEff * (Xe - 1));
-        return _ext3;
+        out[0] = out[1] = out[2] = Math.pow(10, -0.4 * kEff * (Xe - 1));
+        return out;
     }
     for (let c = 0; c < 3; c++) {
         const a = EXT_FORBES_A[c] * aScale;
         const Xe = X / (1 + a * X);
-        _ext3[c] = Math.pow(10, -0.4 * kEff * EXT_RGB[c] * (Xe - 1));
+        out[c] = Math.pow(10, -0.4 * kEff * EXT_RGB[c] * (Xe - 1));
     }
-    return _ext3;
+    return out;
 }
+
+// Vertex equivalent of extinctionRGB. Both live point clouds use the same
+// function, with k reduced for pressure altitude once per view.
+export const extinctionGLSL = `
+    uniform float extinctionK;
+    uniform bool reddening;
+    vec3 skyTransmission(float sinAlt) {
+        if (extinctionK <= 0.0) return vec3(1.0);
+        float s = clamp(sinAlt, 0.0, 1.0);
+        float altitude = degrees(asin(s));
+        float X = clamp(1.0 / (s + 0.50572 * pow(altitude + 6.07995, -1.6364)),
+                        1.0, ${AIRMASS_TANGENT.toFixed(1)});
+        vec3 a = vec3(${EXT_FORBES_A.join(", ")}) * (extinctionK / 0.16);
+        vec3 Xe = X / (1.0 + a * X);
+        vec3 rgb = pow(vec3(10.0), -0.4 * extinctionK * vec3(${EXT_RGB.join(", ")}) * (Xe - 1.0));
+        return reddening ? rgb : rgb.ggg;
+    }
+`;
 
 // Pressure-altitude extinction scale and the dipped-horizon limit for an
 // observer at altitude camAltM (metres above the ellipsoid, clamped at 0).
