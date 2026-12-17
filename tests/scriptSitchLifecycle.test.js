@@ -63,6 +63,39 @@ afterEach(() => {
     jest.restoreAllMocks();
 });
 
+test("embedded images round trip without loading the editor and decode once before drawing", async () => {
+    const decode = jest.fn().mockResolvedValue(undefined);
+    const image = {decode, naturalWidth:800, naturalHeight:450};
+    jest.spyOn(window,"Image").mockImplementation(() => image);
+    const images = [{name:"A",dataURL:"data:image/webp;base64,YWJj"}];
+    deserializeScriptedVideo({script:'image "A" 3', images});
+    expect(serializeScriptedVideo().images).toEqual(images);
+    expect(decode).not.toHaveBeenCalled();
+    const slide = {type:"image",name:"A",line:2,start:0,dur:3,options:{}};
+    const events = [{type:"world",start:0,from:"f42",to:"f42"}, slide, {...slide},
+        {type:"text",text:"Caption",start:0,dur:3}];
+    runScriptViaWorker.mockResolvedValue({...model, events, cameraBeats:[], errors:[]});
+    expect(await sv.parse()).toEqual([]);
+    expect(decode).toHaveBeenCalledTimes(1);
+    expect(sv._buildTimeMap(100,0,99).frameAt(2)).toBe(42);
+    const order = [];
+    const ctx = {save(){}, restore(){}, globalAlpha:1, measureText:()=>({width:40}),
+        drawImage:()=>order.push("image"), strokeText(){}, fillText:()=>order.push("text")};
+    sv._drawTexts(ctx,800,450,1);
+    expect(order).toEqual(["image","image","text"]);
+    sv.resetForSitch();
+    expect(sv.images.serialize()).toEqual([]);
+});
+
+test("missing images report the script line and do not trigger a network request", async () => {
+    const create = jest.spyOn(window,"Image");
+    const events = [{type:"image",name:"Unknown",line:6,start:0,dur:3,options:{}}];
+    runScriptViaWorker.mockResolvedValue({...model, events, cameraBeats:[], errors:[]});
+    expect(await sv.parse()).toEqual(['line 6: Missing image "Unknown"']);
+    expect(create).not.toHaveBeenCalled();
+    expect(events[0].invalid).toBe(true);
+});
+
 test("building the Scripting menu leaves the editor and script worker unloaded", () => {
     const previousDock = sv.dockController;
     const video = guiMenus.video = {};

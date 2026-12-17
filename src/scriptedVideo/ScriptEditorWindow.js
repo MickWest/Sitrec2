@@ -750,6 +750,7 @@ export class CScriptEditorWindow extends CNodeView {
         const command = doc.createElement("select");
         [
             ["text", "Caption"],
+            ["image", "Image"],
             ["wait", "Wait"],
             ["view", "View Cut"],
             ["zoom", "Zoom To Target"],
@@ -770,6 +771,18 @@ export class CScriptEditorWindow extends CNodeView {
 
         const caption = makeRow("Caption", doc.createElement("input"));
         caption.input.value = "Caption";
+
+        const images = this.sv.images;
+        const image = makeRow("Image", doc.createElement("select"));
+        for (const name of [...images.assets.keys(), ""]) {
+            const option = doc.createElement("option");
+            option.value = name;
+            option.textContent = name || "Import a file…";
+            image.input.appendChild(option);
+        }
+        const file = makeRow("File", doc.createElement("input"));
+        file.input.type = "file";
+        file.input.accept = "image/png,image/jpeg,image/webp";
 
         const targets = this._targetOptions();
         const targetListId = "script-targets-" + Math.random().toString(36).slice(2);
@@ -820,7 +833,11 @@ export class CScriptEditorWindow extends CNodeView {
 
         const footer = doc.createElement("div");
         footer.style.cssText = "display:flex; justify-content:flex-end; gap:8px; padding:0 10px 10px;";
-        const insert = this._winButton("Insert", () => {
+        const message = doc.createElement("div");
+        message.style.cssText = "align-self:center; color:#ffb5a7;";
+        message.setAttribute("role", "alert");
+        footer.appendChild(message);
+        const insert = this._winButton("Insert", async () => {
             const kind = command.value;
             const opt = {
                 caption: caption.input.value,
@@ -830,6 +847,33 @@ export class CScriptEditorWindow extends CNodeView {
                 control: setting.input.value,
                 value: this._parsePaletteValue(value.input.value),
             };
+            if (kind === "image") {
+                if (!(opt.duration > 0)) {
+                    message.textContent = "Enter a positive duration";
+                    return;
+                }
+                opt.name = image.input.value;
+                if (!opt.name) {
+                    const selected = file.input.files[0];
+                    if (!selected) {
+                        message.textContent = "Choose an image file";
+                        return;
+                    }
+                    insert.disabled = true;
+                    try {
+                        opt.name = await images.importFile(selected);
+                    } catch (error) {
+                        message.textContent = error.message;
+                        return;
+                    } finally {
+                        insert.disabled = false;
+                    }
+                    if (images !== this.sv.images || this._palette !== overlay) {
+                        images.assets.delete(opt.name);
+                        return;
+                    }
+                }
+            }
             if (kind === "orbit") opt.degrees = Number(extra.input.value);
             if (kind === "rise") opt.meters = Number(extra.input.value);
             if (kind === "zoom" && extra.input.value !== "") opt.distance = Number(extra.input.value);
@@ -848,6 +892,9 @@ export class CScriptEditorWindow extends CNodeView {
         };
         const refresh = () => {
             const k = command.value;
+            message.textContent = "";
+            setRow(image, k === "image");
+            setRow(file, k === "image" && !image.input.value);
             const needsTarget = ["zoom", "orbit", "track", "rise"].includes(k);
             const needsView = ["view", "fade"].includes(k);
             const needsCaption = k === "text";
@@ -868,6 +915,10 @@ export class CScriptEditorWindow extends CNodeView {
             commandRow.input.focus();
         };
         command.addEventListener("change", refresh);
+        image.input.addEventListener("change", () => {
+            message.textContent = "";
+            setRow(file, !image.input.value);
+        });
         setting.input.addEventListener("change", refresh);
         overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) this.closeInsertPalette(); });
         overlay.addEventListener("keydown", (e) => { if (e.key === "Escape") this.closeInsertPalette(); }, true);

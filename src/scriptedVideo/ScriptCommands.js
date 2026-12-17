@@ -23,7 +23,7 @@
 //                     Smooth these moves relative to the moving target.
 
 import {clamp, lerp, radians, smooth} from "./ScriptMath";
-import {mapCommands} from "./ScriptMapCommands";
+import {imageCommand, mapCommands} from "./ScriptMapCommands";
 import {personCommands} from "./ScriptPersonCommands";
 
 // The settled third-person follow pose for the `follow` command at frame sf:
@@ -151,6 +151,7 @@ export function layoutForViewEvent(e, presets) {
 
 export const COMMANDS = {
     ...mapCommands,
+    image:imageCommand,
     ...personCommands,
 
     view: {

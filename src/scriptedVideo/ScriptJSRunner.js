@@ -49,11 +49,11 @@ export function assignLanes(events) {
         a.start - b.start || (a.callSite?.line ?? a.line) - (b.callSite?.line ?? b.line));
     // Long map layers end at different times. Reusing their rows for
     // the next camera move or caption would make both jump between lanes.
-    const layer = e => e.type === "trackPath" || e.type === "mapOverlay" || e.type === "person";
+    const layer = e => ["trackPath", "mapOverlay", "person", "image"].includes(e.type);
     const groups = timed.some(layer) ? [
         timed.filter(e => !layer(e) && e.type !== "text" && e.type !== "view"),
         timed.filter(e => e.type === "text"),
-        timed.filter(e => e.type === "mapOverlay" || e.type === "person" || e.type === "view"),
+        timed.filter(e => (layer(e) && e.type !== "trackPath") || e.type === "view"),
         timed.filter(e => e.type === "trackPath"),
     ] : [timed];
     let count = 0;

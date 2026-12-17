@@ -50,6 +50,7 @@ import {durationRow} from "./scriptedVideo/ScriptAuthoring";
 import {CScriptEditorWindow, STORAGE_KEY, TABS_KEY, DEFAULT_SCRIPT} from "./scriptedVideo/ScriptEditorWindow";
 import {VideoExportManager} from "./VideoExporter";
 import {ScriptMapLayers} from "./scriptedVideo/ScriptMapLayers";
+import {ScriptImages, drawScriptImage} from "./scriptedVideo/ScriptImages";
 import {ScriptPeople} from "./scriptedVideo/ScriptPerson";
 
 class CScriptedVideoManager {
@@ -58,6 +59,7 @@ class CScriptedVideoManager {
         this._people = null;
         this._mapLayers?.dispose();
         this._mapLayers = null;
+        this.images = new ScriptImages();
         this.events = [];          // all parsed events (camera beats + view + text)
         this._parsedScript = null; // source of these events, even while an edit is pending
         this.cameraBeats = [];     // just the time-consuming camera beats, in order
@@ -271,6 +273,11 @@ class CScriptedVideoManager {
         const source = this.getScriptText();
         const result = await this._runScript(source);
         if (seq !== this._parseSeq) return null;
+        const images = result.events.filter(e => e.type === "image");
+        if (images.length) {
+            await this.images.prepare(images, result.errors);
+            if (seq !== this._parseSeq) return null;
+        }
         const model = this._timelineModel(result);
         // A half-typed JS line is a syntax error on every keystroke: keep showing
         // the last good timeline, just surface the error (and still save the text).
@@ -358,12 +365,19 @@ class CScriptedVideoManager {
     _buildTimeMap(frames, aFrame, bFrame) {
         const beats = (this.cameraBeats || []).filter(b => b.dur > 0);
         const uniform = () => uniformTimeMap(this.totalDuration, frames, aFrame, bFrame);
-        if (beats.length === 0) return uniform();
-
         // a `world` marker belongs to the shot it starts with
         const windows = (this.events || []).filter(e => e.type === "world" && !e.invalid);
         if (windows.length === 0) return uniform();     // no windows declared at all yet
 
+        // A standalone slide can own a world window without moving the
+        // camera. Concurrent images share one window, with camera beats
+        // taking precedence whenever the images overlay a moving shot.
+        for (const e of this.events) {
+            if (e.type !== "image" || e.invalid || !windows.some(w => Math.abs(w.start-e.start) < 1e-6)) continue;
+            if (beats.some(b => b.start < e.start + e.dur - 1e-6 && e.start < b.start + b.dur - 1e-6)) continue;
+            beats.push(e);
+        }
+        if (!beats.length) return uniform();
         const withWindows = beats.map(b => {
             const w = windows.find(e => Math.abs(e.start - b.start) < 1e-6);
             return {
@@ -971,6 +985,7 @@ class CScriptedVideoManager {
         // collect captions active at t (stack multiple concurrent ones upward)
         const active = [];
         for (const e of this.events) {
+            if (e.type === "image") drawScriptImage(ctx, w, h, t, e);
             if (e.type !== "text" || !e.text) continue;
             if (t < e.start || t >= e.start + e.dur) continue;
             const forced = e.line === forceLine;
@@ -1734,13 +1749,16 @@ export function serializeScriptedVideo() {
     scriptedVideo._loadTabs();
     const tabs = scriptedVideo.tabs;
     // nothing worth saving: a single tab still holding the unmodified demo script
-    if (tabs.length === 1 && (!tabs[0].text || tabs[0].text === DEFAULT_SCRIPT)) return null;
+    const images = scriptedVideo.images.serialize();
+    if (!images.length && tabs.length === 1 && (!tabs[0].text || tabs[0].text === DEFAULT_SCRIPT)) return null;
     return {tabs: tabs.map((t) => ({name: t.name, text: t.text})), activeTab: scriptedVideo.activeTab,
+        ...(images.length ? {images} : {}),
         groundClearance: scriptedVideo.groundClearance};
 }
 
 export function deserializeScriptedVideo(data) {
     if (!scriptedVideo || !data) return;
+    scriptedVideo.images = new ScriptImages(data.images);
     // camera ground-clearance travels with the scripts (a driver-POV sitch
     // needs its low clearance back on load, not the 3 m default). The manager
     // is a singleton, so a save WITHOUT the field must reset to the default

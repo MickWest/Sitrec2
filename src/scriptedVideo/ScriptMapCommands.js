@@ -1,4 +1,4 @@
-// Map and track cues. This module also runs in the script worker. Only
+// Map, track and image cues. This module also runs in the script worker. Only
 // accept plain data from scripts, and resolve named scene assets later.
 import {clamp, lerp, radians, smooth, snapFrameEdge} from "./ScriptMath";
 
@@ -28,7 +28,7 @@ export function sampleCurve(value, elapsed, duration) {
 
 function withOptions(fields, validate) {
     return (e, error) => {
-        if (!(e.name ?? e.target).trim()) return error("Expected a map or track name");
+        if (!(e.name ?? e.target).trim()) return error("Expected a non-empty name");
         if (e.name && e.dur === 0) return error("A layer needs a positive duration");
         const o = e.options;
         if (!o || typeof o !== "object" || Array.isArray(o)) return error("Expected an options object");
@@ -96,6 +96,21 @@ const camera = {
 const frameNumber = x => Number.isSafeInteger(x) && x >= 0;
 const layer = {
     cameraBeat:false, args:[name, seconds, options],
+};
+
+export const imageCommand = {
+    ...layer, color:"#8862b1", label:e => "Image · " + e.name,
+    finish:withOptions({
+        left:unit, top:unit, width:unit, height:unit,
+        fit:x => ["contain", "cover", "stretch"].includes(x),
+        opacity:curve, fadeIn:bounded(0,Infinity), fadeOut:bounded(0,Infinity)
+    }, (e, error) => {
+        const {left = 0, top = 0, width = 1-left, height = 1-top} = e.options;
+        if (!width || !height || left + width > 1 || top + height > 1) {
+            return error("Image rectangle must fit inside the screen");
+        }
+        return e;
+    })
 };
 
 export const mapCommands = {

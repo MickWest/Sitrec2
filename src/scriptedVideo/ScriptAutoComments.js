@@ -35,6 +35,7 @@ function describeCommand(e, names) {
         case "world": return e.from === e.to ? "Hold " + frame(e.from) : "Play from " + frame(e.from) + " to " + frame(e.to);
         case "mapCamera": return "Frame " + target + (e.options.orthographic ? " in parallel projection" : "")
             + (e.options.elevation != null ? " from " + num(e.options.elevation) + "° above the horizon" : "") + over;
+        case "image": return "Show image " + e.name + " for " + seconds(e.dur);
         case "mapOverlay": return "Show " + (e.options.video ? "video " + e.options.video + " on " : "") + e.name + " for " + seconds(e.dur);
         case "trackPath": return "Draw " + e.name + (e.options.raw ? " from recorded fixes" : " from the scene track") + " for " + seconds(e.dur);
         case "person": return "Show the person holding the " + target + " camera in " + (e.options.orientation || "portrait") + " for " + seconds(e.dur);

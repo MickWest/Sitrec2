@@ -247,6 +247,37 @@ Choose an eligible scene control from **Animation Timeline → + Parameter**. Fo
 > the real witness footage by its own camera controllers — that's why `flyto look` exists, to
 > hand the main camera the witness pose.
 
+## Screen images
+
+Choose **Insert → Image** to import a PNG, JPEG or WebP file or reuse an image.
+Choose a duration and click **Insert**. Sitrec uses the file name without its
+extension and adds a number for duplicates. Save the sitch to keep the files
+with all its script tabs. Copying script text alone only copies their names.
+
+```js
+await image("Overview", 9);
+
+// Show two panels with a caption for five seconds.
+image("Before", 5, {width:0.5, fadeIn:0.4});
+image("After", 5, {left:0.5, fadeIn:0.4});
+await text("The second frame is one second later.", 5);
+```
+
+Each image has a timeline block. Drag its right edge to change the duration.
+An image stays fixed in the output frame while the camera moves. Later images
+draw over earlier ones, with captions on top. To hold the scene at a specific
+frame during a standalone slide, place `world("f42");` immediately before it.
+
+The optional third argument controls placement and blending.
+
+| Option | Effect |
+| --- | --- |
+| `left`, `top` | Fractions of the frame from its upper left corner. Both default to zero. |
+| `width`, `height` | Fractions of the frame. Each defaults to the remaining space. |
+| `fit` | `"contain"` centers the entire image at its original aspect ratio. `"cover"` crops to fill the rectangle. `"stretch"` scales each axis independently. |
+| `opacity` | A number from 0 to 1, a pair of endpoints, or timed keyframes such as `[[0,0],[1,1],[4,1],[5,0]]`. |
+| `fadeIn`, `fadeOut` | Seconds to fade at either end. Both default to zero. |
+
 ## From a map to flight paths
 
 Register a [Ground Overlay](SceneObjects.md#ground-overlays) against known landmarks.

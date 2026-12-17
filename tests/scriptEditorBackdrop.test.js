@@ -24,6 +24,26 @@ function openEditor(source) {
     return {editor, input:content.querySelector("input[type=checkbox]")};
 }
 
+test("Insert Image reuses a named asset and offers a file picker for new images", () => {
+    const {editor} = openEditor("wait 1");
+    editor.sv.images = {assets:new Map([["My slide",{}]])};
+    editor._targetOptions = editor._viewOptions = editor._settingOptions = () => [];
+    editor._insertSnippet = jest.fn();
+    editor.openInsertPalette();
+    const [command, image] = editor._palette.querySelectorAll("select");
+    command.value = "image";
+    command.dispatchEvent(new Event("change"));
+    expect(image.value).toBe("My slide");
+    const file = editor._palette.querySelector("input[type=file]");
+    expect(file.style.display).toBe("none");
+    image.value = "";
+    image.dispatchEvent(new Event("change"));
+    expect(file.style.display).toBe("");
+    image.value = "My slide";
++    [...editor._palette.querySelectorAll("button")].find(b => b.textContent === "Insert").click();
+    expect(editor._insertSnippet).toHaveBeenCalledWith('image "My slide" 3');
+});
+
 test("the script textarea opts out of Grammarly overlays", () => {
     const {editor} = openEditor("wait 1");
     for (const key of ["data-gramm", "data-gramm_editor", "data-enable-grammarly"]) {

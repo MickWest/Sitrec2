@@ -34,6 +34,8 @@ export function buildScriptSnippet(kind, opts = {}) {
     switch (kind) {
         case "text":
             return `text ${caption} ${dur}`;
+        case "image":
+            return `image ${JSON.stringify(opts.name)} ${dur}`;
         case "wait":
             return `wait ${dur}`;
         case "view":
