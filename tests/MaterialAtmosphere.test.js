@@ -1,6 +1,9 @@
 import {AdditiveBlending, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, ShaderLib, ShaderMaterial, UniformsUtils, Vector3, Vector4} from "three";
 import {atmosphereProjectionUniforms, setAtmosphereProjection} from "../src/atmosphere/AtmosphereProjection";
-import {installMaterialAtmosphere, materialAtmosphereUniforms, setAtmosphereEllipsoid, withMaterialAtmosphere} from "../src/atmosphere/MaterialAtmosphere";
+import {
+    atmosphereSpaceMix, installMaterialAtmosphere, materialAtmosphereUniforms,
+    setAtmosphereEllipsoid, setAtmosphereScattering, withMaterialAtmosphere,
+} from "../src/atmosphere/MaterialAtmosphere";
 import {llaToECEF, WGS84_A, WGS84_B} from "../src/clouds/CloudMath";
 import {patchFisheyeVertexShader} from "../src/FisheyeProjection";
 
@@ -36,6 +39,38 @@ test.each([WGS84_B, WGS84_A])("an orbital haze camera places sea level on both c
         const equatorialSq = radial.lengthSq() - polar * polar;
         expect(equatorialSq / (a * a) + polar * polar / (b * b)).toBeCloseTo(1, 12);
     }
+});
+
+test("the sky transitions smoothly and stays resolved through the top of the atmosphere", () => {
+    expect(atmosphereSpaceMix(0)).toBe(0);
+    expect(atmosphereSpaceMix(8000)).toBe(0);
+    expect(atmosphereSpaceMix(19000)).toBeCloseTo(0.5);
+    for (const height of [30000, 99999, 100001, 1500000, 36000000]) {
+        expect(atmosphereSpaceMix(height)).toBe(1);
+    }
+});
+
+test("an orbital observer in darkness can see a sunlit limb", () => {
+    const camera = new PerspectiveCamera();
+    camera.position.set(WGS84_A + 1500000, 0, 0);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    const u = UniformsUtils.clone(materialAtmosphereUniforms);
+    const sun = {
+        atmosphere: true,
+        calculateSunAt: () => ({sunPos: new Vector3(-30000, 40000, 0), sunAngle: -36.87}),
+        calculateSkyBrightness: () => 0,
+        calculateEclipseSkyFactor: () => 0.75,
+    };
+    setAtmosphereScattering(u, camera, sun, 1500000, 250);
+    expect(u.atmoSpaceMix.value).toBe(1);
+    expect(u.atmoSolarFlux.value).toBe(0.75);
+    const worldSun = u.atmoSolarDirection.value.clone().transformDirection(camera.matrixWorld);
+    expect(worldSun.distanceTo(new Vector3(-0.6, 0.8, 0))).toBeLessThan(1e-12);
+    expect(Math.exp(-u.atmoBeta.value * 250000)).toBeCloseTo(0.02);
+    sun.atmosphere = false;
+    setAtmosphereScattering(u, camera, sun, 1500000, 250);
+    expect(u.atmoSpaceMix.value).toBe(0);
 });
 
 test("nested camera draws and exceptions restore every atmosphere uniform", () => {
