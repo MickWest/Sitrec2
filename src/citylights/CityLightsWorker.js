@@ -2,13 +2,25 @@ import {PMTiles} from "pmtiles";
 import {VectorTile} from "@mapbox/vector-tile";
 import {PbfReader} from "pbf";
 import {buildingStyle, encodeCompact, ROAD_CLASSES, stableHash} from "./CityLightsData";
-import {CITY_LIGHTS_RELEASE, cityLightsTiles} from "./CityLightsRegion";
+import {cityLightsTiles, latestCityLightsRelease} from "./CityLightsRegion";
 import {rasterCityLights} from "./CityLightsRaster";
 import {rasterThermalGround} from "./ThermalGroundRaster";
 
-const sources = Object.fromEntries(["buildings", "transportation"].map(theme => [theme,
-    new PMTiles(`https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/${CITY_LIGHTS_RELEASE}/${theme}.pmtiles`),
-]));
+const bucket = "https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com";
+// Resolve once per worker so both views and all cached regions use the same data.
+async function openSources() {
+    let release;
+    try {
+        const response = await fetch(`${bucket}/?list-type=2&prefix=tiles/`);
+        if (response.ok) release = latestCityLightsRelease(await response.text());
+    } catch {
+        // Some networks allow archive reads but block bucket listings.
+    }
+    release ??= "2026-12-16.0";
+    const root = `${bucket}/tiles/${release}`;
+    return {release, buildings: new PMTiles(`${root}/buildings.pmtiles`), transportation: new PMTiles(`${root}/transportation.pmtiles`)};
+}
+let sources;
 // Keep stripped geometry only. Full source tiles contain much larger property
 // tables. Two regions cover the normal main/look views without an endless cache.
 const cache = new Map(), latest = new Map(), queue = new Map();
@@ -16,6 +28,7 @@ let running = false;
 
 async function loadRegion(region, cancelled, progress) {
     if (cache.has(region.key)) return cache.get(region.key);
+    sources ??= await openSources();
     const started = performance.now(), tasks = cityLightsTiles(region), features = new Array(tasks.length);
     let cursor = 0, completed = 0, bytes = 0;
     async function loadTiles() {
@@ -49,7 +62,7 @@ async function loadRegion(region, cancelled, progress) {
     const failure = results.find(result => result.status === "rejected");
     if (failure) throw failure.reason;
     if (cancelled()) return null;
-    const data = encodeCompact({...region, release: CITY_LIGHTS_RELEASE}, features.flat());
+    const data = encodeCompact({...region, release: sources.release}, features.flat());
     const source = {data, bytes, loadMs: performance.now() - started};
     if (cache.size >= 2) cache.delete(cache.keys().next().value);
     cache.set(region.key, source);

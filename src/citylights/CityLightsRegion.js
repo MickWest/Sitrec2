@@ -1,6 +1,17 @@
+// Overture retires older archives. Use only a release with both themes,
+// including while a newer release is still being uploaded. Workers lack DOMParser.
+export function latestCityLightsRelease(listing) {
+    const themes = new Map();
+    for (const [, release, theme] of listing.matchAll(/<Key>tiles\/(\d{4}-\d{2}-\d{2}\.\d+)\/(buildings|transportation)\.pmtiles<\/Key>/g)) {
+        if (!themes.has(release)) themes.set(release, new Set());
+        themes.get(release).add(theme);
+    }
+    return [...themes.keys()].filter(key => themes.get(key).size === 2)
+        .sort((a, b) => b.localeCompare(a, "en", {numeric: true}))[0];
+}
+
 // Bounded geographic coverage for the currently visible ground. Roads must
 // use zoom 14: the source's coarser tiles omit the class of many side streets.
-export const CITY_LIGHTS_RELEASE = "2026-08-19.0";
 export const CITY_LIGHTS_MASK_SIZE = 4096;
 export const CITY_LIGHTS_MAX_TILES = 320;
 const WORLD_METRES = 40075016.686;

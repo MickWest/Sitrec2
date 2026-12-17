@@ -203,6 +203,21 @@ test("terrain water holds across a mirror capture, stays off a view that never u
     expect(terrain.defines.SITREC_TERRAIN_WATER).toBeUndefined();
 });
 
+test("city lights alone pass raw tile UVs to the skirt detector", () => {
+    const material = new DayNightStandardMaterial();
+    material.setCityLights(true);
+    material.onBeforeRender();
+    expect(material.defines.SITREC_TILE_EDGES).toBeUndefined();
+    expect(material.defines.SITREC_TILE_WATER).toBeUndefined();
+    const shader = {...ShaderLib.standard, uniforms: {}};
+    material.onBeforeCompile(shader, {});
+    expect(shader.fragmentShader).toContain("dFdx(vDNUv)");
+    const guard = /#if [^\n]*defined\(SITREC_CITY_LIGHTS\)[^\n]*\nvarying vec2 vDNUv;/;
+    expect(shader.vertexShader).toMatch(guard);
+    expect(shader.fragmentShader).toMatch(guard);
+    expect(shader.vertexShader).toMatch(/#if [^\n]*defined\(SITREC_CITY_LIGHTS\)[^\n]*\nvDNUv = uv;/);
+});
+
 test("building water preserves capture masks and disables an existing empty-string define", () => {
     const material = new DayNightStandardMaterial();
     material.setTileWater(true);

@@ -12,6 +12,8 @@ import {
 } from "../../../atmosphere/terrestrialRefraction";
 
 const CACHE_KEY = "DayNightStandardMaterial.v13glints";
+// Water and city lights both detect tile skirts from the raw UV derivatives.
+const tileUvGuard = "#if defined(SITREC_TILE_EDGES) || defined(SITREC_TILE_WATER) || defined(SITREC_CITY_LIGHTS)";
 
 // Whether a NEWLY CREATED tile material should carry the water branch.
 //
@@ -145,7 +147,7 @@ varying vec3 vBarycentric;
 #endif
 varying vec3 vWorldPositionDN;
 varying vec3 vLocalPositionDN;
-#if defined(SITREC_TILE_EDGES) || defined(SITREC_TILE_WATER)
+${tileUvGuard}
 varying vec2 vDNUv;
 #endif
 ${glintVertexDeclarations}`
@@ -170,7 +172,7 @@ vGlintBarycentric = glintBarycentric(float(gl_VertexID % 3));
 #ifdef SITREC_BUILDING_EDGES
 vBarycentric = barycentric;
 #endif
-#if defined(SITREC_TILE_EDGES) || defined(SITREC_TILE_WATER)
+${tileUvGuard}
 vDNUv = uv;
 #endif`;
 
@@ -213,7 +215,7 @@ varying vec3 vLocalPositionDN;
 #ifdef SITREC_BUILDING_EDGES
 varying vec3 vBarycentric;
 #endif
-#if defined(SITREC_TILE_EDGES) || defined(SITREC_TILE_WATER)
+${tileUvGuard}
 varying vec2 vDNUv;
 #endif
 ${glintFragmentDeclarations}

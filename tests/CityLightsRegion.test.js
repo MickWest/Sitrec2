@@ -1,4 +1,14 @@
-import {CITY_LIGHTS_MAX_TILES, cityLightsRegion, cityLightsRegionContains, cityLightsTiles} from "../src/citylights/CityLightsRegion";
+import {CITY_LIGHTS_MAX_TILES, cityLightsRegion, cityLightsRegionContains, cityLightsTiles, latestCityLightsRelease} from "../src/citylights/CityLightsRegion";
+
+test("select the newest Overture release with both buildings and roads", () => {
+    const listing = [
+        "2026-12-16.0/buildings", "2026-12-16.0/transportation",
+        "2027-01-20.0/buildings", "2027-01-20.0/places",
+        "2026-11-18.0/transportation", "2026-11-18.0/buildings",
+    ].map(path => '<Key>tiles/' + path + '.pmtiles</Key>').join("");
+    expect(latestCityLightsRelease(listing)).toBe("2026-12-16.0");
+    expect(latestCityLightsRelease("<ListBucketResult/>")).toBeUndefined();
+});
 
 test("near and aerial coverage retain classified roads and a bounded request count", () => {
     const near = cityLightsRegion(34.02, -118.49, 300);
