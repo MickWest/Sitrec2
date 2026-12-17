@@ -46,8 +46,11 @@ import {
 } from "../Globals";
 import {GlobalDaySkyScene, GlobalNightSkyScene, GlobalScene, GlobalSunSkyScene} from "../LocalFrame";
 import {withVisibleMeasurements} from "./CNodeDisplaySkyOverlay";
-import {ATMOSPHERE_PROJECTION_GLSL, atmosphereProjectionUniforms, setAtmosphereProjection} from "../atmosphere/AtmosphereProjection";
-import {materialAtmosphereUniforms, setAtmosphereEllipsoid, withMaterialAtmosphere} from "../atmosphere/MaterialAtmosphere";
+import {ATMOSPHERE_PROJECTION_GLSL, setAtmosphereProjection} from "../atmosphere/AtmosphereProjection";
+import {
+    ATMOSPHERE_SCATTERING_GLSL, MATERIAL_ATMOSPHERE_UNIFORMS_GLSL, atmosphereSpaceMix,
+    materialAtmosphereUniforms, setAtmosphereEllipsoid, setAtmosphereScattering, withMaterialAtmosphere,
+} from "../atmosphere/MaterialAtmosphere";
 import {renderFisheyeMask, isFisheyeCamera, atmosphereFisheyeLens} from "../FisheyeProjection";
 import {getPanoramaFrame, isPanoramicCamera, PanoramicRenderer} from "../PanoramicCamera";
 import {worldUnitsPerPixel, offsetWorldPointPixels} from "../ViewUtils";
@@ -1335,30 +1338,20 @@ export class CNodeView3D extends CNodeViewCanvas {
             return withMaterialAtmosphere(scene, null, renderWorld, this.renderer);
         }
         this._atmosphereContexts ??= new WeakMap();
-        let context = this._atmosphereContexts.get(camera);
-        if (!context) {
-            context = {
-                rays: UniformsUtils.clone(this._ensureSkyGradientMaterial().uniforms),
-                material: UniformsUtils.clone(materialAtmosphereUniforms),
-            };
-            this._atmosphereContexts.set(camera, context);
+        let uniforms = this._atmosphereContexts.get(camera);
+        if (!uniforms) {
+            uniforms = UniformsUtils.clone(this._ensureSkyGradientMaterial().uniforms);
+            this._atmosphereContexts.set(camera, uniforms);
         }
         camera.updateMatrixWorld(true);
-        const rays = context.rays;
-        const uniforms = context.material;
-        this.populateAtmosphereRayUniforms(rays, {linear: true, camera});
-        this.populateAtmosphereProjection(uniforms, camera);
+        this.populateAtmosphereRayUniforms(uniforms, {linear: true, camera});
         uniforms.atmoEnabled.value = true;
-        // Visibility is the range at which a black target retains 2% contrast
-        // in uniform sea-level air (Koschmieder's convention).
-        uniforms.atmoBeta.value = -Math.log(0.02) / Math.max(1000, this.atmosphereVisibilityKm * 1000);
-        setAtmosphereEllipsoid(uniforms, camera, Globals.equatorRadius, Globals.polarRadius);
-        uniforms.atmoUp.value.copy(rays.upCamera.value);
-        const sun = rays.sunDirHoriz.value;
-        uniforms.atmoSun.value.set(sun.dot(rays.cameraWorldX.value), sun.dot(rays.cameraWorldY.value), sun.dot(rays.cameraWorldZ.value));
-        uniforms.atmoCool.value.copy(rays.coolHorizon.value);
-        uniforms.atmoWarm.value.copy(rays.warmHorizon.value);
-        uniforms.atmoWarmStrength.value = rays.warmStrength.value;
+        uniforms.atmoUp.value.copy(uniforms.upCamera.value);
+        const sun = uniforms.sunDirHoriz.value;
+        uniforms.atmoSun.value.set(sun.dot(uniforms.cameraWorldX.value), sun.dot(uniforms.cameraWorldY.value), sun.dot(uniforms.cameraWorldZ.value));
+        uniforms.atmoCool.value.copy(uniforms.coolHorizon.value);
+        uniforms.atmoWarm.value.copy(uniforms.warmHorizon.value);
+        uniforms.atmoWarmStrength.value = uniforms.warmStrength.value;
         uniforms.atmoStartPlane.value.set(0, 0, 0, 0);
         if (reflectionPlane) {
             const normal = this._scratchVec.copy(reflectionPlane.normal).transformDirection(camera.matrixWorldInverse);
@@ -1422,7 +1415,9 @@ export class CNodeView3D extends CNodeViewCanvas {
         this.populateAtmosphereProjection(uniforms, camera);
         const cameraLLA = ECEFToLLAVD_radii(cameraWorldPosition);
         const cameraAltM = Math.max(cameraLLA.z, 0);
-        uniforms.horizonDip.value = Math.min(Math.sqrt(2 * cameraAltM / wgs84.RADIUS), 0.08);
+        setAtmosphereEllipsoid(uniforms, camera, Globals.equatorRadius, Globals.polarRadius);
+        setAtmosphereScattering(uniforms, camera, sunNode, cameraAltM, this.atmosphereVisibilityKm);
+        uniforms.horizonDip.value = Math.sqrt(cameraAltM * (2 * wgs84.RADIUS + cameraAltM)) / (wgs84.RADIUS + cameraAltM);
         uniforms.horizonHazeBand.value = 0.015 + 0.04 * visT;
 
         const sunPos = Globals.sunLight?.position;
@@ -2956,7 +2951,7 @@ export class CNodeView3D extends CNodeViewCanvas {
                 upCamera: {value: new Vector3(0, 1, 0)},
                 upWorld: {value: new Vector3(0, 1, 0)},
                 sunDirHoriz: {value: new Vector3(1, 0, 0)},
-                ...atmosphereProjectionUniforms(),
+                ...UniformsUtils.clone(materialAtmosphereUniforms),
                 horizonDip: {value: 0.0},
                 horizonHazeBand: {value: 0.03},
                 horizonElevationScale: {value: 12.0},
@@ -2984,6 +2979,8 @@ export class CNodeView3D extends CNodeViewCanvas {
             uniform vec3 upWorld;
             uniform vec3 sunDirHoriz;
             ${ATMOSPHERE_PROJECTION_GLSL}
+            ${MATERIAL_ATMOSPHERE_UNIFORMS_GLSL}
+            ${ATMOSPHERE_SCATTERING_GLSL}
             uniform float horizonDip;
             uniform float horizonHazeBand;
             uniform float horizonElevationScale;
@@ -3024,9 +3021,25 @@ export class CNodeView3D extends CNodeViewCanvas {
                 vec3 c = mix(horizonColor, zenithColor, t);
                 c += vec3(hashDither(gl_FragCoord.xy) * ditherStrength);
                 c = clamp(c, vec3(0.0), vec3(1.0));
-                gl_FragColor = sRGBTransferEOTF(vec4(c, opacity));
+                gl_FragColor = vec4(sRGBTransferEOTF(vec4(c, 1.0)).rgb * opacity, opacity);
+                if (atmoSpaceMix > 0.0) {
+                    vec3 origin = vec3(0.0);
+                    if (atmoOrthographic && !atmoFishOn) {
+                        origin.xy = atmosphereViewPosition(vec4(ndc, 0.0, 1.0)).xy;
+                    }
+                    float startM, endM, closestM;
+                    vec4 sky = vec4(0.0);
+                    if (atmosphereSegment(origin, dirCamera, 1e20, startM, endM, closestM)) {
+                        vec3 transmission;
+                        sky.rgb = atmosphereScatter(origin - atmoEarthCenter, dirCamera,
+                                                    startM, endM, closestM, transmission);
+                        sky.a = 1.0 - transmission.g;
+                    }
+                    gl_FragColor = mix(gl_FragColor, sky, atmoSpaceMix);
+                }
             }
         `,
+            premultipliedAlpha: true,
             transparent: true,
             blending: NormalBlending,
             depthTest: false,
@@ -3116,8 +3129,12 @@ export class CNodeView3D extends CNodeViewCanvas {
             }
 
 
-            // only draw the night sky if it will be visible
-            if (skyOpacity < 1 && Globals.renderDebugFlags.dbg_renderNightSky) {
+            // A sunlit limb can be visible from the night side, and a
+            // daylight observer above the air can see stars away from Earth.
+            const useGradient = this.effectiveSkyGradient;
+            const resolvedSky = useGradient && sunNode?.atmosphere
+                && atmosphereSpaceMix(ECEFToLLAVD_radii(this.camera.position).z) > 0;
+            if ((skyOpacity < 1 || resolvedSky) && Globals.renderDebugFlags.dbg_renderNightSky) {
 
                 this.renderer.clear(true, true, true);
 
@@ -3135,10 +3152,7 @@ export class CNodeView3D extends CNodeViewCanvas {
             }
 
 
-            // Only render the quad if skyOpacity is greater than zero
-            if (skyOpacity > 0) {
-
-                const useGradient = this.effectiveSkyGradient;
+            if (skyOpacity > 0 || resolvedSky) {
                 const skyMat = useGradient ? this._ensureSkyGradientMaterial() : this.skyFlatMaterial;
 
                 if (useGradient) {
