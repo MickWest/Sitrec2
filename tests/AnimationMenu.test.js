@@ -14,6 +14,8 @@ import {Globals, guiMenus, NodeMan, setNodeMan, setSit, setUndoManager, setUnits
 import {SettingsSaver} from "../src/SettingsManager";
 import {TimelineMarkers} from "../src/TimelineMarkers";
 import {CScriptTimelineWidget} from "../src/scriptedVideo/ScriptTimelineWidget";
+import {runScriptJS} from "../src/scriptedVideo/ScriptJSRunner";
+import {replaceNumberSpan} from "../src/scriptedVideo/ScriptAuthoring";
 import {getInteractionRouter} from "../src/InteractionRouter";
 import {KeyframeRegistry} from "../src/CKeyframeRegistry";
 import {createNativeControlGroup, mirrorControl} from "../src/NativeControls";
@@ -641,11 +643,13 @@ test("Scene and Script share the dock height, including a resize made in Script"
     }
 });
 
-test.each(["dock", "float"])("the %s script ruler owns marker drags and wheel input over a camera", mode => {
+test.each(["dock", "float"])("the %s script timeline scrubs and wheel-zooms over editable blocks without changing them", mode => {
     const previous = Globals.scriptedVideo;
     const sv = Globals.scriptedVideo = {
-        activeTab:0, tabs:[{name:"Test"}], _currentT:110.4, totalDuration:149.667, events:[],
-        editor:{captureEdit:() => ({text:"wait 150"})}, _scrubTo:jest.fn(),
+        activeTab:0, tabs:[{name:"Test"}], _currentT:110.4, totalDuration:150,
+        events:[{type:"wait", line:1, start:0, dur:150, spans:{dur:{start:5,end:8}}}],
+        editor:{captureEdit:() => ({text:"wait 150"}), _renderBackdrop() {}, adjustNumberTokenWheel:jest.fn()},
+        getScriptText:() => "wait 150", _durTokenForEvent:() => null, _scrubTo:jest.fn(),
         sitFrameAt:() => 802, selectedEvent:() => undefined, stopAll() {}, ensureEditor() {}, doParse() {}
     };
     const widget = sv.timeline = new CScriptTimelineWidget(sv);
@@ -658,10 +662,9 @@ test.each(["dock", "float"])("the %s script ruler owns marker drags and wheel in
         timeline.show(mode);
         timeline.showScript();
         const {canvas} = widget.panel;
-        Object.defineProperty(canvas, "clientWidth", {value:1918});
+        Object.defineProperties(canvas, {clientWidth:{value:1918}, clientHeight:{value:287}});
         canvas.getBoundingClientRect = () => ({left:1, top:599, width:1918, height:287});
         widget.draw = jest.fn();
-        widget._onTimelineWheel = jest.fn();
         const pointer = (type, clientX) => canvas.dispatchEvent(new MouseEvent(type, {
             bubbles:true, cancelable:true, clientX, clientY:603, buttons:type === "pointerup" ? 0 : 1
         }));
@@ -671,8 +674,26 @@ test.each(["dock", "float"])("the %s script ruler owns marker drags and wheel in
         pointer("pointerup", 1430);
         expect(widget._tlDragging).toBe(false);
         expect(sv._scrubTo.mock.calls.at(-1)[0]).toBeCloseTo(1429 / 1918 * sv.totalDuration);
-        canvas.dispatchEvent(new WheelEvent("wheel", {bubbles:true, cancelable:true, deltaY:10}));
-        expect(widget._onTimelineWheel).toHaveBeenCalledTimes(1);
+        const wheel = options => {
+            const event = new WheelEvent("wheel", {bubbles:true, cancelable:true, clientX:480, clientY:710, ...options});
+            canvas.dispatchEvent(event);
+            expect(event.defaultPrevented).toBe(true);
+        };
+        const anchor = widget._timeAtX(canvas, 480);
+        wheel({deltaY:-100});
+        expect(widget.tlZoom).toBeCloseTo(1.5);
+        expect(widget._timeAtX(canvas, 480)).toBeCloseTo(anchor);
+        expect(canvas.style.cursor).toBe("pointer");
+        wheel({deltaY:100, clientY:603}); // ruler
+        expect(widget.tlZoom).toBeCloseTo(1);
+        wheel({deltaY:-100, ctrlKey:true});
+        const offset = widget.tlOffset;
+        wheel({deltaX:50});
+        expect(widget.tlOffset).toBeGreaterThan(offset);
+        wheel({deltaY:-50, shiftKey:true});
+        expect(widget.tlOffset).toBeCloseTo(offset);
+        expect(widget.tlZoom).toBeCloseTo(1.5);
+        expect(sv.editor.adjustNumberTokenWheel).not.toHaveBeenCalled();
         expect(camera).not.toHaveBeenCalled();
     } finally {
         unregister();
@@ -806,6 +827,106 @@ test("clicks reveal script blocks, while duration edits, offset drags and scrubb
         timeline.hide();
         Globals.scriptedVideo = previous;
     }
+});
+
+test("a shared JS duration shows all linked edges and commits a single undoable edit at the playhead", async () => {
+    const previous = Globals.scriptedVideo;
+    const previousUndo = UndoManager;
+    const source = 'function shot(d) { text("Shared", d); return wait(d); }\nat(3, () => text("Fixed", .5));\nawait shot(2); text("Separate", 2);';
+    let text = source, selected;
+    const editor = {
+        captureEdit:() => ({text}), _renderBackdrop() {},
+        restoreEdit:async state => { text = state.text; },
+        setNumberToken:jest.fn((row, span, value) => { text = replaceNumberSpan(text, row, span, value).text; })
+    };
+    const model = await runScriptJS(text);
+    const sv = Globals.scriptedVideo = {
+        ...model, editor, activeTab:0, tabs:[{name:"Test"}], _currentT:2, _numLanes:model.numLanes,
+        _parsedScript:source, getScriptText:() => text, sitFrameAt:() => 0, timeMap:() => ({segments:[]}),
+        async previewTimeline(script) {
+            const r = await runScriptJS(script);
+            return {...this, ...r, _numLanes:r.numLanes};
+        },
+        selectedEvent:() => selected, selectEvent:e => { selected = e; },
+        _scrubTo:jest.fn(), _durTokenForEvent:() => null, stopAll() {}, ensureEditor() {}, doParse() {}
+    };
+    const widget = sv.timeline = new CScriptTimelineWidget(sv);
+    setUndoManager(undoManager);
+    try {
+        timeline.showScript();
+        const {canvas, linked, duration} = widget.panel;
+        Object.defineProperties(canvas, {clientWidth:{value:600}, clientHeight:{value:160}});
+        canvas.getBoundingClientRect = () => ({left:0, top:0, width:600, height:160});
+        const outlines = [], labels = [], positions = new Map();
+        const ctx = {
+            clearRect() { outlines.length = labels.length = 0; positions.clear(); },
+            strokeRect(x, y, w) { if (this.strokeStyle === "#65f5ff") outlines.push([x,y,w]); },
+            fillText(label, x) { labels.push(label); positions.set(label.split("  ·")[0], x); },
+            measureText:() => ({width:108}),
+            fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+            save() {}, rect() {}, clip() {}, restore() {}, closePath() {}, fill() {}
+        };
+        canvas.getContext = () => ctx;
+        const {padTop, laneH, gap} = widget._timelineGeom(canvas);
+        const pointer = (type, clientX, buttons = 1) => canvas.dispatchEvent(new MouseEvent(type, {
+            bubbles:true, cancelable:true, clientX, clientY:padTop + 10, buttons
+        }));
+        pointer("pointermove", 301, 0);
+        expect(labels).toContain("2s · 2 linked blocks");
+        expect(outlines).toEqual([[1,padTop+1,298], [1,padTop+laneH+gap+1,298]]);
+        pointer("pointerdown", 301);
+        pointer("pointermove", 330);
+        pointer("pointermove", 376);
+        await widget._durationDrag.pending;
+        expect(widget._timelineGeom(canvas)).toMatchObject({total:4.5, span:4});
+        expect(positions.get('"Separate"')).toBe(380);
+        expect(positions.get('"Fixed"')).toBe(455);
+        expect(sv.totalDuration).toBe(4);
+        expect(duration.value).toBe("2.5");
+        expect(linked.hidden).toBe(false);
+        expect(linked.textContent).toBe("2 linked blocks");
+        expect(labels).toContain("2.5s · 2 linked blocks");
+        expect(outlines.map(o => o[2])).toEqual([373,373]);
+        expect(text).toBe(source);
+        pointer("pointerup", 376, 0);
+        expect(sv._scrubTo).not.toHaveBeenCalled();
+        expect(editor.setNumberToken).toHaveBeenCalledTimes(1);
+        expect(text).toBe(source.replace("shot(2)", "shot(2.5)"));
+        expect(undoManager.undoStack).toHaveLength(1);
+        undoManager.undo();
+        expect(text).toBe(source);
+        undoManager.redo();
+        expect(text).toBe(source.replace("shot(2)", "shot(2.5)"));
+    } finally {
+        setUndoManager(previousUndo);
+        timeline.hide();
+        Globals.scriptedVideo = previous;
+    }
+});
+
+test("a zoomed final block can grow past the canvas, shrink to 0.1s or be cancelled", () => {
+    const seg = {type:"wait", line:1, start:8, dur:2, spans:{dur:{start:5,end:6}}};
+    const setNumberToken = jest.fn();
+    const sv = {totalDuration:10, events:[seg], editor:{setNumberToken}};
+    const widget = new CScriptTimelineWidget(sv);
+    widget.tlZoom = 2;
+    widget.tlOffset = 5;
+    const canvas = {clientWidth:500, clientHeight:120, style:{}};
+    const drag = (x, reason) => {
+        widget._beginDurationDrag(canvas, {clientX:499, preventDefault() {}}, seg);
+        widget._gestureMove({clientX:x});
+        widget._gestureEnd(null, reason);
+    };
+    drag(650, "rollback");
+    expect(setNumberToken).not.toHaveBeenCalled();
+    drag(599, "released");
+    expect(setNumberToken).toHaveBeenLastCalledWith(0, seg.spans.dur, 3, .1);
+    drag(100, "released");
+    expect(setNumberToken).toHaveBeenLastCalledWith(0, seg.spans.dur, .1, .1);
+    sv._parsedScript = "wait 2";
+    sv.getScriptText = () => "// stale\nwait 2";
+    drag(650, "released");
+    expect(setNumberToken).toHaveBeenCalledTimes(2);
 });
 
 test("switching to output seconds keeps script editing separate from scene seek and animation", () => {

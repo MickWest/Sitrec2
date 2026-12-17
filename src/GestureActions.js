@@ -85,11 +85,10 @@ export const GESTURE_PROFILES = Object.freeze({
     ]},
     labels: {label: "Video labels", gestures: [["Drag label", "Move the label"], ["Right-click data-series label", "Open its menu"]]},
     limits: {label: "Frame limits", gestures: [["Drag A or B", "Change the in/out frame without moving the playhead"], ["Drag slider", "Scrub frames"]]},
-    timeline: {label: "Script timeline", wheelScale: 1.5, gestures: [
+    timeline: {label: "Script timeline", wheelScale: 1 / 1.5, gestures: [
         ["Drag top strip or playhead", "Scrub time"], ["Ctrl/Command while scrubbing", "Bypass snapping"],
         ["Drag bar end / bar body", "Edit duration / offset where the command supports it"],
-        ["Wheel over a duration", "Adjust duration; Shift makes a larger change"],
-        ["Wheel elsewhere", "Pan time"], ["Ctrl/Command-wheel", "Zoom about the pointer"],
+        ["Wheel", "Zoom about the pointer"], ["Shift-wheel / horizontal scroll", "Pan time"],
         ["Ctrl/Command +, −, 0", "Zoom in, zoom out, reset"],
     ]},
     graph: {label: "Node graph", wheelScale: .9, gestures: [

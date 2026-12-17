@@ -26,6 +26,8 @@ import {
     buildScriptSnippet,
     deleteLine,
     duplicateLine,
+    durationBlocks,
+    durationRow,
     ensureAmpOffsetSpan,
     insertLineAfter,
     replaceNumberSpan,
@@ -336,7 +338,12 @@ export class CScriptEditorWindow extends CNodeView {
             model: this, view: this, content: false, nativeControl: true, touchAction: "auto",
             hitTest: e => { const number = this._numberAtPointer(e); return number ? {number} : null; },
             hitSurface: e => wheelPixels(e) !== 0 && !!this._numberAtPointer(e),
-            begin: (e, hit) => { sv._hoverNum = hit.number; this._onEditorMouseDown(e); },
+            begin: (e, hit) => {
+                sv._hoverNum = hit.number;
+                sv._hoverSeg = this._eventForNumber(hit.number);
+                sv.timeline.draw();
+                this._onEditorMouseDown(e);
+            },
             move: e => this._numberMove?.(e),
             end: (e, reason) => { this._numberEnd?.(reason); this._numberMove = this._numberEnd = null; },
             snapshot: () => this.captureEdit(), restore: state => this.restoreEdit(state),
@@ -980,7 +987,10 @@ export class CScriptEditorWindow extends CNodeView {
         // wavy-underline lines the parser flagged: red for errors, amber for warnings
         const errLines = this._linesFrom(this.sv.parseErrors);
         const warnLines = this._linesFrom(this.sv.parseWarnings);
-        const box = '<span style="outline:1.5px solid #ffd24a;border-radius:2px;background:rgba(255,210,74,0.18)">';
+        const count = hov?.field === "dur" ? durationBlocks(this.sv.events, this.sv._hoverSeg).size : 0;
+        const box = count > 1
+            ? '<span style="outline:1.5px solid #65f5ff;border-radius:2px;background:rgba(101,245,255,0.18)">'
+            : '<span style="outline:1.5px solid #ffd24a;border-radius:2px;background:rgba(255,210,74,0.18)">';
         let html = "";
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
@@ -1034,13 +1044,18 @@ export class CScriptEditorWindow extends CNodeView {
     // Accepts the mouse up to `pad` chars to either side; nearest wins. Returns
     // {line,start,end,text,field} or null.
     _editableNumberAt(row, col, pad = 0) {
-        const ev = this.sv._anyEventOnLine(row + 1);
-        if (!ev) return null;
+        if (this.sv._parsedScript != null && this.sv._parsedScript !== this.textarea.value) return null;
         const lt = (this.textarea.value.split("\n")[row]) || "";
         if (this._autoComments && col >= lt.length) return null;
         const cands = [];
-        if (ev.spans) for (const f of ["dur", "dist", "deg", "fov"]) if (ev.spans[f]) cands.push({s: ev.spans[f], field: f});
-        if (ev.offSpan) cands.push({s: ev.offSpan, field: "off"});
+        // A helper may emit an untimed view before its editable blocks.
+        // Separate calls on one line may also have distinct duration tokens.
+        for (const ev of this.sv.events) {
+            if (ev.spans?.dur && durationRow(ev) === row) cands.push({s:ev.spans.dur, field:"dur"});
+            if (ev.line !== row + 1) continue;
+            for (const f of ["dist", "deg", "fov"]) if (ev.spans?.[f]) cands.push({s:ev.spans[f], field:f});
+            if (ev.offSpan) cands.push({s:ev.offSpan, field:"off"});
+        }
         let best = null, bestDist = Infinity;
         for (const {s, field} of cands) {
             let dist = 0;
@@ -1052,6 +1067,12 @@ export class CScriptEditorWindow extends CNodeView {
             }
         }
         return best;
+    }
+
+    _eventForNumber(h) {
+        if (!h) return null;
+        if (h.field !== "dur") return this.sv._eventOnLine(h.line + 1);
+        return this.sv.events.find(e => e.spans?.dur?.start === h.start && durationRow(e) === h.line);
     }
 
     _numberAtPointer(e) {
@@ -1075,7 +1096,7 @@ export class CScriptEditorWindow extends CNodeView {
         ta.style.cursor = found ? "ns-resize" : "";
         if (!same) {
             sv._hoverNum = found;
-            sv._hoverSeg = found ? sv._eventOnLine(found.line + 1) : null;
+            sv._hoverSeg = this._eventForNumber(found);
             this._renderBackdrop();
             sv.timeline.draw();   // highlight (or clear) the linked timeline segment
         }
@@ -1123,7 +1144,7 @@ export class CScriptEditorWindow extends CNodeView {
             if (changed) {
                 (this._parsePromise || Promise.resolve()).then(() => {
                     const h = sv._hoverNum;
-                    sv._hoverSeg = h ? sv._eventOnLine(h.line + 1) : null;
+                    sv._hoverSeg = this._eventForNumber(h);
                     this._renderBackdrop();
                     sv.timeline.draw();
                     if (sv._previewing) sv._scrubTo(sv._currentT);
@@ -1166,7 +1187,7 @@ export class CScriptEditorWindow extends CNodeView {
         h.start = res.start; h.end = res.end; h.text = res.text;
         // the re-parse is async (JS scheduling run) — re-resolve against the new model
         (this._parsePromise || Promise.resolve()).then(() => {
-            sv._hoverSeg = sv._eventOnLine(h.line + 1);
+            sv._hoverSeg = this._eventForNumber(h);
             if (!sv._hoverSeg) sv._hoverNum = null;   // keep both highlight surfaces consistent
             this._renderBackdrop();
             sv.timeline.draw();
@@ -1195,7 +1216,7 @@ export class CScriptEditorWindow extends CNodeView {
     // mouse-wheel step (1 for ints, 0.1 for decimals, ×10 with Shift), never below
     // minVal. Rewrites the textarea, keeps the caret aligned across width changes,
     // re-parses, and returns the new {start,end,text} span (null if not a clean
-    // number). Shared by the editor and the timeline-segment wheel.
+    // number). Shared by the editor's number drag and wheel gestures.
     adjustNumberToken(row, span, deltaY, shiftKey, minVal = 0) {
         const ta = this.textarea;
         if (!ta || !span) return null;

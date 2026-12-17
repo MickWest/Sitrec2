@@ -1,5 +1,6 @@
 import {button, el} from "./TimelineControls";
 import {elapsedTime} from "./TimeAxis";
+import {durationBlocks, durationRow} from "../scriptedVideo/ScriptAuthoring";
 
 // A second ruler in the same panel. Its units are output seconds. Only
 // the scripted-video manager can map these to the scene (cuts, holds,
@@ -43,6 +44,7 @@ export class ScriptPanel {
         const detail = el(body, "div", "script-detail");
         this.detail = el(detail, "span");
         this.caption = el(detail, "span", "script-caption");
+        this.linked = el(detail, "span", "script-linked");
         const label = el(detail, "label", "", "Duration (s) ");
         this.duration = el(label, "input");
         this.duration.type = "number";
@@ -128,9 +130,10 @@ export class ScriptPanel {
     setDuration() {
         const sv = this.sv, event = sv.selectedEvent();
         const value = this.duration.valueAsNumber;
-        if (!event?.spans?.dur || !Number.isFinite(value) || this.editor.m.locked()) return;
+        if (!event?.spans?.dur || !Number.isFinite(value) || this.editor.m.locked()
+            || (sv._parsedScript != null && sv._parsedScript !== sv.getScriptText())) return;
         const before = sv.editor.captureEdit();
-        sv.editor.setNumberToken(event.line - 1, event.spans.dur, value, .1);
+        sv.editor.setNumberToken(durationRow(event), event.spans.dur, value, .1);
         const after = sv.editor.captureEdit();
         if (before.text !== after.text) this.editor.m.undoManager.add({
             description: "Change script duration",
@@ -140,7 +143,7 @@ export class ScriptPanel {
 
     draw() {
         if (!this.active || !this.editor.mode || !this.doc) return;
-        const sv = this.sv;
+        const sv = this.widget._durationDrag?.preview ?? this.sv;
         const names = sv.tabs.map(tab => tab.name);
         const key = JSON.stringify(names);
         if (this.lastTabs !== key) {
@@ -160,7 +163,15 @@ export class ScriptPanel {
         const event = sv.selectedEvent();
         this.line.hidden = !event?.line;
         this.duration.parentElement.hidden = !event?.spans?.dur;
-        if (event && this.doc.activeElement !== this.duration) this.duration.value = event.dur;
+        if (this.lastSelection !== event) {
+            this.lastSelection = event;
+            const count = durationBlocks(sv.events ?? [], event).size;
+            this.linked.hidden = count < 2;
+            this.linked.textContent = count > 1 ? count + " linked blocks" : "";
+        }
+        if (event && this.doc.activeElement !== this.duration) {
+            this.duration.value = this.widget._durationDrag?.dur ?? event.dur;
+        }
         this.detail.textContent = sv.parseErrors?.[0] || sv.parseWarnings?.[0] || (event
             ? "Line " + event.line + "  ·  " + event.type + "  ·  " + elapsedTime(event.start)
             : "Drag the ruler to scrub. Drag a block’s right edge to change its duration.");

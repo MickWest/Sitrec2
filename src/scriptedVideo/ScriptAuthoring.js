@@ -103,6 +103,24 @@ export function lineStartIndex(lines, row) {
     return idx;
 }
 
+// Navigation points to the invocation. A shared helper or multi-line call
+// may put the duration on a different line. Editor rows are zero-based.
+export function durationRow(event) {
+    return (event.spans.dur.line ?? event.line) - 1;
+}
+
+export function durationBlocks(events, target) {
+    const blocks = new Set();
+    const span = target?.spans?.dur;
+    if (!span) return blocks;
+    const row = durationRow(target);
+    for (const e of events) {
+        const other = e.spans?.dur;
+        if (other && other.start === span.start && other.end === span.end && durationRow(e) === row) blocks.add(e);
+    }
+    return blocks;
+}
+
 export function replaceNumberSpan(text, row, span, value, opts = {}) {
     const lines = splitLines(text);
     const line = lines[row];

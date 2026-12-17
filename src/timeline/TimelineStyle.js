@@ -18,9 +18,10 @@ export const style = `
 .sit-timeline.script-mode :is(.scene-tools,.transport,.rows,.inspector){display:none}
 .sit-timeline .script-panel{display:flex;flex:1;min-height:0;flex-direction:column}
 .sit-timeline .script-panel canvas{flex:1;min-height:0;width:100%;touch-action:none}
-.sit-timeline .script-detail{padding:5px 10px;white-space:nowrap;background:#242931}
+.sit-timeline .script-detail{min-height:34px;padding:5px 10px;white-space:nowrap;background:#242931}
 .sit-timeline .script-detail span{overflow:hidden;text-overflow:ellipsis}
 .sit-timeline .script-detail .script-caption{flex:1 1 auto;text-align:center;color:#ffbdd8}
+.sit-timeline .script-detail .script-linked{flex:none;margin-right:6px;color:#65f5ff;font-weight:600}
 .sit-timeline .script-tabs{max-width:170px}
 .sit-timeline :is(.events,.media,.camera){height:24px}
 .sit-timeline .event-name,.sit-timeline .event-info{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -6,8 +6,7 @@ import {CLICK_SLOP_PX} from "../InteractionRouter";
 // Draws the labelled event blocks / view cuts / playhead on the consolidated
 // timeline, the script editor or the compact strip during preview/scrub.
 // Handles all timeline interaction:
-// scrubbing, zoom (Cmd/Ctrl +/-/0), wheel-pan, scrollbar-pan, and hovering/wheel-
-// editing a segment's duration number.
+// scrubbing, pointer-centered zoom, panning, and dragging event edges and offsets.
 //
 // The widget holds a back-reference `sv` to the CScriptedVideoManager, which owns
 // the parsed model (events, totalDuration, _currentT) and the shared hover state
@@ -15,6 +14,7 @@ import {CLICK_SLOP_PX} from "../InteractionRouter";
 
 import {clamp} from "./ScriptMath";
 import {commandColor, eventLabel} from "./ScriptCommands";
+import {durationBlocks, durationRow, replaceNumberSpan} from "./ScriptAuthoring";
 import {getControlsContainer} from "../PageStructure";
 
 export class CScriptTimelineWidget {
@@ -42,6 +42,7 @@ export class CScriptTimelineWidget {
         this._scrollDragging = false;
         this._dragCanvas = null;
         this._editDragging = false;   // dragging a segment edge/body edit
+        this._durationDrag = null;
     }
 
     draw() {
@@ -57,11 +58,13 @@ export class CScriptTimelineWidget {
     // Shared timeline geometry so the draw and the hit-test never drift apart.
     _timelineGeom(c) {
         const w = c.clientWidth || 320, h = c.clientHeight || 40;
-        const total = this.sv.totalDuration || 1;
-        const span = total / this.tlZoom;                 // visible time window
+        const sv = this._durationDrag?.preview ?? this.sv;
+        const total = sv.totalDuration || 1;
+        // Keep seconds per pixel fixed as the script grows or shrinks.
+        const span = this._durationDrag?.span ?? total / this.tlZoom;
         const x = (t) => ((t - this.tlOffset) / span) * w;
         const compact = h < 44;
-        const numLanes = this.sv._numLanes || 1;
+        const numLanes = sv._numLanes || 1;
         // top "ruler" strip: a dedicated always-scrub zone (~22% of height). Lanes
         // start below it. ~10px on the compact strip, ~13px in the editor.
         const rulerH = Math.min(24, Math.max(9, Math.round(h * 0.22)));
@@ -93,12 +96,6 @@ export class CScriptTimelineWidget {
         return best;
     }
 
-    // The timeline segment (event bar) at a client position, or null.
-    _segAtTimeline(c, clientX, clientY) {
-        const hit = this._hitAtTimeline(c, clientX, clientY);
-        return hit ? hit.seg : null;
-    }
-
     _hitAtTimeline(c, clientX, clientY) {
         if (this.sv.totalDuration <= 0 || !this.sv.events) return null;
         const r = c.getBoundingClientRect();
@@ -109,17 +106,23 @@ export class CScriptTimelineWidget {
         const sb = this.tlZoom > 1.001 ? CScriptTimelineWidget.SCROLLBAR_H : 0;
         // the top ruler is the dedicated scrub zone — never a segment
         if (py < g.padTop || py >= g.h - sb) return null;
+        let body, edge;
         for (const e of this.sv.events) {
             if (!(e.dur > 0)) continue;
             const y0 = g.padTop + (e._lane || 0) * (g.laneH + g.gap);
+            if (py < y0 || py > y0 + g.laneH) continue;
             const x0 = g.x(e.start), bw = Math.max(2, g.x(e.start + e.dur) - x0);
-            if (px >= x0 && px <= x0 + bw && py >= y0 && py <= y0 + g.laneH) {
-                const edge = Math.min(7, Math.max(3, bw / 3));
-                const part = px >= x0 + bw - edge ? "right" : "body";
-                return {seg: e, part, x0, bw};
+            if (px < x0) continue;
+            const dx = px - (x0 + bw);
+            if (dx <= 0) body = {seg:e, part:"body", x0, bw};
+            // Catch the visible boundary from either side. A narrow block
+            // keeps the middle of its body available for clicks and moves.
+            if (dx >= -Math.min(7, bw / 3) && dx <= (e.spans?.dur ? 3 : 0)
+                && (!edge || Math.abs(dx) < Math.abs(px - (edge.x0 + edge.bw)))) {
+                edge = {seg:e, part:"right", x0, bw};
             }
         }
-        return null;
+        return edge ?? body ?? null;
     }
 
     _canMoveEvent(e) {
@@ -129,7 +132,7 @@ export class CScriptTimelineWidget {
     }
 
     _drawTimelineTo(c) {
-        const sv = this.sv;
+        const sv = this._durationDrag?.preview ?? this.sv;
         const w = c.clientWidth || 320, h = c.clientHeight || 40;
         if (c.width !== w) c.width = w;
         if (c.height !== h) c.height = h;
@@ -177,11 +180,15 @@ export class CScriptTimelineWidget {
         }
 
         const selected = sv.selectedEvent();
+        const drag = this._durationDrag;
+        const focus = drag?.seg ?? sv._hoverSeg ?? selected;
         // A single camera instruction can generate hundreds of sub-pixel
         // beats. Outline its continuous run when navigating from the editor.
         const group = sv._selectedFromEditor && selected && sv.cameraBeats.includes(selected);
         let selectionEnd = selected ? selected.start + selected.dur : 0;
-        for (const e of sv.events) {
+        // Keep the handle visible while the worker catches up with the pointer.
+        const bars = drag ? drag.bars : sv.events;
+        for (const e of bars) {
             if (!(e.dur > 0)) continue;
             if (group && e.line === selected.line && e.type === selected.type
                 && e._lane === selected._lane && Math.abs(e.start - selectionEnd) < 1e-6) {
@@ -189,14 +196,15 @@ export class CScriptTimelineWidget {
             }
             const lane = e._lane || 0;
             const y = padTop + lane * (laneH + gap);
-            const x0 = x(e.start), bw = Math.max(2, x(e.start + e.dur) - x0);
+            const dur = drag?.blocks.has(e) ? drag.dur : e.dur;
+            const x0 = x(e.start), bw = Math.max(2, x(e.start + dur) - x0);
             ctx.fillStyle = e.invalid ? "#7a2a2a" : commandColor(e.type);
             ctx.fillRect(x0, y, bw, laneH);
             ctx.strokeStyle = "rgba(0,0,0,0.55)"; ctx.lineWidth = 1;
             ctx.strokeRect(x0 + 0.5, y + 0.5, bw - 1, laneH - 1);
             // Each caption has its own preview, even when a helper generated the whole lane.
             const hover = sv._hoverSeg;
-            if (hover && (hover.type === "text" ? hover === e : e.line === hover.line)) {
+            if (!drag && hover && (hover.spans?.dur || hover.type === "text" ? hover === e : e.line === hover.line)) {
                 ctx.strokeStyle = "#ffd24a"; ctx.lineWidth = 2;
                 ctx.strokeRect(x0 + 1, y + 1, Math.max(1, bw - 2), Math.max(1, laneH - 2));
             }
@@ -204,7 +212,7 @@ export class CScriptTimelineWidget {
                 ctx.fillStyle = "#fff"; ctx.font = laneH >= 30 ? "12px system-ui" : "10px sans-serif";
                 ctx.textBaseline = "middle"; ctx.textAlign = "left";
                 ctx.save(); ctx.beginPath(); ctx.rect(x0, y, bw, laneH); ctx.clip();
-                const label = eventLabel(e) + (laneH >= 30 ? "  ·  " + +e.dur.toFixed(3) + "s" : "");
+                const label = eventLabel(e) + (laneH >= 30 ? "  ·  " + +dur.toFixed(3) + "s" : "");
                 ctx.fillText(label, Math.max(0, x0) + 5, y + laneH / 2);
                 ctx.restore();
             }
@@ -226,7 +234,7 @@ export class CScriptTimelineWidget {
         }
 
         // Draw last so neighbouring short blocks can't paint over the outline.
-        if (selected?.dur > 0 && (group || selected !== sv._hoverSeg)) {
+        if (!drag && selected?.dur > 0 && (group || selected !== sv._hoverSeg)) {
             const y = padTop + (selected._lane || 0) * (laneH + gap);
             const left = x(selected.start);
             ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2;
@@ -245,6 +253,8 @@ export class CScriptTimelineWidget {
             ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.stroke();
         }
 
+        if (focus?.spans?.dur) this._drawDurationHandles(ctx, g, focus);
+
         // scrollbar showing/controlling the visible window when zoomed in
         if (this.tlZoom > 1.001) {
             const sbH = CScriptTimelineWidget.SCROLLBAR_H;
@@ -262,9 +272,43 @@ export class CScriptTimelineWidget {
         }
     }
 
+    // Draw after adjacent blocks and the playhead. The same source number
+    // can control several overlapping layers or repeated shots.
+    _drawDurationHandles(ctx, g, focus) {
+        const drag = this._durationDrag;
+        const blocks = drag?.blocks ?? durationBlocks(this.sv.events, focus);
+        const linked = blocks.size > 1;
+        const color = linked ? "#65f5ff" : "#fff";
+        const dur = drag?.dur ?? focus.dur;
+        for (const e of blocks) {
+            const y = g.padTop + (e._lane || 0) * (g.laneH + g.gap);
+            const left = g.x(e.start), right = Math.max(left + 2, g.x(e.start + dur));
+            if (linked || drag) {
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                ctx.strokeRect(left + 1, y + 1, Math.max(1, right - left - 2), Math.max(1, g.laneH - 2));
+            }
+            const h = Math.min(18, g.laneH * .65), top = y + (g.laneH - h) / 2;
+            ctx.fillStyle = "#14202d";
+            ctx.fillRect(right - 5, top - 1, 5, h + 2);
+            ctx.fillStyle = color;
+            ctx.fillRect(right - 4, top, 3, h);
+        }
+        if (!linked && !drag) return;
+        const text = +dur.toFixed(3) + "s" + (linked ? " · " + blocks.size + " linked blocks" : "");
+        ctx.font = "bold 11px system-ui";
+        ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        const w = ctx.measureText(text).width + 12;
+        const x = clamp(g.x(focus.start + dur) - w / 2, 0, Math.max(0, g.w - w));
+        ctx.fillStyle = color;
+        ctx.fillRect(x, 0, w, 16);
+        ctx.fillStyle = "#14202d";
+        ctx.fillText(text, x + 6, 8);
+    }
+
     // time at a pixel x on a timeline canvas (accounts for zoom/scroll). Strips the
     // canvas border and divides by the content-box width so it lands exactly on the
-    // drawn bars/playhead (same convention as _segAtTimeline / _drawTimelineTo).
+    // drawn bars/playhead (same convention as _hitAtTimeline / _drawTimelineTo).
     _timeAtX(c, clientX) {
         const r = c.getBoundingClientRect();
         const px = clientX - r.left - (c.clientLeft || 0);
@@ -277,7 +321,7 @@ export class CScriptTimelineWidget {
     attach(c, view) {
         c._timelineDispose?.();
         c.style.cursor = "ew-resize";
-        c.title = "Drag to scrub (top strip or the playhead) • ⌘/Ctrl-wheel to zoom • wheel to pan";
+        c.title = "Wheel to zoom • Shift-wheel to pan • Drag a right edge to change duration • Drag the ruler to scrub";
         const leave = () => this._onTimelineLeave(c);
         c.addEventListener("pointerleave", leave);
         let pressed;
@@ -295,7 +339,7 @@ export class CScriptTimelineWidget {
             click: () => this._openTimelineEvent(pressed),
             move: e => this._gestureMove?.(e),
             end: (e, reason) => {
-                this._gestureEnd?.(e);
+                this._gestureEnd?.(e, reason);
                 this._gestureMove = this._gestureEnd = null;
                 if (reason === "rollback") {
                     this.tlOffset = this._navigationBefore.offset;
@@ -311,8 +355,7 @@ export class CScriptTimelineWidget {
         c._timelineDispose = () => { unregister(); c.removeEventListener("pointerleave", leave); };
     }
 
-    // Hovering a timeline segment highlights it + its duration number in the editor,
-    // and arms the wheel to edit that duration. Hovering elsewhere = scrub/pan cursor.
+    // Hovering a timeline segment highlights it and its duration number in the editor.
     _updateTimelineHover(c, clientX, clientY) {
         if (this._tlDragging || this._editDragging) return;
         const sv = this.sv;
@@ -324,17 +367,14 @@ export class CScriptTimelineWidget {
         if (this._playheadHot !== wasHot) this.draw();
         const hit = this._hitAtTimeline(c, clientX, clientY);
         const seg = hit ? hit.seg : null;
-        // cursor: playhead/ruler/empty = scrub (ew-resize); segment edge = resize;
-        // movable & body = grab; a segment with a duration = ns-resize (wheel-edit)
-        if (this._playheadHot) c.style.cursor = "ew-resize";
-        else if (hit && hit.part === "right" && seg.spans && seg.spans.dur) c.style.cursor = "ew-resize";
-        else if (hit && hit.part === "body" && this._canMoveEvent(seg)) c.style.cursor = "grab";
-        else c.style.cursor = (seg && seg.spans && seg.spans.dur) ? "ns-resize" : "ew-resize";
+        if (!hit || this._playheadHot || (hit.part === "right" && seg.spans?.dur)) c.style.cursor = "ew-resize";
+        else if (hit.part === "body" && this._canMoveEvent(seg)) c.style.cursor = "grab";
+        else c.style.cursor = "pointer";
         // Follow individual captions, but avoid rebuilding the editor for every
         // frame of a camera move generated by one script line.
         const prev = sv._hoverSeg;
-        const caption = prev?.type === "text" || seg?.type === "text";
-        if (caption ? prev !== seg : prev?.line !== seg?.line) {
+        const individual = prev?.spans?.dur || seg?.spans?.dur || prev?.type === "text" || seg?.type === "text";
+        if (individual ? prev !== seg : prev?.line !== seg?.line) {
             sv._hoverSeg = seg;
             sv._hoverNum = seg ? sv._durTokenForEvent(seg) : null;
             sv.editor._renderBackdrop();
@@ -343,7 +383,7 @@ export class CScriptTimelineWidget {
     }
 
     _onTimelineLeave(c) {
-        if (this._tlDragging) return;
+        if (this._tlDragging || this._durationDrag) return;
         const sv = this.sv;
         c.style.cursor = "ew-resize";
         if (this._playheadHot) { this._playheadHot = false; this.draw(); }
@@ -368,14 +408,13 @@ export class CScriptTimelineWidget {
             this._beginScrollDrag(c, ev);
             return;
         }
-        // the playhead's fat grab zone wins over everything below it, so you can
-        // grab and drag it even when it sits on top of a segment
+        // A cut often leaves the playhead exactly on the handle. The ruler
+        // remains available to scrub there, even when the handle wins below.
         const px = ev.clientX - r.left - (c.clientLeft || 0);
-        if (this._nearPlayhead(c, px)) { this._beginTimelineDrag(c, ev); return; }
-        if (!hit) { this._beginTimelineDrag(c, ev); return; }
+        const duration = hit?.part === "right" && hit.seg.spans?.dur;
+        if (!hit || (!duration && this._nearPlayhead(c, px))) { this._beginTimelineDrag(c, ev); return; }
         // A click on a movable block or its edge should navigate without
         // inserting an offset or rewriting the duration. Wait for a real drag.
-        const duration = hit.part === "right" && hit.seg.spans?.dur;
         if (!duration && !(hit.part === "body" && this._canMoveEvent(hit.seg))) return;
         this._gestureMove = move => {
             if (Math.hypot(move.clientX - ev.clientX, move.clientY - ev.clientY) <= CLICK_SLOP_PX) return;
@@ -387,25 +426,64 @@ export class CScriptTimelineWidget {
         };
     }
 
+    _setDurationBars(drag, events, seg) {
+        drag.seg = seg;
+        drag.blocks = durationBlocks(events, seg);
+        drag.bars = [...events.filter(e => !drag.blocks.has(e)), ...drag.blocks];
+    }
+
+    // Awaited commands move the script clock, parallel captions and absolute
+    // cues may not. Let the script decide. Keep just one request in flight
+    // and pick up the latest pointer position when it returns.
+    async _reflowDuration(drag) {
+        const sv = this.sv, original = drag.original;
+        const row = durationRow(original);
+        while (this._durationDrag === drag && drag.previewDur !== drag.dur) {
+            const dur = drag.dur;
+            const edit = replaceNumberSpan(drag.source, row, original.spans.dur, dur);
+            if (!edit) return;
+            const model = await sv.previewTimeline(edit.text);
+            if (this._durationDrag !== drag || sv.events !== drag.events) return;
+            drag.previewDur = dur;
+            // Find the same occurrence even if the new number has more digits.
+            const seg = model.events[drag.index];
+            if (!seg?.spans?.dur || durationRow(seg) !== row || seg.spans.dur.start !== edit.span.start) continue;
+            drag.preview = model;
+            this._setDurationBars(drag, model.events, seg);
+            this.draw();
+        }
+    }
+
     _beginDurationDrag(c, ev, seg) {
         ev.preventDefault();
+        const sv = this.sv;
+        const {span, w} = this._timelineGeom(c);
+        const drag = this._durationDrag = {original:seg, events:sv.events, index:sv.events.indexOf(seg),
+            source:sv._parsedScript, span, dur:seg.dur, previewDur:seg.dur};
+        this._setDurationBars(drag, sv.events, seg);
         this._editDragging = true;
         c.style.cursor = "ew-resize";
-        const row = seg.line - 1;
-        let span = {...seg.spans.dur};
-        const startTime = this._timeAtX(c, ev.clientX), startDuration = seg.dur;
-        const apply = (e) => {
-            const dur = Math.max(0.1, startDuration + this._timeAtX(c, e.clientX) - startTime);
-            const nextSpan = this.sv.editor.setNumberToken(row, span, dur, 0.1);
-            if (nextSpan) span = nextSpan;
+        this._gestureMove = e => {
+            const dx = e.clientX - ev.clientX;
+            drag.dur = dx === 0 ? seg.dur : Math.max(.1, Math.round((seg.dur + dx * span / w) * 10) / 10);
+            if (!drag.pending && drag.dur !== drag.previewDur && drag.source != null && drag.source === sv.getScriptText()) {
+                drag.pending = this._reflowDuration(drag).finally(() => { drag.pending = null; });
+            }
             this.draw();
-            if (this.sv._previewing) this.sv._scrubTo(this.sv._currentT);
         };
-        const up = (e) => {
+        this._gestureEnd = (e, reason) => {
+            this._durationDrag = null;
             this._editDragging = false;
+            if (reason === "released" && drag.dur !== seg.dur && sv.events.includes(seg)
+                && (sv._parsedScript == null || sv._parsedScript === sv.getScriptText())) {
+                sv.editor.setNumberToken(durationRow(seg), seg.spans.dur, drag.dur, .1);
+                sv.editor._parsePromise?.then(() => {
+                    if (sv._previewing) sv._scrubTo(sv._currentT);
+                });
+            }
+            this.draw();
             if (e) this._updateTimelineHover(c, e.clientX, e.clientY);
         };
-        this._gestureMove = apply; this._gestureEnd = up;
     }
 
     _beginOffsetDrag(c, ev, seg) {
@@ -505,41 +583,18 @@ export class CScriptTimelineWidget {
     }
 
     _onTimelineWheel(c, ev) {
-        const sv = this.sv;
-        if (sv.totalDuration <= 0) return;
-        // Cmd/Ctrl + wheel → zoom centered on the cursor's time (matches the
-        // Cmd/Ctrl +/-/0 keys). Takes priority over duration-edit/pan.
-        if (commandModifier(ev)) {
-            ev.preventDefault();
-            const factor = wheelZoomFactor(ev, "timeline");
-            if (factor === 1) return;
-            this._zoomTimelineAt(factor, this._timeAtX(c, ev.clientX));
-            return;
-        }
-        // over a segment → the wheel edits that segment's duration (like the editor)
-        const seg = this._segAtTimeline(c, ev.clientX, ev.clientY);
-        if (seg && seg.spans && seg.spans.dur && wheelPixels(ev) !== 0) {
-            ev.preventDefault();
-            sv.editor.adjustNumberTokenWheel(seg.line - 1, seg.spans.dur, ev, 0.1);
-            // events are rebuilt by the (async) doParse(); re-resolve the hovered
-            // segment + number once the new model has committed
-            (sv.editor._parsePromise || Promise.resolve()).then(() => {
-                sv._hoverSeg = sv._eventOnLine(seg.line);
-                sv._hoverNum = sv._durTokenForEvent(sv._hoverSeg);
-                c.style.cursor = "ns-resize";
-                sv.editor._renderBackdrop();
-                this.draw();
-                if (sv._previewing) sv._scrubTo(sv._currentT);
-            });
-            return;
-        }
-        // otherwise pan the visible window
+        if (this.sv.totalDuration <= 0) return;
         ev.preventDefault();
-        const span = sv.totalDuration / this.tlZoom;
-        const d = wheelPixels(ev, {dominant: true});
-        this.tlOffset = clamp(this.tlOffset + d * span / (c.clientWidth || 300),
-            0, Math.max(0, sv.totalDuration - span));
-        this.draw();
+        // Match the graph editor's horizontal pan gesture across the whole canvas.
+        if (!commandModifier(ev) && (ev.shiftKey || Math.abs(ev.deltaX) > Math.abs(ev.deltaY))) {
+            const {span, w, total} = this._timelineGeom(c);
+            this.tlOffset = clamp(this.tlOffset + wheelPixels(ev, {dominant:true}) * span / w, 0, total - span);
+            this.draw();
+        } else {
+            const factor = wheelZoomFactor(ev, "timeline");
+            if (factor !== 1) this._zoomTimelineAt(factor, this._timeAtX(c, ev.clientX));
+        }
+        this._updateTimelineHover(c, ev.clientX, ev.clientY);
     }
 
     // zoom the timeline about the playhead (or visible centre if it's off-screen)

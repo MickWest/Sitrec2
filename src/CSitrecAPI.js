@@ -1804,10 +1804,10 @@ class CSitrecAPI {
                 llmCallable: false,
                 doc: "Start previewing the active Scripting script (the cinematic camera move), optionally from a given time in seconds. Use stopScriptedVideo to end.",
                 params: { at: "Start time in seconds (float, optional, defaults to 0)" },
-                fn: (v) => {
+                fn: async (v) => {
                     const sv = Globals.scriptedVideo;
                     if (!sv) return { success: false, error: "Scripting system not available" };
-                    sv.startPreview(v.at ?? 0);
+                    await sv.startPreview(v.at ?? 0);
                     return { success: true, duration: sv.totalDuration };
                 }
             },

@@ -152,6 +152,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@photostructure/tz-lookup": "^11.8.0",
     "3d-tiles-renderer": "^0.5.4",
+    "acorn": "^8.16.0",
     "astronomy-engine": "^2.1.19",
     "buffer": "^6.0.3",
     "chrono-node": "^2.10.3",

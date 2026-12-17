@@ -31,6 +31,25 @@ test("the script textarea opts out of Grammarly overlays", () => {
     }
 });
 
+test("hovering a shared duration identifies the linked blocks even after a view on the same line", () => {
+    const {editor} = openEditor("shot(3); wait(3);");
+    const sv = editor.sv;
+    sv.events = [
+        {line:1, type:"view", dur:0},
+        {line:1, type:"text", dur:3, spans:{dur:{start:5, end:6}}},
+        {line:1, type:"wait", dur:3, spans:{dur:{start:5, end:6}}},
+        {line:1, type:"wait", dur:3, spans:{dur:{start:14, end:15}}}
+    ];
+    sv.timeline.draw = jest.fn();
+    editor._numberAtPointer = col => editor._editableNumberAt(0, col);
+    editor._onEditorHover(5);
+    expect(sv._hoverSeg).toBe(sv.events[1]);
+    expect(editor.backdrop.querySelector("span").style.outline).toContain("#65f5ff");
+    editor._onEditorHover(14);
+    expect(sv._hoverSeg).toBe(sv.events[3]);
+    expect(editor.backdrop.querySelector("span").style.outline).toContain("#ffd24a");
+});
+
 test("fresh editors restore both Auto comments choices across scripts", () => {
     const first = openEditor("wait 1");
     expect(first.input.checked).toBe(false);

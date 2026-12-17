@@ -4,6 +4,7 @@
 
 import {runScriptJS, activeViewAt} from "../src/scriptedVideo/ScriptJSRunner";
 import {layoutForViewEvent} from "../src/scriptedVideo/ScriptCommands";
+import {durationBlocks, replaceNumberSpan} from "../src/scriptedVideo/ScriptAuthoring";
 
 const run = (lines) => runScriptJS(Array.isArray(lines) ? lines.join("\n") : lines);
 
@@ -117,6 +118,68 @@ describe("JS scripts — await-style concurrency", () => {
         expect(r.totalDuration).toBe(10);
     });
 
+    test("JS duration handles target the correct argument, including omitted targets and nested calls", async () => {
+        const lines = [
+            "view main",
+            'await zoom("A", 6, 600); await orbit(7, 90);',
+            'at(4, () => title("4, 4", .4));',
+            'await mapCamera(getName(8), 8, {fov:8});',
+            'function getName(i) { return "map" + i; }',
+            'await wait(',
+            '    2.5);'
+        ];
+        const r = await run(lines);
+        expect(r.errors).toEqual([]);
+        const edited = r.events.slice(1).map(e => {
+            const span = e.spans.dur;
+            const row = (span.line ?? e.line) - 1;
+            return replaceNumberSpan(lines.join("\n"), row, span, 12.3).text.split("\n")[row];
+        });
+        expect(edited).toEqual([
+            'await zoom("A", 12.3, 600); await orbit(7, 90);',
+            'await zoom("A", 6, 600); await orbit(12.3, 90);',
+            'at(4, () => title("4, 4", 12.3));',
+            'await mapCamera(getName(8), 12.3, {fov:8});',
+            '    12.3);'
+        ]);
+    });
+
+    test("resizing a helper call changes its linked blocks and shifts subsequent beats", async () => {
+        const source = [
+            'const words = (t, d) => at(t, () => text("caption", d));',
+            'function shot(f, seconds, angle=30) {',
+            '    words(0, seconds);',
+            '    return mapCamera("A", seconds, {bearing:angle});',
+            '}',
+            'await shot(4, 4, 4);',
+            'await shot(4, 4, 4);'
+        ].join("\n");
+        const {events} = await run(source);
+        expect(events.map(e => e.line)).toEqual([6, 6, 7, 7]);
+        for (const e of events) expect(e.spans.dur).toEqual({start:14, end:15});
+        const edit = replaceNumberSpan(source, 5, events[0].spans.dur, 12.5);
+        expect(edit.text).toContain("await shot(4, 12.5, 4);\nawait shot(4, 4, 4);");
+        const changed = await run(edit.text);
+        expect(changed.events.map(e => [e.start, e.dur])).toEqual([[0,12.5], [0,12.5], [12.5,4], [12.5,4]]);
+        expect(changed.events[0].spans.dur).toEqual(edit.span);
+    });
+
+    test("computed, ambiguous and included durations have no editable source in this tab", async () => {
+        const r = await runScriptJS([
+            'function changed(t) { t = 3; return wait(t); }',
+            'const seconds = 3;',
+            'await changed(3);',
+            'await wait(seconds);',
+            'await wait(3 * 1);',
+            'await wait(...[3]);',
+            'await text("3");',
+            'await include("child");'
+        ].join("\n"), {tabs:{child:"await wait(3);"}});
+        expect(r.errors).toEqual([]);
+        expect(r.events).toHaveLength(6);
+        for (const e of r.events) expect(e.spans.dur).toBeUndefined();
+    });
+
     test("helper blocks point to their individual calls and retain the command site", async () => {
         const r = await run([
             "function words(line) { at(0, () => text(line, 2)); }",
@@ -127,6 +190,8 @@ describe("JS scripts — await-style concurrency", () => {
         expect(r.errors).toEqual([]);
         const captions = r.events.filter(e => e.type === "text");
         expect(captions.map(e => [e.line, e.callSite.line])).toEqual([[2, 1], [4, 1]]);
+        expect(captions[0].spans.dur.line).toBe(1);
+        expect([...durationBlocks(r.events, captions[0])]).toEqual(captions);
     });
 
     test("navigation to a helper call keeps simultaneous blocks in their existing lanes", async () => {

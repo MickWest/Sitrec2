@@ -32,6 +32,7 @@
 
 import {COMMANDS, COMMAND_ALIASES, buildEvent} from "./ScriptCommands";
 import {desugarScript} from "./ScriptSugar";
+import {makeDurationResolver} from "./ScriptDurationSpans";
 import {AsyncFunction, PRELUDE, makeCallSiteRecorder} from "./ScriptJSCallSites";
 
 const MAX_CALLS = 5000;     // API calls per run (events can't exceed this)
@@ -93,6 +94,7 @@ export async function runScriptJS(text, opts = {}) {
     let includeLine = 0;
     const MAX_INCLUDE_DEPTH = 8;
     const {code, lineInfo} = desugarScript(text);
+    const durationSpan = makeDurationResolver(code);
     const events = [], cameraBeats = [], errors = [], errorDetails = [];
     let clock = 0, maxEnd = 0, aborted = false, calls = 0;
     const rec = makeCallSiteRecorder();
@@ -173,6 +175,8 @@ export async function runScriptJS(text, opts = {}) {
             // a number where the target belongs (or no args at all) means the
             // target was omitted — shift and substitute the most recent one
             const a0 = def.args[0];
+            const omittedTarget = typeof argv[0] === "number" &&
+                (a0?.assumeLast || (a0?.type === "string" && a0.default !== undefined));
             if (a0 && a0.assumeLast && (argv.length === 0 || typeof argv[0] === "number")) {
                 argv = [lastTarget, ...argv];
             }
@@ -195,7 +199,12 @@ export async function runScriptJS(text, opts = {}) {
             } else {
                 const info = callSite ? lineInfo[callSite.line - 1] : null;
                 if (info) e.line = callSite.line; // token spans belong to the original command
-                e.spans = info?.spans ?? {};      // sugar lines are wheel-editable
+                e.spans = info?.spans ?? {};
+                if (!info && e.dur > 0) {
+                    const index = def.args.findIndex(a => a.role === "dur");
+                    const span = durationSpan(e, omittedTarget ? index - 1 : index);
+                    if (span) e.spans.dur = span;
+                }
                 e.offSpan = info?.offSpan ?? null;
             }
             events.push(e);

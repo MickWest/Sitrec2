@@ -46,6 +46,7 @@ import {getLocalUpVector} from "./SphericalMath";
 import {elevationAtLL} from "./threeExt";
 import {Box3, Matrix4, Vector3} from "three";
 import {CScriptTimelineWidget} from "./scriptedVideo/ScriptTimelineWidget";
+import {durationRow} from "./scriptedVideo/ScriptAuthoring";
 import {CScriptEditorWindow, STORAGE_KEY, TABS_KEY, DEFAULT_SCRIPT} from "./scriptedVideo/ScriptEditorWindow";
 import {VideoExportManager} from "./VideoExporter";
 import {ScriptMapLayers} from "./scriptedVideo/ScriptMapLayers";
@@ -232,15 +233,7 @@ class CScriptedVideoManager {
 
     getScriptText() { return this.ensureEditor().getText(); }
 
-    // A worker result can arrive after another edit or a sitch change.
-    // Return null when superseded so callers can skip work on stale views.
-    async parse() {
-        const seq = ++this._parseSeq;
-        // VideoOverlay is a dynamic pseudo-preset (look view sized to the witness
-        // video's aspect, video stacked on top) resolved in _resolveLayout
-        // runs the script in a sandboxed Worker (falls back in-process where no
-        // Worker is available); resolves as a macrotask, so callers must not read
-        // this.events/totalDuration until parse()'s promise settles.
+    _runScript(source) {
         // other tabs by name, for the include command — the ACTIVE tab is
         // excluded (its live text is the script being parsed), so a
         // self-include reads as an unknown tab rather than recursing.
@@ -252,30 +245,46 @@ class CScriptedVideoManager {
             if (i === this.activeTab) return;
             tabsMap[t.name] = Object.prototype.hasOwnProperty.call(tabsMap, t.name) ? null : t.text;
         });
-        const source = this.getScriptText();
-        const r = await runScriptViaWorker(source,
+        return runScriptViaWorker(source,
             {viewPresets: {...((CustomManager && CustomManager.viewPresets) || {}), VideoOverlay: {}, photo: {}}, tabs: tabsMap});
+    }
+
+    _timelineModel(r) {
+        // Camera beats share these event objects. Make them, the time map
+        // and the captions agree at a cut on an output frame.
+        for (const e of r.events) e.start = snapFrameEdge(e.start, this.outFps);
+        return {events:r.events, cameraBeats:r.cameraBeats, totalDuration:snapFrameEdge(r.totalDuration, this.outFps),
+            parseErrors:r.errors, _numLanes:r.numLanes};
+    }
+
+    // Inherit the current playhead and selection, with a private frame map.
+    // A tentative edit must not replace playback state or save the script.
+    async previewTimeline(source) {
+        const result = await this._runScript(source);
+        return Object.assign(Object.create(this), this._timelineModel(result), {_timeMap:null});
+    }
+
+    // A worker result can arrive after another edit or a sitch change.
+    // Return null when superseded so callers can skip work on stale views.
+    async parse() {
+        const seq = ++this._parseSeq;
+        const source = this.getScriptText();
+        const result = await this._runScript(source);
         if (seq !== this._parseSeq) return null;
+        const model = this._timelineModel(result);
         // A half-typed JS line is a syntax error on every keystroke: keep showing
         // the last good timeline, just surface the error (and still save the text).
-        if (!r.events.length && this.events.length && r.errors.some((m) => m.startsWith("syntax error"))) {
-            this.parseErrors = r.errors;
+        if (!model.events.length && this.events.length && model.parseErrors.some((m) => m.startsWith("syntax error"))) {
+            this.parseErrors = model.parseErrors;
             this._saveScript();
-            return r.errors;
+            return this.parseErrors;
         }
-        this.events = r.events;
+        Object.assign(this, model);
         this._parsedScript = source;
-        this.cameraBeats = r.cameraBeats;
-        this.totalDuration = snapFrameEdge(r.totalDuration, this.outFps);
         this._timeMapRev = (this._timeMapRev || 0) + 1;   // recompile the time map
-        this.parseErrors = r.errors;
-        this._numLanes = r.numLanes;
         // validate set/show/hide targets against the live menus (the runner is
         // pure and can't) — bad paths get a line-tagged error and are skipped
         for (const e of this.events) {
-            // Camera beats share these event objects. Make them, the time
-            // map and the captions agree at a cut on an output frame.
-            e.start = snapFrameEdge(e.start, this.outFps);
             if (!isSettingEvent(e) || e.invalid) continue;
             const res = sitrecAPI._resolveAnimatedControl(e.menu, e.path);
             if (!res.success) {
@@ -284,7 +293,7 @@ class CScriptedVideoManager {
             }
         }
         this._saveScript();
-        return r.errors;
+        return this.parseErrors;
     }
 
     // Persist the scripts to localStorage, debounced — parse() runs on every
@@ -518,8 +527,9 @@ class CScriptedVideoManager {
     _durTokenForEvent(e) {
         const s = e && e.spans && e.spans.dur;
         if (!s) return null;
-        const lt = (this.getScriptText().split("\n")[e.line - 1]) || "";
-        return {line: e.line - 1, start: s.start, end: s.end, text: lt.slice(s.start, s.end)};
+        const line = durationRow(e);
+        const lt = this.getScriptText().split("\n")[line] || "";
+        return {line, start: s.start, end: s.end, text: lt.slice(s.start, s.end), field:"dur"};
     }
 
     // -----------------------------------------------------------------------
@@ -1582,8 +1592,8 @@ class CScriptedVideoManager {
 
     setupMenu() {
         if (!guiMenus.video) return;
-        // The editor is a CNodeView (disposed on sitch reload), created lazily on first use via
-        // ensureEditor() — nothing to build here.
+        // Opening the editor, timeline, preview or renderer triggers parsing.
+        // Parsing here would start the script worker and load Acorn on every launch.
         this.timeline.attachKeyZoom(window);
 
         const folder = guiMenus.video.addFolder("Scripting").close().perm()
@@ -1601,17 +1611,6 @@ class CScriptedVideoManager {
             .tooltip("OFF (default) = terrain tiles keep loading during the live preview as the camera moves. "
                 + "ON = freeze the tile set at preview start — no LOD flicker, but any area the camera "
                 + "hadn't already looked at will have missing tiles.");
-        // initial parse so the timeline shows immediately (no prepare() here:
-        // the scene/Sit may not exist yet at menu-build time — prepare() runs
-        // on Parse/Preview/Render, once a sitch is loaded)
-        // Draw AFTER the parse resolves. parse() is now a Worker round-trip
-        // (a macrotask), so a setTimeout(0) would race it and draw an empty timeline.
-        this.parse().then(result => {
-            if (result === null) return;
-            this.timeline.draw();
-            // Restored auto comments need the first worker result too.
-            this.editor?._renderBackdrop();
-        });
     }
 
     // -----------------------------------------------------------------------
@@ -1749,14 +1748,6 @@ export function deserializeScriptedVideo(data) {
     scriptedVideo.groundClearance =
         (typeof data.groundClearance === "number" && isFinite(data.groundClearance))
             ? data.groundClearance : 3;
-    // The editor is now lazily created (this.editor starts null — see ensureEditor()), so we must
-    // route through ensureEditor() rather than touching scriptedVideo.editor directly. Reaching
-    // into the null editor here threw during finishDeserialization, and because that call is not
-    // awaited the throw became an unhandled rejection that aborted the rest of deserialization
-    // (skipping the camera-controller gating recalc and other post-load finalization).
-    const ed = scriptedVideo.ensureEditor();
-    if (!ed.textarea) return;
-    scriptedVideo._loadTabs();
     if (Array.isArray(data.tabs) && data.tabs.length) {
         scriptedVideo.tabs = data.tabs.map((t) => ({name: String(t.name || "Script"), text: String(t.text || "")}));
         scriptedVideo.activeTab = Math.max(0, Math.min(data.activeTab | 0, scriptedVideo.tabs.length - 1));
@@ -1764,8 +1755,8 @@ export function deserializeScriptedVideo(data) {
         scriptedVideo.tabs = [{name: "Script 1", text: data.script}];   // legacy single-script payload
         scriptedVideo.activeTab = 0;
     } else return;
-    ed.textarea.value = scriptedVideo.activeTabText();
-    scriptedVideo.saveTabs();
-    ed._refreshTabs();
-    scriptedVideo.doParse();
+    // Restore the text even if the user saves again before opening Scripting.
+    // A new editor reads activeTabText() when first built.
+    if (scriptedVideo.editor || scriptedVideo.timeline.panel?.active) scriptedVideo._loadTabIntoEditor();
+    else scriptedVideo.saveTabs();
 }

@@ -883,6 +883,18 @@ describe("MCP reconstruction tools", () => {
     });
 });
 
+test("previewScriptedVideo waits for the first parse before reporting duration", async () => {
+    mockGlobalsState.scriptedVideo = {
+        totalDuration: 0,
+        async startPreview() {
+            await Promise.resolve();
+            this.totalDuration = 12;
+        },
+    };
+    const result = await sitrecAPI.handleAPICall({fn:"previewScriptedVideo", args:{}}, "mcp");
+    expect(result.result).toEqual({success:true, duration:12});
+});
+
 describe('CSitrecAPI B1 llmCallable gating', () => {
     // The JS-executing scripted-video functions must be withheld from the LLM and refused
     // when a call is sourced from the chatbot, so indirect prompt injection can't reach ACE.

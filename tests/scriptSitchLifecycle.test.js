@@ -1,9 +1,9 @@
 /** @jest-environment jsdom */
 import {jest} from "@jest/globals";
 import {Vector3} from "three";
-import {addScriptedVideoMenu, deserializeScriptedVideo} from "../src/CScriptedVideo";
+import {addScriptedVideoMenu, deserializeScriptedVideo, serializeScriptedVideo} from "../src/CScriptedVideo";
 import {ViewMan} from "../src/CViewManager";
-import {NodeMan} from "../src/Globals";
+import {guiMenus, NodeMan} from "../src/Globals";
 import {par} from "../src/par";
 import {sitrecAPI} from "../src/CSitrecAPI";
 import {mouseInView} from "../src/ViewUtils";
@@ -63,6 +63,33 @@ afterEach(() => {
     jest.restoreAllMocks();
 });
 
+test("building the Scripting menu leaves the editor and script worker unloaded", () => {
+    const previousDock = sv.dockController;
+    const video = guiMenus.video = {};
+    for (const name of ["addFolder", "close", "perm", "tooltip", "add", "name", "onChange", "asAction"]) {
+        video[name] = jest.fn().mockReturnThis();
+    }
+    jest.spyOn(sv.timeline, "attachKeyZoom").mockImplementation(() => {});
+    runScriptViaWorker.mockClear();
+    try {
+        sv.setupMenu();
+        expect(video.addFolder).toHaveBeenCalledWith("Scripting");
+        expect(sv.editor).toBeNull();
+        expect(runScriptViaWorker).not.toHaveBeenCalled();
+    } finally {
+        sv.dockController = previousDock;
+        delete guiMenus.video;
+    }
+});
+
+test("a script restored into an existing editor refreshes its timeline", async () => {
+    const ed = sv.ensureEditor();
+    deserializeScriptedVideo({script:"wait 5\n# updated"});
+    await Promise.resolve();
+    expect(ed.textarea.value).toBe("wait 5\n# updated");
+    expect(sv.totalDuration).toBe(5);
+});
+
 test("editor docking defaults on and persists independently of the sitch", () => {
     const key = "sitrec_script_editor_docked";
     expect(sv.dockScriptEditor).toBe(true);
@@ -78,6 +105,34 @@ test("editor docking defaults on and persists independently of the sitch", () =>
         sv.setEditorDocked(true);
         localStorage.removeItem(key);
     }
+});
+
+test("duration reflow leaves playback and the editor alone and ignores a late result after cancellation", async () => {
+    const seg = {...model.events[0], spans:{dur:{start:5, end:6}}};
+    runScriptViaWorker.mockResolvedValueOnce({...model, events:[seg]});
+    await sv.parse();
+    const map = sv.timeMap();
+    const save = jest.spyOn(sv, "_saveScript");
+    const widget = sv.timeline;
+    const canvas = {clientWidth:500, clientHeight:120, style:{}};
+    widget._beginDurationDrag(canvas, {clientX:500, preventDefault() {}}, seg);
+    runScriptViaWorker.mockResolvedValueOnce({...model, events:[{...seg, dur:4}], totalDuration:4});
+    widget._gestureMove({clientX:400});
+    const drag = widget._durationDrag;
+    await drag.pending;
+    expect(runScriptViaWorker).toHaveBeenLastCalledWith("wait 4", expect.anything());
+    expect(drag.preview.totalDuration).toBe(4);
+    expect(drag.preview.timeMap()).not.toBe(map);
+    expect(sv.timeMap()).toBe(map);
+    expect(sv.totalDuration).toBe(5);
+    widget._gestureMove({clientX:300});
+    widget._gestureEnd(null, "rollback");
+    await drag.pending;
+    expect(widget._durationDrag).toBeNull();
+    expect(drag.previewDur).toBe(4);
+    expect(widget._timelineGeom(canvas).total).toBe(5);
+    expect(sv.getScriptText()).toBe("wait 5");
+    expect(save).not.toHaveBeenCalled();
 });
 
 test("a cut and caption accumulated just past a frame start on that frame", async () => {
@@ -440,12 +495,20 @@ test.each([true,false])("leaving a sitch releases a preview (paused %s) before t
     expect(old.style.display).toBe("flex");
     const next = document.createElement("div");
     old.replaceWith(next);
-    ViewMan.get.mockReturnValue(editor());
+    ViewMan.get.mockReturnValue({...editor(), _content:null, build() {
+        this._content = {};
+        this.textarea.value = this.sv.activeTabText();
+    }});
     const text = "# Saved script\nwait 5";
     const tab = {name:"Saved", text};
+    runScriptViaWorker.mockClear();
     deserializeScriptedVideo(paused ? {tabs:[tab], activeTab:0} : {script:text});
-    await Promise.resolve();
     expect(sv.activeTabText()).toBe(text);
+    expect(serializeScriptedVideo().tabs[0].text).toBe(text);
+    expect(sv.editor).toBeNull();
+    expect(runScriptViaWorker).not.toHaveBeenCalled();
+    await sv.doParse();
+    expect(runScriptViaWorker).toHaveBeenCalledWith(text, expect.anything());
     expect(sv.editor.textarea.value).toBe(text);
     expect(sv.totalDuration).toBe(5);
     expect(sv._previewing).toBe(false);

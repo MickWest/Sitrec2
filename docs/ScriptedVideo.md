@@ -62,8 +62,8 @@ The status line gives the script length and the number of shots, which it calls 
 marks the line with the cursor. Here the pointer rests on the `5` in `flyto look 5`: a yellow box
 marks the number, and a yellow edge marks the block of that line.
 
-Click a line to **scrub** the viewport to that moment. Clicking a block on the timeline also
-scrubs, unless it is a `&` block or you click its right edge: those start a drag edit. A scrub
+Click a line or a timeline block to **scrub** the viewport to that moment. Drag a block's
+right edge to change its duration. Drag the body of a `&` block to move it. A scrub
 starts a paused preview, which locks the main view and replaces the playback bar until you press
 **Stop**. The **Insert** button opens a form that adds one command line.
 
@@ -473,8 +473,20 @@ window. Select a script, then type a time in seconds or drag the ruler to previe
 The toolbar shows the corresponding scene frame. The strip below the ruler shows
 the frame range of each shot. **Hold** marks a shot that stays on one frame.
 
-Select a block and enter **Duration (s)** to change a written duration. **Line**
-opens the matching command in the text editor. Both editors change the same script.
+Hover over a block to see its handle. Drag the **right edge** to preview a new duration.
+Blocks and cuts that depend on it move as you drag. Events set to a fixed time stay in place.
+Release to update the script. You can also select a block and enter **Duration (s)**.
+**Line** opens the matching command in the text editor.
+
+**Cyan outlines** and a **linked blocks** count mean that one number controls several
+blocks. For example, if a helper passes the same duration to a caption and a camera move,
+dragging either edge changes both. Undo restores them together. Two separate numbers
+with the same value stay independent.
+
+The timeline can edit a written duration such as `wait 3`, `await wait(3)`, or a number
+passed through a helper unchanged. Edit calculated durations in the script editor.
+For a block from an included script, open that script's tab.
+
 **Stop** ends the preview. **Scene** returns to the video and camera tracks.
 If you collapse the panel during a preview, **▴ Script** expands it again.
 
@@ -487,15 +499,13 @@ The label at the lower right gives the playhead time, the script length and the 
 
 These gestures work in the panel, in the text editor's timeline and on the compact preview strip.
 
-- **Scrub** by dragging the **top ruler strip**, or by grabbing the **playhead** (a fat hit
-  zone, so it works even over a block). Scrubbing snaps to view-cut / block edges
+- **Scrub** by dragging the **top ruler strip** or the **playhead**. Use the ruler if the
+  playhead is on a resize handle. Scrubbing snaps to view-cut / block edges
   (hold ⌘/Ctrl for free positioning).
-- **Zoom** with **⌘/Ctrl + scroll** (centered on the cursor) or the **⌘/Ctrl +/-/0** keys.
-- **Pan** when zoomed in: drag the bottom scrollbar, or scroll over the top ruler strip or another
-  empty part of the timeline. A plain scroll over a block edits its duration.
-- **Edit a duration** by dragging a block's right edge, or scrolling over it. This needs a written
-  duration on a flat line. **Move** a concurrent `&` event by dragging its body. (Scroll up
-  increases a value.)
+- **Zoom** around the pointer by scrolling anywhere on the timeline, including over a block.
+  You can also use the **⌘/Ctrl +/-/0** keys.
+- **Pan** when zoomed in with Shift + scroll, horizontal scrolling, or the bottom scrollbar.
+- **Edit a duration** by dragging a block's right edge. **Move** a concurrent `&` event by dragging its body.
 
 ## Rendering
 
@@ -536,11 +546,12 @@ caption overlay, menu) and `src/scriptedVideo/`:
 | `ScriptJSRunner.js` | the JS scheduling kernel (virtual clock, the record-only API) |
 | `ScriptSugar.js` | the flat-line → JS rewriter (line-preserving) |
 | `ScriptCameraEngine.js` | camera pose computation (`targetPos`, prepare/compute) |
-| `ScriptTimelineWidget.js` | the timeline canvas (draw, scrub, wheel-edit) |
+| `ScriptTimelineWidget.js` | the timeline canvas (draw, scrub, zoom, drag to edit) |
 | `ScriptEditorWindow.js` | the floating script editor window |
 | `ScriptRenderer.js`, `ScriptOutputSize.js` | the shared script preview and export compositor and its pane sizes |
 | `ScriptTimeMap.js` | maps script time to sitch frames (`world` windows, the even In/Out mapping) |
 | `ScriptCinematics.js` | framing checks: measures sampled shots against framing rules and returns findings. No menu item or button runs them |
 | `ScriptJSCallSites.js` | finds where each API call is in the script text, for timeline↔editor highlighting and wheel-editing |
+| `ScriptDurationSpans.js` | traces JavaScript durations to editable numbers in the active script |
 | `ScriptAuthoring.js` | text helpers for palette inserts and timeline edits |
 | `ScriptMath.js` | small shared math helpers |

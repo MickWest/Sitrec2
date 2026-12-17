@@ -117,9 +117,8 @@ const NIMITZ_SCENARIO = {
 // delete them. Both assume "Load Nimitz Encounter" has been run. Script
 // durations ≈ the 420 s sitch, so world time plays near-real-time.
 //
-// Written in the DSL (flat) form, NOT JS calls: only DSL lines carry the
-// character spans that make their numbers scroll-wheel / drag editable in
-// the editor and timeline (ScriptSugar records spans; JS calls have none).
+// Flat commands keep durations, distances, angles and offsets editable
+// with the wheel or by dragging in the editor.
 // Sequencing: a bare command line is a sequential camera beat; "& text ..."
 // anchors a caption to the start of the beat on the line above; "&N text"
 // anchors it N seconds after that start; "wait N" is a visible camera-hold

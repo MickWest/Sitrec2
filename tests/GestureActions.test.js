@@ -23,9 +23,9 @@ test("horizontal movement is pan unless Shift explicitly maps it to an FOV actio
     expect(wheelPixels({deltaY: NaN})).toBe(0);
 });
 
-test("timeline zoom retains its established wheel direction and step size", () => {
-    expect(wheelZoomFactor({deltaY: 100}, "timeline")).toBe(1.5);
-    expect(wheelZoomFactor({deltaY: -100}, "timeline")).toBeCloseTo(1 / 1.5);
+test("timeline zoom follows the video and graph direction with a 1.5x step", () => {
+    expect(wheelZoomFactor({deltaY: -100}, "timeline")).toBeCloseTo(1.5);
+    expect(wheelZoomFactor({deltaY: 100}, "timeline")).toBeCloseTo(1 / 1.5);
 });
 
 test("discrete edits accumulate trackpad movement and reset on field, direction or time changes", () => {
