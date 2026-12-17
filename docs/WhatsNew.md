@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.224.1 (2026-12-17)
+
+### Security
+- Exporting sitch data to the AI now excludes the script image library. The AI can still read image names in script text.
+
 ## Version 2.224.0 (2026-12-17)
 
 ### New Features

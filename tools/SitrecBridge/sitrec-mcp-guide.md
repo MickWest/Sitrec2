@@ -244,7 +244,7 @@ each place scored.
 - `saveSitch({target, name})` — save to `auto`, `server`, or `local` (`name` required if sitch not previously saved)
 - `getShareLink({saveIfNeeded, target})` — returns the current share link (re-saves if dirty and `saveIfNeeded`)
 - `getSitchState()` — lightweight status: `{name, dirty, isCustom, canMod}`
-- `exportSitchState({local})` — exports full serialized sitch JSON state
+- `exportSitchState({local})` — exports sitch JSON without the script image library. Script text can still contain image names.
 
 ### Satellites
 - `satellitesLoadLEO()`, `satellitesLoadCurrentStarlink()`

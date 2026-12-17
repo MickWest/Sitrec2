@@ -2873,7 +2873,7 @@ class CSitrecAPI {
             },
 
             exportSitchState: {
-                doc: "Export the current sitch as full serialized JSON state.",
+                doc: "Export the current sitch as JSON without the script image library. Script text can still reference image names.",
                 params: {
                     local: "If true, export using local-save paths when available (boolean, optional, defaults to false)"
                 },
@@ -4376,7 +4376,14 @@ class CSitrecAPI {
             const serialized = CustomManager.getCustomSitchString(local === true);
             return {
                 success: true,
-                state: JSON.parse(serialized),
+                // Omit originals before any chat, voice or bridge caller receives
+                // a tool result. The reviver covers nested chapter states too.
+                state: JSON.parse(serialized, (key, value) => {
+                    if (key === "scriptedVideoScript" && value && typeof value === "object") {
+                        delete value.images;
+                    }
+                    return value;
+                }),
                 name: Sit?.name ?? null,
                 dirty: Globals.sitchDirty === true,
                 isCustom: Sit?.isCustom === true,

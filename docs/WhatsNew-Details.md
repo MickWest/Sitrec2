@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.224.1 (2026-12-17)
+
+### Security
+- `exportSitchState` removes the script image library before returning data to chat, voice or bridge callers. The JSON reviver removes `scriptedVideoScript.images` even in nested chapters and preserves script text, including image names. Saved sitches still include the image library. (`src/CSitrecAPI.js`)
+
 ## Version 2.224.0 (2026-12-17)
 
 ### New Features

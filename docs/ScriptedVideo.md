@@ -261,6 +261,9 @@ a script line keeps the image. To exclude it from future saves, choose
 Remove or update any lines that still use it in other tabs. Save again before
 sharing. Older saved versions still contain their original files.
 
+The AI tool `exportSitchState` omits the image library. It still includes
+script text, so the AI can read image names used in script commands.
+
 ```js
 await image("Overview", 9);
 

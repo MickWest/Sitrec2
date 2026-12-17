@@ -677,6 +677,28 @@ describe('CSitrecAPI sitch APIs', () => {
         });
     });
 
+    test.each(['chat', 'webmcp', 'mcp'])('excludes script image libraries from %s exports', async source => {
+        const script = {
+            tabs: [{name: 'Demo', text: 'image("Map", 5)'}],
+            images: [{name: 'Unused', dataURL: 'data:image/png;base64,cHJpdmF0ZQ=='}],
+        };
+        const saved = JSON.stringify({
+            scriptedVideoScript: script,
+            subSitchesData: {subSitches: [{state: {scriptedVideoScript: script}}]},
+            unrelated: {images: ['keep']},
+        });
+        mockCustomManager.getCustomSitchString.mockReturnValue(saved);
+        for (const local of [false, true]) {
+            const response = await sitrecAPI.handleAPICall({fn: 'exportSitchState', args: {local}}, source);
+            expect(response.success).toBe(true);
+            const state = response.result.state;
+            expect(state.scriptedVideoScript).toEqual({tabs: script.tabs});
+            expect(state.subSitchesData.subSitches[0].state.scriptedVideoScript).toEqual({tabs: script.tabs});
+            expect(state.unrelated.images).toEqual(['keep']);
+            expect(JSON.stringify(response)).not.toMatch(/Unused|data:image/);
+        }
+    });
+
     test('rejects built-in sitch with setup hooks', async () => {
         mockSitchMan.exists.mockReturnValue(true);
         mockSitchMan.get.mockReturnValue({name: 'gimbal', setup: function() {}});
