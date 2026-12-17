@@ -70,7 +70,7 @@ import {trackFileFromCSVType, detectCSVType} from "./TrackFiles/TrackCSV";
 export {detectCSVType};
 import {SITREC_SERVER} from "./configUtils";
 import {TSParser} from "./TSParser";
-import {restoringVideoAsset, videoSlotForFile} from "./VideoSlots";
+import {ownsRestoredImage, restoringVideoAsset, videoSlotForFile} from "./VideoSlots";
 import {NITFParser} from "./NITFParser";
 import {sniffFileType} from "./sniffFileType";
 import {parseASTERIXBuffer, isPCAP, looksLikeASTERIX} from "./utils/ParseASTERIX";
@@ -626,17 +626,7 @@ export const parseMethods = {
             const viewId = videoSlotForFile(Sit, filename);
             if (NodeMan.exists(viewId)) {
                 const videoNode = NodeMan.get(viewId);
-                const alreadyLoaded = Globals.deserializing && videoNode.videos?.some(videoEntry =>
-                    (videoEntry.imageFileID === filename || videoEntry.fileName === filename) && videoEntry.videoData
-                );
-                if (alreadyLoaded) {
-                    console.log(`[CFileManager] Skipping video image restore for "${filename}" - already loaded`);
-                    return false;
-                }
-                if (videoNode.pendingVideoRestore) {
-                    console.log(`[CFileManager] Skipping video image restore for "${filename}" - pendingVideoRestore active`);
-                    return false;
-                }
+                if (ownsRestoredImage(videoNode, Sit, filename, Globals.deserializing)) return false;
             }
 
             const buffer = fileManagerEntry.original;
@@ -1025,46 +1015,30 @@ export const parseMethods = {
             }
 
             if (fileExt === "jpg" || fileExt === "jpeg" || fileExt === "png" || fileExt === "gif" || fileManagerEntry.dataType === "image") {
+                const viewId = Globals.deserializing ? videoSlotForFile(Sit, filename) : "video";
+                const videoNode = NodeMan.get(viewId, false) ?? NodeMan.get("video", false);
+                if (videoNode && ownsRestoredImage(videoNode, Sit, filename, Globals.deserializing)) {
+                    fileManagerEntry.dataType = "videoImage";
+                    return false;
+                }
                 const isTiff = fileExt === "tif" || fileExt === "tiff";
 
                 if (isTiff) {
                     try {
                         const choice = await DragDropHandler.showImageChoiceDialog(filename);
-                        if (choice === 'video') {
-                            if (NodeMan.exists("video")) {
-                                const videoNode = NodeMan.get("video");
-                                const alreadyLoaded = Globals.deserializing && videoNode.videos?.some(videoEntry =>
-                                    (videoEntry.imageFileID === filename || videoEntry.fileName === filename) && videoEntry.videoData
-                                );
-                                if (alreadyLoaded) {
-                                    console.log(`[CFileManager] Skipping image->video restore for "${filename}" - already loaded`);
-                                    return false;
-                                }
-                                fileManagerEntry.dataType = "videoImage";
-                                videoNode.makeImageVideo(filename, parsedFile, true, filename);
-                                videoNode.imageFileID = filename;
-                                return true;
-                            }
-                        } else if (choice === 'overlay') {
+                        if (choice === 'overlay') {
                             await this.createGroundOverlayFromImage(filename, parsedFile);
                             return true;
                         }
+                        if (choice !== 'video') return false;
                     } catch (e) {
                         console.log("Image import cancelled");
+                        return false;
                     }
-                    return false;
                 }
 
-                if (!NodeMan.exists("video")) {
+                if (!videoNode) {
                     console.warn("No video node found to load video file");
-                    return false;
-                }
-                const videoNode = NodeMan.get("video");
-                const alreadyLoaded = Globals.deserializing && videoNode.videos?.some(videoEntry =>
-                    (videoEntry.imageFileID === filename || videoEntry.fileName === filename) && videoEntry.videoData
-                );
-                if (alreadyLoaded) {
-                    console.log(`[CFileManager] Skipping image->video restore for "${filename}" - already loaded`);
                     return false;
                 }
                 fileManagerEntry.dataType = "videoImage";

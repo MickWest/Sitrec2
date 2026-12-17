@@ -1,4 +1,5 @@
 import {videoViews} from "./VideoTiming";
+import {toCanonicalSitrecRef} from "./SitrecObjectResolver";
 
 // Retain the original file keys for V1 and V2. Later slots are a list so
 // removed videos can leave an empty slot without renumbering saved cameras.
@@ -66,10 +67,25 @@ export function restoringVideoAsset(view, sit, filename) {
     return slot >= 0 && !(slot === pending.loadingIndex && view.videoData?.error);
 }
 
-// A saved .ts also lists the demuxed streams as loose files. Route a
-// fallback upload to its owner rather than adding a duplicate in V1.
+// A saved photo can appear twice in loadedFiles, under its original name
+// and under its hosted URL. Both keys belong to the same restore slot.
+function matchesVideoFile(entry, sit, filename) {
+    if (entry.fileName === filename || entry.imageFileID === filename) return true;
+    if (!entry.isImage) return false;
+    const source = entry.staticURL || sit.loadedFiles?.[entry.fileName] || entry.fileName;
+    return !!source && toCanonicalSitrecRef(source) === toCanonicalSitrecRef(sit.loadedFiles?.[filename] || filename);
+}
+
+// The indexed loader owns the completion and the pending action, even if
+// the loose image is decoded before its slot has started loading.
+export function ownsRestoredImage(view, sit, filename, deserializing) {
+    return view.pendingVideoRestore?.videos.some(entry => matchesVideoFile(entry, sit, filename))
+        || (deserializing && view.videos?.some(entry => entry.videoData && matchesVideoFile(entry, sit, filename)));
+}
+
+// Route loose images and demuxed streams to their saved video view.
 export function videoSlotForFile(sit, filename) {
     const index = savedVideoSlots(sit).findIndex(slot => slot?.videos?.some(
-        v => v.fileName === filename || v.imageFileID === filename));
+        v => matchesVideoFile(v, sit, filename)));
     return index > 0 ? "video" + (index + 1) : "video";
 }

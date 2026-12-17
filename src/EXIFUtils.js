@@ -1137,10 +1137,11 @@ export async function extractJPEGImportMetadata(arrayBuffer, filename = "") {
     };
 }
 
-// restoring: a saved sitch is being rebuilt. Its saved time zone wins, so the zone of
-// the photo's position is not applied.
 export function applyImportedImageMetadata(metadata, filename = "", {restoring = false} = {}) {
     if (!metadata) return null;
+    // Decoding can finish after the saved clock and camera have been restored.
+    // Keep the metadata for the panel and explicit reapplication.
+    if (restoring) return {};
 
     console.log("[EXIF] applyImportedImageMetadata input", {
         filename,
@@ -1171,9 +1172,7 @@ export function applyImportedImageMetadata(metadata, filename = "", {restoring =
         logResult: false,
         render: false,
     }) ?? {});
-    if (!restoring) {
-        applyImportedImageTimeZone(metadata, filename);
-    }
+    applyImportedImageTimeZone(metadata, filename);
     Object.assign(applied, applyImportedImageMainViewOverview(metadata, filename, {
         logResult: false,
         render: false,

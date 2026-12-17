@@ -195,6 +195,31 @@ describe("saving and reloading an image in the second view", () => {
         expect(primary.makeImageVideo).not.toHaveBeenCalled();
     });
 
+    test.each(["before", "after"])("loose image aliases arriving %s the indexed photos do not install them again", async order => {
+        const url = "https://sitrec.s3.us-west-2.amazonaws.com/1234/frame-abc.png";
+        const videos = [{fileName: "first.jpg", isImage: true}, savedEntry];
+        setSit({videos2: videos, loadedFiles: {"frame.png": "sitrec://1234/frame-abc.png", [url]: url}});
+        Globals.deserializing = true;
+        if (order === "before") secondary.pendingVideoRestore = {videos, loadingIndex: 0};
+        else secondary.videos = videos.map(entry => ({...entry, videoData: {}}));
+        const fm = {...parseMethods, list: {}};
+        for (const filename of [url, "frame.png"]) {
+            fm.list[filename] = {dataType: "image", filename};
+            expect(await fm.handleParsedFile(filename, {})).toBe(false);
+        }
+        expect(primary.makeImageVideo).not.toHaveBeenCalled();
+        expect(secondary.makeImageVideo).not.toHaveBeenCalled();
+    });
+
+    test("a pending image restore leaves unrelated photos available for import", async () => {
+        setSit({videos: [savedEntry]});
+        primary.pendingVideoRestore = {videos: [savedEntry]};
+        Globals.deserializing = true;
+        const fm = {...parseMethods, list: {"other.jpg": {dataType: "image", filename: "other.jpg"}}};
+        expect(await fm.handleParsedFile("other.jpg", {})).toBe(true);
+        expect(primary.makeImageVideo).toHaveBeenCalledTimes(1);
+    });
+
     test("an image not in videos2 is still restored into the main view", async () => {
         setSit({videos2: [{fileName: "other.png", isImage: true, imageFileID: "other.png"}]});
         await reloadImage();

@@ -243,6 +243,25 @@ describe('applyImportedImageMetadata', () => {
         mockIntersectSurface.mockReturnValue(new Vector3(11, 22, 333));
     });
 
+    test('a late restored photo preserves the saved clock and camera until explicitly applied', () => {
+        const metadata = {
+            capture: {date: '2016-11-14T06:45:35.000Z'},
+            optics: {verticalFovDeg: 42.5},
+            placement: {hasLocation: true, latitude: 11, longitude: 22, altitude: 100, heading: 70.4},
+        };
+        ptzAngles.az = 259.7;
+        metadata.applied = applyImportedImageMetadata(metadata, 'photo.jpg', {restoring: true});
+        expect(metadata.applied).toEqual({});
+        expect(mockSetStartDateTime).not.toHaveBeenCalled();
+        expect(mockSetLLA).not.toHaveBeenCalled();
+        expect(mockGoToPoint).not.toHaveBeenCalled();
+        expect(ptzAngles).toMatchObject({az: 259.7, fov: 60});
+
+        applyImportedImageMetadata(metadata, 'photo.jpg');
+        expect(mockSetStartDateTime).toHaveBeenCalledWith(new Date('2016-11-14T06:45:35.000Z'));
+        expect(ptzAngles).toMatchObject({az: 70.4, fov: 42.5});
+    });
+
     test('applies EXIF placement, time, and view layout through repo nodes', () => {
         const metadata = {
             camera: {make: 'DJI'},
