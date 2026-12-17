@@ -1741,10 +1741,9 @@ export function addScriptedVideoMenu(openTimeline) {
 
 // --- custom-sitch serialization (called from CustomManagerSerialize.js) ---
 // The script travels with the saved sitch, so a shared/reloaded sitch carries
-// its scripted video. Returns null when there's nothing worth saving (no manager,
-// or the editor still holds the unmodified demo script).
-export function serializeScriptedVideo() {
-    if (!scriptedVideo) return null;
+// its scripted video. Use the original data only if the manager is unavailable.
+export function serializeScriptedVideo(fallback = null) {
+    if (!scriptedVideo) return fallback;
     scriptedVideo.syncActiveFromEditor();
     scriptedVideo._loadTabs();
     const tabs = scriptedVideo.tabs;

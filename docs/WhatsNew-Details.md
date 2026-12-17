@@ -9,6 +9,26 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.224.0 (2026-12-17)
+
+### New Features
+- The script timeline highlights blocks that share an editable duration. Dragging a right edge changes the shared duration and shifts dependent events and cuts in one undoable edit. Computed or ambiguous durations have no handle. (8a44d2e8; `src/scriptedVideo/ScriptDurationSpans.js`, `src/scriptedVideo/ScriptTimelineWidget.js`)
+- Insert → Image embeds a named image for reuse across script tabs with adjustable duration, size, position and fades. Preview and export draw images beneath captions in the same screen layout independently of camera motion. The import warning explains that sharing includes every original, even unused images, with names and embedded metadata such as location. Deleting a script line preserves the image. Remove Image → Confirm Removal excludes it from future saves, while older versions retain their copies. (67cd52b2; `src/scriptedVideo/ScriptImages.js`, `src/scriptedVideo/ScriptEditorWindow.js`, `src/CScriptedVideo.js`)
+- Realistic uses Photometric estimate to render satellites and flares as point sources in the Look view. At Sat Brightness 2 they share the star magnitude scale. New custom sitches default to Realistic, while older saves, simulated catalogs and the Main view retain markers. (22f77f26; `src/SatellitePointSource.js`, `src/nodes/CNodeDisplayNightSky.js`)
+- Show → Celestial → Stars and Planets provides shared extinction and horizon reddening settings for Realistic Look views, trail previews and long exposures. Stars, satellites and flares at the same apparent elevation lose the same fraction of light per color channel. Disabling Atmosphere bypasses both effects in that Look view. (22f77f26; `src/ExposurePhotometry.js`, `src/nodes/CNodeDisplayNightSky.js`)
+
+### Improvements
+- The script timeline uses the wheel for pointer-centered zoom in 1.5× steps. Scrolling down zooms in and scrolling up zooms out, leaving durations unchanged. (8a44d2e8; `src/scriptedVideo/ScriptTimelineWidget.js`)
+- Sitrec loads Acorn on the first script run. Restoring a saved script starts the worker only when scripting is active. (8a44d2e8; `src/CScriptedVideo.js`, `src/scriptedVideo/ScriptJSRunner.js`)
+- The sky transitions from a low-altitude gradient to atmospheric scattering as the camera climbs. An orbital observer in darkness can see the sunlit limb and stars while scene objects retain atmospheric haze. (39bc4341; `src/atmosphere/MaterialAtmosphere.js`, `src/nodes/CNodeView3D.js`)
+
+### Bug Fixes
+- Fixed the initial duration returned by `previewScriptedVideo`. The API waits for the first parse before reporting the duration. (8a44d2e8; `src/CSitrecAPI.js`)
+- Fixed shader compilation for City Lights alone on 3D tiles. The skirt detector receives raw tile texture coordinates even when water reflections and tile edges are both disabled. (46435e1f; `src/js/map33/material/DayNightStandardMaterial.js`)
+- Fixed City Lights data loading after the previous Overture Maps release became unavailable. Sitrec selects the newest release containing both roads and buildings. (46435e1f; `src/citylights/CityLightsRegion.js`, `src/citylights/CityLightsWorker.js`)
+- Fixed unstable blending where transparent tracks coincide at the same depth. Persistent display IDs break ties so file load order and line rebuilds leave the blended color unchanged. (ab862d88; `src/rendering/TransparentSort.js`, `src/nodes/CNodeDisplayTrack.js`)
+- Fixed star trail colors in long exposures. Each endpoint retains the atmospheric color for its own elevation. (22f77f26; `src/LongExposure.js`, `src/ExposurePhotometry.js`)
+
 ## Version 2.223.1 (2026-12-16)
 
 ### Bug Fixes

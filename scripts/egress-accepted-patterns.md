@@ -16,6 +16,17 @@ entry here: an id, what the code does, where the data goes, the release, and its
 
 ## Entries
 
+### `script-image-library` — accepted 2.224.0
+- **Code** — `src/scriptedVideo/ScriptImages.js` and `src/CScriptedVideo.js`
+  save the sitch's reusable image library across script tabs.
+- **Data** — Saving or sharing the sitch includes each retained original PNG,
+  JPEG or WebP with its image name and embedded metadata, even after the
+  last script cue that uses it is deleted.
+- **Limits** — Insert → Image warns about sharing the entire library and offers
+  Remove Image. Confirmed removal excludes the file from subsequent saves.
+  This covers only embedded images in the sitch, with no separate upload,
+  remote image URL or additional recipient.
+
 ### `dev-preview-proxy` — accepted 2.179.0
 - **Code:** `webpack.local.js`. A preview server that a developer starts by hand proxies to a
   target set in the environment (`SITREC_BACKEND_TARGET`, `SITREC_ASSET_TARGET`).

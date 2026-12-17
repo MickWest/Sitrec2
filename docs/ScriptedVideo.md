@@ -251,8 +251,15 @@ Choose an eligible scene control from **Animation Timeline → + Parameter**. Fo
 
 Choose **Insert → Image** to import a PNG, JPEG or WebP file or reuse an image.
 Choose a duration and click **Insert**. Sitrec uses the file name without its
-extension and adds a number for duplicates. Save the sitch to keep the files
-with all its script tabs. Copying script text alone only copies their names.
+extension and adds a number for duplicates. All tabs use the same image library.
+Copying script text alone only copies image names.
+
+**Sharing the sitch shares every original image in the library**, including
+unused images, their names and embedded metadata such as location. Deleting
+a script line keeps the image. To exclude it from future saves, choose
+**Insert → Image**, select it, then click **Remove Image → Confirm Removal**.
+Remove or update any lines that still use it in other tabs. Save again before
+sharing. Older saved versions still contain their original files.
 
 ```js
 await image("Overview", 9);

@@ -87,6 +87,15 @@ test("embedded images round trip without loading the editor and decode once befo
     expect(sv.images.serialize()).toEqual([]);
 });
 
+test("unused images survive a save but removing the last one cannot revive the loaded library", () => {
+    const saved = {script:"wait 1", images:[{name:"Private slide", dataURL:"data:image/png;base64,YWJj"}]};
+    deserializeScriptedVideo(saved);
+    expect(serializeScriptedVideo(saved).images).toEqual(saved.images);
+    sv.images.assets.delete("Private slide");
+    expect(serializeScriptedVideo(saved)).toBeNull();
+    expect(saved.images).toHaveLength(1);
+});
+
 test("missing images report the script line and do not trigger a network request", async () => {
     const create = jest.spyOn(window,"Image");
     const events = [{type:"image",name:"Unknown",line:6,start:0,dur:3,options:{}}];

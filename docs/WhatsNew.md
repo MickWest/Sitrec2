@@ -9,6 +9,26 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.224.0 (2026-12-17)
+
+### New Features
+- **Linked resizing** — On the script timeline, drag the right edge of a block to resize it and all highlighted blocks that share its duration. Dependent events and cuts move with them, and one undo restores the whole edit.
+- **Screen images** (Insert → Image) — Reuse images across script tabs and keep them in place as the camera moves. A warning explains that sharing includes unused originals and embedded metadata, so select any unwanted image, choose **Remove Image → Confirm Removal** and save again before sharing.
+- **Realistic** draws satellites and flares as points of light on the same brightness scale as stars in the Look view with **Photometric estimate**. New custom sitches use it by default, while older saves and simulated catalogs keep their markers.
+- **Extinction (mag/airmass)** and **Horizon Reddening** (Show → Celestial → Stars and Planets) control how the atmosphere dims and colors stars, satellites and flares in Realistic Look views, trail previews and long exposures.
+
+### Improvements
+- Scroll down on the script timeline to zoom in at the pointer or up to zoom out without changing event durations.
+- Opening a sitch with a saved script now leaves the script runner idle unless scripting is active.
+- **Orbital views** now show stars and the sunlit rim of Earth even when the observer is in darkness.
+
+### Bug Fixes
+- Fixed scripted video previews reporting the wrong duration on first use.
+- Fixed missing **City Lights** on 3D tiles when water reflections and tile edges are both off.
+- Fixed **City Lights** failing to load road and building data from Overture Maps.
+- Fixed overlapping transparent tracks changing color when redrawn or loaded in a different order.
+- Fixed long exposures showing the wrong color at one end of a star trail as the star changes elevation.
+
 ## Version 2.223.1 (2026-12-16)
 
 ### Bug Fixes

@@ -783,6 +783,30 @@ export class CScriptEditorWindow extends CNodeView {
         const file = makeRow("File", doc.createElement("input"));
         file.input.type = "file";
         file.input.accept = "image/png,image/jpeg,image/webp";
+        const imageNotice = doc.createElement("div");
+        imageNotice.style.cssText = "grid-column:1/-1; color:#ffda92; line-height:1.4";
+        imageNotice.textContent = "Sharing this sitch shares every image in the library, including unused originals, image names and embedded metadata. Deleting a script line keeps the image.";
+        form.appendChild(imageNotice);
+        const removeImage = this._winButton("Remove Image", () => {
+            const name = image.input.value;
+            if (!name || images !== this.sv.images || this._palette !== overlay) return;
+            if (pendingRemoval !== name) {
+                pendingRemoval = name;
+                removeImage.textContent = "Confirm Removal";
+                message.textContent = "Remove this image from all tabs? Any script lines that use it will report a missing image.";
+                insert.disabled = true;
+                return;
+            }
+            images.assets.delete(name);
+            image.input.selectedOptions[0].remove();
+            image.input.value = "";
+            refreshImages();
+            markSitchDirty();
+            this.sv.stopAll();
+            this._parsePromise = this.sv.doParse();
+        });
+        removeImage.style.cssText += "grid-column:2; justify-self:start; color:#ffb5a7;";
+        form.appendChild(removeImage);
 
         const targets = this._targetOptions();
         const targetListId = "script-targets-" + Math.random().toString(36).slice(2);
@@ -890,11 +914,21 @@ export class CScriptEditorWindow extends CNodeView {
             row.label.style.display = show ? "" : "none";
             row.input.style.display = show ? "" : "none";
         };
+        let pendingRemoval = null;
+        const refreshImages = () => {
+            const show = command.value === "image";
+            if (pendingRemoval !== null) insert.disabled = false;
+            pendingRemoval = null;
+            removeImage.textContent = "Remove Image";
+            removeImage.hidden = !show || !image.input.value;
+            imageNotice.hidden = !show;
+            message.textContent = "";
+            setRow(image, show);
+            setRow(file, show && !image.input.value);
+        };
         const refresh = () => {
             const k = command.value;
-            message.textContent = "";
-            setRow(image, k === "image");
-            setRow(file, k === "image" && !image.input.value);
+            refreshImages();
             const needsTarget = ["zoom", "orbit", "track", "rise"].includes(k);
             const needsView = ["view", "fade"].includes(k);
             const needsCaption = k === "text";
@@ -915,10 +949,7 @@ export class CScriptEditorWindow extends CNodeView {
             commandRow.input.focus();
         };
         command.addEventListener("change", refresh);
-        image.input.addEventListener("change", () => {
-            message.textContent = "";
-            setRow(file, !image.input.value);
-        });
+        image.input.addEventListener("change", refreshImages);
         setting.input.addEventListener("change", refresh);
         overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) this.closeInsertPalette(); });
         overlay.addEventListener("keydown", (e) => { if (e.key === "Escape") this.closeInsertPalette(); }, true);

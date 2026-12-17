@@ -40,8 +40,40 @@ test("Insert Image reuses a named asset and offers a file picker for new images"
     image.dispatchEvent(new Event("change"));
     expect(file.style.display).toBe("");
     image.value = "My slide";
-+    [...editor._palette.querySelectorAll("button")].find(b => b.textContent === "Insert").click();
+    [...editor._palette.querySelectorAll("button")].find(b => b.textContent === "Insert").click();
     expect(editor._insertSnippet).toHaveBeenCalledWith('image "My slide" 3');
+});
+
+test("Image warns before import and removes only the confirmed library image", () => {
+    const {editor} = openEditor("wait 1");
+    const assets = new Map([["First", {}], ["Second", {}]]);
+    Object.assign(editor.sv, {images:{assets}, stopAll:jest.fn(), doParse:jest.fn()});
+    editor._targetOptions = editor._viewOptions = editor._settingOptions = () => [];
+    editor.openInsertPalette();
+    const [command, image] = editor._palette.querySelectorAll("select");
+    const button = text => [...editor._palette.querySelectorAll("button")].find(b => b.textContent === text);
+    const select = (el, value) => {
+        el.value = value;
+        el.dispatchEvent(new Event("change"));
+    };
+    const remove = button("Remove Image");
+    expect(remove.hidden).toBe(true);
+    select(command, "image");
+    expect(editor._palette.textContent).toMatch(/Sharing.*every image.*unused.*metadata/);
+    expect(remove.hidden).toBe(false);
+    remove.click();
+    expect(assets.size).toBe(2);
+    expect(button("Insert").disabled).toBe(true);
+    select(image, "Second");
+    expect(button("Insert").disabled).toBe(false);
+    button("Remove Image").click();
+    button("Confirm Removal").click();
+    expect([...assets.keys()]).toEqual(["First"]);
+    expect([...image.options].map(o => o.value)).toEqual(["First", ""]);
+    expect(remove.hidden).toBe(true);
+    expect(editor.sv.stopAll).toHaveBeenCalled();
+    expect(editor.sv.doParse).toHaveBeenCalled();
+    editor.closeInsertPalette();
 });
 
 test("the script textarea opts out of Grammarly overlays", () => {

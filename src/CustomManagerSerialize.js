@@ -721,10 +721,8 @@ export const serializeMethods = {
         // extractor is no longer instantiated but old data exists.
         out.horizonExtractor = serializeHorizonExtractor() ?? Sit.horizonExtractor ?? null
 
-        // Scripted Video script text, so a saved sitch carries its scripted video.
-        // Falls back to Sit.scriptedVideoScript (from a previous load) if the
-        // editor holds nothing save-worthy (e.g. the unmodified demo script).
-        out.scriptedVideoScript = serializeScriptedVideo() ?? Sit.scriptedVideoScript ?? null
+        // An empty live library must not bring back images from the loaded sitch.
+        out.scriptedVideoScript = serializeScriptedVideo(Sit.scriptedVideoScript)
 
         out.parameterTimeline = serializeTimeline();
         out.parameterTimelineView = timelineView();
