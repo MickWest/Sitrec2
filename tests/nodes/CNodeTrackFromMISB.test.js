@@ -19,6 +19,7 @@ import {CNodeManager} from "../../src/nodes/CNodeManager";
 import {CNodeTrackFromMISB} from "../../src/nodes/CNodeTrackFromMISB";
 import {CNodeMISBDataTrack} from "../../src/nodes/CNodeMISBData";
 import {CNodeDisplayTrack} from "../../src/nodes/CNodeDisplayTrack";
+import {sortTransparent} from "../../src/rendering/TransparentSort";
 import {CNodeTrack, CNodeTrackFromLLAArray} from "../../src/nodes/CNodeTrack";
 import {Color, Group} from "three";
 import {MISB, MISBFields} from "../../src/MISBFields";
@@ -108,6 +109,38 @@ describe("CNodeTrackFromMISB timing source selection", () => {
         } finally {
             warn.mockRestore();
         }
+    });
+
+    test("coincident tracks blend in the same order after any file load or line rebuild", () => {
+        const displays = ["Flight", "Flight_1", "Flight_2"].map((shortName, i) => {
+            const track = new CNodeTrack({id: "Track_" + shortName, frames: 2});
+            track.shortName = shortName;
+            track.array = [0, 1].map(f => ({position: LLAToECEF(35, -119 + f * 0.001, 120)}));
+            return Object.assign(Object.create(CNodeDisplayTrack.prototype), {
+                id: "TrackDisplay_" + shortName, _object: new Group(), trackDisplayStep: 1,
+                extendToGround: false, ignoreAB: true, depthFunc: 2,
+                inputs: {track, color: {v: () => [0xff0000, 0x00ff00, 0x0000ff][i]}},
+            });
+        });
+        for (const order of ["012", "021", "102", "120", "201", "210"]) {
+            for (const i of order) displays[i].recalculate();
+            const items = displays.map(({trackLine: object}) => ({
+                object, id: object.id, groupOrder: 0, renderOrder: object.renderOrder, z: 0.5,
+            }));
+            expect(items.sort(sortTransparent).map(item => item.object))
+                .toEqual(displays.map(d => d.trackLine));
+        }
+    });
+
+    test("track ties respect group, explicit order, depth and ordinary transparent objects", () => {
+        const item = (id, trackDisplayId) => ({
+            id, object: {userData: {trackDisplayId}}, groupOrder: 0, renderOrder: 0, z: 0.5,
+        });
+        const a = item(4, "A"), b = item(2, "B");
+        expect(sortTransparent(a, {...b, groupOrder: -1})).toBeGreaterThan(0);
+        expect(sortTransparent(a, {...b, renderOrder: -1})).toBeGreaterThan(0);
+        expect(sortTransparent(a, {...b, z: 0.9})).toBeGreaterThan(0);
+        expect([a, item(3), b, item(1)].sort(sortTransparent).map(x => x.id)).toEqual([1, 3, 4, 2]);
     });
 
     test.each([[1, false], [2, false], [2, true]])("short track with %i points and movement %p", (frames, moving) => {

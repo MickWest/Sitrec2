@@ -10,6 +10,7 @@ import {effectiveRenderMode, frameEffectPasses, frameRenderModeFor} from "../ren
 import {SoftDepthPass} from "../rendering/SoftDepth";
 import {captureRidgeline, refractRidgeline, renderRidgeline} from "../rendering/RidgelinePass";
 import {setLineViewHeight} from "../SceneLineMaterial";
+import {sortTransparent} from "../rendering/TransparentSort";
 import {par} from "../par";
 import {playbackVideoGaps} from "../VideoTiming";
 import {exportAudioOptions} from "../ExportAudio";
@@ -1874,6 +1875,7 @@ export class CNodeView3D extends CNodeViewCanvas {
                 canvas: this.canvas,
                 logarithmicDepthBuffer: true,
             });
+            this.renderer.setTransparentSort(sortTransparent);
         } catch (e) {
             showError("Incompatible Browser or Graphics Acceleration Disabled\n Error creating WebGLRenderer: " + e)
             // show an alert

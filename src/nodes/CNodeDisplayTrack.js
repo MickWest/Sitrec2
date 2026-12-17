@@ -953,6 +953,10 @@ export class CNodeDisplayTrack extends CNode3DGroup {
 
         this.trackLine = new Line2(this.trackGeometry, matLineTrack);
 
+        // TrackManager restores the short names used in display IDs. Keep the
+        // same tie-breaker each time a raw or interpolated line is rebuilt.
+        if (this.in.track.shortName) this.trackLine.userData.trackDisplayId = this.id;
+
         this.trackLine.computeLineDistances();
         this.trackLine.scale.set(1, 1, 1);
 
