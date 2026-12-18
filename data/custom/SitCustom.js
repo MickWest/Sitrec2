@@ -84,11 +84,11 @@ sitch = {
         kind: "GUIValue",
         value: 1600,
         start: 10,
-        end: 2000,
+        end: 4608,
         step: 1,
         desc: "Resolution",
         gui: "effects",
-        tip: "Size of the look view's rendered image, in pixels along its longer side. The shorter side follows the view's shape."
+        tip: "Look View long edge in pixels before performance scaling. Higher values resolve finer detail but can slow playback."
     },
 
     //canvasHeight: {kind: "Math", math: "$canvasResolution/1.7927"},

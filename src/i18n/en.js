@@ -3076,6 +3076,7 @@ const en = {
     groundOverlay: {
         mainOnly: { label: "Main View Only" },
         edgeFeather: { label: "Edge Feather" },
+        multiply: { label: "Multiply with ground" },
         concrete: { label: "Concrete Slabs" },
         slabSize: { label: "Slab Size (m)" },
         name: { label: "Name" },

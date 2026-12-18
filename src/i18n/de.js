@@ -869,6 +869,7 @@ const de = {
     groundOverlay: {
         mainOnly: { label: "Nur Hauptansicht" },
         edgeFeather: { label: "Randweichheit" },
+        multiply: { label: "Mit Boden multiplizieren" },
         concrete: { label: "Betonplatten" },
         slabSize: { label: "Plattengröße (m)" },
         name: { label: "Name" },

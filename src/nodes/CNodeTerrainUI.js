@@ -86,6 +86,19 @@ function copyDabs(dabs) {
     return Array.isArray(dabs) ? dabs.map(d => ({...d, lla: [...d.lla]})) : [];
 }
 
+// A diagram can specify a contrasting ground without adding a second surface
+// over the terrain. All flat tiles share the same texture and shadow material.
+function flatMapTexture(color) {
+    if (typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color))
+        return SITREC_APP + "data/images/grey-256x256.png?v=1";
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 2;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 2, 2);
+    return canvas.toDataURL();
+}
+
 function hasRequiredToken(sourceDef) {
     if (!sourceDef.requiredToken) return true;
     const token = getEnv(sourceDef.requiredToken, BUILD_TIME_TOKENS[sourceDef.requiredToken]);
@@ -199,6 +212,7 @@ export class CNodeTerrainUI extends CNode {
         }
 
         // add the default map sources, wireframe and flat shading
+        const flatTexture = flatMapTexture(v.flatMapColor);
         this.mapSources = {
             ...this.mapSources,
             NoClouds: {
@@ -223,9 +237,7 @@ export class CNodeTerrainUI extends CNode {
                 allowInServerless: true,
                 offlineSafe: true,
                 name: "Flat Shading",
-                mapURL: (z, x, y) => {
-                    return SITREC_APP + "data/images/grey-256x256.png?v=1";
-                },
+                mapURL: () => flatTexture,
                 maxZoom: 15,
             },
             OceanSurface: {

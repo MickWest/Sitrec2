@@ -5,10 +5,76 @@ import {generateVehicle} from "../tools/vehicles/generator.js";
 import {disposeVehicle} from "../tools/vehicles/vehicle.js";
 import {animateVehicleLights} from "../tools/vehicles/vehicleLights.js";
 import {buildTransmissionTower, towerCapacity, towerClamp} from "../tools/vehicles/transmissionTower.js";
+import {towerLevels} from "../tools/vehicles/towerLevels.js";
 
 const ground = PRESETS.filter(p => p.vehicleType === "ground");
 const towers = ground.filter(p => p.parameters.groundKind === "pylon");
 const barriers = ground.filter(p => p.category === "Ground objects · Walls and fences");
+
+test("ribbed towers fit specified office stories above the entrance without moving the roof", () => {
+    const preset = ground.find(p=>p.id === "ground-ribbed-tower");
+    const base = {...preset.parameters, storeys:12, storeyHeight:4, firstBand:3, bandInterval:6};
+    const uniform = towerLevels(createVehicleRecipe(base).parameters);
+    expect(uniform.levels).toEqual(Array.from({length:13},(_,i)=>4*i));
+    const recipe = createVehicleRecipe({...base, typicalStoreyHeight:3, servicePairHeight:10});
+    const p = readVehicleRecipe(JSON.parse(JSON.stringify(recipe))).parameters;
+    expect(towerLevels(p).levels).toEqual([0,5,10,15,20,23,26,29,32,37,42,45,48]);
+    expect(towerLevels({...p,typicalStoreyHeight:6})).toEqual(uniform);
+});
+
+test("ribbed tower recipes keep opening and glazing settings opt-in", () => {
+    const preset = ground.find(p=>p.id === "ground-ribbed-tower");
+    const defaults = createVehicleRecipe(preset.parameters).parameters;
+    expect(defaults).toMatchObject({openingFraction:.5, glassSetback:.28, windowFrame:0, glassReflection:0});
+    const glazing = {openingFraction:.53125,glassSetback:.2921,windowFrame:.0254,glassReflection:.42};
+    const saved = createVehicleRecipe({...preset.parameters,...glazing});
+    expect(readVehicleRecipe(JSON.parse(JSON.stringify(saved))).parameters).toMatchObject(glazing);
+});
+
+test("an office ribbon replaces only the first face and preserves separate end runs", () => {
+    const preset = ground.find(p => p.id === "ground-office-block");
+    const recipe = createVehicleRecipe({...preset.parameters,width:25,length:13,storeys:2,
+        ribbonCount:9,ribbonEnds:2,ribbonHeight:1.85,ribbonFrame:.05,windowSpacing:3,litFraction:0});
+    const restored = readVehicleRecipe(JSON.parse(JSON.stringify(recipe)));
+    expect(restored.generatorRevision).toBe(20);
+    const model = generateVehicle(restored);
+    try {
+        const vertices = name => model.root.getObjectByName(name).geometry.attributes.position;
+        expect(vertices("Ribbon windows").count).toBe((9+2+2)*2*6);
+        expect(vertices("Windows").count).toBe((8+4+4)*2*6);
+        expect(vertices("Ribbon windows").getZ(0)).toBeCloseTo(-6.535,3);
+    } finally {disposeVehicle(model.root);}
+});
+
+test.each(["truncated","stepped","dome"])("office %s crown survives a recipe round trip", roofStyle => {
+    const preset = ground.find(p => p.id === "ground-office-block");
+    const recipe = createVehicleRecipe({...preset.parameters, roofStyle, roofRise:12, storeyHeight:4, storeys:24});
+    const restored = readVehicleRecipe(JSON.parse(JSON.stringify(recipe)));
+    expect(restored.generatorRevision).toBe(20);
+    expect(restored.parameters.roofStyle).toBe(roofStyle);
+    const model = generateVehicle(restored);
+    try {
+        expect(model.bounds.max.y).toBeCloseTo(108);
+        expect(model.bounds.min.y).toBeCloseTo(0);
+    } finally {disposeVehicle(model.root);}
+});
+
+test("tall blocks retain the handle height and the open space below the walls", () => {
+    const preset = ground.find(p => p.id === "ground-office-block");
+    // The roof handle clears the preset story height so the total height governs.
+    const recipe = createVehicleRecipe({...preset.parameters, height: 420, storeyHeight: undefined, storeys: 110, clearance: 8});
+    const restored = readVehicleRecipe(JSON.parse(JSON.stringify(recipe)));
+    expect(restored.generatorRevision).toBe(20);
+    expect(restored.parameters.storeys).toBe(110);
+    const model = generateVehicle(restored);
+    try {
+        expect(model.bounds.max.y).toBeCloseTo(420);
+        const walls = model.root.getObjectByName("Walls").geometry;
+        walls.computeBoundingBox();
+        expect(walls.boundingBox.min.y).toBeCloseTo(8);
+        expect(model.bounds.min.y).toBeCloseTo(0);
+    } finally {disposeVehicle(model.root);}
+});
 
 test("garage doors, glazing and extra stories stay within their own footprint", () => {
     const garage = ground.find(p => p.id === "ground-garage-triple");
@@ -153,7 +219,7 @@ test.each(ground.map(p => [p.id,p]))("%s restores its design in metres at ground
     try {
         expect(model.bounds.min.y).toBeCloseTo(0, 4);
         // A building's height is the wall height to the eaves; its roof rises roofRise above that.
-        const building = ["archedHangar", "officeBlock", "house", "garage", "warehouse"].includes(recipe.parameters.groundKind);
+        const building = ["archedHangar", "officeBlock", "ribbedTower", "plaza", "house", "garage", "warehouse"].includes(recipe.parameters.groundKind);
         const top = recipe.parameters.height + (building ? recipe.parameters.roofRise : 0);
         expect(Math.abs(model.stats.size.y - top)).toBeLessThan(.05);
         expect(model.stats.size.toArray().every(v => Number.isFinite(v) && v > 0)).toBe(true);

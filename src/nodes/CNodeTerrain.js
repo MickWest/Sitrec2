@@ -258,24 +258,21 @@ export class CNodeTerrain extends CNode {
         if (want) this._didEverEnableShadows = true;
         if (!this.group) return;
         let changedCasterState = false;
+        const applyFlags = (mesh, enabled) => {
+            if (mesh.castShadow !== enabled) changedCasterState = true;
+            mesh.castShadow = enabled;
+            mesh.receiveShadow = enabled;
+        };
         this.group.traverse(obj => {
-            if (!obj.isMesh) return;
-            // Skirts have castShadow/receiveShadow=false written at construction;
-            // re-write all meshes to want here, then sweep skirts back off via
-            // the active texture QuadTreeMap if available.
-            if (obj.castShadow !== want) changedCasterState = true;
-            obj.castShadow = want;
-            obj.receiveShadow = want;
+            if (obj.isMesh) applyFlags(obj, want);
         });
-        // Walk known QuadTreeMap tiles to disable skirts (cleanest path).
+        // Lighting can deserialize between tile construction and attachment.
+        // Include pending and cached meshes and keep the skirts out of shadows.
         const textureMap = this.maps?.[this.UI?.mapType]?.map;
         if (textureMap && typeof textureMap.forEachTile === "function") {
             textureMap.forEachTile(tile => {
-                if (tile.skirtMesh) {
-                    if (tile.skirtMesh.castShadow) changedCasterState = true;
-                    tile.skirtMesh.castShadow = false;
-                    tile.skirtMesh.receiveShadow = false;
-                }
+                if (tile.mesh && !tile.mesh.parent) applyFlags(tile.mesh, want);
+                if (tile.skirtMesh) applyFlags(tile.skirtMesh, false);
             });
         }
         if (changedCasterState) {

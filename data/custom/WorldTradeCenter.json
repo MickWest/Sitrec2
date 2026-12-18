@@ -1,0 +1,3595 @@
+{
+  "isASitchFile": true,
+  "modding": "custom",
+  "name": "custom",
+  "isCustom": true,
+  "menuName": "World Trade Center · Intact site · 10 AM EDT",
+  "startTime": "2001-09-11T14:00:00.000Z",
+  "timeZone": "EDT",
+  "frames": 2160,
+  "aFrame": 0,
+  "bFrame": 2159,
+  "fps": 30,
+  "paused": false,
+  "lat": 40.711804196,
+  "lon": -74.012764309,
+  "useEllipsoid": true,
+  "initialDropZoneAnimation": false,
+  "canvasResolution": {
+    "kind": "GUIValue",
+    "value": 3840
+  },
+  "TerrainModel": {
+    "kind": "Terrain",
+    "lat": 40.711804196,
+    "lon": -74.012764309,
+    "zoom": 12,
+    "nTiles": 4,
+    "fullUI": true,
+    "dynamic": false,
+    "elevationType": "Flat",
+    "mapType": "FlatShading",
+    "flatMapColor": "#b4c5cd",
+    "showBuildings": false,
+    "showOceanSurface": false
+  },
+  "mainCamera": {
+    "fov": 6.6,
+    "startCameraPositionLLA": [
+      40.71219,
+      -74.01284,
+      4200
+    ],
+    "startCameraTargetLLA": [
+      40.712191,
+      -74.012839,
+      0
+    ]
+  },
+  "fixedCameraPosition": {
+    "kind": "PositionLLA",
+    "LLA": [
+      40.711804196,
+      -74.012764309,
+      224
+    ],
+    "desc": "Cam",
+    "gui": "cameraLocation",
+    "key": "C",
+    "tipName": "Camera"
+  },
+  "fixedTargetPositionWind": {
+    "kind": "PositionLLA",
+    "LLA": [
+      40.711804196,
+      -74.012764309,
+      224
+    ],
+    "desc": "Target",
+    "gui": "target",
+    "key": "X",
+    "tipName": "Target",
+    "wind": "targetWind"
+  },
+  "traverseObject": {
+    "kind": "3DObject",
+    "visible": false,
+    "geometry": "box",
+    "layers": "TARGETRENDER",
+    "size": 1,
+    "width": 1,
+    "height": 1,
+    "depth": 1
+  },
+  "mods": {
+    "lighting": {
+      "shadowsEnabled": true,
+      "terrainReceivesShadow": true
+    },
+    "mainCamera": {
+      "orthographic": true,
+      "fov": 6.6,
+      "startPosLLA": [
+        40.712189602,
+        -74.012842861,
+        4167.22547
+      ],
+      "lookAtLLA": [
+        40.71219062,
+        -74.012842175,
+        3167.22548
+      ],
+      "upLLA": [
+        40.720060328,
+        -74.007108549,
+        4167.43098
+      ],
+      "navigationUp": [
+        0.208770778,
+        -0.728682868,
+        0.652254582
+      ]
+    },
+    "orbitTargetSwitch": {
+      "choice": "fixedCamera"
+    },
+    "orbitRadius": {
+      "value": 965
+    },
+    "orbitAltitude": {
+      "value": 705
+    },
+    "orbitPeriod": {
+      "value": 72
+    },
+    "orbitStartAngle": {
+      "value": 248
+    },
+    "cameraTrackSwitch": {
+      "choice": "orbitCamera"
+    },
+    "cameraTrackSwitchSmooth_windowValue": {
+      "value": 0
+    },
+    "targetTrackSwitch": {
+      "choice": "fixedTarget"
+    },
+    "CameraLOSController": {
+      "choice": "To Target"
+    },
+    "fovUI": {
+      "value": 42
+    },
+    "lookView": {
+      "visible": true,
+      "left": 0,
+      "top": 0,
+      "width": 1,
+      "height": 1,
+      "doubled": true,
+      "preDoubledLeft": 0.5,
+      "preDoubledTop": 0,
+      "preDoubledWidth": 0.5,
+      "preDoubledHeight": 1,
+      "effectsEnabled": false,
+      "shadowsEnabled": true,
+      "atmosphereEnabled": true
+    },
+    "displayLOS": {
+      "visible": false
+    },
+    "lookCamera_Frustum": {
+      "visible": false
+    },
+    "cameraDisplayTrack": {
+      "visible": false
+    },
+    "cameraObject": {
+      "visible": false
+    },
+    "traverseDisplayTrack": {
+      "visible": false
+    },
+    "wtcPlanter1": {
+      "displayName": "Church Street · Planter 1",
+      "visible": true,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 29
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "geometry",
+          "shape": "cylinder",
+          "parameters": {
+            "radiusBottom": 1.26,
+            "radiusTop": 1.45,
+            "height": 0.7,
+            "radialSegments": 28
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#a89782"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcSoil1": {
+      "displayName": "Church Street · Planting bed 1",
+      "visible": true,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 29
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "geometry",
+          "shape": "cylinder",
+          "parameters": {
+            "radiusBottom": 1.29,
+            "radiusTop": 1.28,
+            "height": 0.03,
+            "radialSegments": 28
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#604c36"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcTree1": {
+      "displayName": "Church Street · Tree 1",
+      "visible": true,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 29
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "procedural",
+          "mode": "procedural",
+          "animation": false,
+          "recipe": {
+            "format": "sitrec-procedural-vehicle",
+            "version": 1,
+            "generator": "sitrec-vehicle",
+            "generatorRevision": 9,
+            "name": "Broadleaf tree",
+            "presetId": "ground-oak",
+            "parameters": {
+              "vehicleType": "ground",
+              "groundKind": "tree",
+              "thermalProfile": "unpowered",
+              "thermalPower": 0,
+              "thermalMach": 0,
+              "overallScale": 1,
+              "meshQuality": 2,
+              "treeForm": "oak",
+              "height": 6.1,
+              "crownWidth": 5.3,
+              "density": 4,
+              "seed": 71,
+              "woodColor": "#645044",
+              "leafColor": "#577644",
+              "thermalAmbientK": 293,
+              "thermalEmissivity": 0.85,
+              "thermalSolarK": 3
+            }
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#bfb9ac"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcPlanter2": {
+      "displayName": "Church Street · Planter 2",
+      "visible": true,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 29
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "geometry",
+          "shape": "cylinder",
+          "parameters": {
+            "radiusBottom": 1.26,
+            "radiusTop": 1.45,
+            "height": 0.7,
+            "radialSegments": 28
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#a89782"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcSoil2": {
+      "displayName": "Church Street · Planting bed 2",
+      "visible": true,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 29
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "geometry",
+          "shape": "cylinder",
+          "parameters": {
+            "radiusBottom": 1.29,
+            "radiusTop": 1.28,
+            "height": 0.03,
+            "radialSegments": 28
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#604c36"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcTree2": {
+      "displayName": "Church Street · Tree 2",
+      "visible": true,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 29
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "procedural",
+          "mode": "procedural",
+          "animation": false,
+          "recipe": {
+            "format": "sitrec-procedural-vehicle",
+            "version": 1,
+            "generator": "sitrec-vehicle",
+            "generatorRevision": 9,
+            "name": "Broadleaf tree",
+            "presetId": "ground-oak",
+            "parameters": {
+              "vehicleType": "ground",
+              "groundKind": "tree",
+              "thermalProfile": "unpowered",
+              "thermalPower": 0,
+              "thermalMach": 0,
+              "overallScale": 1,
+              "meshQuality": 2,
+              "treeForm": "oak",
+              "height": 5.6,
+              "crownWidth": 5.3,
+              "density": 4,
+              "seed": 72,
+              "woodColor": "#645044",
+              "leafColor": "#63814b",
+              "thermalAmbientK": 293,
+              "thermalEmissivity": 0.85,
+              "thermalSolarK": 3
+            }
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#bfb9ac"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcPlanter3": {
+      "displayName": "Church Street · Planter 3",
+      "visible": true,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 29
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "geometry",
+          "shape": "cylinder",
+          "parameters": {
+            "radiusBottom": 1.26,
+            "radiusTop": 1.45,
+            "height": 0.7,
+            "radialSegments": 28
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#a89782"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcSoil3": {
+      "displayName": "Church Street · Planting bed 3",
+      "visible": true,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 29
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "geometry",
+          "shape": "cylinder",
+          "parameters": {
+            "radiusBottom": 1.29,
+            "radiusTop": 1.28,
+            "height": 0.03,
+            "radialSegments": 28
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#604c36"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcTree3": {
+      "displayName": "Church Street · Tree 3",
+      "visible": true,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 29
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "procedural",
+          "mode": "procedural",
+          "animation": false,
+          "recipe": {
+            "format": "sitrec-procedural-vehicle",
+            "version": 1,
+            "generator": "sitrec-vehicle",
+            "generatorRevision": 9,
+            "name": "Broadleaf tree",
+            "presetId": "ground-oak",
+            "parameters": {
+              "vehicleType": "ground",
+              "groundKind": "tree",
+              "thermalProfile": "unpowered",
+              "thermalPower": 0,
+              "thermalMach": 0,
+              "overallScale": 1,
+              "meshQuality": 2,
+              "treeForm": "oak",
+              "height": 6.3,
+              "crownWidth": 5.3,
+              "density": 4,
+              "seed": 73,
+              "woodColor": "#645044",
+              "leafColor": "#577644",
+              "thermalAmbientK": 293,
+              "thermalEmissivity": 0.85,
+              "thermalSolarK": 3
+            }
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#bfb9ac"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcPlanter4": {
+      "displayName": "Church Street · Planter 4",
+      "visible": true,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 29
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "geometry",
+          "shape": "cylinder",
+          "parameters": {
+            "radiusBottom": 1.26,
+            "radiusTop": 1.45,
+            "height": 0.7,
+            "radialSegments": 28
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#a89782"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcSoil4": {
+      "displayName": "Church Street · Planting bed 4",
+      "visible": true,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 29
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "geometry",
+          "shape": "cylinder",
+          "parameters": {
+            "radiusBottom": 1.29,
+            "radiusTop": 1.28,
+            "height": 0.03,
+            "radialSegments": 28
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#604c36"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcTree4": {
+      "displayName": "Church Street · Tree 4",
+      "visible": true,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 29
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "procedural",
+          "mode": "procedural",
+          "animation": false,
+          "recipe": {
+            "format": "sitrec-procedural-vehicle",
+            "version": 1,
+            "generator": "sitrec-vehicle",
+            "generatorRevision": 9,
+            "name": "Broadleaf tree",
+            "presetId": "ground-oak",
+            "parameters": {
+              "vehicleType": "ground",
+              "groundKind": "tree",
+              "thermalProfile": "unpowered",
+              "thermalPower": 0,
+              "thermalMach": 0,
+              "overallScale": 1,
+              "meshQuality": 2,
+              "treeForm": "oak",
+              "height": 5.9,
+              "crownWidth": 5.3,
+              "density": 4,
+              "seed": 74,
+              "woodColor": "#645044",
+              "leafColor": "#63814b",
+              "thermalAmbientK": 293,
+              "thermalEmissivity": 0.85,
+              "thermalSolarK": 3
+            }
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#bfb9ac"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcBench1": {
+      "displayName": "Church Street · Bench 1",
+      "visible": true,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 29
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "geometry",
+          "shape": "box",
+          "parameters": {
+            "width": 0.762,
+            "height": 0.4445,
+            "depth": 2.4257
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#d3cbbc"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcBench2": {
+      "displayName": "Church Street · Bench 2",
+      "visible": true,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 29
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "geometry",
+          "shape": "box",
+          "parameters": {
+            "width": 0.762,
+            "height": 0.4445,
+            "depth": 2.4257
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#d3cbbc"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcBench3": {
+      "displayName": "Church Street · Bench 3",
+      "visible": true,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 29
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "geometry",
+          "shape": "box",
+          "parameters": {
+            "width": 2.4257,
+            "height": 0.4445,
+            "depth": 0.762
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#d3cbbc"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcBench4": {
+      "displayName": "Church Street · Bench 4",
+      "visible": true,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 29
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "geometry",
+          "shape": "box",
+          "parameters": {
+            "width": 2.4257,
+            "height": 0.4445,
+            "depth": 0.762
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#d3cbbc"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcVisitor1": {
+      "displayName": "Scale · Visitor 1",
+      "visible": false,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 54
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "procedural",
+          "mode": "procedural",
+          "animation": false,
+          "recipe": {
+            "format": "sitrec-procedural-vehicle",
+            "version": 1,
+            "generator": "sitrec-vehicle",
+            "generatorRevision": 1,
+            "name": "Standing visitor",
+            "presetId": "ground-person",
+            "parameters": {
+              "vehicleType": "ground",
+              "groundKind": "person",
+              "thermalProfile": "unpowered",
+              "thermalPower": 0,
+              "thermalMach": 0,
+              "overallScale": 1,
+              "height": 1.78,
+              "build": 1,
+              "stance": 0.38,
+              "holdingPhone": false,
+              "orientation": "portrait",
+              "reach": 0.48,
+              "phoneTilt": 18,
+              "phoneRoll": 0,
+              "skinColor": "#c78360",
+              "hairColor": "#392d29",
+              "jacketColor": "#586c8a",
+              "trouserColor": "#28394c",
+              "shoeColor": "#252831",
+              "phoneColor": "#445665",
+              "thermalAmbientK": 293,
+              "thermalEmissivity": 0.85,
+              "thermalSolarK": 3
+            }
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#bfb9ac"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcVisitor2": {
+      "displayName": "Scale · Visitor 2",
+      "visible": false,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": -134
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "procedural",
+          "mode": "procedural",
+          "animation": false,
+          "recipe": {
+            "format": "sitrec-procedural-vehicle",
+            "version": 1,
+            "generator": "sitrec-vehicle",
+            "generatorRevision": 1,
+            "name": "Standing visitor",
+            "presetId": "ground-person",
+            "parameters": {
+              "vehicleType": "ground",
+              "groundKind": "person",
+              "thermalProfile": "unpowered",
+              "thermalPower": 0,
+              "thermalMach": 0,
+              "overallScale": 1,
+              "height": 1.65,
+              "build": 1,
+              "stance": 0.38,
+              "holdingPhone": false,
+              "orientation": "portrait",
+              "reach": 0.48,
+              "phoneTilt": 18,
+              "phoneRoll": 0,
+              "skinColor": "#c78360",
+              "hairColor": "#392d29",
+              "jacketColor": "#aa4632",
+              "trouserColor": "#28394c",
+              "shoeColor": "#252831",
+              "phoneColor": "#445665",
+              "thermalAmbientK": 293,
+              "thermalEmissivity": 0.85,
+              "thermalSolarK": 3
+            }
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#bfb9ac"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcVisitor3": {
+      "displayName": "Scale · Visitor 3",
+      "visible": false,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": -65
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "procedural",
+          "mode": "procedural",
+          "animation": false,
+          "recipe": {
+            "format": "sitrec-procedural-vehicle",
+            "version": 1,
+            "generator": "sitrec-vehicle",
+            "generatorRevision": 1,
+            "name": "Standing visitor",
+            "presetId": "ground-person",
+            "parameters": {
+              "vehicleType": "ground",
+              "groundKind": "person",
+              "thermalProfile": "unpowered",
+              "thermalPower": 0,
+              "thermalMach": 0,
+              "overallScale": 1,
+              "height": 1.83,
+              "build": 1,
+              "stance": 0.38,
+              "holdingPhone": false,
+              "orientation": "portrait",
+              "reach": 0.48,
+              "phoneTilt": 18,
+              "phoneRoll": 0,
+              "skinColor": "#c78360",
+              "hairColor": "#392d29",
+              "jacketColor": "#dad4ba",
+              "trouserColor": "#28394c",
+              "shoeColor": "#252831",
+              "phoneColor": "#445665",
+              "thermalAmbientK": 293,
+              "thermalEmissivity": 0.85,
+              "thermalSolarK": 3
+            }
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#bfb9ac"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcTaxi": {
+      "displayName": "Scale · Taxi",
+      "visible": false,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 29
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "procedural",
+          "mode": "procedural",
+          "animation": false,
+          "recipe": {
+            "format": "sitrec-procedural-vehicle",
+            "version": 1,
+            "generator": "sitrec-vehicle",
+            "generatorRevision": 9,
+            "name": "City taxi",
+            "presetId": "road-taxi",
+            "parameters": {
+              "vehicleType": "car",
+              "overallScale": 1,
+              "meshQuality": 1,
+              "lightsEnabled": false,
+              "positionLights": true,
+              "landingLights": true,
+              "beaconLights": true,
+              "strobeLights": true,
+              "taxiLights": false,
+              "landingLayout": "auto",
+              "landingAim": -3,
+              "landingCone": 17,
+              "lightGain": 1,
+              "flashPeriod": 1,
+              "flashDuration": 0.1,
+              "turnSignal": "none",
+              "brandLivery": "none",
+              "brandColor": "#0879b1",
+              "brandScale": 1,
+              "thermalProfile": "auto",
+              "thermalPower": 0.3,
+              "thermalMach": 0,
+              "thermalAmbientK": 293,
+              "thermalEmissivity": 0.85,
+              "roadShape": "sculpted",
+              "length": 4.9,
+              "width": 1.86,
+              "height": 1.57,
+              "clearance": 0.17,
+              "beltLevel": 59,
+              "cabFront": 27,
+              "cabRear": 84,
+              "cabHeight": 100,
+              "roofWidth": 82,
+              "windshieldRake": 52,
+              "rearRake": 53,
+              "glazing": true,
+              "sideWindows": 2,
+              "pillarWidth": 6,
+              "doorsPerSide": 2,
+              "glassColor": "#354e60",
+              "wheelRadius": 0.34,
+              "tireWidth": 0.24,
+              "wheelbase": 60,
+              "track": 88,
+              "axles": 2,
+              "dualRear": false,
+              "steering": 0,
+              "cargoStyle": "none",
+              "cargoLevel": 100,
+              "dumpTilt": 0,
+              "roofRack": false,
+              "spoiler": false,
+              "lightbar": false,
+              "roofSign": true,
+              "mirrors": true,
+              "grille": true,
+              "bodyColor": "#e6b91d",
+              "cargoColor": "#d7dadd",
+              "trimColor": "#252d36",
+              "sideStripe": false,
+              "roughness": 0.38
+            }
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#bfb9ac"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    },
+    "wtcSedan": {
+      "displayName": "Scale · Sedan",
+      "visible": false,
+      "forceAboveSurface": false,
+      "instanceRotation": {
+        "pan": 29
+      },
+      "objectDesign": {
+        "version": 1,
+        "source": {
+          "kind": "procedural",
+          "mode": "procedural",
+          "animation": false,
+          "recipe": {
+            "format": "sitrec-procedural-vehicle",
+            "version": 1,
+            "generator": "sitrec-vehicle",
+            "generatorRevision": 9,
+            "name": "Midsize sedan",
+            "presetId": "road-sedan",
+            "parameters": {
+              "vehicleType": "car",
+              "overallScale": 1,
+              "meshQuality": 3,
+              "lightsEnabled": false,
+              "positionLights": true,
+              "landingLights": true,
+              "beaconLights": true,
+              "strobeLights": true,
+              "taxiLights": false,
+              "landingLayout": "auto",
+              "landingAim": -3,
+              "landingCone": 17,
+              "lightGain": 1,
+              "flashPeriod": 1,
+              "flashDuration": 0.1,
+              "turnSignal": "none",
+              "brandLivery": "none",
+              "brandColor": "#0879b1",
+              "brandScale": 1,
+              "thermalProfile": "auto",
+              "thermalPower": 0.3,
+              "thermalMach": 0,
+              "thermalAmbientK": 293,
+              "thermalEmissivity": 0.85,
+              "roadShape": "sculpted",
+              "length": 4.75,
+              "width": 1.82,
+              "height": 1.46,
+              "clearance": 0.17,
+              "beltLevel": 59,
+              "cabFront": 27,
+              "cabRear": 84,
+              "cabHeight": 100,
+              "roofWidth": 82,
+              "windshieldRake": 52,
+              "rearRake": 53,
+              "glazing": true,
+              "sideWindows": 2,
+              "pillarWidth": 6,
+              "doorsPerSide": 2,
+              "glassColor": "#354e60",
+              "wheelRadius": 0.34,
+              "tireWidth": 0.24,
+              "wheelbase": 60,
+              "track": 88,
+              "axles": 2,
+              "dualRear": false,
+              "steering": 0,
+              "cargoStyle": "none",
+              "cargoLevel": 100,
+              "dumpTilt": 0,
+              "roofRack": false,
+              "spoiler": false,
+              "lightbar": false,
+              "roofSign": false,
+              "mirrors": true,
+              "grille": true,
+              "bodyColor": "#526f91",
+              "cargoColor": "#d7dadd",
+              "trimColor": "#252d36",
+              "sideStripe": false,
+              "roughness": 0.38
+            }
+          }
+        },
+        "material": {
+          "type": "lambert",
+          "parameters": {
+            "color": "#bfb9ac"
+          }
+        },
+        "transform": {
+          "lengthM": 0
+        }
+      }
+    }
+  },
+  "globals": {
+    "showTracks": false,
+    "showTracksLook": false,
+    "showLabelsMain": false,
+    "showMeasurements": false,
+    "showLabelsLook": false,
+    "showMeasurementsLook": false,
+    "showTimeDisplay": false,
+    "showTimeDisplayMain": false
+  },
+  "pars": {
+    "frame": 0,
+    "paused": false
+  },
+  "syntheticBuildings": {
+    "buildings": [
+      {
+        "id": "synthBuilding_1",
+        "name": "1 WTC · North Tower",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.712526501,
+            "lon": -74.013325647
+          },
+          {
+            "lat": 40.712250827,
+            "lon": -74.012672069
+          },
+          {
+            "lat": 40.711753499,
+            "lon": -74.013034353
+          },
+          {
+            "lat": 40.712029173,
+            "lon": -74.013687931
+          }
+        ],
+        "roofAGL": 416.9664,
+        "rooflineHeightAGL": 110.3376,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-ribbed-tower",
+        "buildingParameters": {
+          "storeys": 110,
+          "ribSpacing": 1.016,
+          "chamfer": 1.870075,
+          "firstBand": 7,
+          "bandInterval": 34,
+          "openingFraction": 0.53125,
+          "glassSetback": 0.29209999999999997,
+          "windowFrame": 0.0254,
+          "glassReflection": 0.42,
+          "typicalStoreyHeight": 3.6576000000000004,
+          "servicePairHeight": 9.144,
+          "windowHeight": 0.6180555555555556,
+          "wallColor": "#bcbdbd",
+          "windowColor": "#806658",
+          "bandColor": "#5c6065",
+          "roofColor": "#969896",
+          "crown": "mast"
+        }
+      },
+      {
+        "id": "synthBuilding_2",
+        "name": "2 WTC · South Tower",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.711418143,
+            "lon": -74.013223819
+          },
+          {
+            "lat": 40.711142469,
+            "lon": -74.012570241
+          },
+          {
+            "lat": 40.710645141,
+            "lon": -74.012932525
+          },
+          {
+            "lat": 40.710920814,
+            "lon": -74.013586103
+          }
+        ],
+        "roofAGL": 415.1376,
+        "rooflineHeightAGL": 4.2,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-ribbed-tower",
+        "buildingParameters": {
+          "storeys": 110,
+          "ribSpacing": 1.016,
+          "chamfer": 1.870075,
+          "firstBand": 7,
+          "bandInterval": 34,
+          "openingFraction": 0.53125,
+          "glassSetback": 0.29209999999999997,
+          "windowFrame": 0.0254,
+          "glassReflection": 0.42,
+          "typicalStoreyHeight": 3.6576000000000004,
+          "servicePairHeight": 9.144,
+          "windowHeight": 0.6180555555555556,
+          "wallColor": "#bcbdbd",
+          "windowColor": "#806658",
+          "bandColor": "#5c6065",
+          "roofColor": "#969896",
+          "crown": "deck"
+        }
+      },
+      {
+        "id": "synthBuilding_3",
+        "name": "3 WTC · Marriott north",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.71191844,
+            "lon": -74.013621424
+          },
+          {
+            "lat": 40.71183322,
+            "lon": -74.01341938
+          },
+          {
+            "lat": 40.711571617,
+            "lon": -74.013609948
+          },
+          {
+            "lat": 40.711632689,
+            "lon": -74.013829583
+          }
+        ],
+        "roofAGL": 73.7616,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 22,
+          "litFraction": 0,
+          "windowWidth": 0.98,
+          "windowHeight": 0.57,
+          "windowSpacing": 3.6,
+          "parapet": 0.65,
+          "wallColor": "#d0cbc1",
+          "bandColor": "#c1bcb4",
+          "windowColor": "#48576a",
+          "roofColor": "#858486"
+        }
+      },
+      {
+        "id": "synthBuilding_4",
+        "name": "3 WTC · Marriott south",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.711632689,
+            "lon": -74.013829583
+          },
+          {
+            "lat": 40.711571617,
+            "lon": -74.013609948
+          },
+          {
+            "lat": 40.710981538,
+            "lon": -74.013757696
+          },
+          {
+            "lat": 40.711014224,
+            "lon": -74.013984872
+          }
+        ],
+        "roofAGL": 73.7616,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 22,
+          "litFraction": 0,
+          "windowWidth": 0.98,
+          "windowHeight": 0.57,
+          "windowSpacing": 3.6,
+          "parapet": 0.65,
+          "wallColor": "#d0cbc1",
+          "bandColor": "#c1bcb4",
+          "windowColor": "#48576a",
+          "roofColor": "#858486"
+        }
+      },
+      {
+        "id": "synthBuilding_5",
+        "name": "3 WTC · Lift bank",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.711476828,
+            "lon": -74.013659638
+          },
+          {
+            "lat": 40.711465718,
+            "lon": -74.013570931
+          },
+          {
+            "lat": 40.71121851,
+            "lon": -74.01363347
+          },
+          {
+            "lat": 40.71122962,
+            "lon": -74.013722177
+          }
+        ],
+        "roofAGL": 74.2616,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 22,
+          "litFraction": 0,
+          "windowWidth": 0.98,
+          "windowHeight": 0.57,
+          "windowSpacing": 3.6,
+          "parapet": 0.65,
+          "wallColor": "#d0cbc1",
+          "bandColor": "#c1bcb4",
+          "windowColor": "#48576a",
+          "roofColor": "#858486"
+        }
+      },
+      {
+        "id": "synthBuilding_6",
+        "name": "3 WTC · Podium",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.711449439,
+            "lon": -74.013831703
+          },
+          {
+            "lat": 40.711380507,
+            "lon": -74.013356434
+          },
+          {
+            "lat": 40.710889498,
+            "lon": -74.013714115
+          },
+          {
+            "lat": 40.710985427,
+            "lon": -74.013941547
+          }
+        ],
+        "roofAGL": 12,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "box",
+        "wallColor": "#747478",
+        "roofColor": "#aba9a2"
+      },
+      {
+        "id": "synthBuilding_7",
+        "name": "3 WTC · Roof enclosure",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.711848273,
+            "lon": -74.013617225
+          },
+          {
+            "lat": 40.711799193,
+            "lon": -74.013500864
+          },
+          {
+            "lat": 40.711654305,
+            "lon": -74.013606409
+          },
+          {
+            "lat": 40.711703385,
+            "lon": -74.01372277
+          }
+        ],
+        "roofAGL": 77,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "box",
+        "wallColor": "#747478",
+        "roofColor": "#8e9195"
+      },
+      {
+        "id": "synthBuilding_8",
+        "name": "4 WTC · West",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.710963629,
+            "lon": -74.012567662
+          },
+          {
+            "lat": 40.710724922,
+            "lon": -74.012001726
+          },
+          {
+            "lat": 40.710298308,
+            "lon": -74.012312498
+          },
+          {
+            "lat": 40.710537015,
+            "lon": -74.012878434
+          }
+        ],
+        "roofAGL": 35.9664,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 9,
+          "litFraction": 0,
+          "windowWidth": 0.98,
+          "windowHeight": 0.6,
+          "windowSpacing": 3.3,
+          "parapet": 0.65,
+          "wallColor": "#35373e",
+          "bandColor": "#35373e",
+          "windowColor": "#58636d",
+          "roofColor": "#858486"
+        }
+      },
+      {
+        "id": "synthBuilding_9",
+        "name": "4 WTC · East",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.710724922,
+            "lon": -74.012001726
+          },
+          {
+            "lat": 40.71052414,
+            "lon": -74.011525706
+          },
+          {
+            "lat": 40.71016997,
+            "lon": -74.011783705
+          },
+          {
+            "lat": 40.710370752,
+            "lon": -74.012259725
+          }
+        ],
+        "roofAGL": 35.9664,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 9,
+          "litFraction": 0,
+          "windowWidth": 0.98,
+          "windowHeight": 0.6,
+          "windowSpacing": 3.3,
+          "parapet": 0.65,
+          "wallColor": "#35373e",
+          "bandColor": "#35373e",
+          "windowColor": "#58636d",
+          "roofColor": "#858486"
+        }
+      },
+      {
+        "id": "synthBuilding_10",
+        "name": "4 WTC · Plaza wing",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.711165223,
+            "lon": -74.011922983
+          },
+          {
+            "lat": 40.710968903,
+            "lon": -74.01145754
+          },
+          {
+            "lat": 40.710606684,
+            "lon": -74.011721403
+          },
+          {
+            "lat": 40.710803004,
+            "lon": -74.012186846
+          }
+        ],
+        "roofAGL": 35.9664,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 9,
+          "litFraction": 0,
+          "windowWidth": 0.98,
+          "windowHeight": 0.6,
+          "windowSpacing": 3.3,
+          "parapet": 0.65,
+          "wallColor": "#35373e",
+          "bandColor": "#35373e",
+          "windowColor": "#58636d",
+          "roofColor": "#858486"
+        }
+      },
+      {
+        "id": "synthBuilding_11",
+        "name": "5 WTC · West",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.712637964,
+            "lon": -74.011859629
+          },
+          {
+            "lat": 40.712359101,
+            "lon": -74.011198489
+          },
+          {
+            "lat": 40.711912363,
+            "lon": -74.01152392
+          },
+          {
+            "lat": 40.712191227,
+            "lon": -74.01218506
+          }
+        ],
+        "roofAGL": 35.9664,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 9,
+          "litFraction": 0,
+          "windowWidth": 0.98,
+          "windowHeight": 0.6,
+          "windowSpacing": 3.3,
+          "parapet": 0.65,
+          "wallColor": "#35373e",
+          "bandColor": "#35373e",
+          "windowColor": "#58636d",
+          "roofColor": "#858486"
+        }
+      },
+      {
+        "id": "synthBuilding_12",
+        "name": "5 WTC · East",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.712286657,
+            "lon": -74.011251262
+          },
+          {
+            "lat": 40.712003332,
+            "lon": -74.010579544
+          },
+          {
+            "lat": 40.711641112,
+            "lon": -74.010843406
+          },
+          {
+            "lat": 40.711924437,
+            "lon": -74.011515125
+          }
+        ],
+        "roofAGL": 35.9664,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 9,
+          "litFraction": 0,
+          "windowWidth": 0.98,
+          "windowHeight": 0.6,
+          "windowSpacing": 3.3,
+          "parapet": 0.65,
+          "wallColor": "#35373e",
+          "bandColor": "#35373e",
+          "windowColor": "#58636d",
+          "roofColor": "#858486"
+        }
+      },
+      {
+        "id": "synthBuilding_13",
+        "name": "5 WTC · Plaza wing",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.711877588,
+            "lon": -74.011404053
+          },
+          {
+            "lat": 40.711681269,
+            "lon": -74.01093861
+          },
+          {
+            "lat": 40.711323074,
+            "lon": -74.011199541
+          },
+          {
+            "lat": 40.711519393,
+            "lon": -74.011664984
+          }
+        ],
+        "roofAGL": 35.9664,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 9,
+          "litFraction": 0,
+          "windowWidth": 0.98,
+          "windowHeight": 0.6,
+          "windowSpacing": 3.3,
+          "parapet": 0.65,
+          "wallColor": "#35373e",
+          "bandColor": "#35373e",
+          "windowColor": "#58636d",
+          "roofColor": "#858486"
+        }
+      },
+      {
+        "id": "synthBuilding_14",
+        "name": "6 WTC · West",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.71332745,
+            "lon": -74.013307184
+          },
+          {
+            "lat": 40.713037432,
+            "lon": -74.012619599
+          },
+          {
+            "lat": 40.712679237,
+            "lon": -74.01288053
+          },
+          {
+            "lat": 40.712969255,
+            "lon": -74.013568115
+          }
+        ],
+        "roofAGL": 32.004,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 8,
+          "litFraction": 0,
+          "windowWidth": 0.98,
+          "windowHeight": 0.6,
+          "windowSpacing": 3.3,
+          "parapet": 0.65,
+          "wallColor": "#35373e",
+          "bandColor": "#35373e",
+          "windowColor": "#58636d",
+          "roofColor": "#858486"
+        }
+      },
+      {
+        "id": "synthBuilding_15",
+        "name": "6 WTC · East",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.712973037,
+            "lon": -74.012666508
+          },
+          {
+            "lat": 40.712703098,
+            "lon": -74.012026524
+          },
+          {
+            "lat": 40.712340878,
+            "lon": -74.012290387
+          },
+          {
+            "lat": 40.712610818,
+            "lon": -74.01293037
+          }
+        ],
+        "roofAGL": 32.004,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 8,
+          "litFraction": 0,
+          "windowWidth": 0.98,
+          "windowHeight": 0.6,
+          "windowSpacing": 3.3,
+          "parapet": 0.65,
+          "wallColor": "#35373e",
+          "bandColor": "#35373e",
+          "windowColor": "#58636d",
+          "roofColor": "#858486"
+        }
+      },
+      {
+        "id": "synthBuilding_16",
+        "name": "6 WTC · Plaza wing",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.712848786,
+            "lon": -74.013282503
+          },
+          {
+            "lat": 40.712679237,
+            "lon": -74.01288053
+          },
+          {
+            "lat": 40.712486053,
+            "lon": -74.013021256
+          },
+          {
+            "lat": 40.712655602,
+            "lon": -74.013423229
+          }
+        ],
+        "roofAGL": 32.004,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 8,
+          "litFraction": 0,
+          "windowWidth": 0.98,
+          "windowHeight": 0.6,
+          "windowSpacing": 3.3,
+          "parapet": 0.65,
+          "wallColor": "#35373e",
+          "bandColor": "#35373e",
+          "windowColor": "#58636d",
+          "roofColor": "#858486"
+        }
+      },
+      {
+        "id": "synthBuilding_17",
+        "name": "4 WTC · Roof plant",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.710934596,
+            "lon": -74.011925044
+          },
+          {
+            "lat": 40.71084536,
+            "lon": -74.011713479
+          },
+          {
+            "lat": 40.710748768,
+            "lon": -74.011783842
+          },
+          {
+            "lat": 40.710838004,
+            "lon": -74.011995407
+          }
+        ],
+        "roofAGL": 38.4664,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "box",
+        "wallColor": "#747478",
+        "roofColor": "#adaea8"
+      },
+      {
+        "id": "synthBuilding_18",
+        "name": "4 WTC · Roof plant",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.710748271,
+            "lon": -74.012468714
+          },
+          {
+            "lat": 40.710659035,
+            "lon": -74.01225715
+          },
+          {
+            "lat": 40.710562443,
+            "lon": -74.012327513
+          },
+          {
+            "lat": 40.71065168,
+            "lon": -74.012539078
+          }
+        ],
+        "roofAGL": 38.4664,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "box",
+        "wallColor": "#747478",
+        "roofColor": "#adaea8"
+      },
+      {
+        "id": "synthBuilding_19",
+        "name": "5 WTC · Roof plant",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.712357383,
+            "lon": -74.011718309
+          },
+          {
+            "lat": 40.712268147,
+            "lon": -74.011506745
+          },
+          {
+            "lat": 40.712171555,
+            "lon": -74.011577108
+          },
+          {
+            "lat": 40.712260791,
+            "lon": -74.011788673
+          }
+        ],
+        "roofAGL": 38.4664,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "box",
+        "wallColor": "#747478",
+        "roofColor": "#adaea8"
+      },
+      {
+        "id": "synthBuilding_20",
+        "name": "5 WTC · Roof plant",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.712077118,
+            "lon": -74.011141161
+          },
+          {
+            "lat": 40.711987882,
+            "lon": -74.010929597
+          },
+          {
+            "lat": 40.71189129,
+            "lon": -74.01099996
+          },
+          {
+            "lat": 40.711980526,
+            "lon": -74.011211525
+          }
+        ],
+        "roofAGL": 38.4664,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "box",
+        "wallColor": "#747478",
+        "roofColor": "#adaea8"
+      },
+      {
+        "id": "synthBuilding_21",
+        "name": "6 WTC · Roof plant",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.713070579,
+            "lon": -74.013134763
+          },
+          {
+            "lat": 40.712981343,
+            "lon": -74.012923198
+          },
+          {
+            "lat": 40.712884751,
+            "lon": -74.012993562
+          },
+          {
+            "lat": 40.712973988,
+            "lon": -74.013205127
+          }
+        ],
+        "roofAGL": 34.504,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "box",
+        "wallColor": "#747478",
+        "roofColor": "#adaea8"
+      },
+      {
+        "id": "synthBuilding_22",
+        "name": "6 WTC · Roof plant",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.712781783,
+            "lon": -74.01261223
+          },
+          {
+            "lat": 40.712692546,
+            "lon": -74.012400665
+          },
+          {
+            "lat": 40.712595955,
+            "lon": -74.012471029
+          },
+          {
+            "lat": 40.712685191,
+            "lon": -74.012682593
+          }
+        ],
+        "roofAGL": 34.504,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "box",
+        "wallColor": "#747478",
+        "roofColor": "#adaea8"
+      },
+      {
+        "id": "synthBuilding_23",
+        "name": "7 WTC · Vesey Street",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.713714,
+            "lon": -74.012321319
+          },
+          {
+            "lat": 40.713276114,
+            "lon": -74.011283161
+          },
+          {
+            "lat": 40.712985894,
+            "lon": -74.011636729
+          },
+          {
+            "lat": 40.713314199,
+            "lon": -74.012415089
+          }
+        ],
+        "roofAGL": 185.928,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 47,
+          "litFraction": 0,
+          "windowWidth": 0.76,
+          "windowHeight": 0.56,
+          "windowSpacing": 1.9,
+          "parapet": 0.65,
+          "wallColor": "#9c6558",
+          "bandColor": "#ac7866",
+          "windowColor": "#394455",
+          "roofColor": "#93918d",
+          "ribbonCount": 63,
+          "ribbonEnds": 2,
+          "ribbonHeight": 1.98,
+          "ribbonFrame": 0.076,
+          "ribbonTrim": "#c7ae93",
+          "ribbonMetal": "#232834"
+        }
+      },
+      {
+        "id": "synthBuilding_24",
+        "name": "7 WTC · East penthouse",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.713410383,
+            "lon": -74.01173255
+          },
+          {
+            "lat": 40.713309992,
+            "lon": -74.01149454
+          },
+          {
+            "lat": 40.713169129,
+            "lon": -74.011597153
+          },
+          {
+            "lat": 40.71326952,
+            "lon": -74.011835164
+          }
+        ],
+        "roofAGL": 196,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "box",
+        "wallColor": "#747478",
+        "roofColor": "#88898a"
+      },
+      {
+        "id": "synthBuilding_25",
+        "name": "7 WTC · West penthouse",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.71354056,
+            "lon": -74.012190862
+          },
+          {
+            "lat": 40.713444631,
+            "lon": -74.011963429
+          },
+          {
+            "lat": 40.713299743,
+            "lon": -74.012068975
+          },
+          {
+            "lat": 40.713395672,
+            "lon": -74.012296407
+          }
+        ],
+        "roofAGL": 193,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "box",
+        "wallColor": "#747478",
+        "roofColor": "#88898a"
+      },
+      {
+        "id": "synthBuilding_26",
+        "name": "7 WTC · Screen",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.713425382,
+            "lon": -74.012005109
+          },
+          {
+            "lat": 40.713324991,
+            "lon": -74.011767098
+          },
+          {
+            "lat": 40.713296818,
+            "lon": -74.011787621
+          },
+          {
+            "lat": 40.713397209,
+            "lon": -74.012025631
+          }
+        ],
+        "roofAGL": 191,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "box",
+        "wallColor": "#747478",
+        "roofColor": "#747478"
+      },
+      {
+        "id": "synthBuilding_27",
+        "name": "7 WTC · Base",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.713724157,
+            "lon": -74.012326774
+          },
+          {
+            "lat": 40.713277976,
+            "lon": -74.01126895
+          },
+          {
+            "lat": 40.712972448,
+            "lon": -74.0116298
+          },
+          {
+            "lat": 40.713311546,
+            "lon": -74.012433746
+          }
+        ],
+        "roofAGL": 21,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "box",
+        "wallColor": "#85594d",
+        "roofColor": "#78594e"
+      },
+      {
+        "id": "synthBuilding_28",
+        "name": "7 WTC · North annex",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.713776568,
+            "lon": -74.012164138
+          },
+          {
+            "lat": 40.713408468,
+            "lon": -74.011291433
+          },
+          {
+            "lat": 40.713299803,
+            "lon": -74.011370592
+          },
+          {
+            "lat": 40.713667902,
+            "lon": -74.012243297
+          }
+        ],
+        "roofAGL": 11,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "box",
+        "wallColor": "#747478",
+        "roofColor": "#88898a"
+      },
+      {
+        "id": "synthBuilding_29",
+        "name": "Superblock · Concourse",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.713429725,
+            "lon": -74.013412452
+          },
+          {
+            "lat": 40.712140261,
+            "lon": -74.01035534
+          },
+          {
+            "lat": 40.709992538,
+            "lon": -74.011774672
+          },
+          {
+            "lat": 40.710942904,
+            "lon": -74.014027837
+          }
+        ],
+        "roofAGL": 3.96,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "box",
+        "wallColor": "#747478",
+        "roofColor": "#b6afa4"
+      },
+      {
+        "id": "synthBuilding_30",
+        "name": "Austin J. Tobin Plaza · Fountain and Sphere",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.712407805,
+            "lon": -74.01244906
+          },
+          {
+            "lat": 40.711899159,
+            "lon": -74.011243141
+          },
+          {
+            "lat": 40.710981536,
+            "lon": -74.011911593
+          },
+          {
+            "lat": 40.711490182,
+            "lon": -74.013117512
+          }
+        ],
+        "roofAGL": 4.12,
+        "rooflineHeightAGL": 8.75862,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-fountain-plaza",
+        "buildingParameters": {
+          "basinRadius": 12.4,
+          "wallColor": "#a89e91",
+          "roofColor": "#d5cbbd",
+          "waterColor": "#544b41",
+          "metalColor": "#bf8a41"
+        }
+      },
+      {
+        "id": "synthBuilding_31",
+        "name": "Vesey Street · Plaza link",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.71329195,
+            "lon": -74.012337393
+          },
+          {
+            "lat": 40.713131325,
+            "lon": -74.011956576
+          },
+          {
+            "lat": 40.7128335,
+            "lon": -74.01217353
+          },
+          {
+            "lat": 40.712994125,
+            "lon": -74.012554346
+          }
+        ],
+        "roofAGL": 7.6,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 1,
+          "litFraction": 0,
+          "windowWidth": 0.98,
+          "windowHeight": 0.79,
+          "windowSpacing": 3.3,
+          "parapet": 0.25,
+          "wallColor": "#c1bdb1",
+          "bandColor": "#bbb8ae",
+          "windowColor": "#647786",
+          "roofColor": "#858486",
+          "clearance": 5.2
+        }
+      },
+      {
+        "id": "synthBuilding_32",
+        "name": "Vesey Street · Footbridge",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.713035396,
+            "lon": -74.011729144
+          },
+          {
+            "lat": 40.713006394,
+            "lon": -74.011660385
+          },
+          {
+            "lat": 40.712201462,
+            "lon": -74.012246747
+          },
+          {
+            "lat": 40.712230464,
+            "lon": -74.012315505
+          }
+        ],
+        "roofAGL": 9,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 1,
+          "litFraction": 0,
+          "windowWidth": 0.98,
+          "windowHeight": 0.79,
+          "windowSpacing": 3.3,
+          "parapet": 0.25,
+          "wallColor": "#c1bdb1",
+          "bandColor": "#bbb8ae",
+          "windowColor": "#647786",
+          "roofColor": "#858486",
+          "clearance": 5.2
+        }
+      },
+      {
+        "id": "synthBuilding_33",
+        "name": "West Street · Winter Garden link",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.713026446,
+            "lon": -74.014826332
+          },
+          {
+            "lat": 40.712814795,
+            "lon": -74.013314178
+          },
+          {
+            "lat": 40.71267354,
+            "lon": -74.01334102
+          },
+          {
+            "lat": 40.712887421,
+            "lon": -74.014858464
+          }
+        ],
+        "roofAGL": 11,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 1,
+          "litFraction": 0,
+          "windowWidth": 0.98,
+          "windowHeight": 0.79,
+          "windowSpacing": 3.3,
+          "parapet": 0.25,
+          "wallColor": "#c1bdb1",
+          "bandColor": "#bbb8ae",
+          "windowColor": "#647786",
+          "roofColor": "#858486",
+          "clearance": 5.2
+        }
+      },
+      {
+        "id": "synthBuilding_34",
+        "name": "West Street · Link landing",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.713039394,
+            "lon": -74.014844557
+          },
+          {
+            "lat": 40.712994776,
+            "lon": -74.014738775
+          },
+          {
+            "lat": 40.712870011,
+            "lon": -74.014829661
+          },
+          {
+            "lat": 40.712914629,
+            "lon": -74.014935443
+          }
+        ],
+        "roofAGL": 5.3,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "box",
+        "wallColor": "#747478",
+        "roofColor": "#88898a"
+      },
+      {
+        "id": "synthBuilding_35",
+        "name": "Context · 1 WFC · shaft",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.710880603,
+            "lon": -74.015844036
+          },
+          {
+            "lat": 40.71071982,
+            "lon": -74.015132987
+          },
+          {
+            "lat": 40.710185701,
+            "lon": -74.01536074
+          },
+          {
+            "lat": 40.710343014,
+            "lon": -74.016063561
+          }
+        ],
+        "roofAGL": 128.69568,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 32,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.66,
+          "windowHeight": 0.56,
+          "wallColor": "#bdaa99",
+          "bandColor": "#bdaa99",
+          "windowColor": "#586876",
+          "roofColor": "#8c8881",
+          "roofStyle": "hip"
+        }
+      },
+      {
+        "id": "synthBuilding_36",
+        "name": "Context · 1 WFC · crown",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.710814423,
+            "lon": -74.015797732
+          },
+          {
+            "lat": 40.710684189,
+            "lon": -74.015221783
+          },
+          {
+            "lat": 40.710251552,
+            "lon": -74.015406262
+          },
+          {
+            "lat": 40.710378975,
+            "lon": -74.015975548
+          }
+        ],
+        "roofAGL": 160.8696,
+        "rooflineHeightAGL": 15,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 40,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.75,
+          "windowHeight": 0.56,
+          "wallColor": "#baae9f",
+          "bandColor": "#baae9f",
+          "windowColor": "#586876",
+          "roofColor": "#7fac9f",
+          "roofStyle": "truncated"
+        }
+      },
+      {
+        "id": "synthBuilding_37",
+        "name": "Context · 2 WFC · shaft",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.712926081,
+            "lon": -74.015784468
+          },
+          {
+            "lat": 40.712768839,
+            "lon": -74.014984795
+          },
+          {
+            "lat": 40.712173544,
+            "lon": -74.015203334
+          },
+          {
+            "lat": 40.712327316,
+            "lon": -74.015994779
+          }
+        ],
+        "roofAGL": 146.94218,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 36,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.66,
+          "windowHeight": 0.56,
+          "wallColor": "#bdaa99",
+          "bandColor": "#bdaa99",
+          "windowColor": "#586876",
+          "roofColor": "#8c8881",
+          "roofStyle": "hip"
+        }
+      },
+      {
+        "id": "synthBuilding_38",
+        "name": "Context · 2 WFC · crown",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.712854425,
+            "lon": -74.015728869
+          },
+          {
+            "lat": 40.712727059,
+            "lon": -74.015081135
+          },
+          {
+            "lat": 40.71224487,
+            "lon": -74.015258151
+          },
+          {
+            "lat": 40.712369425,
+            "lon": -74.015899221
+          }
+        ],
+        "roofAGL": 179.596,
+        "rooflineHeightAGL": 17,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 44,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.75,
+          "windowHeight": 0.56,
+          "wallColor": "#baae9f",
+          "bandColor": "#baae9f",
+          "windowColor": "#586876",
+          "roofColor": "#7fac9f",
+          "roofStyle": "dome"
+        }
+      },
+      {
+        "id": "synthBuilding_39",
+        "name": "Context · 3 WFC · shaft",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.713992421,
+            "lon": -74.015072214
+          },
+          {
+            "lat": 40.713690505,
+            "lon": -74.01435642
+          },
+          {
+            "lat": 40.713152095,
+            "lon": -74.014748631
+          },
+          {
+            "lat": 40.713454011,
+            "lon": -74.015464425
+          }
+        ],
+        "roofAGL": 171.36529,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 43,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.66,
+          "windowHeight": 0.56,
+          "wallColor": "#bdaa99",
+          "bandColor": "#bdaa99",
+          "windowColor": "#586876",
+          "roofColor": "#8c8881",
+          "roofStyle": "hip"
+        }
+      },
+      {
+        "id": "synthBuilding_40",
+        "name": "Context · 3 WFC · crown",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.71391259,
+            "lon": -74.015041474
+          },
+          {
+            "lat": 40.713668038,
+            "lon": -74.014461681
+          },
+          {
+            "lat": 40.713231926,
+            "lon": -74.014779371
+          },
+          {
+            "lat": 40.713476478,
+            "lon": -74.015359165
+          }
+        ],
+        "roofAGL": 203.2472,
+        "rooflineHeightAGL": 22,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 51,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.75,
+          "windowHeight": 0.56,
+          "wallColor": "#baae9f",
+          "bandColor": "#baae9f",
+          "windowColor": "#586876",
+          "roofColor": "#7fac9f",
+          "roofStyle": "hip"
+        }
+      },
+      {
+        "id": "synthBuilding_41",
+        "name": "Context · 4 WFC · shaft",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.714379734,
+            "lon": -74.015951665
+          },
+          {
+            "lat": 40.71410211,
+            "lon": -74.015293464
+          },
+          {
+            "lat": 40.713620045,
+            "lon": -74.015644629
+          },
+          {
+            "lat": 40.713897669,
+            "lon": -74.016302831
+          }
+        ],
+        "roofAGL": 104.30588,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 26,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.66,
+          "windowHeight": 0.56,
+          "wallColor": "#bdaa99",
+          "bandColor": "#bdaa99",
+          "windowColor": "#586876",
+          "roofColor": "#8c8881",
+          "roofStyle": "hip"
+        }
+      },
+      {
+        "id": "synthBuilding_42",
+        "name": "Context · 4 WFC · crown",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.714307564,
+            "lon": -74.015922497
+          },
+          {
+            "lat": 40.714082689,
+            "lon": -74.015389354
+          },
+          {
+            "lat": 40.713692216,
+            "lon": -74.015673798
+          },
+          {
+            "lat": 40.713917091,
+            "lon": -74.016206941
+          }
+        ],
+        "roofAGL": 136.4,
+        "rooflineHeightAGL": 16,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 34,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.75,
+          "windowHeight": 0.56,
+          "wallColor": "#baae9f",
+          "bandColor": "#baae9f",
+          "windowColor": "#586876",
+          "roofColor": "#7fac9f",
+          "roofStyle": "stepped"
+        }
+      },
+      {
+        "id": "synthBuilding_43",
+        "name": "Context · WFC north podium",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.714483984,
+            "lon": -74.01600479
+          },
+          {
+            "lat": 40.71374134,
+            "lon": -74.0142441
+          },
+          {
+            "lat": 40.713052675,
+            "lon": -74.014745765
+          },
+          {
+            "lat": 40.713795319,
+            "lon": -74.016506455
+          }
+        ],
+        "roofAGL": 34,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 8,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.6,
+          "windowHeight": 0.56,
+          "wallColor": "#bdaa99",
+          "bandColor": "#bdaa99",
+          "windowColor": "#586876",
+          "roofColor": "#8c8881",
+          "roofStyle": "hip"
+        }
+      },
+      {
+        "id": "synthBuilding_44",
+        "name": "Context · WFC south podium",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.713049113,
+            "lon": -74.01582391
+          },
+          {
+            "lat": 40.712769659,
+            "lon": -74.01481211
+          },
+          {
+            "lat": 40.712081206,
+            "lon": -74.015023223
+          },
+          {
+            "lat": 40.712298663,
+            "lon": -74.016198495
+          }
+        ],
+        "roofAGL": 36,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 9,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.6,
+          "windowHeight": 0.56,
+          "wallColor": "#bdaa99",
+          "bandColor": "#bdaa99",
+          "windowColor": "#586876",
+          "roofColor": "#8c8881",
+          "roofStyle": "hip"
+        }
+      },
+      {
+        "id": "synthBuilding_45",
+        "name": "Context · Liberty Street link",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.712078415,
+            "lon": -74.015036011
+          },
+          {
+            "lat": 40.712040992,
+            "lon": -74.014869673
+          },
+          {
+            "lat": 40.710776705,
+            "lon": -74.015306659
+          },
+          {
+            "lat": 40.710855022,
+            "lon": -74.015647562
+          }
+        ],
+        "roofAGL": 21,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 5,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.6,
+          "windowHeight": 0.56,
+          "wallColor": "#bdaa99",
+          "bandColor": "#bdaa99",
+          "windowColor": "#586876",
+          "roofColor": "#8c8881",
+          "roofStyle": "hip"
+        }
+      },
+      {
+        "id": "synthBuilding_46",
+        "name": "Context · 1 WFC podium",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.711032898,
+            "lon": -74.015797629
+          },
+          {
+            "lat": 40.710883135,
+            "lon": -74.015229129
+          },
+          {
+            "lat": 40.709982572,
+            "lon": -74.015519467
+          },
+          {
+            "lat": 40.710113552,
+            "lon": -74.016101649
+          }
+        ],
+        "roofAGL": 29,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 7,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.6,
+          "windowHeight": 0.56,
+          "wallColor": "#bdaa99",
+          "bandColor": "#bdaa99",
+          "windowColor": "#586876",
+          "roofColor": "#8c8881",
+          "roofStyle": "hip"
+        }
+      },
+      {
+        "id": "synthBuilding_47",
+        "name": "Context · Winter Garden",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.713063086,
+            "lon": -74.014770448
+          },
+          {
+            "lat": 40.712793881,
+            "lon": -74.014966553
+          },
+          {
+            "lat": 40.713151322,
+            "lon": -74.015813988
+          },
+          {
+            "lat": 40.713420527,
+            "lon": -74.015617882
+          }
+        ],
+        "roofAGL": 23,
+        "rooflineHeightAGL": 16.6,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-arched-hangar-single",
+        "buildingParameters": {
+          "bays": 1,
+          "doorHeight": 0,
+          "plinthHeight": 1.6,
+          "plinthColor": "#bdaa99",
+          "wallColor": "#708590",
+          "roofColor": "#8eaab1"
+        }
+      },
+      {
+        "id": "synthBuilding_48",
+        "name": "Context · Liberty Street enclosed bridge",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.711141578,
+            "lon": -74.015492594
+          },
+          {
+            "lat": 40.710733654,
+            "lon": -74.014273226
+          },
+          {
+            "lat": 40.710657847,
+            "lon": -74.014306938
+          },
+          {
+            "lat": 40.711059511,
+            "lon": -74.015530866
+          }
+        ],
+        "roofAGL": 11,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 1,
+          "clearance": 6,
+          "litFraction": 0,
+          "windowWidth": 0.95,
+          "windowHeight": 0.8,
+          "wallColor": "#c2bcae",
+          "bandColor": "#c2bcae",
+          "windowColor": "#586876"
+        }
+      },
+      {
+        "id": "synthBuilding_49",
+        "name": "Context · 140 West · lower",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.714173671,
+            "lon": -74.013445167
+          },
+          {
+            "lat": 40.713772477,
+            "lon": -74.012532805
+          },
+          {
+            "lat": 40.713355268,
+            "lon": -74.01261086
+          },
+          {
+            "lat": 40.713729381,
+            "lon": -74.013478416
+          }
+        ],
+        "roofAGL": 67,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 14,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.46,
+          "windowHeight": 0.56,
+          "wallColor": "#ad9a83",
+          "bandColor": "#ad9a83",
+          "windowColor": "#586876",
+          "roofColor": "#8c8881",
+          "roofStyle": "hip"
+        }
+      },
+      {
+        "id": "synthBuilding_50",
+        "name": "Context · 140 West · upper",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.714036829,
+            "lon": -74.013275963
+          },
+          {
+            "lat": 40.713780027,
+            "lon": -74.012667127
+          },
+          {
+            "lat": 40.713471289,
+            "lon": -74.012730698
+          },
+          {
+            "lat": 40.71372462,
+            "lon": -74.013331307
+          }
+        ],
+        "roofAGL": 116,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 23,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.45,
+          "windowHeight": 0.56,
+          "wallColor": "#bca68c",
+          "bandColor": "#bca68c",
+          "windowColor": "#586876",
+          "roofColor": "#8c8881",
+          "roofStyle": "hip"
+        }
+      },
+      {
+        "id": "synthBuilding_51",
+        "name": "Context · 140 West · crown",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.713918769,
+            "lon": -74.013093078
+          },
+          {
+            "lat": 40.713773016,
+            "lon": -74.012747522
+          },
+          {
+            "lat": 40.713572678,
+            "lon": -74.012893461
+          },
+          {
+            "lat": 40.71371843,
+            "lon": -74.013239017
+          }
+        ],
+        "roofAGL": 137,
+        "rooflineHeightAGL": 15,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 30,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.44,
+          "windowHeight": 0.56,
+          "wallColor": "#b09b7e",
+          "bandColor": "#b09b7e",
+          "windowColor": "#586876",
+          "roofColor": "#7d887d",
+          "roofStyle": "stepped"
+        }
+      },
+      {
+        "id": "synthBuilding_52",
+        "name": "Context · 90 Church · post office",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.713182596,
+            "lon": -74.011037276
+          },
+          {
+            "lat": 40.712704375,
+            "lon": -74.009922894
+          },
+          {
+            "lat": 40.712278655,
+            "lon": -74.010233014
+          },
+          {
+            "lat": 40.712807571,
+            "lon": -74.011428778
+          }
+        ],
+        "roofAGL": 48,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 9,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.45,
+          "windowHeight": 0.56,
+          "wallColor": "#c2bcae",
+          "bandColor": "#c2bcae",
+          "windowColor": "#586876",
+          "roofColor": "#8c8881",
+          "roofStyle": "hip"
+        }
+      },
+      {
+        "id": "synthBuilding_53",
+        "name": "Context · 90 Church · upper",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.713042964,
+            "lon": -74.010880861
+          },
+          {
+            "lat": 40.712713285,
+            "lon": -74.010099247
+          },
+          {
+            "lat": 40.712419038,
+            "lon": -74.010313594
+          },
+          {
+            "lat": 40.712748716,
+            "lon": -74.011095209
+          }
+        ],
+        "roofAGL": 79,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 15,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.5,
+          "windowHeight": 0.56,
+          "wallColor": "#c2bcae",
+          "bandColor": "#c2bcae",
+          "windowColor": "#586876",
+          "roofColor": "#8c8881",
+          "roofStyle": "hip"
+        }
+      },
+      {
+        "id": "synthBuilding_54",
+        "name": "Context · 90 West Street",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.710287933,
+            "lon": -74.014361295
+          },
+          {
+            "lat": 40.710038071,
+            "lon": -74.013768914
+          },
+          {
+            "lat": 40.709588809,
+            "lon": -74.013945606
+          },
+          {
+            "lat": 40.709835201,
+            "lon": -74.01452976
+          }
+        ],
+        "roofAGL": 85,
+        "rooflineHeightAGL": 14,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 23,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.52,
+          "windowHeight": 0.56,
+          "wallColor": "#bda788",
+          "bandColor": "#bda788",
+          "windowColor": "#586876",
+          "roofColor": "#747777",
+          "roofStyle": "truncated"
+        }
+      },
+      {
+        "id": "synthBuilding_55",
+        "name": "Context · 130 Liberty Street",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.710033381,
+            "lon": -74.013524954
+          },
+          {
+            "lat": 40.709862117,
+            "lon": -74.012886073
+          },
+          {
+            "lat": 40.709369031,
+            "lon": -74.013094689
+          },
+          {
+            "lat": 40.709534035,
+            "lon": -74.013738131
+          }
+        ],
+        "roofAGL": 172,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 39,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.81,
+          "windowHeight": 0.56,
+          "wallColor": "#41454b",
+          "bandColor": "#41454b",
+          "windowColor": "#586876",
+          "roofColor": "#8c8881",
+          "roofStyle": "hip"
+        }
+      },
+      {
+        "id": "synthBuilding_56",
+        "name": "Context · St Nicholas Greek Orthodox Church",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.710447378,
+            "lon": -74.014040791
+          },
+          {
+            "lat": 40.710416145,
+            "lon": -74.013966744
+          },
+          {
+            "lat": 40.710297194,
+            "lon": -74.014053395
+          },
+          {
+            "lat": 40.710328427,
+            "lon": -74.014127442
+          }
+        ],
+        "roofAGL": 11,
+        "rooflineHeightAGL": 2,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 3,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.38,
+          "windowHeight": 0.56,
+          "wallColor": "#ded6c7",
+          "bandColor": "#ded6c7",
+          "windowColor": "#586876",
+          "roofColor": "#797674",
+          "roofStyle": "gable"
+        }
+      },
+      {
+        "id": "synthBuilding_57",
+        "name": "Context · One Liberty Plaza",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.710222134,
+            "lon": -74.011139556
+          },
+          {
+            "lat": 40.709896606,
+            "lon": -74.010387185
+          },
+          {
+            "lat": 40.709507019,
+            "lon": -74.010724761
+          },
+          {
+            "lat": 40.709808255,
+            "lon": -74.011419539
+          }
+        ],
+        "roofAGL": 226,
+        "rooflineHeightAGL": 0,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 54,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.92,
+          "windowHeight": 0.56,
+          "wallColor": "#373940",
+          "bandColor": "#373940",
+          "windowColor": "#586876",
+          "roofColor": "#8c8881",
+          "roofStyle": "hip"
+        }
+      },
+      {
+        "id": "synthBuilding_58",
+        "name": "Context · St Paul’s Chapel",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.711491954,
+            "lon": -74.009784323
+          },
+          {
+            "lat": 40.71132885,
+            "lon": -74.009397629
+          },
+          {
+            "lat": 40.711153553,
+            "lon": -74.009525326
+          },
+          {
+            "lat": 40.711316657,
+            "lon": -74.009912019
+          }
+        ],
+        "roofAGL": 15,
+        "rooflineHeightAGL": 8,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 2,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.36,
+          "windowHeight": 0.56,
+          "wallColor": "#a79888",
+          "bandColor": "#a79888",
+          "windowColor": "#586876",
+          "roofColor": "#797877",
+          "roofStyle": "hip"
+        }
+      },
+      {
+        "id": "synthBuilding_59",
+        "name": "Context · St Paul’s · spire",
+        "visible": true,
+        "cornerLatLons": [
+          {
+            "lat": 40.71144949,
+            "lon": -74.009858278
+          },
+          {
+            "lat": 40.711407846,
+            "lon": -74.009759548
+          },
+          {
+            "lat": 40.71133898,
+            "lon": -74.009809714
+          },
+          {
+            "lat": 40.711380623,
+            "lon": -74.009908445
+          }
+        ],
+        "roofAGL": 35,
+        "rooflineHeightAGL": 23,
+        "material": "lambert",
+        "transparent": false,
+        "buildingType": "ground-office-block",
+        "buildingParameters": {
+          "storeys": 6,
+          "litFraction": 0,
+          "windowSpacing": 3.55,
+          "windowWidth": 0.38,
+          "windowHeight": 0.56,
+          "wallColor": "#c2bcae",
+          "bandColor": "#c2bcae",
+          "windowColor": "#586876",
+          "roofColor": "#797877",
+          "roofStyle": "hip"
+        }
+      }
+    ],
+    "nextBuildingID": 60,
+    "overlays": [
+      {
+        "id": "groundOverlay_2",
+        "name": "Lower Manhattan · Census 2000 streets",
+        "visible": true,
+        "imageURL": "data/custom/LowerManhattan2000.jpg?v=f2d8ebff8f",
+        "north": 40.73946790898898,
+        "south": 40.68414048301103,
+        "east": -73.97640927941421,
+        "west": -74.0491193385858,
+        "rotation": -29,
+        "altitude": 0,
+        "opacity": 0.88,
+        "multiply": true,
+        "edgeFeather": 0.22,
+        "showBorder": false
+      },
+      {
+        "type": "grid",
+        "id": "groundGrid_1",
+        "name": "Site axes · 100 m",
+        "visible": false,
+        "centerLat": 40.711804196,
+        "centerLon": -74.012764309,
+        "width": 6000,
+        "height": 6000,
+        "rotation": -29,
+        "altitude": 0,
+        "majorStep": 100,
+        "minorStep": 0,
+        "majorLineWidth": 2,
+        "color": "#425860",
+        "opacity": 0.23
+      }
+    ],
+    "nextOverlayID": 3
+  },
+  "fixedObjects": [
+    {
+      "id": "wtcPlanter1",
+      "positionID": "wtcPlanter1_positionLLA",
+      "LLA": [
+        40.711237727,
+        -74.011171828,
+        4.31
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcSoil1",
+      "positionID": "wtcSoil1_positionLLA",
+      "LLA": [
+        40.711237727,
+        -74.011171828,
+        4.675
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcTree1",
+      "positionID": "wtcTree1_positionLLA",
+      "LLA": [
+        40.711237727,
+        -74.011171828,
+        4.6899999999999995
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcPlanter2",
+      "positionID": "wtcPlanter2_positionLLA",
+      "LLA": [
+        40.711173332,
+        -74.011218737,
+        4.31
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcSoil2",
+      "positionID": "wtcSoil2_positionLLA",
+      "LLA": [
+        40.711173332,
+        -74.011218737,
+        4.675
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcTree2",
+      "positionID": "wtcTree2_positionLLA",
+      "LLA": [
+        40.711173332,
+        -74.011218737,
+        4.6899999999999995
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcPlanter3",
+      "positionID": "wtcPlanter3_positionLLA",
+      "LLA": [
+        40.711060641,
+        -74.011300828,
+        4.31
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcSoil3",
+      "positionID": "wtcSoil3_positionLLA",
+      "LLA": [
+        40.711060641,
+        -74.011300828,
+        4.675
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcTree3",
+      "positionID": "wtcTree3_positionLLA",
+      "LLA": [
+        40.711060641,
+        -74.011300828,
+        4.6899999999999995
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcPlanter4",
+      "positionID": "wtcPlanter4_positionLLA",
+      "LLA": [
+        40.710996247,
+        -74.011347737,
+        4.31
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcSoil4",
+      "positionID": "wtcSoil4_positionLLA",
+      "LLA": [
+        40.710996247,
+        -74.011347737,
+        4.675
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcTree4",
+      "positionID": "wtcTree4_positionLLA",
+      "LLA": [
+        40.710996247,
+        -74.011347737,
+        4.6899999999999995
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcBench1",
+      "positionID": "wtcBench1_positionLLA",
+      "LLA": [
+        40.711205529,
+        -74.011195283,
+        4.18225
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcBench2",
+      "positionID": "wtcBench2_positionLLA",
+      "LLA": [
+        40.711028444,
+        -74.011324282,
+        4.18225
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcBench3",
+      "positionID": "wtcBench3_positionLLA",
+      "LLA": [
+        40.711210139,
+        -74.011113171,
+        4.18225
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcBench4",
+      "positionID": "wtcBench4_positionLLA",
+      "LLA": [
+        40.710968706,
+        -74.011289053,
+        4.18225
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcVisitor1",
+      "positionID": "wtcVisitor1_positionLLA",
+      "LLA": [
+        40.711223377,
+        -74.011237595,
+        3.96
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcVisitor2",
+      "positionID": "wtcVisitor2_positionLLA",
+      "LLA": [
+        40.711227856,
+        -74.011223269,
+        3.96
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcVisitor3",
+      "positionID": "wtcVisitor3_positionLLA",
+      "LLA": [
+        40.711136583,
+        -74.011356135,
+        3.96
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcTaxi",
+      "positionID": "wtcTaxi_positionLLA",
+      "LLA": [
+        40.711044331,
+        -74.010987739,
+        0.02
+      ],
+      "agl": false
+    },
+    {
+      "id": "wtcSedan",
+      "positionID": "wtcSedan_positionLLA",
+      "LLA": [
+        40.71112177,
+        -74.010934509,
+        0.02
+      ],
+      "agl": false
+    }
+  ]
+}

@@ -869,6 +869,7 @@ const zh = {
     groundOverlay: {
         mainOnly: { label: "仅主视图" },
         edgeFeather: { label: "边缘羽化" },
+        multiply: { label: "与地面正片叠底" },
         concrete: { label: "混凝土板" },
         slabSize: { label: "板边长（米）" },
         name: { label: "名称" },

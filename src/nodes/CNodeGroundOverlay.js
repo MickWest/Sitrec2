@@ -21,6 +21,8 @@ import {
     Float32BufferAttribute,
     Mesh,
     MeshBasicMaterial,
+    MultiplyBlending,
+    NormalBlending,
     Raycaster,
     ShaderMaterial,
     SphereGeometry,
@@ -89,6 +91,7 @@ export class CNodeGroundOverlay extends CNode3DGroup {
         this.lockShape = v.lockShape !== undefined ? v.lockShape : false;
         this.showBorder = v.showBorder !== undefined ? v.showBorder : false;
         this.mainOnly = v.mainOnly === true;
+        this.multiply = v.multiply === true;
         this.imageRegion = imageRegion(v.imageRegion);
         this.edgeFeather = Number.isFinite(v.edgeFeather) ? Math.min(.5, Math.max(0,v.edgeFeather)) : 0;
         this.concrete = v.concrete === true;
@@ -196,6 +199,7 @@ export class CNodeGroundOverlay extends CNode3DGroup {
                         texColor.rgb *= 1.0 + groundDiffuse(vLocalLightPosition,normalVS);
                     #endif
                     gl_FragColor = vec4(texColor.rgb, texColor.a * opacity);
+                    #include <premultiplied_alpha_fragment>
                     
                     // Orthographic projection makes vDepth a constant 1.0, collapsing
                     // the log formula to one value per fragment → z-fighting; use the
@@ -821,10 +825,27 @@ export class CNodeGroundOverlay extends CNode3DGroup {
         return this.mainOnly ? LAYER.MASK_HELPERS : OVERLAY_TILE_LAYERS;
     }
 
+    // The elevation event can precede the imagery. Static tiles may never
+    // change visibility again, so include them once tile.loaded is true.
+    terrainLoadedCallback() {
+        if (this.altitude > 0) return;
+        if (!this.visible) { this._overlayDirty = true; return; }
+        this.syncOverlayTiles();
+    }
+
     updateSurface() {
         const mat = this.overlayMaterial;
         const u = mat?.uniforms;
         if (!u?.surfaceSize) return; // grid and region have their own materials
+        // Multiply the illuminated ground by the map, preserving cast shadows.
+        // Three's multiply blend needs premultiplied RGB for partial opacity
+        // and feathered edges. Elevated imagery still uses ordinary alpha.
+        const multiply = this.multiply && this.altitude <= 0;
+        if (mat.premultipliedAlpha !== multiply) {
+            mat.blending = multiply ? MultiplyBlending : NormalBlending;
+            mat.premultipliedAlpha = multiply;
+            mat.needsUpdate = true;
+        }
         const enable = !!(this.imageRegion || this.concrete || this.edgeFeather);
         if (enable !== !!mat.defines.SURFACE_DETAIL) {
             if (enable) mat.defines.SURFACE_DETAIL = 1;
@@ -1182,7 +1203,9 @@ export class CNodeGroundOverlay extends CNode3DGroup {
         // A clipped tile is by definition butted against finer tiles that cover
         // the rest of it, so there is no LOD crack for a skirt to hide — and its
         // perimeter no longer matches the geometry that is left.
-        const skirtMesh = covered.length > 0
+        // Adjacent skirts share the perimeter. Multiplying both copies over
+        // an already textured surface creates dark seams along tile edges.
+        const skirtMesh = covered.length > 0 || this.multiply
             ? null
             : this.createSkirtMesh(newPositions, newUVs, segments, tile, layerMask);
         if (skirtMesh) {
@@ -1659,6 +1682,10 @@ export class CNodeGroundOverlay extends CNode3DGroup {
         const propsFolder = this.guiFolder.addFolder(t("groundOverlay.properties.label")).close()
             .tooltip(t("groundOverlay.properties.tooltip"));
         propsFolder.add(this,"mainOnly").name(t("groundOverlay.mainOnly.label")).onChange(()=>this.buildMesh());
+        propsFolder.add(this,"multiply").name(t("groundOverlay.multiply.label")).onChange(()=>{
+            this.buildMesh();
+            setRenderOne(true);
+        });
         propsFolder.add(this,"edgeFeather",0,.5,.01).name(t("groundOverlay.edgeFeather.label")).onChange(()=>{
             this.updateSurface();
             setRenderOne(true);
@@ -1865,6 +1892,7 @@ export class CNodeGroundOverlay extends CNode3DGroup {
             name: this.name,
             visible: this.visible,
             ...(this.mainOnly && {mainOnly:true}),
+            ...(this.multiply && {multiply:true}),
             ...(this.imageRegion && {imageRegion:imageRegion(this.imageRegion)}),
             ...(this.edgeFeather && {edgeFeather:this.edgeFeather}),
             ...(this.concrete || this.slabSize !== 4.5 ? {concrete:this.concrete,slabSize:this.slabSize} : {}),
@@ -1899,6 +1927,7 @@ export class CNodeGroundOverlay extends CNode3DGroup {
             name: data.name,
             visible: data.visible,
             mainOnly: data.mainOnly,
+            multiply: data.multiply,
             imageRegion: data.imageRegion,
             edgeFeather: data.edgeFeather,
             concrete: data.concrete,

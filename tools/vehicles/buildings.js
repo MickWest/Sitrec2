@@ -1,5 +1,5 @@
 import {segments} from "./detail.js";
-import {BufferGeometry, Float32BufferAttribute} from "three";
+import {BufferGeometry, Float32BufferAttribute, SphereGeometry} from "three";
 
 // Buildings for the Object Designer and for Sitrec's Add Building. A building stands on
 // y = 0. X runs across the gable ends (the width) and Z along the ridge or the vault axis (the
@@ -164,12 +164,64 @@ export function archedHangar(p, parts) {
     }
 }
 
+// An optional continuous ribbon on edge 0–1 (-Z). Fit the runs to this
+// edge by count, independent of the opposite edge on a trapezoidal site.
+// Reserve one bay of stone either side of each detached end group.
+function ribbonFacade(parts, p, random, W, L, base, rows, storey, lit) {
+    const ends = p.ribbonEnds, count = p.ribbonCount;
+    const pitch = W / (count + 2*(ends+2)), half = count*pitch/2;
+    const height = Math.min(p.ribbonHeight, storey*.95);
+    const frame = Math.min(p.ribbonFrame, pitch*.4, height*.4);
+    const glass = triangles(), metal = triangles(), stone = triangles(), trim = triangles();
+    // Tile one plane rather than overlaying coplanar panes and frames.
+    const z = -L/2 - .035;
+    function panel(batch, left, right, low, high) {
+        batch.quad([left,low,z],[right,low,z],[right,high,z],[left,high,z]);
+    }
+    function section(left, n, y, backing) {
+        const right = left + n*pitch;
+        const bottom = y + .4*(storey-height), top = bottom + height;
+        panel(backing,left,right,y,bottom);
+        panel(backing,left,right,top,y+storey);
+        panel(metal,left,right,bottom,bottom+frame);
+        panel(metal,left,right,top-frame,top);
+        const a = bottom+frame, b = top-frame;
+        panel(metal,left,left+frame/2,a,b);
+        for (let i=0; i<n; i++) {
+            const x = left + (i+1)*pitch;
+            panel(random() < p.litFraction ? lit : glass, x-pitch+frame/2,x-frame/2,a,b);
+            panel(metal, x-frame/2,Math.min(right,x+frame/2),a,b);
+        }
+    }
+    for (const left of [-W/2,half]) {
+        const right = left+(ends+2)*pitch, top = base+rows*storey;
+        panel(trim,left,left+pitch,base,top);
+        panel(trim,right-pitch,right,base,top);
+    }
+    for (let row=0;row<rows;row++) {
+        const y = base + row*storey;
+        section(-half,count,y,stone);
+        if (ends) {
+            section(-W/2+pitch,ends,y,trim);
+            section(half+pitch,ends,y,trim);
+        }
+    }
+    if (!glass.empty) parts.add("Ribbon windows",p.windowColor,glass.geometry());
+    parts.add("Ribbon frames",p.ribbonMetal,metal.geometry());
+    parts.add("Ribbon spandrels",p.wallColor,stone.geometry());
+    parts.add("End panels",p.ribbonTrim,trim.geometry());
+}
+
 // Window panes on the four facades: `rows` storeys from `base`, each `storey` high.
 function facadeWindows(parts, p, random, W, L, base, rows, storey) {
     const paneHeight = storey * p.windowHeight, sill = base + (storey - paneHeight) * .55;
     // One pair of triangles per pane keeps tall blocks inexpensive to edit.
     const windows = triangles(), lit = triangles();
     for (const [length, axis, side] of [[W, "x", -1], [W, "x", 1], [L, "z", -1], [L, "z", 1]]) {
+        if (axis === "x" && side === -1 && p.ribbonCount > 0) {
+            ribbonFacade(parts,p,random,W,L,base,rows,storey,lit);
+            continue;
+        }
         const count = Math.max(1, Math.floor((length - 1) / p.windowSpacing));
         const pitch = length / count, width = Math.min(pitch - .2, p.windowSpacing * p.windowWidth);
         const out = side*((axis === "x" ? L : W) / 2 + .035);
@@ -184,22 +236,60 @@ function facadeWindows(parts, p, random, W, L, base, rows, storey) {
     if (!lit.empty) parts.add("Lit windows",p.litColor,lit.geometry(),p.litColor);
 }
 
-// A block of offices or flats: storeys of windows, optional bands of a second color between
-// the rows of windows, a flat roof behind a parapet, or a gable or hip roof when it has a rise.
+function officeRoof(parts, p, W, L, H) {
+    if (p.roofStyle === "dome") {
+        flatRoof(parts,p,W,L,H,0);
+        const dome = new SphereGeometry(1,segments(p,32),8,0,2*Math.PI,0,Math.PI/2);
+        dome.scale(.46*W,p.roofRise,.46*L).translate(0,H,0);
+        parts.add("Roof",p.roofColor,dome);
+    } else if (p.roofStyle === "truncated" || p.roofStyle === "stepped") {
+        // Connect successive rings rather than stacking intersecting boxes.
+        const roof = triangles();
+        const ring = (scale,y) => [[-1,-1],[-1,1],[1,1],[1,-1]].map(([x,z])=>
+            [scale*x*W/2,H+y*p.roofRise,scale*z*L/2]);
+        let lower = ring(1,0);
+        function join(upper) {
+            for (let i=0;i<4;i++) {
+                const next = (i+1)%4;
+                roof.quad(lower[i],lower[next],upper[next],upper[i]);
+            }
+            lower = upper;
+        }
+        if (p.roofStyle === "truncated") join(ring(.45,1));
+        else for (let i=0;i<4;i++) {
+            join(ring(1-.18*i,(i+1)/4));
+            join(ring(1-.18*(i+1),(i+1)/4));
+        }
+        roof.quad(...lower);
+        parts.add("Roof",p.roofColor,roof.geometry());
+    } else {
+        pitchedRoof(parts,p,W,L,H,p.roofRise,"Walls",p.wallColor);
+    }
+}
+
+// A block of offices or flats with optional contrasting bands and an open base.
 export function officeBlock(p, parts, random) {
     const W = p.width, L = p.length, H = p.height, storeys = p.storeys;
-    const parapet = pitched(p) ? 0 : Math.min(p.parapet, H * .3), storey = (H - parapet) / storeys;
-    boxWalls(parts, "Walls", p.wallColor, W, L, 0, H);
+    const base = Math.min(p.clearance ?? 0, H * .9);
+    const parapet = pitched(p) ? 0 : Math.min(p.parapet, (H-base) * .3), storey = (H - base - parapet) / storeys;
+    if (base > 0) {
+        const post = Math.min(.75, W / 8, L / 8);
+        for (const x of [-.4,.4]) for (const z of [-.4,.4])
+            parts.box("Columns", p.wallColor, W*x, base/2, L*z, post, base, post);
+        const thickness = Math.min(.25, storey*.1);
+        parts.box("Soffit", p.wallColor, 0, base + thickness/2, 0, W-.01, thickness, L-.01);
+    }
+    boxWalls(parts, "Walls", p.wallColor, W, L, base, H);
     if (p.bandColor.toLowerCase() !== p.wallColor.toLowerCase()) {
         // A band from each floor to the sills above it, and one from the top windows to the roof.
         const paneHeight = storey * p.windowHeight, band = (storey - paneHeight) * .55;
         for (let row = 0; row < storeys; row++)
-            parts.box("Facade bands", p.bandColor, 0, row * storey + band / 2, 0, W + .03, band, L + .03);
-        const top = (storeys - 1) * storey + band + paneHeight;
+            parts.box("Facade bands", p.bandColor, 0, base + row * storey + band / 2, 0, W + .03, band, L + .03);
+        const top = base + (storeys - 1) * storey + band + paneHeight;
         if (H - top > .05) parts.box("Facade bands", p.bandColor, 0, (top + H) / 2, 0, W + .03, H - top, L + .03);
     }
-    facadeWindows(parts, p, random, W, L, 0, storeys, storey);
-    if (pitched(p)) pitchedRoof(parts, p, W, L, H, p.roofRise, "Walls", p.wallColor);
+    facadeWindows(parts, p, random, W, L, base, storeys, storey);
+    if (pitched(p)) officeRoof(parts, p, W, L, H);
     else flatRoof(parts, p, W, L, H, parapet);
 }
 

@@ -869,6 +869,7 @@ const it = {
     groundOverlay: {
         mainOnly: { label: "Solo vista principale" },
         edgeFeather: { label: "Sfumatura bordo" },
+        multiply: { label: "Moltiplica con il terreno" },
         concrete: { label: "Lastre di cemento" },
         slabSize: { label: "Lato delle lastre (m)" },
         name: { label: "Nome" },

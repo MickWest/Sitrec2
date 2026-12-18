@@ -165,6 +165,13 @@ test("orthographic handle size is independent of camera distance", () => {
         .toBeCloseTo(worldUnitsPerPixel(view, new Vector3(0, 0, -1000)), 12);
 });
 
+test("the orthographic projection override keeps the scale of a true orthographic camera", () => {
+    const view = makeView(false, false);
+    delete view.prepareCameraForLOD;
+    view.camera.projectionMatrix.copy(new OrthographicCamera(-40,40,30,-30).projectionMatrix);
+    expect(worldUnitsPerPixel(view, new Vector3(0, 0, -1000))).toBeCloseTo(.1, 10);
+});
+
 test("pixel offsets use full CSS pixels and restore the camera", () => {
     const view = makeView();
     const p = new Vector3(20, 5, 0);

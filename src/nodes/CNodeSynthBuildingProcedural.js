@@ -10,11 +10,12 @@
 // Installed on CNodeSynthBuilding.prototype via Object.assign.
 
 import {allowAnimationProperties} from "../timeline/AnimationControls";
-import {Vector3} from "three";
+import {BufferAttribute, Vector3} from "three";
 import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
 import {GROUND_PRESETS, groundShapeGroup} from "../../tools/vehicles/groundParameters";
 import {CustomManager, Globals, NodeMan, setRenderOne, Synth3DManager} from "../Globals";
 import {getLocalUpVector} from "../SphericalMath";
+import {facadeLOD} from "../procedural/FacadeLOD";
 import {t} from "../i18n";
 
 export const BOX_BUILDING = "box";
@@ -53,6 +54,16 @@ export function presetDesign(preset) {
 }
 
 export const proceduralBuildingMethods = {
+    preRender(view) {
+        const lod = this.solidMesh?.geometry?.facadeLOD;
+        if (!lod || !view.metersToPixels || this.materialWireframe) return;
+        lod.update(view, this.meshLocalOrigin);
+    },
+
+    postRender() {
+        this.solidMesh?.geometry?.facadeLOD?.restore();
+    },
+
     isProceduralBuilding() {
         return !!this.buildingPreset();
     },
@@ -103,7 +114,8 @@ export const proceduralBuildingMethods = {
         const level = v => v.clone().sub(up.clone().multiplyScalar(v.dot(up)));
         const mid01 = corners[0].clone().add(corners[1]).multiplyScalar(.5);
         const mid23 = corners[2].clone().add(corners[3]).multiplyScalar(.5);
-        const width = (level(corners[1].clone().sub(corners[0])).length() + level(corners[2].clone().sub(corners[3])).length()) / 2;
+        const firstWidth = level(corners[1].clone().sub(corners[0])).length();
+        const width = (firstWidth + level(corners[2].clone().sub(corners[3])).length()) / 2;
         const length = level(mid23.sub(mid01)).length();
         if (!(width > .01 && length > .01)) return null;
 
@@ -115,7 +127,10 @@ export const proceduralBuildingMethods = {
         model.root.traverse(object => {
             if (!object.isMesh || object.userData.thermalOnly) return;
             const piece = (object.geometry.index ? object.geometry.toNonIndexed() : object.geometry.clone()).applyMatrix4(object.matrixWorld);
-            for (const name of Object.keys(piece.attributes)) if (name !== "position") piece.deleteAttribute(name);
+            for (const name of Object.keys(piece.attributes))
+                if (name !== "position" && name !== "facadeUV") piece.deleteAttribute(name);
+            if (p.groundKind === "ribbedTower" && !piece.hasAttribute("facadeUV"))
+                piece.setAttribute("facadeUV", new BufferAttribute(new Float32Array(piece.attributes.position.count*2), 2));
             const position = piece.attributes.position;
             for (let i = 0; i < position.count; i++) {
                 const u = position.getX(i) / p.width + .5, v = position.getZ(i) / p.length + .5, y = position.getY(i);
@@ -137,6 +152,7 @@ export const proceduralBuildingMethods = {
             // takes sRGB values, as the box's hex colors are while color management is off, and
             // its output patch decodes them once. So encode them back, or they decode twice.
             const source = object.material, material = this.createMaterial(source.color.clone().convertLinearToSRGB());
+            material.name = object.name;
             material.side = source.side;
             if (source.emissive && material.emissive) {
                 material.emissive.copy(source.emissive).convertLinearToSRGB();
@@ -149,6 +165,7 @@ export const proceduralBuildingMethods = {
         });
         if (!pieces.length) return null;
         const geometry = mergeGeometries(pieces, true);
+        geometry.facadeLOD = facadeLOD(materials, p, firstWidth, up);
         pieces.forEach(piece => piece.dispose());
         return {geometry, materials};
     },
@@ -163,7 +180,7 @@ export const proceduralBuildingMethods = {
                 // Only a menu selection applies the new plan's story and roof heights.
                 // Loading a sitch and editing through the API retain the supplied heights.
                 const preset = this.buildingPreset()?.parameters;
-                this.applyBuildingDesign({}, preset?.storeys ? preset : undefined);
+                this.applyBuildingDesign({}, preset?.storeys || preset?.groundKind === "plaza" ? preset : undefined);
             })
             .onFinishChange(() => CustomManager.saveGlobalSettings(true));
         this.rebuildDesignFolder();
