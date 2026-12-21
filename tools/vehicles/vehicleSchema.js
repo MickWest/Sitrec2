@@ -86,7 +86,7 @@ export function parameterGroups(p) {
         return [scaleOnly,hull,shipThermal];
     }
     if (isGroundObject(p)) return [hasMeshQuality(p) ? SCALE_GROUP : scaleOnly, groundShapeGroup(p),
-        ["officeBlock","house","garage","chimney"].includes(p.groundKind) ? heatedGround : groundThermal];
+        ["officeBlock","ribbedTower","house","garage","chimney"].includes(p.groundKind) ? heatedGround : groundThermal];
     // Kites have their own LED controls; neither kites nor birds carry lettering.
     if(isKite(p))return [SCALE_GROUP,...KITE_GROUPS,VEHICLE_THERMAL_GROUP];
     if(isBird(p))return [SCALE_GROUP,...BIRD_GROUPS,VEHICLE_THERMAL_GROUP];
@@ -143,9 +143,10 @@ export function normalizeParameters(input = {}) {
         if (p.storeys !== undefined) {
             // A previous design or the scene's roof handle supplies total
             // eaves height. Preserve even an unusual historic floor spacing.
+            const limit = ["officeBlock", "ribbedTower"].includes(p.groundKind) ? 1000 : 300;
             if (Number.isFinite(input.height) && (!Number.isFinite(input.storeyHeight) ||
-                Math.abs(input.height - input.storeyHeight*p.storeys)<1e-7 && input.height<=300))
-                p.storeyHeight = Math.max(.5,Math.min(300,input.height))/p.storeys;
+                Math.abs(input.height - input.storeyHeight*p.storeys)<1e-7 && input.height<=limit))
+                p.storeyHeight = Math.max(.5,Math.min(limit,input.height))/p.storeys;
             p.height = p.storeys*p.storeyHeight;
         }
         return p;

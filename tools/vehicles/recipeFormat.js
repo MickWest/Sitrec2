@@ -10,7 +10,11 @@ const AIRFRAME_REVISION = 15;
 const COMMANDER_REVISION = 16;
 export const EXHAUST_REVISION = 17;
 export const FIXTURE_REVISION = 18;
-export const VEHICLE_GENERATOR_REVISION = 19;
+export const HIGH_RISE_REVISION = 20;
+export const VEHICLE_GENERATOR_REVISION = HIGH_RISE_REVISION;
+export const needsHighRiseRevision = p => ["ribbedTower","plaza"].includes(p.groundKind) ||
+    (p.groundKind === "officeBlock" && (p.storeys > 60 || p.height > 300 || p.clearance > 0 || p.ribbonCount > 0 ||
+        ["dome","truncated","stepped"].includes(p.roofStyle)));
 export const shipRevision = p => p.shipStyle === "freedom" || p.trimaranDetails ? LITTORAL_SHIP_REVISION : SHIP_GENERATOR_REVISION;
 export const legacyRevision = p => p.cougarCabin || p.trent500 ? 19 : p.craftStyle === "light" && p.lightType ? FIXTURE_REVISION : p.commanderAirframe ? COMMANDER_REVISION :
     p.thunderboltDetails || p.pusherDetails || p.commanderCabin || p.hornetDetails || p.displayTanks ? AIRFRAME_REVISION :
@@ -31,6 +35,7 @@ export function copyVehicleRecipe(value, {allowFuture = false} = {}) {
     if (value.parameters.vehicleType === "ship") revision = Math.max(revision, shipRevision(value.parameters));
     revision = Math.max(revision, legacyRevision(value.parameters) ?? 1);
     if (value.parameters.jetExhaust) revision = Math.max(revision, EXHAUST_REVISION);
+    if (needsHighRiseRevision(value.parameters)) revision = Math.max(revision, HIGH_RISE_REVISION);
     const entries = Object.entries(value.parameters);
     if (entries.length > 400 || entries.some(([key, v]) => key.length > 80 ||
         !["number", "string", "boolean"].includes(typeof v) ||

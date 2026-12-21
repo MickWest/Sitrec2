@@ -1546,9 +1546,8 @@ export class QuadTreeTile {
         EventManager.dispatchEvent("tileChanged", this);
     }
 
-    // Flat version of recalculateCurve that assumes elevation is always 0
-    // This skips all elevation tile lookups and interpolation for better performance
-    // when using flat terrain
+    // Flat terrain is at sea level, matching the ground query when no elevation
+    // tiles are loaded. Zero ellipsoid height can bury entire buildings.
     async recalculateCurveFlat(skipNormalComputation = false) {
         this.highestAltitude = 0;
 
@@ -1565,7 +1564,7 @@ export class QuadTreeTile {
         // Get dimensions
         const nPosition = Math.sqrt(geometry.attributes.position.count); // size of side of mesh in points
 
-        // V5 Phase 1.2: begin transactional measurement (flat → all zeros).
+        const geoidCorners = geoidCorrectionForTile(this.map.options.mapProjection, this.z, this.x, this.y);
         this.beginRenderedBoundsMeasurement(geometry.attributes.position.count);
 
         // Apply flat elevation (0) to all vertices
@@ -1589,9 +1588,8 @@ export class QuadTreeTile {
             const lat = this.map.options.mapProjection.getNorthLatitude(yWorld, this.z);
             const lon = this.map.options.mapProjection.getLeftLongitude(xWorld, this.z);
 
-            // Use flat elevation (0)
-            const elevation = 0;
-            // V5 Phase 1.2: feed measurement.
+            const elevation = interpolateGeoidOffset(geoidCorners, xTileFraction, yTileFraction);
+            this.highestAltitude = Math.max(this.highestAltitude, elevation);
             this._addRenderedVertex(elevation);
 
             // Convert to ECEF coordinates

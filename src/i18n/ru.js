@@ -885,6 +885,7 @@ const ru = {
     groundOverlay: {
         mainOnly: { label: "Только главный вид" },
         edgeFeather: { label: "Смягчение края" },
+        multiply: { label: "Умножение на цвет земли" },
         concrete: { label: "Бетонные плиты" },
         slabSize: { label: "Размер плиты (м)" },
         name: { label: "Название" },

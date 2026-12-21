@@ -9,6 +9,7 @@ import {brickWall, chainLink, woodFence, railing} from "./wallsAndFences.js";
 import {segments} from "./detail.js";
 import {house} from "./houses.js";
 import {archedHangar, officeBlock, warehouse} from "./buildings.js";
+import {ribbedTower, plaza} from "./CivicBuildings.js";
 import {buildPerson} from "./person.js";
 
 const tau = Math.PI * 2;
@@ -326,7 +327,7 @@ export function buildGroundObject(p, {simple = false} = {}) {
     if (p.groundKind === "person") return buildPerson(p);
     const parts = groundParts(simple,p), random = randomSequence(p.seed);
     const builders = {pylon: buildTransmissionTower, pole: telegraphPole, radioTower, chimney, cooling: coolingTower, tree, boulder,
-        brickWall, chainLink, woodFence, railing, archedHangar, officeBlock, house, garage:house, warehouse};
+        brickWall, chainLink, woodFence, railing, archedHangar, officeBlock, ribbedTower, plaza, house, garage:house, warehouse};
     const obstructionLamps = builders[p.groundKind](p, parts, random);
     const root = parts.finish();
     if (p.groundKind === "pole" || p.groundKind === "pylon") {

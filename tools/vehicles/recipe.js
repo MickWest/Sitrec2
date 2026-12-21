@@ -1,6 +1,6 @@
 import {isAirline} from "./airlineLiveries.js";
 import {normalizeParameters, readParameterFile} from "./vehicleSchema.js";
-import {copyVehicleRecipe, EXHAUST_REVISION, legacyRevision, shipRevision, VEHICLE_GENERATOR} from "./recipeFormat.js";
+import {copyVehicleRecipe, EXHAUST_REVISION, HIGH_RISE_REVISION, needsHighRiseRevision, legacyRevision, shipRevision, VEHICLE_GENERATOR} from "./recipeFormat.js";
 
 export function createVehicleRecipe(parameters, name = "My vehicle", presetId = null) {
     const normalized = normalizeParameters(parameters);
@@ -20,7 +20,8 @@ export function createVehicleRecipe(parameters, name = "My vehicle", presetId = 
     const revision = normalized.vehicleType === "bird" ? birdRevision : revisions[normalized.groundKind] ?? 1;
     const needsDelta = normalized.noseProfile === "concorde" || normalized.wingPlanform === "ogival" ||
         normalized.gearStyle === "bogie" || normalized.engineMount === "ducts" || normalized.engineLength > 9;
-    const generatorRevision = normalized.vehicleType === "ship" ? shipRevision(normalized) : legacyRevision(normalized) ?? (needsDelta ? 12 :
+    const generatorRevision = needsHighRiseRevision(normalized) ? HIGH_RISE_REVISION :
+        normalized.vehicleType === "ship" ? shipRevision(normalized) : legacyRevision(normalized) ?? (needsDelta ? 12 :
         ["house","garage"].includes(normalized.groundKind) ? 10 : needsDetail ? 9 : revision);
     return {format: "sitrec-procedural-vehicle", version: 1, generator: VEHICLE_GENERATOR,
         generatorRevision: normalized.jetExhaust ? Math.max(generatorRevision, EXHAUST_REVISION) : generatorRevision, name: String(name).slice(0, 100),

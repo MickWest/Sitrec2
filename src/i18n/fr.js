@@ -885,6 +885,7 @@ const fr = {
     groundOverlay: {
         mainOnly: { label: "Vue principale seule" },
         edgeFeather: { label: "Adoucissement du bord" },
+        multiply: { label: "Multiplier avec le terrain" },
         concrete: { label: "Dalles de béton" },
         slabSize: { label: "Taille des dalles (m)" },
         name: { label: "Nom" },

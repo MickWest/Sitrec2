@@ -885,6 +885,7 @@ const ja = {
     groundOverlay: {
         mainOnly: { label: "メインビューのみ" },
         edgeFeather: { label: "境界のぼかし" },
+        multiply: { label: "地面と乗算" },
         concrete: { label: "コンクリート舗装" },
         slabSize: { label: "版の大きさ (m)" },
         name: { label: "名前" },

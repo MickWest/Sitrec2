@@ -318,7 +318,8 @@ export function worldUnitsPerPixel(view, position) {
         }
         const projectionScale = Math.abs(camera.projectionMatrix.elements[5]);
         if (!(height > 0) || !(projectionScale > 0)) return 0;
-        const depth = camera.isOrthographicCamera ? 1
+        // Sitrec can display an orthographic matrix on a PerspectiveCamera.
+        const depth = camera.isOrthographicCamera || camera.projectionMatrix.elements[15] === 1 ? 1
             : Math.max(0, -new Vector3().copy(position).applyMatrix4(camera.matrixWorldInverse).z);
         return 2 * depth / (height * projectionScale);
     });

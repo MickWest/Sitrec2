@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {parse} from "@babel/parser";
-import {EventDispatcher} from "three";
+import {EventDispatcher, Group, Mesh} from "three";
 
 // Exercise the terrain lifecycle without loading the browser-only tiles renderer.
 function methods(name, keys, scope) {
@@ -12,6 +12,25 @@ function methods(name, keys, scope) {
         .map(n => source.slice(n.start, n.end)).join("\n");
     return new Function(...Object.keys(scope), `return class {${body}}`)(...Object.values(scope));
 }
+
+test("lighting restored during loading reaches pending terrain tiles and excludes skirts", () => {
+    const lighting = {shadowsEnabled: true, terrainReceivesShadow: true};
+    const markShadowCastersDirty = jest.fn();
+    const Terrain = methods("CNodeTerrain", ["refreshShadowFlags"], {Globals: lighting, markShadowCastersDirty});
+    const tile = {mesh: new Mesh(), skirtMesh: new Mesh()};
+    const terrain = Object.assign(new Terrain(), {
+        group: new Group(), UI: {mapType: "FlatShading"},
+        maps: {FlatShading: {map: {forEachTile: visit => visit(tile)}}},
+    });
+    terrain.refreshShadowFlags();
+    expect(markShadowCastersDirty).toHaveBeenCalledTimes(1);
+    terrain.group.add(tile.mesh, tile.skirtMesh);
+    expect(tile.mesh).toMatchObject({castShadow: true, receiveShadow: true});
+    expect(tile.skirtMesh).toMatchObject({castShadow: false, receiveShadow: false});
+    lighting.shadowsEnabled = false;
+    terrain.refreshShadowFlags();
+    expect(tile.mesh).toMatchObject({castShadow: false, receiveShadow: false});
+});
 
 const Renderers = methods("CNodeBuildings3DTiles", ["addViewRenderer", "disposeTilesRenderers"], {
     PerViewTiles: class {

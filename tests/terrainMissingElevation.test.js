@@ -6,6 +6,22 @@ jest.mock("../src/js/get-pixels-mick", () => ({}));
 jest.mock("../src/EGM96Geoid", () => ({geoidCorrectionForTile: () => ({}),
     interpolateGeoidOffset: () => 50, meanSeaLevelOffset: () => 50}));
 import {QuadTreeTile} from "../src/QuadTreeTile";
+import {PlaneGeometry} from "three";
+import {LLAToECEF} from "../src/LLA-ECEF-ENU";
+
+test("flat terrain draws zero MSL at the geoid altitude used to place buildings", async () => {
+    const tile = Object.create(QuadTreeTile.prototype);
+    const geometry = new PlaneGeometry(1,1);
+    const mapProjection = {getNorthLatitude: y => 40-y, getLeftLongitude: x => -74+x};
+    Object.assign(tile, {z: 14, x: 0, y: 0, map: {options: {mapProjection}},
+        mesh: {position: LLAToECEF(40,-74,0), geometry}, altitudeBounds:{generation:0}, cullingState:{},
+        generateElevationColorTextureFlat: async () => {}});
+    await tile.recalculateCurveFlat(true);
+    const actual = tile.mesh.position.clone().fromBufferAttribute(geometry.attributes.position,0);
+    expect(actual.add(tile.mesh.position).distanceTo(LLAToECEF(40,-74,50))).toBeLessThan(.001);
+    expect(tile.highestAltitude).toBe(50);
+    geometry.dispose();
+});
 
 test("Terrarium no-data uses an ancestor instead of a deep hole and records decoded bounds apart", () => {
     const tile = Object.create(QuadTreeTile.prototype);
