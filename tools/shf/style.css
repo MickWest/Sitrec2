@@ -74,17 +74,75 @@ form {
   padding: 16px 14px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   box-shadow: 0 10px 30px rgba(0,0,0,0.35);
 }
 
-.field { display: flex; flex-direction: column; gap: 6px; position: relative; }
+.field { display: flex; flex-direction: column; gap: 6px; position: relative; min-width: 0; }
 .field label { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
 .field label .opt { color: var(--faint); font-weight: 400; }
 .help { margin: 2px 0 0; font-size: 0.78rem; color: var(--faint); }
 
 .row { display: flex; gap: 12px; }
-.row .field { flex: 1; min-width: 0; }
+.row .field { flex: 1; }
+.inline-field {
+  display: grid;
+  grid-template-columns: 5.25rem minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 8px;
+}
+.inline-field > :nth-child(n+3) { grid-column: 1 / -1; }
+.inline-field select, .inline-field input, .row input { min-width: 0; }
+.inline-field select { text-overflow: ellipsis; }
+.zone-control { position: relative; min-width: 0; }
+#zone { display: block; }
+.zone-summary { display: none; }
+/* Keep the full names in the native menu. On small screens show the city or
+   U.S. zone name in the closed field and reserve space for the offset. */
+@media (max-width: 540px) and (forced-colors: none) {
+  .zone-summary:has(#zone-name:not(:empty)) {
+    display: flex;
+    position: absolute;
+    inset: 1px 27px 1px 1px;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 9px;
+    gap: 5px;
+    border-radius: 9px 0 0 9px;
+    background: #0b1228;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  #zone-name { overflow: hidden; text-overflow: ellipsis; }
+  #zone-offset { color: #bed6ee; font-variant-numeric: tabular-nums; font-size: .9rem; }
+  /* Let long options wrap in browsers with a styleable native picker.
+     Other browsers use their system picker with the same offset-first text. */
+  @supports (appearance: base-select) {
+    #zone, #zone::picker(select) { appearance: base-select; }
+    #zone { white-space: nowrap; overflow: hidden; }
+    #zone::picker-icon { display: none; }
+    #zone::picker(select) {
+      width: min(24rem, 94vw);
+      max-height: 62dvh;
+      inset-inline: 0;
+      margin-inline: auto;
+      background: #0b1228;
+      color: var(--text);
+      border: 1px solid #486484;
+      border-radius: 10px;
+      overscroll-behavior: contain;
+    }
+    #zone option {
+      padding: 8px 10px;
+      min-height: 44px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      font: 1rem/1.35 system-ui, sans-serif;
+    }
+    #zone option:checked { background: #293654; color: var(--accent-2); }
+    #zone option:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  }
+}
 
 /* A button sitting to the LEFT of an input, on the same line (Origin's "use my
    current location"). The autocomplete dropdown still anchors to .field, which is
@@ -129,7 +187,7 @@ input[type="time"], select {
   appearance: none;
   -webkit-appearance: none;
 }
-input::placeholder { color: var(--faint); }
+input::placeholder { color: #a2b1cf; opacity: 1; }
 input:focus, select:focus {
   outline: none;
   border-color: var(--accent);
@@ -154,7 +212,7 @@ input[type="date"], input[type="time"] {
    is untranslated. This line is the app's own unambiguous echo of the entered value, in
    BOTH cycles, so whichever half the widget is missing is still on screen. min-height
    keeps the row from jumping when the field is cleared. */
-.time-echo {
+.time-echo, #time-conversion {
   min-height: 1.05rem;
   font-size: 0.78rem;
   line-height: 1.05rem;
@@ -162,33 +220,88 @@ input[type="date"], input[type="time"] {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   letter-spacing: 0.01em;
 }
+#time-conversion { font-family: inherit; color: #bed6ee; }
+#time-conversion:empty, #zone-note:empty { display: none; }
+.place-preview:empty { display: none; }
+.place-preview, #bearing-help { color: #bed6ee; font-size: .8rem; overflow-wrap: anywhere; }
 
-/* "Time" label and its zone-toggle button sit on one line above the input, so the
-   button is a short chip beside the label rather than a tall box beside the field. */
-.field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.field-head label { margin: 0; }
-.tz-btn {
-  flex: 0 0 auto;
-  padding: 0 9px;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  line-height: 1.7;
-  color: var(--accent-2);
-  background: var(--panel);
+form [hidden] { display: none; }
+.statement { color: var(--muted); font-size: .88rem; }
+.statement summary { color: #addaff; font-weight: 600; padding-block: 6px; cursor: pointer; }
+.statement summary span { color: var(--muted); font-weight: 400; }
+.statement textarea {
+  display: block;
+  width: 100%;
+  font: inherit;
+  font-size: 16px;
+  color: var(--text);
+  background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 10px;
+  padding: 10px;
+  margin-block: 5px;
+  resize: vertical;
+}
+.statement textarea:focus { outline: 1px solid var(--accent); }
+.statement blockquote {
+  color: var(--text);
+  border-left: 3px solid var(--muted);
+  margin: 6px 0 10px;
+  padding-left: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+form .help { color: var(--muted); line-height: 1.4; }
+form .status { margin: 0; }
+.status:empty, #copy-status:empty { display: none; }
+.observer-mode, .actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.observer-mode {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 4px;
+  background: #0b1228;
+}
+.observer-mode label { position: relative; }
+.observer-mode input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.observer-mode span {
+  display: block;
   cursor: pointer;
-  white-space: nowrap;
+  color: var(--muted);
+  font-weight: 650;
+  text-align: center;
+  padding: 10px;
+  border-radius: 8px;
 }
-.tz-btn:hover { border-color: var(--accent); }
-.tz-btn:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(255,158,44,0.18);
+.observer-mode input:checked + span {
+  background: #293654;
+  color: var(--accent-2);
+  box-shadow: inset 0 0 0 1px #526485;
 }
-/* Highlighted when showing UTC, so the non-default zone is obvious. */
-.tz-btn.utc { color: var(--accent); border-color: var(--accent); background: #1a1206; }
+.observer-mode input:focus-visible + span { outline: 2px solid var(--accent); }
+#route-choice { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+#route-choice[hidden] { display: none; }
+#route { accent-color: var(--accent); width: 20px; height: 20px; }
+#occurrence { text-overflow: ellipsis; }
+#zone-note > div { margin-top: 3px; color: var(--text); font-variant-numeric: tabular-nums; }
+#zone-note { color: #bed6ee; overflow-wrap: anywhere; }
+.actions button { font-size: clamp(0.88rem, 3.6vw, 1rem); }
+.actions .go-btn:only-child, #go:has(+ [hidden]) { grid-column: 1 / -1; }
+.secondary-btn {
+  color: #a7dbfc;
+  border: 1px solid #486484;
+  border-radius: 12px;
+  background: #12213b;
+  cursor: pointer;
+  font-weight: 650;
+  min-height: var(--tap);
+}
+.secondary-btn:hover { background: #1c3052; }
+.secondary-btn:disabled { opacity: .6; cursor: progress; }
+
 input[type="file"] {
   font-size: 0.85rem;
   padding: 10px;
@@ -277,6 +390,7 @@ input[type="file"]::file-selector-button {
 .adv-btn:disabled { opacity: 0.6; cursor: default; }
 .help.ok { color: #7fd99a; }
 .help.err { color: #ff8a7a; }
+.field [aria-invalid="true"] { border-color: #ff8a7a; }
 
 /* ---- button ---- */
 .go-btn {
@@ -498,6 +612,8 @@ input[type="file"]::file-selector-button {
   cursor: pointer;
 }
 .edit-btn:active { background: var(--panel); }
+#result-place { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.results-bar .edit-btn { flex-shrink: 0; }
 .results-bar-title { color: var(--muted); font-size: 0.9rem; font-weight: 600; }
 
 #results { max-width: 760px; margin: 0 auto; }
@@ -970,3 +1086,214 @@ button.sim-note.synth-load.load-err {
 .modal-body .share-ico { vertical-align: -3px; margin: 0 2px; }
 .modal-body .modal-note { color: var(--faint); font-size: 0.82rem; margin-top: 10px; }
 .modal-ok { width: 100%; margin-top: 16px; }
+
+/* Keep both forecast captions at their wrapped height on small screens.
+   Allow extra lines with larger system text or unusually long place names. */
+.r-when, .r-meta { font-variant-numeric: tabular-nums; text-wrap: balance; }
+.r-when span { display: inline-block; }
+.r-meta, #results .legend { color: #b4c1de; }
+@media (max-width: 36rem) {
+  .r-when, .r-meta { min-height: 2.9em; align-content: center; }
+}
+
+/* Sighting checks keep the comparison separate from the two-hour sky view. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.sighting-result {
+  padding: 10px 6px 8px;
+  border-radius: 12px;
+  border: 1px solid #34466a;
+  background: var(--panel);
+  text-align: center;
+  font-size: .875rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.sighting-result h2 {
+  margin: 0;
+  color: var(--accent-2);
+  font-size: clamp(1.25rem, 6.4vw, 1.85rem);
+  line-height: 1.22;
+  font-weight: 750;
+  text-wrap: balance;
+}
+#activity-rate {
+  font-size: 1rem;
+  line-height: 1.35;
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+.activity-window { color: #c4cfea; }
+.result-source { color: #98cced; font-size: .83rem; font-weight: 600; }
+.simulated { color: var(--accent-2); }
+.direction-count { color: #ffb5d6; font-weight: 600; }
+/* The ground check shows the hour and the shorter interval together.
+   Reserve the same space before the worker returns either count. */
+.comparison-lines {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  column-gap: 1.5rem;
+  margin: 0 -6px -8px;
+  padding: 4px 3px;
+  border-radius: 0 0 11px 11px;
+}
+.near-time { font-weight: 600; }
+.near-time.mismatch { padding-inline: 5px; border-radius: 5px; }
+.comparison-lines:has(.direction-count.mismatch), .near-time.mismatch {
+  color: #2b0c20;
+  background: #ffb5d6;
+}
+.direction-count.mismatch {
+  color: inherit;
+  font-size: clamp(.875rem, 4vw, 1rem);
+  line-height: 1.225rem;
+}
+.mismatch strong { font-weight: 800; }
+@media (max-width: 42rem) {
+  .comparison-lines.with-near { flex-direction: column; min-height: calc(2.8em + 8px); }
+  .sighting-result:has(.with-near) { padding-top: 6px; }
+  .sighting-result:has(.with-near) #activity-rate { margin-bottom: 2px; }
+}
+.sighting-result #live-status { color: #a7dbfc; }
+.report-details {
+  width: min(100%, 680px);
+  align-self: center;
+  display: grid;
+  gap: 5px;
+  color: #bfcae5;
+  font-size: .92rem;
+  overflow-wrap: anywhere;
+  margin-top: 6px;
+}
+.report-details strong, .nearest { color: var(--text); }
+.report-details summary { cursor: pointer; padding: 10px 0; color: #a7dbfc; font-weight: 600; }
+.report-details p { margin: 0; }
+.report-details details p + p { margin-top: .5em; }
+.activity-interpretation { color: var(--text); }
+.activity-scale table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.activity-scale th, .activity-scale td { padding: 5px 8px; text-align: left; border-bottom: 1px solid #34466a; }
+.activity-scale .selected-level { color: var(--accent-2); background: var(--panel-2); font-weight: 700; }
+.with-scale {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(49%, 260px) minmax(0, 1fr);
+  max-width: 540px;
+  width: 100%;
+  margin: auto;
+  align-items: center;
+}
+.with-scale .rose-compass { right: 0; top: 0; color: #b4c1de; }
+.with-scale .rose-compass.on { color: var(--accent); }
+.with-scale .compass-rose { max-width: 100%; }
+.minute-group {
+  text-align: center;
+  color: #bfcae5;
+  font-size: .82rem;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.minute-group strong { color: var(--text); font-size: .9rem; }
+.minutes { display: flex; gap: 4px; width: 90%; max-width: 92px; margin: 7px auto; }
+.minutes span {
+  flex: 1;
+  height: 29px;
+  border-radius: 3px;
+  border: 1px solid #8898be;
+  display: flex;
+  align-items: end;
+  overflow: hidden;
+}
+.minutes .pending { border-style: dashed; }
+.minutes .active { border-color: #657699; }
+.minutes .active::after {
+  content: "";
+  width: 100%;
+  height: max(3px, var(--fill));
+  background: var(--accent-2);
+}
+@media (forced-colors: active) {
+  .minutes .active::after { background: CanvasText; forced-color-adjust: none; }
+}
+.report-caption { text-align: center; line-height: 1.3; }
+.context-line { color: #c6d4f1; font-size: .88rem; }
+.report-caption .legend { margin: 0; }
+#peak-definition { font-size: .9rem; margin: 6px 0 0; text-wrap: balance; }
+.report-caption + .result-actions { margin-top: 0; }
+@media (max-height: 700px) and (max-width: 420px) {
+  .report-caption { line-height: 1.2; }
+  #peak-definition { font-size: .875rem; margin-top: 3px; }
+}
+.result-actions { margin-top: 4px; min-height: var(--tap); }
+.result-actions .sitrec-btn { margin: 0; min-height: var(--tap); }
+#copy-warning { text-align: center; color: var(--accent-2); font-size: .85rem; }
+#copy-status { text-align: center; color: var(--ok); font-size: .88rem; }
+#copy-status textarea { display: block; width: 100%; font-size: 16px; }
+.app-footer .guide-links { color: var(--muted); font-size: .9rem; }
+.guide-links a { color: #a7dbfc; }
+.sky-panels { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 850px) {
+  #results:has(.sky-panels), .results-bar { max-width: 1060px; }
+  .sky-panels { grid-template-columns: 27% minmax(0, 1fr); align-items: center; gap: 14px; }
+  .sky-panels.report-panels { grid-template-columns: 38% minmax(0, 1fr); }
+  .sky-panels .compass-rose { max-width: 100%; }
+  .sky-panels .rose-compass { right: 0; top: 0; }
+  .result-actions { width: min(100%, 680px); align-self: center; }
+}
+@media (max-width: 420px) {
+  .row { gap: 8px; }
+  .row input { padding-inline: 6px; min-width: 0; }
+  .results-bar { margin-bottom: 2px; padding-block: 7px; }
+}
+/* Fit the closed observation form on a short phone. Keep native text fields
+   at 16px and allow extra information, errors and large type to reflow. */
+@media (max-width: 540px), (max-height: 700px) {
+  .app-header { padding-block: 0 10px; }
+  .app-header h1 { font-size: clamp(1.18rem, 6.4vw, 1.55rem); margin: 0; }
+  #form { padding: 10px; gap: 9px; }
+  #form .field { row-gap: 4px; }
+  #form .inline-field { grid-template-columns: 5rem minmax(0, 1fr); }
+  #form .inline-field input, #form select { padding-left: 9px; }
+  #form select { padding-right: 28px; }
+  /* At a fixed aircraft position there is no duration field. Use its
+     space for the altitude label so the action row stays on screen. */
+  #duration-field[hidden] + .field {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: center;
+    column-gap: 8px;
+  }
+  #duration-field[hidden] + .field .err { grid-column: 1 / -1; }
+  #form .actions .go-btn { min-height: var(--tap); }
+  .statement summary { padding-block: 8px; }
+  .advanced summary { padding-block: 9px; }
+  .app-footer { margin-top: 16px; }
+}
+@media (max-width: 360px) {
+  #form { padding: 8px; gap: 7px; }
+  #form .inline-field { grid-template-columns: 4.4rem minmax(0, 1fr); gap: 5px; }
+  #form .inline-field input { padding-inline: 6px; }
+}
+@media (max-width: 310px) {
+  #form .inline-field, #form .actions { grid-template-columns: minmax(0, 1fr); }
+  #form .row { flex-direction: column; }
+}
+@media (max-width: 360px) {
+  .sighting-result { font-size: .815rem; }
+  .direction-count.mismatch { font-size: .815rem; line-height: 1.4; }
+  .result-source, .minute-group { font-size: .78rem; }
+  .minutes { gap: 3px; }
+}
+/* Leave room for the phone orientation toggle when type wraps. */
+.with-scale:has(.rose-compass) .minute-group { padding-block: 38px; }
+
+#new-report { display: none; margin: 16px auto 0; padding: 8px 20px; font-size: .95rem; }
+#results[data-state="final"] + #new-report { display: block; }

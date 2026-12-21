@@ -50,8 +50,13 @@
 
   <main>
     <form id="form" autocomplete="off" novalidate>
+      <div class="observer-mode" role="radiogroup" aria-label="Observer">
+        <label><input type="radio" name="observer" value="ground" id="ground" checked><span>On ground</span></label>
+        <label><input type="radio" name="observer" value="flight" id="flight"><span>In flight</span></label>
+      </div>
+      <label id="route-choice" hidden><input type="checkbox" id="route"> Forecast a flight route</label>
       <div class="field combo">
-        <label for="origin">Origin <span class="opt">(blank for current location)</span></label>
+        <label for="origin" class="sr-only"><span id="origin-label">Location</span>. <span id="origin-help">Leave blank for current location.</span></label>
         <div class="input-row">
           <button type="button" id="origin-locate" class="locate-btn"
                   aria-label="Use my current location" title="Use my current location">
@@ -65,85 +70,126 @@
             </svg>
           </button>
           <input id="origin" name="origin" type="text" inputmode="text"
-                 placeholder="Airport code, name, or place — e.g. LAX, Heathrow, Paris"
-                 aria-autocomplete="list" aria-expanded="false" autocapitalize="off"
+                 placeholder="Location" title="Place, airport or coordinates"
+                 aria-autocomplete="list" aria-expanded="false" aria-describedby="origin-place" autocapitalize="off"
                  spellcheck="false">
         </div>
         <div class="suggestions" id="origin-suggestions" role="listbox" hidden></div>
+        <div class="place-preview" id="origin-place" role="status"></div>
       </div>
 
-      <div class="field combo">
-        <label for="dest">Destination <span class="opt">(optional)</span></label>
+      <div class="field combo" id="destination" hidden>
+        <label for="dest" class="sr-only">Destination</label>
         <input id="dest" name="dest" type="text" inputmode="text"
-               placeholder="Airport code, name, or place"
+               placeholder="Destination airport or lat, lon" aria-describedby="dest-place"
                aria-autocomplete="list" aria-expanded="false" autocapitalize="off"
                spellcheck="false">
         <div class="suggestions" id="dest-suggestions" role="listbox" hidden></div>
+        <div class="place-preview" id="dest-place" role="status"></div>
       </div>
 
-      <div class="row">
-        <div class="field">
-          <label for="date">Date</label>
-          <input id="date" name="date" type="date">
+      <div class="row" id="flight-fields" hidden>
+        <div class="field" id="duration-field" hidden>
+          <label for="duration">Duration (hours)</label>
+          <input id="duration" name="duration" type="number" min="0" step="any"
+                 inputmode="decimal" placeholder="Auto">
         </div>
         <div class="field">
-          <div class="field-head">
-            <label for="time">Time</label>
-            <button id="tzbtn" type="button" class="tz-btn"
-                    title="Time zone — tap to switch between local and UTC"
-                    aria-label="Time zone: tap to switch between local time and UTC">&mdash;</button>
-          </div>
-          <input id="time" name="time" type="time">
-          <div id="time-echo" class="time-echo" aria-live="polite"></div>
-        </div>
-      </div>
-
-      <div class="row">
-        <div class="field">
-          <label for="duration">Flight duration (hrs)</label>
-          <input id="duration" name="duration" type="number" min="0" step="0.1"
-                 inputmode="decimal" placeholder="auto">
-        </div>
-        <div class="field">
-          <label for="alt">Cruise altitude (ft)</label>
-          <input id="alt" name="alt" type="number" min="0" step="500"
+          <label for="alt" id="alt-label">Aircraft altitude (ft MSL)</label>
+          <input id="alt" name="alt" type="number" min="0" step="any"
                  inputmode="numeric" placeholder="37000">
         </div>
       </div>
 
-      <button id="go" type="submit" class="go-btn">Find Flares</button>
+      <div class="row">
+        <div class="field">
+          <label for="date" id="date-label">Sighting date</label>
+          <input id="date" name="date" type="date">
+          <div id="time-conversion" aria-hidden="true"></div>
+        </div>
+        <div class="field">
+          <label for="time" id="time-label">Sighting time</label>
+          <input id="time" name="time" type="time">
+          <div id="time-echo" class="time-echo" aria-live="polite"></div>
+        </div>
+      </div>
+      <div class="field inline-field zone-field">
+        <label for="zone">Time zone</label>
+        <div class="zone-control">
+          <select id="zone" aria-describedby="zone-note">
+            <option value="local">Local at location</option>
+            <option value="utc">UTC+0 (Zulu)</option>
+            <optgroup label="U.S. time zones">
+              <option value="America/New_York">Eastern (New York)</option>
+              <option value="America/Chicago">Central (Chicago)</option>
+              <option value="America/Denver">Mountain (Denver)</option>
+              <option value="America/Los_Angeles">Pacific (Los Angeles)</option>
+              <option value="America/Anchorage">Alaska (Anchorage)</option>
+              <option value="Pacific/Honolulu">Hawaii (Honolulu)</option>
+              <option value="America/Phoenix">Arizona (Phoenix)</option>
+            </optgroup>
+          </select>
+          <span class="zone-summary" aria-hidden="true"><span id="zone-name"></span><span id="zone-offset"></span></span>
+        </div>
+        <div id="zone-note" class="help" aria-live="polite"></div>
+        <label for="occurrence" id="occurrence-label" hidden>This time occurs twice. Which one?</label>
+        <select id="occurrence" aria-describedby="zone-note" hidden></select>
+      </div>
+      <div class="field inline-field" id="bearing-field">
+        <label for="bearing">Direction<span class="sr-only"> to the light (optional)</span></label>
+        <input id="bearing" name="bearing" type="text" maxlength="32" autocapitalize="characters"
+               spellcheck="false" autocorrect="off" placeholder="Optional · NW or 315° true" aria-describedby="bearing-help">
+        <div id="bearing-help" class="sr-only">Enter a compass direction or degrees from true north.</div>
+      </div>
+      <details class="statement" id="statement-field">
+        <summary>Witness statement <span>(optional)</span></summary>
+        <label for="statement">What did the observer see?</label>
+        <textarea id="statement" rows="3" maxlength="2000" autocomplete="off" spellcheck="false"
+                  placeholder="Use their own words. Include duration, movement and changes in brightness."
+                  aria-describedby="statement-help"></textarea>
+        <p class="help" id="statement-help">Omit personal details. This stays on the page until you copy the summary. SHF does not save or send the statement.</p>
+      </details>
+
+      <div class="actions">
+        <button id="go" type="submit" class="go-btn">Check sighting</button>
+        <button id="forecast" type="submit" class="secondary-btn">Find next flares</button>
+      </div>
+      <div id="status" class="status" role="alert"></div>
 
       <details class="advanced">
         <summary>Advanced</summary>
         <div class="field file-field">
           <label>Satellite data</label>
-          <p class="help">Synthetic by default. For real satellites:</p>
+          <p class="help">SHF uses current orbits when available within a week of today. Otherwise it simulates the constellation for the date.</p>
           <button id="fetchtle" type="button" class="adv-btn">Fetch current TLE</button>
           <div id="tlestatus" class="help" aria-live="polite"></div>
           <label for="tlefile" class="sub-label">…or load your own .tle file</label>
-          <input id="tlefile" name="tlefile" type="file" accept=".tle,.txt">
+          <input id="tlefile" name="tlefile" type="file" accept=".tle,.txt,.csv">
         </div>
       </details>
     </form>
 
-    <div id="status" class="status" aria-live="polite"></div>
   </main>
 
   <footer class="app-footer">
+    <p class="guide-links">Report guides &nbsp; <a href="../../docs/StarlinkGroundReports.html">Ground observers</a> · <a href="../../docs/StarlinkFlightReports.html">Flight crews</a></p>
     <p class="rate-link"><a href="rate/index.html">How many flares? The flare rate for any latitude and date →</a></p>
     <p>Flare physics adapted from
       <a href="https://github.com/MickWest/Sitrec2" rel="noopener" target="_blank">Sitrec</a>.
       Predictions are approximate — flares are brief and sensitive to antenna orientation.</p>
+    <p>Place and time zone data © <a href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank">OpenStreetMap contributors</a></p>
   </footer>
   </div><!-- /form-screen -->
 
   <section id="results-screen" class="screen" hidden>
     <div class="results-bar">
       <button id="edit" type="button" class="edit-btn" aria-label="Edit inputs">&#8249; Edit</button>
-      <span class="results-bar-title">Starlink Horizon Flares</span>
+      <span id="result-place" class="results-bar-title">Starlink Horizon Flares</span>
       <button type="button" class="info-btn" data-info aria-label="About Starlink horizon flares — how this works" title="How it works">i</button>
     </div>
-    <div id="results" class="results" aria-live="polite"></div>
+    <div id="result-announcement" class="sr-only" role="status" aria-atomic="true"></div>
+    <div id="results" class="results"></div>
+    <button id="new-report" type="button" class="secondary-btn">New report</button>
   </section>
 
   <section id="info-screen" class="screen" hidden>
@@ -171,6 +217,27 @@
         This is sometimes mistaken for a formation of lights, an "orb", or maneuvering
         UFOs. This tool predicts <em>when</em> and in <em>which direction</em> those flares
         will appear for a fixed location or along a flight path.</p>
+
+      <h2>Checking a report</h2>
+      <p>Enter the observer’s location as a place, airport code or latitude and longitude.
+        On the ground a blank location uses your device’s position. In flight, enter the aircraft position or tap the location button if you are there. Enter the date and time on the observer’s
+        clock or switch to UTC. For the direction to the light, enter a compass point such as
+        NW or northwest, or a bearing in degrees clockwise from true north, such as 315°.
+        Leave it blank if all you know is the aircraft heading.</p>
+      <p><strong>Check sighting</strong> rates predicted Starlink activity by the average number of
+        bright flares per minute across all directions. On the ground it uses 30 minutes before
+        and after the report. Check the ±5 minute count too. The hour can be busy even if those ten minutes were quiet. For an aircraft at a fixed position it uses five minutes each way.
+        The average includes quiet minutes. Flares can occur in bursts.</p>
+      <p>A flare peaks when a satellite reflects sunlight most
+        directly toward the observer. SHF counts it once at that moment if it meets the model’s
+        visibility threshold. Actual viewing conditions can hide a predicted flare.</p>
+      <p>A separate count shows flares within 10° of the bearing if given. The chart
+        shows an hour on each side for context. A solid cyan line marks the Sun’s azimuth at
+        the entered time, a guide to the reflection direction. A dashed pink line marks the
+        reported bearing. A match is a reason to check the evidence in Sitrec. It cannot
+        identify the light on its own.</p>
+      <p><strong>Find next flares</strong> searches forward up to a day from the time entered.
+        To check an entire flight, select <strong>In flight</strong> and <strong>Forecast a flight route</strong>. Pick each airport from the suggestions, enter its code or use coordinates. Use the departure date and time.</p>
 
       <!-- Real-time direction simulation — the same animated compass rose as the results. -->
       <h2>Live direction preview</h2>

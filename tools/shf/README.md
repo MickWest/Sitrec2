@@ -1,159 +1,149 @@
-# Starlink Flare Predictor
+# Starlink Horizon Flares (SHF)
 
-A standalone, mobile-friendly web app that predicts **Starlink "horizon flare"** visibility —
-*when* the flares happen and *which way* to look in the sky — for either a **fixed location**
-or **along a flight path**.
+[Open SHF](https://www.metabunk.org/sitrec/tools/shf/) or choose **Sitrec → Extra Tools → Starlink Flare Predictor**.
+For a report checklist and examples, see [Ground observers](../../docs/StarlinkGroundReports.md)
+or [Flight crews](../../docs/StarlinkFlightReports.md).
 
-It shares its flare physics with Sitrec but runs completely standalone: pure browser ES modules
-plus a Web Worker. No bundler, no build step, no frameworks, no TypeScript. Its only code
-dependencies are the vendored `lib/satellite.es.js` (satellite.js v6, ESM) and the shared
-`tools/src/DeviceOrientationCompass.js`.
+A Starlink satellite can briefly reflect sunlight toward an observer long after sunset or before
+dawn. Several satellites in succession can look like lights moving and fading in the same patch of
+sky, low in the direction of the Sun below the horizon. SHF checks whether the predicted activity
+fits a report. It can also forecast when and where to look.
 
-The sections up to *Install as an app* are for users of the predictor. The sections after that
-are for people who work on the code.
+## Check a sighting
 
-## What it does
+1. Select **On ground** (the first-time default) or **In flight**. For an aircraft, leave
+   **Forecast a flight route** unchecked and use the position and altitude at the sighting.
+   Altitude is in feet above mean sea level and defaults to 37,000 ft if blank. Both checks hold
+   the observer at one position. Use an actual flight track in Sitrec to account for motion.
+2. Enter a place, an airport code or decimal latitude and longitude, such as `34.05, -118.24`.
+   Choose an airport suggestion for that airport. Use uppercase for codes that can also be place
+   names. On the ground a blank location requests your device's position. In flight, tap
+   the location button to use the device's position or enter the aircraft position. For a remote
+   report, enter the witness's location and check the resolved place.
+3. Choose **Local at location** (**Local at departure** for a route), **UTC+0 (Zulu)** or
+   a named zone. The picker lists common **U.S. time zones** first, then **Other time zones**
+   available in your browser. Enter the date and time from the original record. The initial
+   fields show the current instant in the selected zone until you edit them. Each offset follows the entered date and time. Once SHF
+   knows the instant, switching zones converts the date and time together.
+   The Local option updates when SHF recognizes the location, even if you selected another
+   zone. For a U.S. zone it also shows the abbreviation, such as EST in winter or EDT in summer.
+4. Check the displayed zone, offset and UTC date. Daylight saving follows the rules for that
+   date. SHF flags skipped times and asks which occurrence of a repeated time you mean. Check
+   any estimated zone. If the lookup fails, select UTC or a known zone.
+5. **Direction** accepts the 16 compass points as abbreviations or names, or degrees clockwise
+   from true north. For example, `NW`, `northwest` and `315°` give the same bearing.
+   Leave it blank if you only have an aircraft heading or magnetic
+   reading. **Witness statement** accepts up to 2,000 characters. Omit personal details.
+6. Tap **Check sighting**. Use **Edit** to correct inputs or test a time estimate.
+   Use **New report** between cases to clear inputs, including statements and uploaded orbits.
 
-Starlink satellites carry a large flat phased-array antenna panel that points straight down (nadir).
-When the Sun, the panel, and your eye line up just right, that panel acts like a mirror and you
-briefly see a bright glint — a **flare**. Because the satellites are low and the panel faces down,
-these glints appear **low on the horizon** (hence "horizon flares"). They are **not** a twilight
-phenomenon: the mirror geometry needs the Sun far below your horizon, about 28° to 47° for nearly
-all flares, so they start well after sunset. They stop when even the satellites near the sunward
-limb (the edge of the Earth toward the Sun) fall into Earth's shadow. Depending on latitude and
-season, flares can return before dawn, can come only near midnight, or can be absent all night.
+## Read and share a result
 
-Given a place (and optionally a flight) and a date/time, the app propagates the Starlink orbits
-(see *Data sources*), finds the moments a flare is geometrically possible from your eye, and keeps
-the flares bright enough to notice. It reports the **time window**, the busiest minute, and the
-**sky direction** as compass points. A horizon view places each flare by **azimuth** (compass
-bearing) and **elevation**, and draws it by relative **intensity** (0 to 1, not a magnitude). The
-app does not estimate how bright a flare looks.
+The headline shows the **average number of bright flares predicted per minute across all
+directions**. SHF counts each flare once, at its peak, if it meets the model’s visibility
+threshold. It divides the total by the full number of minutes, including quiet minutes.
+Viewing conditions can hide a predicted flare.
 
-## How to run
+| Observer | Time around the sighting | Example |
+| --- | --- | --- |
+| On ground | 30 minutes before and after | 30 flares ÷ 60 minutes = 0.5 per minute (light) |
+| In flight | 5 minutes before and after | 20 flares ÷ 10 minutes = 2 per minute (heavy) |
 
-Open **https://www.metabunk.org/sitrec/tools/shf/** in a browser, or choose
-**Sitrec → Extra Tools → Starlink Flare Predictor**. You do not need to install anything. Type a
-place in **Origin**, or leave it blank for your current location, and tap **Find Flares**.
+For an in-flight sighting SHF holds the aircraft at the reported position and altitude.
+Flares can come in bursts. SHF uses these labels to describe how often it predicts flares.
+They do not measure brightness or the likelihood of an identification.
 
-## What you get back
+| Activity | Predicted bright flares per minute |
+| --- | --- |
+| None | 0 |
+| Very light | Above 0 and below 0.2 |
+| Light | 0.2 to below 1 |
+| Moderate | 1 to below 2 |
+| Heavy | 2 to below 3 |
+| Major | 3 or more |
 
-For a **fixed location** the app answers *"when is the next predicted flare from here?"* — it searches
-**forward** from the date/time you enter to the **next window that actually produces a flare**
-(skipping daytime and the deep small-hours when even limb satellites are in shadow) and shows that
-window's flares. To check an event, enter a time shortly before it and compare the window with the
-event time. For a **flight** it shows the flares visible during that specific flight.
+- **Direction** gives a separate count within 10° of the reported bearing over the same
+  period as the headline. A busy sky can still have zero flares in the reported direction.
+- **On the ground**, also check the five minutes before and after the report. All the
+  flares in the hour could fall outside those ten minutes.
+- **Horizon view** covers a full hour on either side for context. A solid cyan line marks the
+  Sun's compass direction at the entered time. A dashed pink line marks the reported bearing.
+  Arrows beside the labels point to directions outside the view. These references stay fixed
+  during replay, even as the yellow Sun moves. The Sun's direction alone cannot establish
+  that any flares occurred.
+- **Copy summary** includes the place and coordinates, time, optional bearing and statement,
+  data source, comparison and limitations. The record includes the run time, orbit count and
+  any available orbit reference dates. These dates describe the input elements only. Review the statement before sharing. If the browser
+  blocks clipboard access, copy the selected text manually.
+- **Open in Sitrec** opens a report paused at the sighting time and aimed low toward the
+  supplied bearing or, if missing, the Sun's direction. This works even with no predicted flares.
+  Sitrec loads its own orbit data. [Compare the evidence in Sitrec](../../docs/Starlink.md), including the whole sequence of
+  motion, brightening and fading.
 
-The search stops one day after the time you enter. If it finds no flare, the results show
-**No Flares**. This happens where the Sun does not get far enough below the horizon that night: at
-50°N on 21 June, for example, and at higher latitudes through the summer. Enter a later date to
-search further.
+## Forecast flares
 
-After you tap **Find Flares** the app switches to a **results screen** (with an **‹ Edit** button
-top-left to change your inputs). The screen fills in as the scan runs, with a progress bar at the top:
+- **On ground → Find next flares** searches forward up to 24 hours from the entered time for
+  the next flare window. The forecast ignores the report bearing and statement.
+- **In flight → Forecast a flight route** asks for departure, destination, departure date and
+  time, duration and cruise altitude. Choose each airport from the suggestions or enter its
+  code or coordinates. The local time option uses the departure zone. Select
+  **Check flight route** to scan the great-circle route at constant altitude. Enter duration
+  in hours (up to 48) or leave it blank for distance ÷ 875 km/h plus 30 minutes. Blank altitude
+  defaults to 37,000 ft.
 
-- a compact verdict: when flares are found, a three-line header — *"Flares 21:42–21:58 PDT · peak 21:50"*
-  (the peak is the busiest minute), *"Look NW → NNW"*, and *"place · date · 04:42–04:58 UTC"* (local
-  time first, then UTC; the second direction appears only if the start and end compass points differ
-  and the bearing shifts by at least 12°). When none are found, a **No Flares** banner with a short
-  explanation;
-- a **compass rose** with one or two yellow arrows for the start (and end) direction, a tapering arc
-  whose thickness and brightness show the flare density by direction, and a faint animated sprinkle
-  of dots for effect. On a phone with orientation sensors the dial turns with the device, so the
-  arrow points the way to look. The button beside the rose turns this on and off. On iOS, tap that
-  button once to allow it;
-- a **horizon view**: a compass ribbon along the horizon, the brightest stars and planets (and the
-  Moon) labelled for your location/time, and the predicted flares. By default the flares play back
-  at real speed over faint streaks, looping over the window and skipping long gaps. Drag the Sun
-  under the horizon to scrub the time. The ★ button cycles dots (with arrows for each flare's
-  direction of travel), streaks and replay, and the zoom button cycles 1×, 2× and 4×. **LIVE** ties
-  playback to the clock when now is inside the window. Markers along the top show the Sun's
-  direction by the hour (amber) and at sunset and sunrise (orange);
-- **Open in Sitrec ↗**, which opens this place and time in Sitrec, also from the No Flares screen;
-- a note that says which satellite data the search used. If the download failed, tap the note to
-  load current data.
+Forecasts show the predicted window, busiest minute and direction. A forecast can refer to a
+different part of the night from a reported sighting.
 
-![The results screen. At the top: "Flares 22:42–03:21 EDT · peak 23:46", "Look NW → NE" and "JFK, New York · Sun, Aug 15 · 02:42–07:21 UTC". Below that is a compass rose with two yellow arrows, to the NW and the NE, and a yellow arc around the rim between them, thickest about halfway between each arrow and N, and thin at the arrows. At the bottom is the horizon view: faint streaks and two bright white wedges low over the horizon, white flare dots near the left wedge, the unlabelled star Dubhe above those dots, the stars Arcturus and Capella, the Sun below the horizon, and Sun markers along the top. Under it are the legend, the Open in Sitrec button and the synthetic satellites note.](screenshots/readme-results.jpg)
+## Compass and replay
 
-*The results screen for JFK on Aug 15, 2027, with the replay at the peak, 23:46. The faint streaks are
-the paths of the flares in the window. Where many paths overlap, they add up to the two bright wedges.
-The white dots near the left wedge are the flares at that moment. The lone dot above them is the star
-Dubhe. The app labels only the brightest stars. The scale at the right of the horizon view is
-elevation, and the clock at its top left is the replay time. The **i** button opens a page about the
-flares. This date is outside the range of the current data at the time of this picture, so the note
-says that the app used synthetic satellites, and these flares are not a prediction of real flares.*
+When flares are predicted, yellow compass arrows show the direction at the start and, if it
+changes substantially, at the end. The arc shows where flares concentrate. On supported phones
+the compass can turn with the device. Tap its button to toggle it or grant access.
 
-## Inputs
+The ★ button cycles between dots with motion arrows, streaks and replay. Zoom cycles through
+1×, 2× and 4×. Drag the yellow Sun to scrub time. **LIVE** follows the clock when now is in
+the window. Report replay starts at the sighting time. Forecast replay starts at the busiest
+minute and skips long gaps.
 
-- **Origin** — an airport (IATA / ICAO / name) or any place name (geocoded). Leave it blank to use
-  your current location, or tap the locate button beside the field to fill it in first. Text that
-  matches part of an airport name or city goes to that airport, not to the geocoder ("Bath" gives
-  Bathurst, Australia), so check the place name on the results screen.
-  Times are shown in the **origin's own zone**. Airport records mostly carry one; a geocoded
-  place (and the 593 airport records that have no zone) gets the zone of the nearest airport
-  that does — right ~98% of the time, so the zone chip's tooltip says when it was inferred.
-  A current-location origin uses the device's zone.
-- **Destination** *(optional)* — turns the prediction into a **flight path**. Flares are evaluated
-  along the great-circle route at cruise altitude.
-- **Flight duration** *(optional)* — defaults to roughly **distance ÷ 875 km/h + 30 min**.
-- **Cruise altitude** — default **37 000 ft**.
-- **Date / time** — the moment to search *from* (fixed location) or the **departure** (flight).
-  Defaults to your device's date and time. The app reads the field in the **location's local time**,
-  so for a place in another zone, set the time yourself. To enter the time in UTC, tap the zone chip
-  beside Time; the chip keeps the same instant. The browser draws
-  `<input type="time">` in its own hour cycle, which the page can neither read nor override, so
-  the line under the field restates the entered time in **both** cycles (`17:02 · 5:02 pm`) —
-  whichever half the widget leaves out is still on screen. The time ranges and the replay clock are
-  24-hour. The Sun markers on the horizon view are 12-hour (`10pm`, `Sunset 7:42pm`).
-- **Advanced** — satellite data source only. A TLE (two-line element set) is a short text record of
-  a satellite's orbit.
-  - **Fetch current TLE** — download the live Starlink elements again. The app already does this
-    when the page opens, so use this button as a retry.
-  - **…or load your own .tle file** — use an element set you supply, in either CCSDS OMM (orbit
-    mean-elements message) CSV or legacy TLE format. The file picker lists only `.tle` and `.txt`
-    files, so rename a `.csv` file to `.txt`. A search with a file also saves it as the current set
-    for one day, so after a reload the results screen can call it current data. To replace it, tap
-    **Fetch current TLE**.
+![Forecast at JFK with a compass arc from northwest to northeast and two groups of flare streaks low over the horizon.](screenshots/readme-results.jpg)
 
-  By default the app uses the current Starlink elements, or a **synthetic** Starlink-like
-  constellation (see *Data sources*). The results screen says which data it used. The flare cone
-  (5°), minimum elevation (0°), nadir model (geocentric), and look-ahead (1 day) are fixed
-  internally — they are no longer exposed as inputs.
+*Earlier forecast view with simulated satellites. The white dots are flares at the replay time,
+and the faint streaks show paths over the whole window.*
 
-## Accuracy caveats
+## Data sources and limitations
 
-- **What a result means.** The app tests geometry only. It treats every satellite's panel as a flat
-  mirror that points straight down. It does not know a satellite's real attitude, and it has no
-  weather data. A flare on the results screen is a predicted alignment, not a promised sighting.
-- **Which satellites.** The synthetic constellation reproduces the shells and planes of one measured
-  element set (`starlinkShells.js` names its date), so near that date flare counts and their pattern
-  in the sky are realistic. It keeps the same number of satellites on every date, so on an older date
-  it has more satellites than were in orbit and the flare count is too high. Its satellites are not
-  real ones, so the time of a flare from it is not a prediction of a real flare. A file you load is
-  used for any date, and its accuracy falls as the date moves away from the epoch of its elements.
-  For an older event, load elements from about that date, or recreate the event in Sitrec (see
-  [Investigating Starlink Flares With Sitrec](https://github.com/MickWest/Sitrec2/blob/main/docs/Starlink.md)).
-- **Sun position** is accurate to ~arcminute — far finer than the flare cone.
+SHF models reflections from panels facing straight down. Real satellite orientation, clouds,
+haze and local obstructions can change what an observer sees. A prediction alone cannot
+identify or rule out a light. Check the source shown with the result.
 
-## Data sources
+- **Current orbits** are used within seven days of now, past or future, if available. SHF
+  downloads the Starlink set on startup unless a copy is less than a day old. It tries the
+  Sitrec proxy (`sitrecServer/proxy.php?request=CURRENT_STARLINK`) then
+  [CelesTrak](https://celestrak.org/). The downloads use OMM CSV to include catalogue numbers
+  above 99999. Use **Advanced → Fetch current TLE** to retry.
+- **Synthetic orbits** stand in for an unavailable download or a date more than seven days
+  from now. They illustrate likely patterns. They cannot establish the time of a
+  particular satellite's flare. The model uses one measured population for every date and
+  can overstate activity for earlier years.
+- **Your own orbit file** takes priority for any date while selected. **Advanced** accepts
+  OMM CSV or legacy two-line elements (TLE) in `.csv`, `.tle` or `.txt` files. Check that
+  the file covers the satellites and date in question. The file is read locally and never
+  replaces the cached current download.
+- **Place names** use [OpenStreetMap Nominatim](https://nominatim.openstreetmap.org/).
+  The locate button and blank-location lookup also request a place name for the device's
+  coordinates. Manually entered decimal coordinates bypass geocoding. Airport suggestions
+  and codes use the bundled [OpenFlights](https://openflights.org/data.html) list.
+- **Time zones** come from Sitrec's boundary map and the browser's date-specific time zone
+  rules. Overlapping zones, airport records and nearest-airport fallbacks are flagged as
+  estimates. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
-- **Starlink orbits** — the current set, downloaded when the page opens through the server-cached,
-  CORS-free Sitrec proxy (`sitrecServer/proxy.php?request=CURRENT_STARLINK`), falling back to
-  [Celestrak](https://celestrak.org/). A synthetic constellation generated in-browser (see
-  `dummyTLE.js`) replaces it for a date more than 7 days from now, past or future, or when the
-  download fails. You can also load your own file. Both sources are
-  requested as **CCSDS OMM CSV** rather than the legacy TLE format: TLE cannot represent
-  catalog numbers above 99999, a limit the catalog passed on 2026-07-11, so TLE feeds now
-  silently omit the newest Starlinks — exactly the ones a current flare search cares about.
-  Legacy TLE files still load. A fetched set is
-  cached (~1 day) so small date/time tweaks don't re-fetch. (The engine also drops any satellite a
-  stale TLE propagates outside a LEO sanity band, so old elements can't conjure phantom flares.)
-- **Geocoding** — [OpenStreetMap Nominatim](https://nominatim.openstreetmap.org/), asked for
-  English (`accept-language=en`) so the place name and the country — which selects the time
-  zone — do not vary with the browser's language.
-- **Airports** — the [OpenFlights](https://openflights.org/data.html) dataset, bundled as
-  `airports.json`. Regenerate it with `tools/shf/tools/build-airports.mjs` (see that file's header for the
-  exact `npm pack airport-data` steps).
+## What SHF stores
+
+When local storage is available, SHF remembers **On ground** or **In flight** and caches
+downloaded orbits. Dismissing the install prompt applies to the current tab session. SHF
+keeps the report in memory. It includes the witness statement only in the page and copied
+summary. **Open in Sitrec** puts the location, time and viewing parameters in the URL.
+Review these details before sharing that link.
 
 ## The flare rate page
 
@@ -185,9 +175,10 @@ This is an installable Progressive Web App. Over https, your browser offers **In
 (or *Add to Home Screen* on iOS); it then launches standalone, with its own icon and no
 browser chrome.
 
-Do not rely on it offline. The service worker caches files only as the app uses them, so one visit
-is not enough. When the app does run offline, it uses the synthetic constellation (or a current set
-saved in the last day), and a place that is not an airport cannot be geocoded.
+The service worker caches assets on use. An initial visit may leave some files unavailable
+offline. Place-name searches need a connection. Try decimal coordinates with UTC or a known
+time zone. With the app available offline, the scan can use a fresh cached download, a local
+orbit file or the synthetic constellation.
 
 - `manifest.webmanifest` — app metadata: name, icons (`icons/`, including maskable +
   an SVG), theme/background color, `display: standalone`, screenshots (`screenshots/`).
@@ -199,18 +190,14 @@ saved in the last day), and a place that is not an airport cannot be geocoded.
 
 ## Running from source
 
-The app uses ES modules, a module Web Worker, and `fetch`, **none of which work from `file://`** —
-it must be served over **http(s)**.
+The app uses browser ES modules, a module Web Worker and `fetch`. Serve it over HTTP or HTTPS.
 
-- **With Sitrec:** it lives under `tools/`, which `npm run build` copies verbatim into the
-  deploy, so on a development machine it is live at **https://local.metabunk.org/sitrec/tools/shf/**.
-- **Any static server**, serving this folder:
-  ```bash
-  npx http-server tools/shf    # then open the printed http://… URL
-  # or, from inside this folder:
-  python3 -m http.server            # open http://localhost:8000/
-  ```
-  Served from this folder alone, the live compass, the Sitrec TLE proxy and **Open in Sitrec** fail.
+- **With Sitrec**, `npm run build` copies the app into the site. The local development URL is
+  **https://local.metabunk.org/sitrec/tools/shf/**.
+- **From inside `tools/shf/`**, run `python3 -m http.server --bind 127.0.0.1` and open
+  **http://127.0.0.1:8000/** to serve just the predictor. This omits the shared compass
+  helper and zone map. The Sitrec proxy, rendered guides and **Open in Sitrec** require
+  a working Sitrec site.
 
 *Cache-busting:* the deploy server caches these stable-named `.js`/`.css` files for years, so the
 build stamps a timestamp into `index.html` (`app.js?v=<timestamp>`, replacing the `__BUILD_V__`
@@ -221,16 +208,14 @@ newest build. Served directly without the build, the placeholder stays the liter
 `__BUILD_V__`. The **service worker** (`sw.js`) uses the same constant as its Cache Storage name
 *and* as the `?v=` on cached assets, so an un-stamped install pins one cache name forever and can
 keep serving stale JS/CSS until the cache is cleared (DevTools → Application → Clear storage). The
-SW caches only assets under its own folder and the shared `tools/src/` folder; dynamic same-origin
-URLs like the Sitrec TLE proxy are never cached.
+SW caches assets under the tool and shared `tools/src/` folders plus the versioned
+`data/timezones/timezone-borders.bin.gz` file. The Sitrec orbit proxy bypasses this cache.
 
 ## The physics
 
-The flare geometry and the cone ramp are the same as in Sitrec's `CSatellite.detectFlare`, and Sitrec
-imports the ramp and the penumbra fade from `flarePhysics.js`. Sitrec's default **Satellite Brightness
-Model** (**Photometric estimate**) and **Satellite Sunlight** (**Finite Sun + atmosphere**) are not
-used here: sunlight is a yes/no test, and the intensity is not a Sitrec brightness. For a given
-satellite, observer, and instant:
+The engine shares the flare ramp and shadow fade with Sitrec. It also computes an estimated
+peak magnitude for diagnostics. The display and counts use the cone model's visibility test.
+For each satellite, observer and instant, the engine performs these checks.
 
 1. **Panel normal (nadir).** The flat panel faces down. Its normal is the local nadir, computed as
    either the **geocentric** up (straight from Earth's centre — the default) or the **geodetic** up
@@ -251,7 +236,7 @@ satellite, observer, and instant:
    direction matches the observer's to better than 0.01°.
 8. **Visible.** The results use only the flares that at least double the satellite's normal
    brightness (`flarePhysics.isFlareVisible`). In full sunlight this needs a peak glint angle below
-   about 4.44°. If no flare passes, the app shows them all.
+   about 4.44°. If none pass this test, the results show no visible flares.
 
 ## How the scan works (performance)
 
@@ -271,14 +256,12 @@ This runs comfortably in a Web Worker on a phone. One trade-off: a very short gr
 (shorter than `filterStepSec`) can be missed by the coarse filter — reduce `filterStepSec` for maximum
 completeness near the horizon at the cost of more PASS A work.
 
-**Finding the next flares** (`flareWorker.js`, for fixed locations; `engine.scanForward` is the same
-search in the engine, used by the tests). It probes Sun elevation every 5 minutes to find the next
-*productive band*. It splits the band into chunks of about 4 minutes (60 at most) and runs the two-pass
-`scan` on each, working outward from the moment the Sun is nearest 40° below the horizon, so flares
-appear on screen as they are found. It **stops at the first band that yields flares** — otherwise it
-moves to the next band, up to the 1-day look-ahead limit. A query made at midday therefore skips ahead
-to the next band almost for free, then spends about 5 to 15 s on a desktop finding the flares,
-depending on the length of the band.
+The worker splits each scan into overlapping chunks of about four minutes, up to 60 chunks.
+Report scans start near the entered instant and work outward over two hours. Forecasts start
+near the point in the window when the Sun is closest to 40° below the horizon. The worker
+streams results, merges overlapping detections of the same pass and sorts the final set by
+peak time. For **Find next flares** it probes Sun elevation every five minutes to locate
+candidate windows within the next day.
 
 ## File map
 
@@ -289,13 +272,15 @@ depending on the length of the band.
 | `stars.js` | Catalogue of the ~30 brightest stars (J2000 RA/Dec + magnitude) for the horizon view. |
 | `flareEngine.js` | The two-pass scan, the geometry of the flare test, and the `scanForward` next-session search. |
 | `flarePhysics.js` | The shared flare brightness model: cone ramp, penumbra fade, visible test. Sitrec imports parts of it from here. |
-| `solarIllumination.js`, `satellitePhotometry.js` | Satellite sunlight and brightness models. Sitrec imports them from here; this app does not use them. |
-| `location.js` | Origin/destination resolution: airport lookup, Nominatim geocoding, and nearest-airport time-zone inference. |
-| `skyview.js` | SVG builders for the compass rose and the horizon view. |
-| `app.js` | Three-screen UI (form, results, info), inputs, and result presentation; drives the worker and shows flares as they arrive. |
-| `flareWorker.js` | Web Worker that propagates TLEs and runs the flare scan off the main thread, streaming the flares it finds. |
+| `solarIllumination.js`, `satellitePhotometry.js` | Sitrec's sunlight and brightness models. SHF uses the latter for estimated peak magnitude. |
+| `location.js` | Airport, decimal coordinate and place lookup, geocoding and observer time zone selection. |
+| `timeZoneMap.js` | Loads and reads the shared time zone boundary map. Also used by Sitrec through `src/TimeZoneMapData.js`. |
+| `sighting.js` | Resolves clock times and offsets, calculates flare rates and compares reported bearings. |
+| `skyview.js` | Compass and horizon SVG, report markers and replay projection. |
+| `app.js` | Form, results and info screens, orbit data, worker coordination, summary and Sitrec link. |
+| `flareWorker.js` | Scans a sighting window, a route or the next flare window and streams results. |
 | `lib/satellite.es.js` | Vendored satellite.js v6 (SGP4 propagation, ECI→ECEF, GMST). |
-| `dummyTLE.js` | The synthetic Starlink constellation (the fallback data source): every measured shell in its measured orbital planes, moved to the date at the planes' precession rate, the polar planes at their fixed local mean solar times, even phases with the measured irregularity. Within 2% of the real set's visible flare count from 50°S to 60°N over the five nights tested (see `stats/README.md`, "Constellation"). |
+| `dummyTLE.js`, `syntheticOrbits.js` | The synthetic Starlink constellation (the fallback data source): every measured shell in its measured orbital planes, moved to the date at the planes' precession rate, the polar planes at their fixed local mean solar times, even phases with the measured irregularity. Within 2% of the real set's visible flare count from 50°S to 60°N over the five nights tested (see `stats/README.md`, "Constellation"). |
 | `starlinkShells.js` | The measured shell table that drives `dummyTLE.js` and the rate model: inclination, altitude, count and planes of every shell, from a CelesTrak element set (the file names its source and date). Generated; refresh it with `node tools/shf/tools/measure-shells.mjs <omm.csv>`. |
 | `airports.json` | Bundled OpenFlights airport list (regenerate via `tools/shf/tools/build-airports.mjs`). |
 | `manifest.webmanifest` | PWA manifest (installable app metadata). |

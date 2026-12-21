@@ -946,6 +946,8 @@ const en = {
                 aerialPerspective: "Haze and Aerial Perspective",
                 clouds: "Clouds (Volumetric Layers)",
                 starlink: "How to Investigate Starlink Flares",
+                starlinkGroundReports: "Starlink Flare Reports from the Ground",
+                starlinkFlightReports: "Starlink Flare Reports from Flight Crews",
                 customModels: "Objects and 3D Models (Planes)",
                 cameraModes: "Camera Modes (Normal & Satellite)",
                 fisheye: "Fisheye (Allsky) Projection",

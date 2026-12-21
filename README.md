@@ -74,6 +74,8 @@ The shared webpack build regenerates `docs/search-index.json` from those registe
 - [Historic Skies](docs/HistoricSkies.md) — the sky for dates back to 1700, how to reach a date, and what stays accurate there.
 - [The Satellites Menu](docs/Satellites.md) — loading orbital data, choosing which satellites show, brightness and flares, labels, and the sky views.
 - [Investigating Starlink Flares With Sitrec](docs/Starlink.md) — what Starlink looks like in the sky (a launch train in a line, a typical pass, a horizon flare), and a step-by-step recreation of a horizon flare; most steps also apply to other sightings from a fixed place on the ground. To predict flares for your town, use the [Starlink Flare Predictor](https://www.metabunk.org/sitrec/tools/shf/).
+- [Starlink flare reports from the ground](docs/StarlinkGroundReports.md) — record a witness account and compare its time and direction with predicted activity.
+- [Starlink flare reports from flight crews](docs/StarlinkFlightReports.md) — check the aircraft position and bearing to the light, then compare the flight track in Sitrec.
 
 ### Video
 

@@ -1,5 +1,7 @@
 # Investigating Starlink Flares With Sitrec
 
+Taking a report? Start with the [ground observer guide](StarlinkGroundReports.md) or the [flight crew guide](StarlinkFlightReports.md). Both use [Starlink Horizon Flares](../tools/shf/index.html) for a quick check before a detailed reconstruction.
+
 This page shows how to recreate a Starlink horizon flare in Sitrec. The steps under [Recreating a Starlink Situation](#recreating-a-starlink-situation) also apply to other sightings from a fixed place on the ground, apart from the satellite and flare parts.
 
 Starlink satellites form a huge constellation that covers the globe, most of them at altitudes of around 460 to 490 km. As of October 2026, there are over 11,000 of them in orbit. It's possible this will increase to 20,000 over the next few years.

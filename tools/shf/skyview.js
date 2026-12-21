@@ -308,7 +308,10 @@ export function compassRose(arrows, flares, opts = {}) {
     // rotates to track the phone. The two backing circles and the hub are rotationally
     // symmetric so they stay outside it, and the cardinal letters are moved separately
     // (see roseLabelXY) so they orbit without turning upside down.
-    return `<svg viewBox="${vbStr}" class="compass-rose" role="img" aria-label="Compass showing the flare direction">
+    const direction = arrows?.length
+        ? "Flare directions on the compass, " + arrows.map(a => n(a.azDeg) + "° true").join(" to ")
+        : "Compass with no flare arrows";
+    return `<svg viewBox="${vbStr}" class="compass-rose" role="img" aria-label="${direction}">
       <circle cx="${cx}" cy="${cy}" r="${R}" fill="#0c1224" stroke="#2a3550" stroke-width="2"/>
       <circle cx="${cx}" cy="${cy}" r="${R - 30}" fill="none" stroke="#1c2740" stroke-width="1"/>
       <g class="rose-dial">
@@ -323,12 +326,61 @@ export function compassRose(arrows, flares, opts = {}) {
 }
 
 // --- horizon view ----------------------------------------------------------
+// Keep the entered instant fixed while the yellow replay Sun moves. The Sun's
+// azimuth is a reference direction, not a prediction of an individual flare.
+// Give these labels their own row above any hourly marks, so an exact hour and
+// a coincident bearing can all be read without moving the projected lines.
+function reportMarkers(report, P, hourHeight) {
+    if (!Number.isFinite(report?.azDeg)) return { height: 0, svg: "", description: "" };
+    const { W, padL, padR, horizonY, xOf } = P;
+    const marks = [
+        { az: report.azDeg, label: `Sun ${report.timeLabel} ·`, color: "#67e8f9", dash: "" },
+    ];
+    if (Number.isFinite(report.bearingDeg)) {
+        marks.push({ az: report.bearingDeg, label: "Report", color: "#ff9fca", dash: ' stroke-dasharray="9 6"' });
+    }
+    const height = 38;
+    let svg = "", description = "";
+    for (const m of marks) {
+        m.x = xOf(m.az);
+        m.label += ` ${n(m.az) % 360}°`;
+        description += `. ${m.label} true`;
+        // P.inWin includes a half-degree margin for moving dots. Use the exact
+        // limits here so a zoomed-out-of-view direction never looks in frame.
+        if (m.x < padL) {
+            m.label = "← " + m.label;
+            description += " (off chart to the left)";
+        } else if (m.x > W - padR) {
+            m.label += " →";
+            description += " (off chart to the right)";
+        } else {
+            svg += `<line x1="${n(m.x)}" y1="0" x2="${n(m.x)}" y2="${horizonY}" stroke="${m.color}"`
+                + ` stroke-width="3" stroke-opacity="0.8"${m.dash}/>`;
+        }
+        m.half = m.label.length * 6.5 + 10;
+        m.tx = Math.max(m.half, Math.min(W - m.half, m.x));
+    }
+    const [left, right] = marks.sort((a, b) => a.x - b.x);
+    if (right && right.tx - left.tx < left.half + right.half) {
+        const mid = Math.max(2 * left.half, Math.min(W - 2 * right.half, (left.x + right.x) / 2));
+        left.tx = mid - left.half;
+        right.tx = mid + right.half;
+    }
+    const y = 24 - height - hourHeight;
+    for (const m of marks) {
+        svg += `<text x="${n(m.tx)}" y="${y}" text-anchor="middle" font-weight="700" font-size="22" fill="${m.color}">${esc(m.label)}</text>`
+            + `<line x1="${n(m.tx - 30)}" x2="${n(m.tx + 30)}" y1="${y + 7}" y2="${y + 7}" stroke="${m.color}" stroke-width="3"${m.dash}/>`;
+    }
+    return { height, svg: `<g class="report-markers" pointer-events="none">${svg}</g>`, description };
+}
+
 // opts: {
 //   stars:    [{name, azDeg, altDeg, mag}]   (all above the horizon; filtered here)
 //   bodies:   [{name, azDeg, altDeg, color, r}]
 //   flares:   [{azDeg, elDeg, dAzDeg, dElDeg, intensity}]
 //   sunMarks: [{azDeg, label, kind?}]  hourly Sun-azimuth markers (label e.g. "11pm");
 //             kind "sunset"/"sunrise" draws an orange marker that wins label collisions
+//   report:   optional {azDeg, timeLabel, bearingDeg?} Sun azimuth at entered time and observed bearing, both true
 //   azCenter, halfWidthDeg, elMaxDeg
 // }
 export function horizonView(opts) {
@@ -390,10 +442,15 @@ export function horizonView(opts) {
             + `</g>`
             + `<text x="${n(tx)}" y="${labelY}" text-anchor="middle" font-size="13" font-weight="700" fill="${color}">${esc(mk.label)}</text>`;
     }
-    const head = hourMarksSvg ? HEAD : 0;           // only reserve the band if a marker drew
+    // Keep the report chart the same height when a scan or zoom changes which
+    // hourly marks are in view, including a completely quiet two-hour window.
+    const hourHeight = hourMarksSvg || opts.report || opts.reserveHours ? HEAD : 0;
+    const report = reportMarkers(opts.report, P, hourHeight);
+    const head = hourHeight + report.height;
 
     // sky gradient + ground
-    let svg = `<svg viewBox="0 ${-head} ${W} ${H + head}" class="horizon-view" role="img" aria-label="Horizon view of the flares, bright stars, and the Sun's hourly direction">
+    const description = flares.length ? "Horizon view of the flares, bright stars, and the Sun's hourly direction" : "Horizon with no flares plotted";
+    let svg = `<svg viewBox="0 ${-head} ${W} ${H + head}" class="horizon-view" role="img" aria-label="${description}${esc(report.description)}">
       <defs>
         <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stop-color="#0a1330"/>
@@ -403,7 +460,8 @@ export function horizonView(opts) {
         <clipPath id="skyClip"><rect x="0" y="0" width="${W}" height="${horizonY}"/></clipPath>
       </defs>
       <rect x="0" y="0" width="${W}" height="${horizonY}" fill="url(#sky)"/>
-      <rect x="0" y="${horizonY}" width="${W}" height="${H - horizonY}" fill="#0a0f1d"/>`;
+      <rect x="0" y="${horizonY}" width="${W}" height="${H - horizonY}" fill="#0a0f1d"/>
+      ${report.svg}`;
 
     // elevation gridlines
     for (const el of [10, 20, 30, 40]) {

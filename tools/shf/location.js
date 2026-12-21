@@ -1,15 +1,13 @@
 // location.js — location resolution for the Starlink-flare app.
 //
 // Resolves a free-text query to {lat, lon, altKm, name, tz, tzSource, source}:
-//   1) exact IATA code  (3 letters)
-//   2) exact ICAO code  (4 letters)
-//   3) airport name/city substring (prefer entries that have an IATA code)
-//   4) Nominatim geocoder (same endpoint Sitrec uses)
+//   1) decimal latitude, longitude
+//   2) exact IATA or ICAO code
+//   3) for fixed observations only, Nominatim geocoder (same endpoint Sitrec uses)
 //
 // Also provides searchAirports() for autocomplete.
 //
-// Conventions: distances in KILOMETRES, angles in DEGREES. Pure ES module;
-// the only optional dependency is ./geo.js (not currently needed here).
+// Conventions: distances in KILOMETRES, angles in DEGREES.
 
 // ---- airport data loading -------------------------------------------------
 // We are imported as `location.js?v=<build stamp>`; reuse that query on the
@@ -22,9 +20,17 @@ let _airportsPromise = null;
 
 export async function loadAirports() {
     if (_airportsPromise === null) {
-        _airportsPromise = fetch("./airports.json" + VERSION).then((r) => {
+        _airportsPromise = fetch("./airports.json" + VERSION).then(async (r) => {
             if (!r.ok) throw new Error("Failed to load airports.json: " + r.status);
-            return r.json();
+            const records = await r.json();
+            // The bundled record mislabels Indianola Municipal as New York.
+            // Correct it before both the suggestion and exact-code lookups.
+            const idl = records.find(a => a.icao === "KIDL" && a.city === "New York");
+            if (idl) idl.city = "Indianola";
+            return records;
+        }).catch(error => {
+            _airportsPromise = null;
+            throw error;
         });
     }
     return _airportsPromise;
@@ -56,10 +62,8 @@ function fromAirport(rec) {
 
 // ---- lat/lon -> IANA time zone -------------------------------------------
 // Nominatim returns no time zone, and 593 of the airport records carry none either.
-// Until this existed both cases fell back to the BROWSER's zone, so searching an English
-// airfield from California reported it as PDT and shifted the whole scan window eight
-// hours. airports.json already carries an IANA zone for 6591 of its records, so the
-// nearest one of those is a far better answer than "wherever the user happens to be".
+// The main lookup uses Sitrec's border map. On an offline device without a cached
+// map, estimate from the nearest airport and label the estimate for the user.
 //
 // Measured leave-one-out over those 6591 (private/probes/ShfNearestAirportTz.mjs): the
 // nearest airport's zone has the same UTC offset — checked in BOTH July and January, so
@@ -133,68 +137,117 @@ export async function nearestAirportTz(lat, lon, country) {
     return { tz: bg.tz, km: globalKm, airport: label(bg), sameCountry: false };
 }
 
-// Fill in a resolved location's zone when it has none, so no caller silently inherits the
-// browser's. Mutates and returns `loc`. A location that already knows its own zone (an
-// airport record) keeps it — that is ground truth, not a guess.
+function supportedZone(tz) {
+    if (!tz) return false;
+    try {
+        new Intl.DateTimeFormat("en", {timeZone: tz});
+        return true;
+    } catch {
+        return false; // time zone data can be newer than the browser
+    }
+}
+
+// Mutates and returns loc. Use Sitrec's map even for airports. Some old records have
+// valid zone names that stopped matching local DST rules (e.g. Mexican border cities).
 export async function ensureTz(loc, country) {
-    if (!loc || loc.tz) return loc;
-    const near = await nearestAirportTz(loc.lat, loc.lon, country);
-    if (near) {
+    if (!loc) return loc;
+    const airportZone = supportedZone(loc.tz) ? loc.tz : "";
+    delete loc.tzSource;
+    let zones = [];
+    try {
+        const { loadTimeZoneMap, zonesAtPoint } = await import("./timeZoneMap.js" + VERSION);
+        const map = await loadTimeZoneMap("../../", VERSION);
+        zones = zonesAtPoint(map, loc.lat, loc.lon).filter(supportedZone);
+    } catch (_) { /* Uncached map, offline or no gzip decoder. Try the airport estimate. */ }
+    if (zones.length === 1) {
+        loc.tz = zones[0];
+        return loc;
+    }
+    const near = airportZone ? null : await nearestAirportTz(loc.lat, loc.lon, country).catch(() => null);
+    if (zones.length > 1) {
+        const preferred = airportZone || near?.tz;
+        loc.tz = zones.includes(preferred) ? preferred : zones[0];
+        loc.tzSource = "overlapping time zones (" + zones.join(", ") + ")";
+    } else if (airportZone) {
+        loc.tz = airportZone;
+        loc.tzSource = "airport record (time zone map unavailable)";
+    } else if (supportedZone(near?.tz)) {
         loc.tz = near.tz;
         loc.tzSource = `nearest airport (${near.airport}, ${Math.round(near.km)} km)`;
+    } else {
+        loc.tz = "";
     }
     return loc;
 }
 
 // ---- main resolver --------------------------------------------------------
-export async function resolveLocation(query) {
+export async function resolveLocation(query, {ground = false, previewOnly = false} = {}) {
     const q = (query || "").trim();
     if (!q) throw new Error("Empty location query");
 
-    const airports = await loadAirports();
+    // Handle coordinates locally, including the degree signs on SHF's GPS labels.
+    const pair = /^([+-]?(?:\d+\.?\d*|\.\d+))\s*°?\s*,\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*°?$/.exec(q);
+    if (pair) {
+        const lat = Number(pair[1]), lon = Number(pair[2]);
+        if (Math.abs(lat) > 90 || Math.abs(lon) > 180)
+            throw new Error("Latitude must be between −90 and 90 and longitude between −180 and 180.");
+        return ensureTz({lat, lon, altKm: 0, name: q, short: q, source: "coordinates"});
+    }
+    if (q.includes(",") && /^[\d.,+\s°-]+$/.test(q))
+        throw new Error("Enter two decimal coordinates, latitude first (e.g. 34.05, -118.24).");
+
     const qUpper = q.toUpperCase();
     const qLower = q.toLowerCase();
+    const couldBeCode = /^[A-Z]{3,4}$/.test(qUpper);
 
-    // 1) exact IATA — 3 letters A-Z.
-    if (/^[A-Z]{3}$/.test(qUpper)) {
-        const hit = airports.find((a) => (a.iata || "").toUpperCase() === qUpper);
-        if (hit) return await ensureTz(fromAirport(hit), hit.country);
+    // Exact codes still work offline. Where a code doubles as a city name,
+    // require uppercase ("Lima" is a city in Peru, "LIMA" is an airport in Italy).
+    if (couldBeCode) {
+        const airports = await loadAirports();
+        const key = q.length === 3 ? "iata" : "icao";
+        const matches = airports.filter(a => (a[key] || "").toUpperCase() === qUpper);
+        const hit = matches[0];
+        if (hit && (ground || matches.length === 1) && (q === qUpper || !airports.some(a => lc(a.city) === qLower)))
+            return ensureTz(fromAirport(hit), hit.country);
     }
 
-    // 2) exact ICAO — 4 letters.
-    if (/^[A-Z]{4}$/.test(qUpper)) {
-        const hit = airports.find((a) => (a.icao || "").toUpperCase() === qUpper);
-        if (hit) return await ensureTz(fromAirport(hit), hit.country);
+    // A partially typed place must never be sent to the geocoder.
+    if (previewOnly) return null;
+
+    // Route names are suggestions only. "New York" previously chose the first
+    // matching airport in the file, which could be in a different time zone.
+    if (!ground) {
+        throw new Error("Select an airport from the suggestions, enter its code (JFK or KJFK), or enter latitude, longitude.");
     }
 
-    // 3) name / city substring. Prefer entries that HAVE an IATA code.
-    const subMatches = airports.filter(
-        (a) => lc(a.name).includes(qLower) || lc(a.city).includes(qLower)
-    );
-    if (subMatches.length) {
-        const best = subMatches.find((a) => a.iata) || subMatches[0];
-        return await ensureTz(fromAirport(best), best.country);
-    }
-
-    // 4) Nominatim — same endpoint Sitrec uses. addressdetails gives us the country, and
+    // Nominatim — same endpoint Sitrec uses. addressdetails gives us the country, and
     // accept-language pins it (and display_name) to English: the country is matched against
     // airports.json's English names to pick the zone, and would otherwise arrive in whatever
     // language the browser asks for.
-    const r = await fetch(
-        "https://nominatim.openstreetmap.org/search?format=json&addressdetails=1" +
-            "&accept-language=en&limit=1&q=" + encodeURIComponent(q),
-        { headers: { "User-Agent": "Sitrec-StarlinkFlares/1.0" } }
-    );
-    const d = await r.json();
-    if (!d.length) throw new Error("Location not found: " + q);
+    let d;
+    try {
+        const r = await fetch(
+            "https://nominatim.openstreetmap.org/search?format=json&addressdetails=1" +
+                "&accept-language=en&limit=1&q=" + encodeURIComponent(q),
+            { headers: { "User-Agent": "Sitrec-StarlinkFlares/1.0" } }
+        );
+        if (!r.ok) throw new Error("Geocoding failed");
+        d = await r.json();
+    } catch {
+        throw new Error("Place search unavailable. Enter latitude, longitude or an airport code.");
+    }
+    if (!d.length) throw new Error("Couldn’t find that place. Check the spelling or enter latitude, longitude.");
     const dn = d[0].display_name || q;
-    const country = (d[0].address && d[0].address.country) || dn.split(",").pop().trim();
+    const address = d[0].address || {};
+    const country = address.country || dn.split(",").pop().trim();
+    const locality = address.city || address.town || address.village;
+    const parts = [dn.split(",")[0].trim(), locality, address.state || address.region, country].filter(Boolean);
     return await ensureTz({
         lat: +d[0].lat,
         lon: +d[0].lon,
         altKm: 0,
         name: dn,
-        short: dn.split(",")[0].trim(),   // first segment, e.g. "Paris"
+        short: [...new Set(parts)].join(", "),
         tz: "",
         source: "nominatim",
     }, country);

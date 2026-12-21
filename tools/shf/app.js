@@ -17,11 +17,12 @@
 const VERSION = new URL(import.meta.url).search; // e.g. "?v=1716998400000" (or "")
 const [
   { resolveLocation, searchAirports, loadAirports, reverseGeocode, ensureTz },
-  { compass16, greatCircleDistanceKm },
+  { compass16, greatCircleDistanceKm, createObserverAt },
   { equatorialToAltAz, planetEquatorial, moonEquatorial, sunEquatorial },
   { BRIGHT_STARS },
   { compassRose, compassViewBox, horizonView, horizonWindow, flareSimSky, horizonProjection, flareBrightnessAt, skyBodiesSVG, MOTION_SAMPLE_MS, ROSE_CENTER, roseLabelXY },
   { generateDummyTLE },
+  { clock, wallInstants, tzOffsetMs, compareSighting, flareLabel, reportRadiusMinutes, activityStats, ACTIVITY_LEVELS, NEAR_MINUTES, parseBearing },
 ] = await Promise.all([
   import("./location.js" + VERSION),
   import("./geo.js" + VERSION),
@@ -29,6 +30,7 @@ const [
   import("./stars.js" + VERSION),
   import("./skyview.js" + VERSION),
   import("./dummyTLE.js" + VERSION),
+  import("./sighting.js" + VERSION),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -40,7 +42,9 @@ const els = {
   origin: $("origin"), dest: $("dest"),
   originSug: $("origin-suggestions"), destSug: $("dest-suggestions"),
   originLocate: $("origin-locate"),
-  date: $("date"), time: $("time"), tzbtn: $("tzbtn"), timeEcho: $("time-echo"),
+  date: $("date"), time: $("time"), zone: $("zone"), zoneNote: $("zone-note"),
+  ground: $("ground"), flight: $("flight"), route: $("route"),
+  bearing: $("bearing"), occurrence: $("occurrence"), forecast: $("forecast"), timeEcho: $("time-echo"),
   duration: $("duration"), alt: $("alt"),
   tlefile: $("tlefile"), fetchtle: $("fetchtle"), tlestatus: $("tlestatus"),
   status: $("status"), results: $("results"),
@@ -64,27 +68,6 @@ const CELESTRAK =
 // ---------------------------------------------------------------------------
 // Time-zone aware wall-clock <-> UTC helpers (per spec)
 // ---------------------------------------------------------------------------
-
-// Milliseconds that the given tz is *ahead* of UTC at the instant `date`.
-function tzOffsetMs(date, tz) {
-  const f = new Intl.DateTimeFormat("en-US", {
-    timeZone: tz, hourCycle: "h23",
-    year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", second: "2-digit",
-  });
-  const p = {};
-  for (const part of f.formatToParts(date)) p[part.type] = part.value;
-  const asUTC = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
-  return asUTC - date.getTime();
-}
-
-// Interpret a wall-clock (y, mo[1-12], d, h, mi) AT location tz -> UTC ms.
-// If tz is empty/unknown, fall back to the browser's local zone.
-function wallClockToUTCms(y, mo, d, h, mi, tz) {
-  if (!tz) return new Date(y, mo - 1, d, h, mi).getTime();
-  const guess = Date.UTC(y, mo - 1, d, h, mi);
-  return guess - tzOffsetMs(new Date(guess), tz);
-}
 
 // Format a UTC ms back into a location's tz (or browser-local when tz empty).
 function fmtTime(utcMs, tz, opts) {
@@ -201,10 +184,10 @@ function wireAutocomplete(input, box, onPick) {
     input._resolved = null;
     input._geoOrigin = null;        // typing means the user wants THIS text, not the old fix
     const q = input.value.trim();
+    const my = ++seq;
     if (q.length < 2) { items = []; close(); return; }
     // searchAirports is async (it awaits the airports dataset). Await it and drop
     // the result if a newer keystroke has since superseded this one.
-    const my = ++seq;
     let results;
     try { results = await searchAirports(q, 8); } catch { results = []; }
     if (my !== seq) return;
@@ -222,6 +205,12 @@ function wireAutocomplete(input, box, onPick) {
   });
 
   input.addEventListener("blur", () => setTimeout(close, 120));
+  input.form.addEventListener("reset", () => {
+    ++seq; // Discard any suggestions still loading for the old location.
+    items = [];
+    input._resolved = input._geoOrigin = null;
+    close();
+  });
 }
 
 function escapeHtml(s) {
@@ -241,8 +230,6 @@ async function resolveField(input) {
   if (input._geoOrigin) return input._geoOrigin;
   if (input._resolved) {
     const r = input._resolved;
-    // 593 airport records carry no zone; ensureTz infers one from the nearest that does,
-    // rather than letting it fall through to the browser's.
     return await ensureTz({
       lat: r.lat, lon: r.lon,
       altKm: (r.alt || 0) / 1000,
@@ -251,72 +238,111 @@ async function resolveField(input) {
       tz: r.tz || "", source: "airport",
     }, r.country);
   }
-  return await resolveLocation(q);
+  return await resolveLocation(q, {ground: !isRoute()});
 }
 
 // Ask the browser for the user's position (used when Origin is left blank).
 function getBrowserLocation() {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
-      reject(new Error("This browser can't share a location — tap Edit and enter a place or airport."));
+      reject(new Error("This browser can't share a location — enter a place or airport."));
       return;
     }
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ lat: p.coords.latitude, lon: p.coords.longitude }),
       (err) => reject(new Error("Couldn't get your location (" +
         (err && err.message ? err.message : "permission denied") +
-        ") — tap Edit and enter a place or airport.")),
+        ") — enter a place or airport.")),
       { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 }
     );
   });
 }
 
-// Resolve the origin from the browser's geolocation: reverse-geocode to a place
-// name (falling back to lat/lon), populate the Origin field, and return the
-// origin object. tz is left blank, so times use the browser's local zone — which
-// for the user's own location is the right one.
+// Reuse a single lookup across blur, the zone preview and submit. An old
+// geocode/GPS response must never replace a later edit or a picked airport.
+let pendingOrigin = null;
+let formOrigin = null;
+function clearOrigin() {
+  pendingOrigin = formOrigin = null;
+  updateZone();
+}
+
+// Confirm the resolved place without repeating a coordinate pair or a GPS label.
+function previewPlace(origin) {
+  if (origin?.source === "nominatim") return origin.short;
+  if (origin?.source === "airport") return origin.short || origin.name;
+  return "";
+}
+
+async function previewDestination() {
+  const text = els.dest.value.trim(), note = $("dest-place");
+  note.textContent = "";
+  if (!isRoute() || !text) return;
+  const pick = els.dest._resolved;
+  const job = pick ? resolveField(els.dest) : resolveLocation(text, {ground: false, previewOnly: true});
+  const dest = await job.catch(() => null);
+  if (isRoute() && text === els.dest.value.trim() && pick === els.dest._resolved) note.textContent = previewPlace(dest);
+}
+
+// Update the picker without waiting for blur on codes, coordinates and
+// recognized departures. Only a committed place can trigger a web lookup.
+async function previewTypedOrigin() {
+  clearOrigin();
+  const query = els.origin.value.trim();
+  if (query.length < 3) return;
+  const job = resolveLocation(query, {ground: !isRoute(), previewOnly: true});
+  const origin = await job.catch(() => null);
+  // A pick, blur, submit or later edit takes precedence over this preview.
+  if (!origin || pendingOrigin || query !== els.origin.value.trim()) return;
+  pendingOrigin = job;
+  formOrigin = origin;
+  updateZone();
+}
+
+async function previewOrigin(gps = false) {
+  if (!gps && !els.origin.value.trim()) return;
+  if (!pendingOrigin) {
+    els.zoneNote.classList.remove("sr-only");
+    els.zoneNote.textContent = gps ? "Getting your location…" : "Looking up location…";
+    pendingOrigin = gps ? resolveBrowserLocation() : resolveField(els.origin);
+  }
+  const job = pendingOrigin;
+  try {
+    const origin = await job;
+    if (job !== pendingOrigin) return;
+    if (origin.source === "geolocation") {
+      els.origin.value = origin.name;
+      els.origin._resolved = null;
+      els.origin._geoOrigin = origin;
+    }
+    formOrigin = origin;
+    updateZone();
+    return origin;
+  } catch (err) {
+    if (job === pendingOrigin) {
+      pendingOrigin = null;
+      els.zoneNote.classList.remove("sr-only");
+      els.zoneNote.textContent = err.message || "Check the location.";
+    }
+  }
+}
+
 async function resolveBrowserLocation() {
   const pos = await getBrowserLocation();
   const name = await reverseGeocode(pos.lat, pos.lon);
-  const label = name || `${pos.lat.toFixed(3)}°, ${pos.lon.toFixed(3)}°`;
-  els.origin.value = label;       // show what we detected (and for Edit)
-  els.origin._resolved = null;
-  // The DISPLAYED text is a place name (or a lat/lon string) — a label, not something
-  // that should ever be geocoded back. Keep the browser's actual fix pinned to the
-  // field so a later submit uses these coordinates verbatim: re-resolving "Boulder,
-  // United States" would land on some airport in Boulder, and re-resolving
-  // "40.000°, -105.000°" would simply fail to geocode. Cleared the moment the user
-  // types or picks a suggestion (below), because then they mean the new text.
-  const origin = { lat: pos.lat, lon: pos.lon, altKm: 0, name: label, short: label, tz: "", source: "geolocation" };
-  els.origin._geoOrigin = origin;
-  return origin;
+  const label = name || [pos.lat, pos.lon].map(v => v.toFixed(4)).join(", ");
+  return ensureTz({...pos, altKm: 0, name: label, short: label, source: "geolocation"});
 }
 
-// The Origin field's "use my current location" button. Leaving Origin blank already
-// geolocates at submit time; this does it up front so the user can SEE where they
-// were placed (and correct it) before searching. Failures land on the form's status
-// line rather than the results screen, which is where the user is still looking.
 async function locateOrigin() {
   const btn = els.originLocate;
-  if (!btn || btn.disabled) return;
   btn.disabled = true;
   btn.classList.add("busy");
-  setStatus("");
-  try {
-    await resolveBrowserLocation();
-    // A geolocated point carries no IANA zone, so times fall back to the browser's own —
-    // which for wherever the user is standing is the right one. Writing .value from code
-    // fires no "input" event, so clear the location-zone state by hand (the UTC/local
-    // toggle itself is the user's choice and is left alone). Via setFormTz so the
-    // "inferred from…" note goes with it — a previous search's note left standing here
-    // would caption the browser's own zone as an inference.
-    setFormTz("", "");
-  } catch (e) {
-    formError(e && e.message ? e.message : "Couldn't get your location.");
-  } finally {
-    btn.disabled = false;
-    btn.classList.remove("busy");
-  }
+  clearFormError();
+  clearOrigin();
+  await previewOrigin(true);
+  btn.disabled = false;
+  btn.classList.remove("busy");
 }
 
 // ---------------------------------------------------------------------------
@@ -352,14 +378,9 @@ async function tryFetch(url) {
 }
 
 // Persistent TLE cache (localStorage so it survives reloads / offline use).
-const TLE_CACHE_KEY = "starlinkTLE.v1";
+const TLE_CACHE_KEY = "starlinkTLE.v2";
 const ONE_DAY = 86400000;
 
-// One-shot, tab-scoped flag written by the "CLICK HERE TO LOAD CURRENT SATELLITES"
-// button just before it reloads. useRealTLE is in-memory only (reset on reload), so
-// without this the reload would fall back to synthetic; on the next load init() reads
-// this, opts into the freshly-fetched real data, restores the form, and re-runs.
-const PENDING_REAL_KEY = "shfPendingRealSearch";
 function readTLECache() {
   try {
     const o = JSON.parse(localStorage.getItem(TLE_CACHE_KEY));
@@ -397,13 +418,11 @@ function haveFreshRealTLE() {
 // unavailable (offline / fetch failed) OR the requested date is out of the TLE's useful
 // range (inRange === false) — for those dates synthetic, anchored to that date, is apter.
 async function getTLEText(fileInput, log, epochDate, inRange) {
-  // 1) explicit file always wins (and seeds the cache).
+  // 1) a user file is never marked as a current download.
   if (fileInput.files && fileInput.files[0]) {
     log("Reading TLE file…");
     const text = await readFileText(fileInput.files[0]);
     if (!looksLikeTLE(text)) throw new Error("That file does not look like TLE data.");
-    writeTLECache(text);
-    useRealTLE = true;
     return { text, mode: "file" };
   }
 
@@ -466,50 +485,7 @@ function startBackgroundTLEFetch() {
   p.finally(() => { if (tleFetchInFlight === p) tleFetchInFlight = null; });
 }
 
-// Snapshot the current form inputs so a reload can re-run the exact same search.
-// (init() calls setNowDefaults(), so without this the reload would reset to "now".)
-function savePendingRealSearch() {
-  try {
-    sessionStorage.setItem(PENDING_REAL_KEY, JSON.stringify({
-      date: els.date.value, time: els.time.value,
-      origin: els.origin.value, dest: els.dest.value,
-      duration: els.duration.value, alt: els.alt.value,
-      tzMode, formTz, formTzNote,
-    }));
-  } catch (_) { /* private mode / quota — reload will still load real data, just not auto-run */ }
-}
-
-// On load: if the previous page reloaded itself after fetching real TLE, opt back into
-// that data, restore the form, and re-run the search. Returns true if it handled a reload.
-function restorePendingRealSearch() {
-  let s;
-  try {
-    const raw = sessionStorage.getItem(PENDING_REAL_KEY);
-    sessionStorage.removeItem(PENDING_REAL_KEY);   // one-shot
-    if (!raw) return false;
-    s = JSON.parse(raw);
-  } catch (_) { return false; }
-  if (!s) return false;
-  useRealTLE = true;   // the cache (localStorage) holds the TLE fetched before the reload
-  els.date.value = s.date || els.date.value;
-  els.time.value = s.time || els.time.value;
-  els.origin.value = s.origin || "";
-  // Only the TEXT survives a reload, so any previous geolocation fix is gone; the
-  // restored label must resolve normally (or re-geolocate if it was left blank).
-  els.origin._geoOrigin = null;
-  els.dest.value = s.dest || "";
-  els.duration.value = s.duration || "";
-  els.alt.value = s.alt || "";
-  tzMode = s.tzMode === "utc" ? "utc" : "local";
-  setFormTz(s.formTz, s.formTzNote);
-  // Re-run with the freshly loaded real data (requestSubmit fires the submit handler).
-  if (els.form.requestSubmit) els.form.requestSubmit();
-  else els.form.dispatchEvent(new Event("submit", { cancelable: true }));
-  return true;
-}
-
-// Click handler for the synthetic-data note (now a button): download the current TLE
-// with a loading indicator, then reload so the search re-runs against real data.
+// Retry the last search in memory without saving a report to storage.
 async function onLoadCurrentSats(btn) {
   if (btn.dataset.loading === "1") return;   // ignore re-clicks while in flight
   btn.dataset.loading = "1";
@@ -517,9 +493,10 @@ async function onLoadCurrentSats(btn) {
   btn.classList.remove("load-err");
   btn.innerHTML = `<span class="spinner spinner-inline"></span> Loading current satellites…`;
   try {
-    await fetchCurrentTLE();        // populates the localStorage cache + sets useRealTLE
-    savePendingRealSearch();        // so the reload re-runs this search with real data
-    location.reload();
+    const text = await fetchCurrentTLE();
+    if (!btn.isConnected || els.resultsScreen.hidden || !lastResults) return;
+    const {req, origin, dest} = lastResults;
+    runScan({...req, tleMode: "cache"}, origin, dest, text);
   } catch (e) {
     btn.dataset.loading = "0";
     btn.disabled = false;
@@ -532,37 +509,213 @@ async function onLoadCurrentSats(btn) {
 // ---------------------------------------------------------------------------
 // Build request from form
 // ---------------------------------------------------------------------------
-function parseDateTime() {
-  const [y, mo, d] = (els.date.value || "").split("-").map(Number);
-  const [h, mi] = (els.time.value || "").split(":").map(Number);
-  if (!y || !mo || !d || Number.isNaN(h) || Number.isNaN(mi)) return null;
-  return { y, mo, d, h, mi };
+const observerKey = "shfObserver";
+function isRoute() { return els.flight.checked && els.route.checked; }
+
+function showObserver() {
+  const flight = els.flight.checked, route = isRoute();
+  $("route-choice").hidden = !flight;
+  $("flight-fields").hidden = !flight;
+  $("destination").hidden = $("duration-field").hidden = !route;
+  $("bearing-field").hidden = $("statement-field").hidden = route;
+  $("statement").disabled = route;
+  els.forecast.hidden = flight;
+  els.dest.disabled = els.duration.disabled = !route;
+  els.dest.required = route;
+  els.alt.disabled = !flight;
+  els.bearing.disabled = route;
+  els.origin.placeholder = route ? "Departure airport or lat, lon" : flight ? "Aircraft location" : "Location";
+  $("origin-label").textContent = els.origin.placeholder;
+  $("origin-help").textContent = flight ? "Enter a position or tap the location button to use this device." : "Leave blank for current location.";
+  $("alt-label").textContent = route ? "Cruise altitude (ft)" : "Aircraft altitude (ft MSL)";
+  $("date-label").textContent = route ? "Departure date" : "Sighting date";
+  $("time-label").textContent = route ? "Departure time" : "Sighting time";
+  const help = $("bearing-help");
+  help.classList.toggle("sr-only", !flight);
+  els.bearing.title = help.textContent = flight
+    ? "Only know the aircraft heading? Leave blank."
+    : "Direction to the light. Enter a compass point or degrees from true north.";
+  els.go.textContent = route ? "Check flight route" : "Check sighting";
+  clearFormError();
+  clearOrigin();
+  previewDestination();
+  if (els.origin.value.trim()) previewOrigin();
 }
 
-// --- Time-zone selection for the entered Date/Time -------------------------
-// The form interprets the entered wall-clock in `tzMode`:
-//   "local" → the origin location's zone when known (airport tz), else the browser's
-//   "utc"   → UTC
-// The little button after the Time field shows the active zone and toggles it.
-let tzMode = "local";          // "local" | "utc"
-let formTz = "";               // origin location's IANA tz when known ("" = browser local)
-let formTzNote = "";           // how we got it, when it was inferred rather than known
-
-// Set the pair together — a stale note beside a fresh zone would be worse than none.
-function setFormTz(tz, note) {
-  formTz = tz || "";
-  formTzNote = formTz ? (note || "") : "";
-  updateTzButton();
+function inputZone() {
+  const mode = els.zone.value;
+  return mode === "utc" ? "UTC" : mode === "local" ? formOrigin?.tz : mode;
+}
+function wallTime() {
+  return Date.parse(els.date.value + "T" + els.time.value + "Z");
 }
 
-// IANA zone the entered time is read in, given the current mode/location.
-function formInterpTz() { return tzMode === "utc" ? "UTC" : (formTz || ""); }
+// Until a date, time or occurrence is entered, the defaults represent the
+// instant the form opened, even while a new location's zone is resolving.
+let defaultMs = null;
+let selectedMs = null;
+function updateZone(instant = defaultMs) {
+  const zone = inputZone();
+  if (zone && instant !== null) {
+    const {date, time} = clock(instant, zone);
+    els.date.value = date;
+    els.time.value = time;
+    selectedMs = instant; // select the right occurrence when clocks repeat
+  }
+  updateTimeEcho();
+  const wall = wallTime();
+  resolveFormTime(zone, wall);
+  updateZoneLabels(wall);
+}
 
-// The entered Date/Time as a UTC instant (for the button's zone abbreviation, which
-// can vary with the date across a DST boundary). Falls back to "now" if incomplete.
-function enteredMs() {
-  const dt = parseDateTime();
-  return dt ? wallClockToUTCms(dt.y, dt.mo, dt.d, dt.h, dt.mi, formInterpTz()) : Date.now();
+function resolveFormTime(zone, wall) {
+  $("origin-place").textContent = previewPlace(formOrigin);
+  const note = els.zoneNote;
+  note.classList.remove("sr-only");
+  $("time-conversion").textContent = "";
+  const location = formOrigin ? (formOrigin.source === "nominatim" ? formOrigin.name : formOrigin.short || formOrigin.name) + " · " : "";
+  const estimate = formOrigin?.tzSource && els.zone.value === "local" ? " · Check zone, estimated from " + formOrigin.tzSource : "";
+  const prior = selectedMs;
+  selectedMs = null;
+  els.occurrence.hidden = $("occurrence-label").hidden = true;
+  if (!zone) {
+    note.textContent = formOrigin ? "Zone unavailable. Choose UTC or a named time zone." : "";
+    return;
+  }
+  if (!Number.isFinite(wall)) { note.textContent = location + zone + estimate; return; }
+  const choices = wallInstants(wall, zone);
+  if (!choices.length) {
+    note.textContent = "The clock skips this time in " + zone + ". Check the time or enter UTC.";
+    return;
+  }
+  if (choices.length > 1) {
+    els.occurrence.hidden = $("occurrence-label").hidden = false;
+    els.occurrence.replaceChildren(new Option("Choose a time…", ""));
+    const occurrences = choices.map((ms, i) => ({
+      ms, order: i === 0 ? "First" : "Second", offset: clock(ms, zone).utcOffset, utc: clock(ms, "UTC").text,
+    }));
+    for (const {ms, order, offset, utc} of occurrences) {
+      els.occurrence.add(new Option(order + " occurrence · " + offset + " · " + utc, String(ms)));
+    }
+    if (!choices.includes(prior)) {
+      note.textContent = location + "Clocks go back in " + zone + "." + estimate;
+      // A native phone picker may truncate the timestamp after the offset.
+      // Keep both conversions visible until the user picks one.
+      for (const {order, offset, utc} of occurrences) {
+        const line = document.createElement("div");
+        line.textContent = order + " · " + offset + " · " + utc;
+        note.appendChild(line);
+      }
+      return;
+    }
+    els.occurrence.value = String(prior);
+    selectedMs = prior;
+  } else {
+    selectedMs = choices[0];
+  }
+  const local = zone === "UTC" ? formOrigin?.tz : zone;
+  const display = local && local !== "UTC" ? clock(selectedMs, local).text + " · " : "";
+  note.textContent = location + display + clock(selectedMs, "UTC").text + estimate;
+  // Keep the full conversion available to screen readers. Show the other
+  // clock beside the date, including its date if it crosses midnight.
+  note.classList.toggle("sr-only", !estimate && choices.length === 1);
+  const otherZone = zone === "UTC" ? local : "UTC";
+  if (otherZone && otherZone !== zone) {
+    const other = clock(selectedMs, otherZone);
+    const date = other.date !== els.date.value ? new Intl.DateTimeFormat("en-US", {
+      timeZone: otherZone, month: "short", day: "numeric"
+    }).format(selectedMs) + " · " : "";
+    $("time-conversion").textContent = date + other.time + " " + zoneAbbrev(otherZone, selectedMs);
+  }
+}
+
+// Some other countries use the same abbreviations. Only label U.S. zones
+// with their seasonal abbreviation, including regional zones like Detroit.
+function isUSZone(zone) {
+  return zone === "Pacific/Honolulu" || /^America\/(Indiana|Kentucky|North_Dakota)\//.test(zone) ||
+    /^America\/(Adak|Anchorage|Boise|Chicago|Denver|Detroit|Indianapolis|Juneau|Los_Angeles|Louisville|Menominee|Metlakatla|New_York|Nome|Phoenix|Sitka|Yakutat)$/.test(zone);
+}
+
+function compactOffset(ms, zone) {
+  return clock(ms, zone).utcOffset.replace(/:00$/, "").replace(/([+−])0/, "$1");
+}
+
+// A zone change converts a known instant. Before the location is known
+// (or while a clock change is unresolved), it instead keeps the typed time.
+function pickerOffset(zone, wall) {
+  if (!zone || !Number.isFinite(wall)) return "";
+  if (selectedMs !== null) return compactOffset(selectedMs, zone);
+  const times = wallInstants(wall, zone);
+  if (!times.length) return "skipped";
+  return "UTC" + times.map(ms => compactOffset(ms, zone).slice(3)).join(" / ");
+}
+
+// Native phone menus can truncate long names even when the closed control
+// fits. Keep the offset at the start on phones, including on iOS system menus.
+const phoneZones = window.matchMedia("(max-width: 540px)");
+let namedZones, lastPickerTime;
+function labelNamedZone({option, name, offset}) {
+  option.textContent = !offset ? name : phoneZones.matches
+    ? offset + " · " + name : name + " · " + offset;
+}
+function updateZoneLabels(wall) {
+  const local = formOrigin?.tz;
+  const offset = pickerOffset(local, wall);
+  const abbreviation = local && isUSZone(local) && selectedMs !== null ? zoneAbbrev(local, selectedMs) : "";
+  const localName = isRoute() ? "Local at departure" : "Local at location";
+  const suffix = abbreviation ? abbreviation + " (" + offset + ")" : offset;
+  els.zone.options[0].textContent = localName + (suffix ? " · " + suffix : "");
+
+  // Avoid relabelling hundreds of options on every location keystroke.
+  const key = selectedMs === null ? "wall:" + wall : selectedMs;
+  if (key !== lastPickerTime) {
+    lastPickerTime = key;
+    for (const item of namedZones) {
+      const next = pickerOffset(item.option.value, wall);
+      if (item.offset === next) continue;
+      item.offset = next;
+      labelNamedZone(item);
+    }
+  }
+  const value = els.zone.value;
+  let name = offset ? "Local" + (abbreviation ? " · " + abbreviation : "") : localName;
+  let shownOffset = offset;
+  if (value === "utc") {
+    name = "Zulu";
+    shownOffset = "UTC+0";
+  } else if (value !== "local") {
+    const item = namedZones.find(entry => entry.option.value === value);
+    name = item.name.split(" (")[0].split("/").pop();
+    shownOffset = item.offset;
+  }
+  $("zone-name").textContent = name;
+  $("zone-offset").textContent = shownOffset;
+}
+
+function wireZones() {
+  if (Intl.supportedValuesOf) {
+    const listed = new Set(Array.from(els.zone.options, option => option.value));
+    const group = document.createElement("optgroup");
+    group.label = "Other time zones";
+    for (const zone of Intl.supportedValuesOf("timeZone")) {
+      if (zone === "UTC" || listed.has(zone)) continue;
+      group.append(new Option(zone.replace(/_/g, " "), zone));
+    }
+    els.zone.append(group);
+  }
+  namedZones = Array.from(els.zone.options).slice(2).map(option => ({option, name: option.text, offset: ""}));
+  phoneZones.addEventListener?.("change", () => namedZones.forEach(labelNamedZone));
+  // Explicit zone changes convert a known instant, including across midnight.
+  els.zone.addEventListener("change", () => updateZone(selectedMs ?? defaultMs));
+  els.occurrence.addEventListener("change", () => {
+    defaultMs = null;
+    selectedMs = els.occurrence.value ? +els.occurrence.value : null;
+    updateZone();
+  });
+  for (const el of [els.date, els.time]) el.addEventListener("input", () => {
+    defaultMs = null;
+    updateZone();
+  });
 }
 
 // Both hour cycles for a wire-format "HH:MM" (an <input type="time"> .value is ALWAYS
@@ -583,51 +736,9 @@ function updateTimeEcho() {
   if (els.timeEcho) els.timeEcho.textContent = bothHourCycles(els.time.value);
 }
 
-function updateTzButton() {
-  updateTimeEcho();
-  if (!els.tzbtn) return;
-  const label = tzMode === "utc" ? "UTC" : zoneAbbrev(formTz, enteredMs());
-  // Say so when the zone was INFERRED from a nearby airport rather than read off the
-  // location: it is right ~98% of the time, and the 2% sit on zone boundaries, so a user
-  // near one should be able to see that it is a guess and switch to UTC.
-  const note = (tzMode !== "utc" && formTzNote) ? ` — inferred from the ${formTzNote}` : "";
-  els.tzbtn.textContent = label;
-  els.tzbtn.classList.toggle("utc", tzMode === "utc");
-  els.tzbtn.title = `Time zone: ${label}${note}. Tap to switch between local time and UTC.`;
-  els.tzbtn.setAttribute("aria-label",
-    `Time zone: ${label}${note}. Tap to switch to ${tzMode === "utc" ? "local time" : "UTC"}.`);
-}
-
-// Write a UTC instant into the Date/Time fields as the wall-clock for zone `tz`
-// (tz "" = browser local). Setting .value doesn't fire change/input, so this won't
-// re-trigger the relabel listeners.
-function setDateTimeFromMs(ms, tz) {
-  const o = { hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
-              hour: "2-digit", minute: "2-digit" };
-  if (tz) o.timeZone = tz;
-  const p = {};
-  for (const part of new Intl.DateTimeFormat("en-US", o).formatToParts(new Date(ms))) p[part.type] = part.value;
-  els.date.value = `${p.year}-${p.month}-${p.day}`;
-  els.time.value = `${p.hour}:${p.minute}`;
-}
-
-// Toggle local ↔ UTC, KEEPING THE SAME ABSOLUTE INSTANT: read the current wall-clock in
-// its current zone, flip the mode, then re-display that instant in the new zone (the date
-// rolls over if needed). With empty fields there's nothing to convert — just flip.
-function toggleTimeZone() {
-  const dt = parseDateTime();
-  if (dt) {
-    const ms = wallClockToUTCms(dt.y, dt.mo, dt.d, dt.h, dt.mi, formInterpTz());
-    tzMode = tzMode === "utc" ? "local" : "utc";
-    setDateTimeFromMs(ms, formInterpTz());
-  } else {
-    tzMode = tzMode === "utc" ? "local" : "utc";
-  }
-  updateTzButton();
-}
-
 function fmtDuration(sec) {
-  const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+  const minutes = Math.round(sec / 60);
+  const h = Math.floor(minutes / 60), m = minutes % 60;
   if (h && m) return `${h} h ${m} min`;
   if (h) return `${h} h`;
   return `${m} min`;
@@ -648,7 +759,7 @@ function renderScreen(name) {
   // Orientation sensors only run while the compass is actually on screen.
   if (name === "results") startCompassSensors(); else stopCompassSensors();
   if (name === "form" && activeWorker) { activeWorker.terminate(); activeWorker = null; }
-  if (name === "form") { stopLiveTimer(); showTopProgress(false); }   // leaving a running scan
+  if (name === "form") { scanId++; stopLiveBurst(); stopLiveTimer(); showTopProgress(false); }   // leaving a running scan
   if (name === "info") buildInfoVisuals();
   els.formScreen.hidden = name !== "form";
   els.resultsScreen.hidden = name !== "results";
@@ -678,6 +789,36 @@ function navigateResults() {
 function navigateInfo() {
   history.pushState({ screen: "info" }, "");
   renderScreen("info");
+}
+
+function newReport() {
+  if ($("statement").value.trim() &&
+      !window.confirm("Start a new report? This clears the witness statement and all other report details.")) return;
+
+  // Return to the original form entry so the next search replaces this
+  // result in history. Forward must never reopen a discarded report.
+  history.replaceState({screen: "form"}, "");
+  history.back();
+  renderScreen("form");
+  lastResults = liveCtx = _fitState = null;
+  liveStatusEl = liveHorizonEl = liveDirEl = null;
+  liveFlares = [];
+  horizonZoom = 1;
+  horizonMode = "replay";
+  els.results.replaceChildren();
+  delete els.results.dataset.state;
+  $("result-place").textContent = "Starlink Horizon Flares";
+  $("result-announcement").textContent = "";
+
+  const flight = els.flight.checked;
+  els.form.reset();
+  if (flight) els.flight.checked = true;
+  for (const details of els.form.querySelectorAll("details")) details.open = false;
+  els.occurrence.replaceChildren();
+  els.tlestatus.textContent = "";
+  setNowDefaults();
+  showObserver();
+  els.origin.focus({preventScroll: true});
 }
 
 // --- info screen visuals ---------------------------------------------------
@@ -730,8 +871,8 @@ let liveFlares = [];
 let liveDirty = false;
 let liveTimer = null;
 let liveCtx = null;                              // { req, origin, dest }
-let liveStatusEl = null, liveRoseEl = null, liveHorizonEl = null;
-let liveDirEl = null, liveMetaEl = null;         // the "Look …" + place/date lines (shown live too)
+let liveStatusEl = null, liveHorizonEl = null;
+let liveDirEl = null;
 
 // While scanning, each newly-found flare fires a ONE-SHOT 60× playback of its moving dot
 // along its path (over the replay-mode dim-streak backdrop), so the wide view fills with a
@@ -783,38 +924,71 @@ function showTopProgress(on) {
 
 function setLiveStatus(html) { if (liveStatusEl) liveStatusEl.innerHTML = html; }
 
+// A flight can cross midnight on either clock. Date each range independently,
+// and label both offsets if the flight spans a daylight-saving transition.
+function routeRange(t1, t2, zone) {
+  const start = clock(t1, zone), end = clock(t2, zone);
+  const day = new Intl.DateTimeFormat("en-US", {timeZone: zone, month: "short", day: "numeric"});
+  const changed = start.utcOffset !== end.utcOffset;
+  const first = day.format(t1) + " " + start.time + (changed ? " " + zoneAbbrev(zone, t1) : "");
+  if (t1 === t2) return first + " " + zoneAbbrev(zone, t1);
+  const split = start.date !== end.date;
+  return first + (split ? " – " + day.format(t2) + " " : "–") + end.time + " " + zoneAbbrev(zone, t2);
+}
+
+function routeMeta(req, origin, dest, t1, t2) {
+  const label = loc => loc.source === "airport" ? loc.short.split(",")[0] : loc.short || loc.name;
+  const other = req.zone === "UTC" ? origin.tz : "UTC";
+  return label(origin) + " → " + label(dest) +
+    (other && other !== req.zone ? " · " + routeRange(t1, t2, other) : "");
+}
+
+function routeSchedule(req, origin, dest) {
+  const end = req.startMs + req.durationSec * 1000;
+  return "Flight forecast · " + routeRange(req.startMs, end, req.zone) + " · " +
+    routeMeta(req, origin, dest, req.startMs, end);
+}
+
+function routeNote(req) {
+  if (req?.mode !== "flight") return "";
+  const altitude = Math.round(req.cruiseAltKm / 0.0003048).toLocaleString("en-US");
+  return '<div class="sim-note route-note">' + fmtDuration(req.durationSec) + (req.autoDuration ? " (estimated)" : "") +
+    " · " + altitude + " ft" + (req.assumedAltitude ? " (assumed)" : "") +
+    ". SHF models a level flight along a great-circle route. Sitrec adds climb and descent.</div>";
+}
+
 // Build the live results scaffold once: a status line + the two SVG panels + legend.
 // The panels stay empty until flares stream in; setLiveStatus narrates the pre-scan
 // phases (locating, loading TLE) and then the running flare count.
-function setupLiveResults() {
+function setupLiveResults(req, origin, dest) {
   stopReplay();      // a fresh scan tears down any replay animation from the previous result
   stopLiveBurst();   // …and any leftover live-burst animator
-  // Same element structure AND the same heights as the final results screen, so the
-  // compass and wide view sit in their final position from the first frame and the one
-  // compass measurement taken here stays valid when the screen goes final. Two pieces
-  // have to be reserved explicitly because they are empty while scanning: the wide view
-  // (an empty SVG carrying the real one's viewBox, so it reserves the same aspect) and
-  // the trailing button + data-source note (visibility:hidden — see .results-tail-reserve).
-  // Only the text inside the three header lines fills in as the scan runs.
-  els.results.innerHTML =
-    `<div class="r-when" id="live-status">Resolving location…</div>
-     <div class="r-dir" id="live-dir"></div>
-     <div class="r-meta" id="live-meta"></div>
-     ${roseBoxHTML("", "live-rose")}
-     ${horizonWrapHTML(`<svg viewBox="0 -30 760 330" class="horizon-view"></svg>`)}
-     <div class="legend"><span class="lg-flare">●</span> flare &nbsp;·&nbsp; <span class="lg-star">●</span> star &nbsp;·&nbsp; <span class="lg-arrow">↗</span> direction &nbsp;·&nbsp; <span class="lg-hour">↓</span> Sun by hour &nbsp;·&nbsp; <span class="lg-sunevent">↓</span> sunset/sunrise</div>
-     <div class="results-tail-reserve" aria-hidden="true">
-       <button type="button" class="go-btn sitrec-btn" tabindex="-1">Open in Sitrec ↗</button>
-       <div class="sim-note synth">⚠<br><span class="synth-cta">&nbsp;</span></div>
-     </div>`;
+  $("result-place").textContent = req.report
+    ? (origin.short || origin.name) + " · " + req.report.timeLabel + " " + zoneAbbrev(req.zone, req.startMs)
+    : "Starlink Horizon Flares";
+  $("result-announcement").textContent = req.report ? "Checking sighting…" : "Scanning for flares…";
+  if (req.report) {
+    const pending = Array(2 * reportRadiusMinutes(req.airborne)).fill(null);
+    els.results.innerHTML = sightingHeader(req) + reportPanels(pending, horizonWrapHTML(emptyReportSky(req))) +
+      '<div class="results-tail-reserve result-actions" aria-hidden="true"></div>';
+  } else {
+    const place = dest ? routeSchedule(req, origin, dest) : origin.short || origin.name;
+    els.results.innerHTML =
+      '<div class="r-when" id="live-status">Preparing scan…</div>' +
+      '<div class="r-dir" id="live-dir"></div>' +
+      '<div class="r-meta" id="live-meta">' + escapeHtml(place) + '</div>' +
+      '<div class="sky-panels">' + roseBoxHTML() +
+      horizonWrapHTML('<svg viewBox="0 -30 760 330" class="horizon-view"></svg>') + '</div>' +
+      skyLegend() + '<div class="results-tail-reserve" aria-hidden="true">' +
+      '<button type="button" class="go-btn sitrec-btn" tabindex="-1">Open in Sitrec ↗</button>' +
+      routeNote(req) + '<div class="sim-note synth">⚠<br><span class="synth-cta">&nbsp;</span></div></div>';
+  }
   // The live scaffold reuses ".r-when" for its status line, so tests/automation must NOT treat
   // that class as "results are final". data-state is the unambiguous marker: "scanning" now,
   // flipped to "final" by renderResults/renderNoFlares/renderError when the real screen renders.
   els.results.dataset.state = "scanning";
   liveStatusEl = document.getElementById("live-status");
   liveDirEl = document.getElementById("live-dir");
-  liveMetaEl = document.getElementById("live-meta");
-  liveRoseEl = document.getElementById("live-rose");
   liveHorizonEl = els.results.querySelector(".horizon-svg");   // the SVG holder inside the wrap
   // A new results session: re-measure the compass size once, then hold it. Painting an
   // empty rose (no arrows, no flares) right away means the box is at its final size from
@@ -908,13 +1082,11 @@ function stopLiveTimer() { if (liveTimer) { clearInterval(liveTimer); liveTimer 
 // would otherwise restart every frame).
 function liveRender() {
   if (!liveCtx) return;
-  // The place/date line is known from the start — fill it immediately so the layout below
-  // (compass + wide view) is already in its final position before any flare arrives.
-  if (liveMetaEl) liveMetaEl.innerHTML = whereWhenInner(liveCtx.req, liveCtx.origin, liveCtx.dest);
+  const {req} = liveCtx;
   // Only visible flares drive the live count/plot (the shared f.visible flag, as final).
   const flares = liveFlares.filter((f) => f.visible);
-  if (!flares.length) { setLiveStatus("Scanning…"); return; }
-  const tz = liveCtx.origin.tz || "";
+  if (!flares.length) return;
+  const tz = liveCtx.req.zone;
   let t1 = Infinity, t2 = -Infinity, startAz = flares[0].azDeg, endAz = flares[0].azDeg;
   let startT = Infinity, endT = -Infinity;
   for (const f of flares) {
@@ -923,19 +1095,19 @@ function liveRender() {
     if (f.peakMs < startT) { startT = f.peakMs; startAz = f.azDeg; }
     if (f.peakMs > endT) { endT = f.peakMs; endAz = f.azDeg; }
   }
-  const obsLat = flares[0].obsLat ?? liveCtx.origin.lat;
-  const obsLon = flares[0].obsLon ?? liveCtx.origin.lon;
-  const stars = visibleStars(obsLat, obsLon, new Date(t1));
-  const bodies = visibleBodies(obsLat, obsLon, new Date(t1));
+  const {stars, bodies, sunMarks} = skyForWindow(req, t1, t2, req.report ? req.startMs : t1);
   const hvFlares = flares.map((f) =>
     ({ azDeg: f.azDeg, elDeg: f.elDeg, dAzDeg: f.dAzDeg, dElDeg: f.dElDeg, intensity: f.intensity,
        startMs: f.startMs, peakMs: f.peakMs, endMs: f.endMs, coreStartMs: f.coreStartMs, coreEndMs: f.coreEndMs }));
   const win = horizonWindow(hvFlares);
-  const sunMarks = [...sunRiseSetMarkers(t1, t2, tz, obsLat, obsLon), ...sunHourMarkers(t1, t2, tz, obsLat, obsLon)];
   const moved = compass16(startAz) !== compass16(endAz) && Math.abs(angDiff(endAz, startAz)) >= 12;
   const arrows = moved ? [{ azDeg: startAz }, { azDeg: endAz }] : [{ azDeg: startAz }];
-  const range = `${fmtTime(t1, tz, { second: undefined })}–${fmtTime(t2, tz, { second: undefined })} ${escapeHtml(zoneAbbrev(tz, t1))}`;
-  setLiveStatus(`Scanning… <b>${flares.length}</b> flare${flares.length === 1 ? "" : "s"} · ${range}`);
+  if (!req.report) {
+    const range = liveCtx.dest ? escapeHtml(routeRange(t1, t2, tz)) :
+      fmtTime(t1, tz, {second: undefined}) + "–" + fmtTime(t2, tz, {second: undefined}) + " " + escapeHtml(zoneAbbrev(tz, t1));
+    if (liveCtx.dest) $("live-meta").textContent = routeMeta(req, liveCtx.origin, liveCtx.dest, t1, t2);
+    setLiveStatus("Scanning… <b>" + flares.length + "</b> flare" + (flares.length === 1 ? "" : "s") + " · <span>" + range + "</span>");
+  }
   // "Look …" direction line — same content as the final header, shown live for a stable layout.
   if (liveDirEl) liveDirEl.innerHTML = moved ? `Look <b>${compass16(startAz)}</b> → <b>${compass16(endAz)}</b>` : `Look <b>${compass16(startAz)}</b>`;
   _fitState = { arrows, flares: hvFlares, live: true };
@@ -944,24 +1116,19 @@ function liveRender() {
   // layer the burst animator fills with the 60× flurry of dots as flares stream in. (dots/
   // streaks modes have no animated layer, so the burst simply doesn't draw there.)
   const liveMode = horizonMode;
-  if (liveHorizonEl) liveHorizonEl.innerHTML = horizonView({ stars, bodies, flares: hvFlares, sunMarks, mode: liveMode, ...zoomWin(win) });
+  if (liveHorizonEl) liveHorizonEl.innerHTML = horizonView({ stars, bodies, flares: hvFlares, sunMarks, reserveHours: true, report: liveCtx.req.report, mode: liveMode, ...zoomWin(win) });
   if (liveMode === "replay") updateLiveBurst(flares, horizonProjection(zoomWin(win)));
 }
 
-// Compact "<place> · <date>, <time> <ZONE> · <UTC>" context line so every results,
-// no-flares, and error screen always states where and when (and in which zone) the
-// search was for. Times use the location's zone when known (origin.tz), else browser
-// local, and always also show UTC. startMs is the searched start (already adjusted if
-// the date was out of range). Returns "" when there's no location/time yet.
+// Include both dates when the UTC conversion crosses midnight.
 function whereWhenInner(req, origin, dest) {
-  if (!req || !origin || !req.startMs) return "";
-  const tz = origin.tz || "";
-  const ms = req.startMs;
-  const place = dest ? `${origin.short || origin.name} → ${dest.short || dest.name}`
-                     : (origin.short || origin.name);
-  const when = `${fmtDateShort(ms, tz)}, ${fmtTime(ms, tz, { second: undefined })} ${zoneAbbrev(tz, ms)}`;
-  const utc = `${fmtTime(ms, "UTC", { second: undefined })} UTC`;
-  return `${escapeHtml(place)} · ${escapeHtml(when)} · ${utc}`;
+  if (!req || !origin || !Number.isFinite(req.startMs)) return "";
+  const place = dest ? (origin.short || origin.name) + " → " + (dest.short || dest.name)
+                     : origin.short || origin.name;
+  const zone = req.zone === "UTC" ? origin.tz : req.zone;
+  const local = zone && zone !== "UTC" ? clock(req.startMs, zone).text + " · " : "";
+  const label = dest ? "Departure" : req.report ? "Sighting" : "From";
+  return escapeHtml(place + " · " + label + " " + local + clock(req.startMs, "UTC").text);
 }
 function whereWhenLine(req, origin, dest) {
   const inner = whereWhenInner(req, origin, dest);
@@ -974,6 +1141,7 @@ function renderError(msg, req, origin, dest) {
     `<div class="verdict no">Couldn't compute flares</div>${whereWhenLine(req, origin, dest)}
      <div class="no-flares"><p>${escapeHtml(msg)}</p>
        <p>Use <b>Edit</b> (top-left) to change your inputs and try again.</p></div>`;
+  $("result-announcement").textContent = "Couldn’t compute flares. " + msg;
   els.results.dataset.state = "final";   // real (error) screen is up (see setupLiveResults)
 }
 
@@ -1008,25 +1176,35 @@ function visibleBodies(latDeg, lonDeg, date) {
   return out;
 }
 
-// Hourly Sun-azimuth markers spanning the visible window [t1,t2]. The flares are
-// forward-scattered sunlight, so the Sun's azimuth tracks where the swarm is; one
-// marker per whole local hour turns the horizon view's azimuth axis into a rough
-// time axis. The Sun is below the horizon (twilight/night), so only its azimuth
-// is meaningful — we return { azDeg, label } and the chart draws a labelled tick.
-// The Sun's azimuth (° CW from N) at a place and UTC instant. Shared by the hourly markers
-// and the replay Sun, so the draggable Sun lands on the same azimuths as the ticks above it.
-function sunAzimuthAt(utcMs, latDeg, lonDeg) {
-  const d = new Date(utcMs);
-  const eq = sunEquatorial(d);
-  return equatorialToAltAz(eq.raDeg, eq.decDeg, latDeg, lonDeg, d).azDeg;
+// On a flight, the Sun markers, replay and flare predictions all need the
+// aircraft's position at the marked time. The first flare can be hours away.
+function skyForWindow(req, t1, t2, skyMs) {
+  const observerAt = createObserverAt(req);
+  const {lat, lon} = observerAt(skyMs);
+  const date = new Date(skyMs);
+  const sunMarks = [
+    ...sunRiseSetMarkers(t1, t2, req.zone, observerAt),
+    ...sunHourMarkers(t1, t2, req.zone, observerAt),
+  ];
+  return {observerAt, stars: visibleStars(lat, lon, date), bodies: visibleBodies(lat, lon, date), sunMarks};
 }
 
-function sunHourMarkers(t1, t2, tz, latDeg, lonDeg) {
+function sunPositionAt(utcMs, {lat, lon}) {
+  const d = new Date(utcMs);
+  const eq = sunEquatorial(d);
+  return equatorialToAltAz(eq.raDeg, eq.decDeg, lat, lon, d);
+}
+
+function sunAzimuthAt(utcMs, lat, lon) {
+  return sunPositionAt(utcMs, {lat, lon}).azDeg;
+}
+
+// One Sun azimuth marker per whole local hour in the visible window.
+function sunHourMarkers(t1, t2, tz, observerAt) {
   const HOUR = 3600000;
   // ms the zone is ahead of UTC at a given instant (browser-local when tz empty).
   const offAt = (ms) => tz ? tzOffsetMs(new Date(ms), tz)
                            : -new Date(ms).getTimezoneOffset() * 60000;
-  const sunAz = (utc) => sunAzimuthAt(utc, latDeg, lonDeg);
   const off0 = offAt(t1);
   const out = [];
   // First whole local hour at or after t1, then step hour by hour to t2. Each
@@ -1037,25 +1215,18 @@ function sunHourMarkers(t1, t2, tz, latDeg, lonDeg) {
     const utc = local - offAt(local - off0);
     if (utc > t2) break;
     if (utc < t1) continue;
-    out.push({ azDeg: sunAz(utc), label: fmtHourLabel(utc, tz) });
+    out.push({ azDeg: sunPositionAt(utc, observerAt(utc)).azDeg, label: fmtHourLabel(utc, tz) });
   }
   return out;
-}
-
-// The Sun's true altitude (°) at a place and UTC instant — same model as sunAzimuthAt.
-function sunAltitudeAt(utcMs, latDeg, lonDeg) {
-  const d = new Date(utcMs);
-  const eq = sunEquatorial(d);
-  return equatorialToAltAz(eq.raDeg, eq.decDeg, latDeg, lonDeg, d).altDeg;
 }
 
 // Sunset before the window and sunrise after it, as { azDeg, label, kind } markers for the
 // same headroom band as the hourly ticks. "Set"/"rise" is the standard −0.833° (refraction plus
 // the solar semi-diameter). Each is searched up to 24 h out in 10-minute steps, then bisected
 // to ~1 s. A polar day or night has no crossing, so that marker is simply omitted.
-function sunRiseSetMarkers(t1, t2, tz, latDeg, lonDeg) {
+function sunRiseSetMarkers(t1, t2, tz, observerAt) {
   const SET_ALT = -0.833, STEP = 600000, SPAN = 24 * 3600000;
-  const up = (t) => sunAltitudeAt(t, latDeg, lonDeg) > SET_ALT;
+  const up = (t) => sunPositionAt(t, observerAt(t)).altDeg > SET_ALT;
   // Bisect a crossing bracketed by [a, b], where up(a) !== up(b).
   const refine = (a, b) => {
     const upA = up(a);
@@ -1063,7 +1234,7 @@ function sunRiseSetMarkers(t1, t2, tz, latDeg, lonDeg) {
     return (a + b) / 2;
   };
   const mark = (t, kind) => ({
-    azDeg: sunAzimuthAt(t, latDeg, lonDeg), kind,
+    azDeg: sunPositionAt(t, observerAt(t)).azDeg, kind,
     label: `${kind === "sunset" ? "Sunset" : "Sunrise"} ${fmtClockLabel(t, tz)}`,
   });
   const out = [];
@@ -1102,8 +1273,7 @@ function startReplay(o) {
   const timeEl = root.querySelector(".replay-time");      // live HH:MM:SS readout
   // LIVE badges (above the time, below the Sun) show only when anchored to the real clock.
   root.querySelectorAll(".replay-live").forEach((e) => e.setAttribute("visibility", o.realtime ? "visible" : "hidden"));
-  const { proj, flares, t1, t2, peakMs, obsLat, obsLon, tz } = o;
-  const zone = zoneAbbrev(tz, peakMs);
+  const { proj, flares, t1, t2, peakMs, observerAt, tz } = o;
   const clampT = (t) => (t < t1 ? t1 : t > t2 ? t2 : t);
   let lastSec = null;   // throttles the slow-moving sky + the seconds readout to 1 Hz
 
@@ -1112,7 +1282,7 @@ function startReplay(o) {
   for (let i = 0; i <= NS; i++) {
     const t = t1 + (t2 - t1) * (i / NS);
     sunT[i] = t;
-    sunX[i] = proj.xOf(sunAzimuthAt(t, obsLat, obsLon));
+    sunX[i] = proj.xOf(sunPositionAt(t, observerAt(t)).azDeg);
   }
   const clampX = (x) => Math.max(proj.padL, Math.min(proj.W - proj.padR, x));
   const anyActive = (t) => flares.some((f) => t >= f.startMs - 500 && t <= f.endMs + 400);
@@ -1138,6 +1308,7 @@ function startReplay(o) {
       s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" fill="url(#rflareDot)" opacity="${Math.min(1, 0.5 + b).toFixed(3)}"/>`;
     }
     flaresG.innerHTML = s;
+    const {lat: obsLat, lon: obsLon} = observerAt(t);
     if (sunG) sunG.setAttribute("transform",
       `translate(${clampX(proj.xOf(sunAzimuthAt(t, obsLat, obsLon))).toFixed(1)},0)`);
     // Once per second: advance the (slowly rotating) stars/planets and the time readout.
@@ -1146,7 +1317,7 @@ function startReplay(o) {
       lastSec = sec;
       const d = new Date(t);
       if (bodiesG) bodiesG.innerHTML = skyBodiesSVG(visibleStars(obsLat, obsLon, d), visibleBodies(obsLat, obsLon, d), proj);
-      if (timeEl) timeEl.textContent = fmtTime(t, tz) + (zone ? " " + zone : "");
+      if (timeEl) timeEl.textContent = fmtTime(t, tz) + " " + zoneAbbrev(tz, t);
     }
   }
 
@@ -1158,7 +1329,7 @@ function startReplay(o) {
       if (ctl.last) {
         ctl.t += (ts - ctl.last);                     // 1× real time
         if (ctl.t > t2) ctl.t = t1;                   // loop the window
-        else if (!anyActive(ctl.t)) {                 // skip long dead gaps between flares
+        else if (!o.report && !anyActive(ctl.t)) {                 // skip long dead gaps between flares
           const ns = nextStart(ctl.t);
           if (ns === Infinity) ctl.t = t1;
           else if (ns - ctl.t > 1500) ctl.t = ns - 600;
@@ -1228,18 +1399,17 @@ function sitrecBaseURL() {
   return window.location.origin + base + "/";
 }
 
-// "Open in Sitrec" — hand the current prediction to the main Sitrec app, which
-// builds a night-sky sitch (satellites + flares), a 60×-speed timeline over the
-// window/flight, a synthetic flight camera track (or fixed ground camera +50ft),
-// and aims the look camera at the peak flare direction. See src/fromApp.js.
-//
-// Works with OR without flares: when none were found (the No-Flares screen) we still
-// open the same place & time so the user can explore the sky, using the flight window
-// (or a short window at a fixed site) and aiming low toward the Sun's azimuth — the
-// direction flares would appear.
+// Reports open paused at the entered time, even with no flares. Forecasts
+// play from the busiest minute or the middle of a quiet forecast window.
 function openInSitrec(req, flares, origin, dest, peakMs) {
   let t1, t2, peakAz, peakEl, pkMs;
-  if (flares && flares.length) {
+  if (req.report) {
+    pkMs = req.startMs;
+    t1 = pkMs - req.reportWindowSec * 1000;
+    t2 = pkMs + req.reportWindowSec * 1000;
+    peakAz = req.report.bearingDeg ?? req.report.azDeg;
+    peakEl = 5;
+  } else if (flares && flares.length) {
     // Peak look direction = the flare nearest the peak (busiest) minute.
     let peak = flares[0], best = Infinity;
     for (const f of flares) { const d = Math.abs(f.peakMs - peakMs); if (d < best) { best = d; peak = f; } }
@@ -1260,12 +1430,17 @@ function openInSitrec(req, flares, origin, dest, peakMs) {
   const q = new URLSearchParams();
   if (/\/builds\/beta-[a-z0-9-]+\/tools\//i.test(window.location.pathname)) q.set("channel", "beta");
   q.set("fromapp", "1");
+  if (req.report) {
+    q.set("sighting", "1");
+    if (req.report.bearingDeg !== null) q.set("bearing", String(req.report.bearingDeg));
+    if (req.airborne) q.set("observerAltFt", String(Math.round(req.altKm / 0.0003048)));
+  }
   q.set("mode", dest ? "flight" : "fixed");
   q.set("lat", origin.lat.toFixed(5));
   q.set("lon", origin.lon.toFixed(5));
   q.set("peakAz", peakAz.toFixed(1));
   q.set("peakEl", peakEl.toFixed(1));
-  // The Sitrec timeline runs (1×) from the first flare to the last, starting at the peak.
+  // The timeline opens at the reported instant or the forecast peak.
   q.set("firstMs", String(Math.round(t1)));
   q.set("lastMs", String(Math.round(t2)));
   q.set("peakMs", String(Math.round(pkMs)));
@@ -1377,7 +1552,10 @@ function stopCompassSensors() {
 // be live while iOS is still waiting for its permission tap.
 function syncCompassButton() {
   const btn = els.results.querySelector(".rose-compass");
-  if (btn) btn.classList.toggle("on", compassRunning);
+  if (btn) {
+    btn.classList.toggle("on", compassRunning);
+    btn.setAttribute("aria-pressed", String(compassRunning));
+  }
 }
 
 async function toggleRoseCompass(btn) {
@@ -1409,10 +1587,34 @@ async function toggleRoseCompass(btn) {
   }
 }
 
-// The results compass plus its live-compass toggle. The button sits OUTSIDE .rose-wrap
-// because paintRose() replaces that element's innerHTML wholesale. It is only offered
-// where orientation events exist at all (i.e. not on a desktop browser).
-function roseBoxHTML(roseSvg, wrapId) {
+// Left to right in time, independent of the rotating dial. Both halves use
+// the same vertical scale. Reserve all bars before the counts are available.
+function minuteGroups(bins) {
+  const pending = bins[0] === null;
+  const step = bins.length === 60 ? 5 : 1;
+  const bars = [];
+  for (let i = 0; i < bins.length; i += step) {
+    bars.push(bins.slice(i, i + step).reduce((sum, n) => sum + n, 0));
+  }
+  const max = Math.max(1, ...bars);
+  const half = bins.length / 2;
+  function group(values, side) {
+    const total = values.reduce((sum, n) => sum + n, 0);
+    const label = half + " min " + side;
+    const description = label + " the report, " + (pending ? "scanning" :
+      total + " " + flareLabel(total) + " in successive " + step + "-minute intervals, " + values.join(", "));
+    const blocks = values.map(n => '<span class="' + (pending ? "pending" : n ? "active" : "") +
+      '" style="--fill:' + (100 * n / max).toFixed(2) + '%"></span>').join("");
+    return '<div class="minute-group" role="img" aria-label="' + description + '">' +
+      label + '<div class="minutes">' + blocks + '</div><strong>' +
+      (pending ? "—" : formatRate(total / half)) + '/min</strong></div>';
+  }
+  return [group(bars.slice(0, bars.length / 2), "before"), group(bars.slice(bars.length / 2), "after")];
+}
+
+// Forecasts omit the scale. The toggle and bars sit outside the wrap that
+// paintRose replaces when the compass turns.
+function roseBoxHTML(bins) {
   const btn = window.DeviceOrientationEvent
     ? `<button type="button" class="rose-compass${compassRunning ? " on" : ""}" `
       + `aria-label="Turn the compass to match the way the phone is pointing" `
@@ -1423,8 +1625,10 @@ function roseBoxHTML(roseSvg, wrapId) {
       + `<polygon points="12,19.5 9,11 12,12.6 15,11" fill="currentColor" opacity="0.45"/>`
       + `</svg></button>`
     : "";
-  const id = wrapId ? ` id="${wrapId}"` : "";
-  return `<div class="rose-box"><div class="rose-wrap"${id}>${roseSvg}</div>${btn}</div>`;
+  const wrap = '<div class="rose-wrap"></div>';
+  if (bins === undefined) return '<div class="rose-box">' + wrap + btn + '</div>';
+  const [before, after] = minuteGroups(bins);
+  return '<div class="rose-box with-scale">' + before + wrap + after + btn + '</div>';
 }
 
 // Wire the toggle after any render that rebuilt the results DOM. renderScreen kicks the
@@ -1461,9 +1665,12 @@ function paintRose(arrows, flares, live) {
   const wrap = els.results.querySelector(".rose-wrap");
   if (!wrap) return;
   const vb = compassViewBox();
+  if (wrap.closest(".with-scale") || (wrap.closest(".sky-panels") && window.matchMedia("(min-width: 850px)").matches)) {
+    _roseW = wrap.clientWidth;
+  }
   if (!_roseW) {
     // First paint of the session: draw at the CSS default, measure the room left under
-    // the (already final-height) stack, then freeze the width that just fills it.
+    // the status and charts, then freeze the width that just fills it.
     wrap.innerHTML = compassRose(arrows, flares, { live });
     const rose = wrap.querySelector(".compass-rose");
     const curH = rose ? rose.getBoundingClientRect().height : 0;
@@ -1496,23 +1703,240 @@ function unfreezeRose() { _roseW = 0; scheduleFit(); }
 window.addEventListener("resize", unfreezeRose);
 window.addEventListener("orientationchange", unfreezeRose);
 
-// Full results screen: verdict, one-sentence summary, compass rose, horizon view.
+function orbitSource(mode) {
+  if (!mode) return "Checking orbit data…";
+  return mode === "synthetic" ? "Synthetic orbits · Approximate activity only"
+    : mode === "file" ? "Uploaded orbits · Verify satellites and dates" : "Current orbits · Model estimate";
+}
+
+// Classify before rounding. Two decimal places keep even one flare in an
+// hour distinct from zero, without implying uniform spacing between flares.
+function formatRate(rate) {
+  return String(Number(rate.toFixed(2)));
+}
+
+function activityHeading(activity, mode) {
+  const subject = mode === "file" ? "flare activity" : "Starlink activity";
+  if (!activity) return "Checking " + subject + "…";
+  if (activity.totalPeaks) return activity.label + " " + subject;
+  return mode === "file" ? "No flares predicted" : "No Starlink flares predicted";
+}
+
+function rateText(activity) {
+  const rate = activity?.rate;
+  return (activity ? formatRate(rate) : "—") + " " + flareLabel(rate) + " per minute on average";
+}
+
+function activityEvidence({totalPeaks, activeMinutes, bins}) {
+  if (!totalPeaks) return "No bright flares in these " + bins.length + " minutes";
+  return totalPeaks + " " + flareLabel(totalPeaks) + " in " +
+    (activeMinutes === bins.length ? "all " : activeMinutes + " of ") + bins.length + " minutes";
+}
+
+function sightingHeader(req, comparison, near) {
+  const radius = reportRadiusMinutes(req.airborne);
+  let status = '<div id="live-status">Preparing scan…</div>';
+  if (comparison) {
+    const {direction, count} = comparison;
+    if (direction && !count) {
+      status = '<div class="direction-count mismatch"><strong>No match</strong> · ' + escapeHtml(direction) + '</div>';
+    } else if (direction) {
+      status = '<div class="direction-count">' + escapeHtml(direction) + '</div>';
+    } else {
+      status = '<div class="result-verdict">' + activityEvidence(comparison) + '</div>';
+    }
+    if (near) {
+      // Highlight a quiet interval or a missed bearing even in a busy hour.
+      const missed = count && !near.count;
+      const total = near.totalPeaks;
+      const text = direction && total
+        ? total + " total · " + (near.count ? near.count + " near bearing" : "No match at bearing")
+        : total + " " + flareLabel(total) + (total ? " across all directions" : " in any direction");
+      status += '<div class="near-time' + (missed ? ' mismatch' : '') + '">±' + NEAR_MINUTES + ' min · ' + text + '</div>';
+    }
+  }
+  return '<section class="sighting-result" aria-labelledby="activity-heading">' +
+    '<h2 id="activity-heading" aria-describedby="activity-rate activity-window orbit-source">' +
+    activityHeading(comparison, req.tleMode) + '</h2>' +
+    '<div id="activity-rate">' + rateText(comparison) + '</div>' +
+    '<div id="activity-window" class="activity-window">Predicted · All directions · ' + escapeHtml(req.report.timeLabel) + ' ±' + radius + ' min</div>' +
+    '<div id="orbit-source" class="result-source ' + (req.tleMode === "synthetic" ? "simulated" : "") + '">' +
+    orbitSource(req.tleMode) + '</div><div class="comparison-lines' + (radius > NEAR_MINUTES ? ' with-near' : '') +
+    '">' + status + '</div></section>';
+}
+
+function showEarlyActivity(req, message) {
+  const {bins, direction, count} = message;
+  const comparison = {bins, direction, count, ...activityStats(bins)};
+  els.results.querySelector(".sighting-result").outerHTML = sightingHeader(req, comparison, message.near);
+  liveStatusEl = null;
+  const groups = els.results.querySelectorAll(".minute-group");
+  minuteGroups(bins).forEach((html, i) => { groups[i].outerHTML = html; });
+}
+
+function skyLegend(empty = false) {
+  return '<div class="legend">' + (empty ? 'Sun line for reference · No flares plotted' :
+    '<span class="lg-flare">●</span> flare · <span class="lg-star">●</span> star · <span class="lg-arrow">↗</span> motion · <span class="lg-hour">↓</span> Sun by hour') + '</div>';
+}
+
+const peakDefinition = "A flare peaks when a satellite reflects sunlight most directly toward the observer.";
+const visibilityNote = "SHF counts a flare once, at its peak, if it meets the model’s visibility threshold. Even a predicted bright flare can go unseen.";
+const countLimit = "The count measures activity. It cannot tell you how bright a light was or how likely it was to be a satellite.";
+
+function reportPanels(bins, horizon, count) {
+  const scope = count == null ? "Scanning…" : count + " predicted bright " + flareLabel(count);
+  return '<div class="sky-panels report-panels">' + roseBoxHTML(bins) + horizon + '</div>' +
+    '<div class="report-caption"><div class="context-line">Sky view · ±1 hour · ' + scope + '</div>' +
+    skyLegend(count === 0) + '<p id="peak-definition">' + peakDefinition + '</p></div>';
+}
+
+function emptyReportSky(req) {
+  return horizonView({...horizonWindow([]), azCenter: req.report.azDeg, report: req.report});
+}
+
+function explainActivity(comparison, widerCount) {
+  const {totalPeaks, activeMinutes, bins} = comparison;
+  const radius = bins.length / 2;
+  const window = "the " + radius + " minutes before and " + radius + " minutes after the report";
+  if (!totalPeaks) {
+    return "SHF predicts no bright flares in any direction during " + window + "." +
+      (widerCount ? " The sky view includes activity outside this window." : "");
+  }
+  const minutes = activeMinutes === 1 ? "one minute" : activeMinutes + " different minutes";
+  return "SHF predicts " + totalPeaks + " bright " + flareLabel(totalPeaks) + " across all directions during " + window +
+    ". " + (totalPeaks === 1 ? "Only one minute is active." : "They peak in " + minutes + ".") +
+    " The average includes quiet minutes. Flares can come in bursts.";
+}
+
+function scaleHTML(comparison) {
+  const block = comparison.bins.length === 60 ? "five minutes" : "one minute";
+  const levels = [{label: "None", range: "0"}, ...ACTIVITY_LEVELS.map(({label, min}, i) => {
+    const next = ACTIVITY_LEVELS[i + 1];
+    const range = !min ? "Above 0, below " + next.min : next ? min + " to under " + next.min : min + " or more";
+    return {label, range};
+  })];
+  const rows = levels.map(({label, range}) => '<tr' + (comparison.label === label ? ' class="selected-level"' : '') +
+    '><th scope="row">' + label + '</th><td>' + range + '</td></tr>').join("");
+  return '<details class="activity-scale"><summary>How SHF rates activity</summary>' +
+    '<p>SHF divides the predicted number of bright flares in all directions by all ' +
+    comparison.bins.length + ' minutes, including quiet ones. A bearing filters only the separate direction count.</p>' +
+    '<table><thead><tr><th scope="col">Activity</th><th scope="col">Average flares per minute</th></tr></thead><tbody>' +
+    rows + '</tbody></table><p>These labels describe the predicted rate for this location and time. ' + countLimit + '</p>' +
+    '<p>Read the bars beside the compass from left to right. Each covers ' + block +
+    '. Taller bars mean more flares. The two rates are averages before and after the report.</p>' +
+    '<p>In the model, the flash of reflected sunlight must add at least as much light as a normally lit satellite provides.</p></details>';
+}
+
+// The entered instant, the comparison interval and the context plot are
+// deliberately distinct. Keep the text used for handoff in step with the UI.
+function sightingResult(req, origin, visible) {
+  const {startMs, zone, report, tleMode} = req;
+  const minutes = reportRadiusMinutes(req.airborne);
+  const comparison = compareSighting(visible, startMs, report.bearingDeg, minutes);
+  const near = minutes > NEAR_MINUTES ? compareSighting(visible, startMs, report.bearingDeg) : null;
+  const nearText = near ? "Within " + NEAR_MINUTES + " min of " + report.timeLabel + " · " + near.totalPeaks + " " +
+    flareLabel(near.totalPeaks) + " across all directions" + (near.direction ? " · " + near.direction : "") : "";
+  const {title, detail, direction, activeMinutes, bins, nearest, count} = comparison;
+  const position = req.airborne ? "In flight · " + Math.round(req.altKm / 0.0003048).toLocaleString("en-US") +
+    " ft MSL" + (req.assumedAltitude ? " (assumed)" : "") + " · fixed position" : "On ground";
+  const coords = [origin.lat, origin.lon].map(v => v.toFixed(5)).join(", ");
+  const place = origin.source === "coordinates" ? coords : (origin.short || origin.name) + " · " + coords;
+  const localZone = zone === "UTC" ? origin.tz : zone;
+  const local = localZone && localZone !== "UTC" ? clock(startMs, localZone).text + " · " : "";
+  const when = local + clock(startMs, "UTC").text;
+  const source = orbitSource(tleMode);
+  const score = activeMinutes + " of " + bins.length + " active minutes · All directions";
+  const assessment = activityHeading(comparison, tleMode) + " · " + rateText(comparison);
+  const interpretation = explainActivity(comparison, visible.length);
+  const nearestLabel = report.bearingDeg === null ? "Nearest peak in time" :
+    count ? "Nearest peak in the reported direction" : "Nearest peak in time, outside bearing range";
+  // Synthetic orbits can illustrate a pattern, but their individual peak
+  // times and positions do not come from the satellites in the reported sky.
+  const nearestText = nearest && tleMode !== "synthetic" ? nearestLabel +
+    " · " + fmtTime(nearest.peakMs, zone) + " " + zoneAbbrev(zone, nearest.peakMs) +
+    " · " + nearest.azDeg.toFixed(1) + "° " + compass16(nearest.azDeg) + " · " + nearest.elDeg.toFixed(1) + "° above horizon" : "";
+  const reference = "Sun at " + report.timeLabel + " " + zoneAbbrev(zone, startMs) + " · " + report.azDeg.toFixed(1) + "° true";
+  const bearingText = report.bearingText?.trim();
+  const original = bearingText && bearingText !== String(report.bearingDeg) && bearingText !== report.bearingDeg + "°"
+    ? "“" + bearingText + "” · compared at " : "";
+  const observed = report.bearingDeg === null ? "No bearing reported" : "Reported bearing " + original + report.bearingDeg + "° true";
+  const context = visible.length + " predicted bright " + flareLabel(visible.length) + " in the full two hours (±1 h)";
+  const limit = "This check alone cannot identify or rule out the source of the light.";
+  const estimate = origin.tzSource && localZone === origin.tz ? "Check estimated time zone · " + origin.tzSource : "";
+  // Keep witness text out of the request, URLs, markup and browser storage.
+  // Prefix every quoted line so copied multi-line accounts stay distinct.
+  const statement = $("statement").value.trim();
+  const quote = statement ? "\nWitness statement\n" + statement.split("\n").map(line => "> " + line).join("\n") : "";
+  const syntheticNote = tleMode === "synthetic" ? "Individual flare times and directions are illustrative." : "";
+  const summary = ["Starlink Horizon Flares — sighting check", position, place, when, estimate,
+    observed, quote, "\nSHF model results", source, req.orbitRecord, syntheticNote, assessment, detail, score, direction, nearText, nearestText, reference, context,
+    peakDefinition, visibilityNote, "The average includes quiet minutes. Flares can come in bursts.", countLimit, limit].filter(Boolean).join("\n");
+  const details = '<section class="report-details" aria-label="Sighting details">' +
+    (direction ? '<strong>' + escapeHtml(title) + ' (±' + minutes + ' min)</strong>' : "") +
+    '<p class="activity-interpretation">' + interpretation + '</p>' +
+    (syntheticNote ? '<p class="simulated">' + syntheticNote + '</p>' : "") +
+    '<p>' + visibilityNote + '</p>' +
+    scaleHTML(comparison) +
+    (nearestText ? '<div class="nearest">' + escapeHtml(nearestText) + '</div>' : "") +
+    '<div class="report-location">' + escapeHtml(position + " · " + place) + '</div>' +
+    '<div class="report-time">' + escapeHtml(when) + '</div>' +
+    (estimate ? '<div class="simulated">' + escapeHtml(estimate) + '</div>' : "") +
+    '<div>' + escapeHtml(reference) + '</div>' +
+    '<p>' + limit + '</p></section>';
+  const announcement = [direction && !count ? "No match for the reported bearing" : "", assessment,
+    detail, direction, direction ? title : "", nearText, source].filter(Boolean).join(". ");
+  return {html: sightingHeader(req, comparison, near), details, bins, summary, announcement, statement};
+}
+
+function actionsHTML(req, result) {
+  return '<div class="actions result-actions">' +
+    (req.report ? '<button id="copy-summary" type="button" class="secondary-btn" aria-describedby="copy-warning">Copy summary</button>' : "") +
+    '<button id="opensitrec" type="button" class="go-btn sitrec-btn">Open in Sitrec ↗</button></div>' +
+    (req.report ? '<div id="copy-warning">Copy includes coordinates' +
+      (result?.statement ? ' and the witness statement' : '') + '.</div>' : "") +
+    '<div id="copy-status" role="status"></div>' + (result?.details || "") + notesHTML(req);
+}
+
+function wireActions(req, visible, origin, dest, peakMs, result) {
+  $("opensitrec").addEventListener("click", () => openInSitrec(req, visible, origin, dest, peakMs));
+  if (!result) return;
+  if (result.statement) {
+    const review = document.createElement("details");
+    review.className = "statement review";
+    review.innerHTML = "<summary>Witness statement · included in copy</summary><blockquote></blockquote>";
+    review.querySelector("blockquote").textContent = result.statement;
+    els.results.querySelector(".report-details").before(review);
+  }
+  const status = $("copy-status");
+  $("copy-summary").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(result.summary);
+      status.textContent = "Summary copied";
+    } catch {
+      status.textContent = "Select and copy the summary below.";
+      const area = document.createElement("textarea");
+      area.readOnly = true;
+      area.rows = 8;
+      area.value = result.summary;
+      area.setAttribute("aria-label", "Sighting summary");
+      status.appendChild(area);
+      area.select();
+    }
+  });
+}
+
 function renderResults(flares, stats, req, origin, dest) {
-  if (!flares || flares.length === 0) { renderNoFlares(stats, req, origin, dest); return; }
-  stopLiveBurst();   // the live DOM (and its .replay-flares target) is about to be replaced
-  const all = flares.slice().sort((a, b) => a.peakMs - b.peakMs);     // full set (local debug list)
-  // Drive the prediction (count, compass, horizon, peak, times) from only the flares the
-  // SHARED model marks visible (f.visible — the glint outshines the base satellite
-  // brightness; flarePhysics.isFlareVisible, the same definition Sitrec renders by). Faint
-  // grazing glints no longer inflate the result. Never blank the plot if all were faint.
-  const visible = all.filter((f) => f.visible);
-  const shown = visible.length ? visible : all;
-  const tz = origin.tz || "";
-  const t1 = Math.min(...shown.map((f) => f.startMs));
-  const t2 = Math.max(...shown.map((f) => f.endMs));
-  const startAz = shown[0].azDeg, endAz = shown[shown.length - 1].azDeg;
-  const startC = shown[0].compass || compass16(startAz);
-  const endC = shown[shown.length - 1].compass || compass16(endAz);
+  stopLiveBurst();
+  const all = flares.slice().sort((a, b) => a.peakMs - b.peakMs);
+  const visible = all.filter(f => f.visible);
+  const result = req.report ? sightingResult(req, origin, visible) : null;
+  if (!visible.length) { renderNoFlares(stats, req, origin, dest, result); return; }
+  const tz = req.zone;
+  const t1 = result ? stats.sessionStartMs : Math.min(...visible.map((f) => f.startMs));
+  const t2 = result ? stats.sessionEndMs : Math.max(...visible.map((f) => f.endMs));
+  const startAz = visible[0].azDeg, endAz = visible[visible.length - 1].azDeg;
+  const startC = visible[0].compass || compass16(startAz);
+  const endC = visible[visible.length - 1].compass || compass16(endAz);
   const moved = startC !== endC && Math.abs(angDiff(endAz, startAz)) >= 12;
   const zone = zoneAbbrev(tz, t1);
 
@@ -1520,13 +1944,12 @@ function renderResults(flares, stats, req, origin, dest) {
   const localT = `${fmtTime(t1, tz, { second: undefined })}–${fmtTime(t2, tz, { second: undefined })}`;
   const utcT = `${fmtTime(t1, "UTC", { second: undefined })}–${fmtTime(t2, "UTC", { second: undefined })}`;
   const dirLine = moved ? `Look <b>${startC}</b> → <b>${endC}</b>` : `Look <b>${startC}</b>`;
-  const place = dest ? `${origin.short || origin.name} → ${dest.short || dest.name}` : (origin.short || origin.name);
 
   // Peak = the busiest minute (greatest flare density) among the VISIBLE flares.
-  const peakMs = (() => {
+  const peakMs = result ? req.startMs : (() => {
     const bin = 60000, m = new Map();
-    for (const f of shown) { const b = Math.round(f.peakMs / bin); m.set(b, (m.get(b) || 0) + 1); }
-    let bestBin = Math.round(shown[0].peakMs / bin), bestN = -1;
+    for (const f of visible) { const b = Math.round(f.peakMs / bin); m.set(b, (m.get(b) || 0) + 1); }
+    let bestBin = Math.round(visible[0].peakMs / bin), bestN = -1;
     for (const [b, n] of m) if (n > bestN) { bestN = n; bestBin = b; }
     return bestBin * bin;
   })();
@@ -1534,36 +1957,33 @@ function renderResults(flares, stats, req, origin, dest) {
 
   const arrows = moved ? [{ azDeg: startAz }, { azDeg: endAz }] : [{ azDeg: startAz }];
 
-  const obsLat = shown[0].obsLat ?? origin.lat;
-  const obsLon = shown[0].obsLon ?? origin.lon;
-  const stars = visibleStars(obsLat, obsLon, new Date(t1));
-  const bodies = visibleBodies(obsLat, obsLon, new Date(t1));
-  const hvFlares = shown.map((f) => ({
+  const {observerAt, stars, bodies, sunMarks} = skyForWindow(req, t1, t2, peakMs);
+  const hvFlares = visible.map((f) => ({
     azDeg: f.azDeg, elDeg: f.elDeg, dAzDeg: f.dAzDeg, dElDeg: f.dElDeg, intensity: f.intensity,
     startMs: f.startMs, peakMs: f.peakMs, endMs: f.endMs, coreStartMs: f.coreStartMs, coreEndMs: f.coreEndMs,
   }));
   const win = horizonWindow(hvFlares);
-  const sunMarks = [...sunRiseSetMarkers(t1, t2, tz, obsLat, obsLon), ...sunHourMarkers(t1, t2, tz, obsLat, obsLon)];
 
-  els.results.innerHTML =
-    `<div class="r-when">Flares <b>${localT}</b> ${escapeHtml(zone)} · peak <b>${peakT}</b></div>
-     <div class="r-dir">${dirLine}</div>
-     <div class="r-meta">${escapeHtml(place)} · ${fmtDateShort(t1, tz)} · ${utcT} UTC</div>
-     ${roseBoxHTML("")}
-     ${horizonWrapHTML(horizonView({ stars, bodies, flares: hvFlares, sunMarks, mode: horizonMode, ...zoomWin(win) }))}
-     <div class="legend"><span class="lg-flare">●</span> flare &nbsp;·&nbsp; <span class="lg-star">●</span> star &nbsp;·&nbsp; <span class="lg-arrow">↗</span> direction &nbsp;·&nbsp; <span class="lg-hour">↓</span> Sun by hour &nbsp;·&nbsp; <span class="lg-sunevent">↓</span> sunset/sunrise</div>
-     <button id="opensitrec" type="button" class="go-btn sitrec-btn">Open in Sitrec ↗</button>
-     ${notesHTML(req)}`;
-
+  const when = dest ? 'Flight forecast · <b>' + escapeHtml(routeRange(t1, t2, tz)) + '</b>' :
+    'Next flares · <b>' + localT + '</b> ' + escapeHtml(zone) + ' · <span>peak <b>' + peakT + '</b></span>';
+  const meta = dest ? routeMeta(req, origin, dest, t1, t2) + " · peak " + routeRange(peakMs, peakMs, tz) :
+    (origin.short || origin.name) + ' · ' + fmtDateShort(t1, tz) + ' · ' + utcT + ' UTC';
+  const forecastHeader = '<div class="r-when">' + when + '</div>' +
+    '<div class="r-dir">' + dirLine + '</div><div class="r-meta">' + escapeHtml(meta) + '</div>';
+  const horizon = horizonWrapHTML(horizonView({ stars, bodies, flares: hvFlares, sunMarks, reserveHours: true, report: req.report, mode: horizonMode, ...zoomWin(win) }));
+  els.results.innerHTML = (result
+    ? result.html + reportPanels(result.bins, horizon, visible.length)
+    : forecastHeader + '<div class="sky-panels">' + roseBoxHTML() + horizon +
+      '</div>' + skyLegend()) +
+    actionsHTML(req, result);
+  $("result-announcement").textContent = result?.announcement ||
+    els.results.querySelector(".r-when").textContent + ". " + els.results.querySelector(".r-dir").textContent + ". " + orbitSource(req.tleMode);
   els.results.dataset.state = "final";   // real results screen is up (see setupLiveResults)
-  // Paint the rose at the width frozen when the scan started, so nothing shifts as the
-  // screen goes final. The wrap above is emitted EMPTY and filled here, so the rose is
-  // never briefly drawn at the CSS default size first.
+  // Use the measured compass size on phones. Wide screens use a separate column.
   _fitState = { arrows, flares: hvFlares, live: false };
   paintRose(arrows, hvFlares, false);
   wireRoseCompass();
-  const openBtn = els.results.querySelector("#opensitrec");
-  if (openBtn) openBtn.addEventListener("click", () => openInSitrec(req, shown, origin, dest, peakMs));
+  wireActions(req, visible, origin, dest, peakMs, result);
 
   // Wide-view controls. ★ cycles dots → streaks → replay; ⏱ (only when "now" is inside the
   // flaring window) jumps to replay anchored to the real clock. Replay animates the flares over
@@ -1578,7 +1998,7 @@ function renderResults(flares, stats, req, origin, dest) {
     stopReplay();
     const zwin = zoomWin(win);                 // zoom narrows the window; proj must match it
     const proj = horizonProjection(zwin);
-    hvSvg.innerHTML = horizonView({ stars, bodies, flares: hvFlares, sunMarks, mode: horizonMode,
+    hvSvg.innerHTML = horizonView({ stars, bodies, flares: hvFlares, sunMarks, reserveHours: true, report: req.report, mode: horizonMode,
                                     liveButton: nowInWindow, ...zwin });
     if (hvBtn) hvBtn.classList.toggle("on", horizonMode !== "dots");
     if (hvZoom) { hvZoom.textContent = horizonZoom + "×"; hvZoom.classList.toggle("on", horizonZoom > 1); }
@@ -1589,7 +2009,7 @@ function renderResults(flares, stats, req, origin, dest) {
         liveBtn.classList.toggle("on", !!realtime);
         liveBtn.addEventListener("click", () => renderHorizon(!(replayCtl && replayCtl.realtime)));
       }
-      startReplay({ root: hvSvg, flares: hvFlares, proj, t1, t2, peakMs, obsLat, obsLon, tz,
+      startReplay({ root: hvSvg, flares: hvFlares, proj, t1, t2, peakMs, report: !!result, observerAt, tz,
                     realtime: !!realtime && nowInWindow });
     }
   }
@@ -1618,7 +2038,7 @@ function renderResults(flares, stats, req, origin, dest) {
     const faintN = all.length - visible.length;
     const det = document.createElement("details");
     det.className = "flare-details";
-    det.open = true;
+    det.open = !result;
     det.innerHTML = `<summary>${all.length} flare${plural} · ${visible.length} visible` +
       `${faintN ? ` · ${faintN} too faint to see` : ""}` +
       ` · scanned ${stats.satsTotal} satellites · debug</summary>`;
@@ -1665,61 +2085,37 @@ function flareCard(f, tz) {
   return card;
 }
 
-function renderNoFlares(stats, req, origin, dest) {
-  _fitState = null;   // no compass on this screen; stop resize-fit from acting on stale state
-  stopLiveBurst();   // the live DOM (and its .replay-flares target) is about to be replaced
-  const div = document.createElement("div");
-  div.className = "no-flares";
-  const scanned = stats ? `${stats.satsTotal} satellites` : "the satellites";
-
-  let lead, tail;
-  if (stats && stats.exhausted) {
-    // Forward search reached the look-ahead limit without finding a flare session.
-    const days = Math.round((stats.lookAheadSec || 0) / 86400);
-    lead = `<p>Searched the next <b>${days} day${days === 1 ? "" : "s"}</b> from this time and found no
-       visible horizon flares.</p>`;
-    tail = `<p>This is unusual at most latitudes. Near the poles (continuous daylight or polar night)
-       flares can be impossible — try another date or location.</p>`;
+function renderNoFlares(stats, req, origin, dest, result) {
+  _fitState = null;
+  let html;
+  if (result) {
+    const horizon = '<div class="horizon-wrap"><div class="horizon-svg">' + emptyReportSky(req) + '</div></div>';
+    html = result.html + reportPanels(result.bins, horizon, 0);
   } else {
-    // Flight mode (fixed window) with no flares during the flight.
-    const span = stats ? `${Math.round((stats.windowSec || 0) / 60)} min` : "the window";
-    const allDark = stats && stats.productiveSteps === 0;
-    lead = allDark
-      ? `<p>For the whole ${span} flight it was either <b>daylight</b>, or the night was so deep that the
-           satellites were in <b>Earth's shadow</b> — so no flares were possible.</p>`
-      : `<p>Scanned ${scanned} over the ${span} flight and found no horizon flares.</p>`;
-    tail = `<p>Try a flight during the <b>dark hours</b> — flares appear once the sky is dark and can
-       continue through the night (how late depends on the season) while the satellites overhead are
-       still catching sunlight.</p>`;
+    const scope = dest ? "this flight" : "the next 24 hours";
+    const context = dest ? '<div class="r-meta">' + escapeHtml(routeSchedule(req, origin, dest)) + '</div>'
+      : whereWhenLine(req, origin, dest);
+    html = '<div class="verdict no">No bright flares predicted</div>' + context +
+      '<div class="no-flares">SHF predicts no bright flares for ' + scope +
+      '. This is a model estimate. Check the time, position and orbit data.</div>';
   }
-
-  div.innerHTML = `
-    ${lead}
-    <p>A flare needs <b>you</b> in darkness while the <b>satellite</b> is still lit by the Sun. How much
-       of the night that covers depends on the <b>season</b> (and your latitude): in summer the Sun stays
-       shallow enough overnight that satellites keep catching it right through the small hours, while in
-       winter it dips so deep that even low satellites spend the middle of the night in Earth's shadow.</p>
-    ${tail}`;
-  els.results.innerHTML =
-    `<div class="verdict no">No Flares</div>${whereWhenLine(req, origin, dest)}${notesHTML(req)}`;
-  els.results.appendChild(div);
-  // Still offer "Open in Sitrec" — opens this place & time so the user can explore the
-  // sky there even though no flares were found (no flare data needed).
-  const openBtn = document.createElement("button");
-  openBtn.type = "button";
-  openBtn.id = "opensitrec";
-  openBtn.className = "go-btn sitrec-btn";
-  openBtn.textContent = "Open in Sitrec ↗";
-  openBtn.addEventListener("click", () => openInSitrec(req, [], origin, dest, null));
-  els.results.appendChild(openBtn);
-  els.results.dataset.state = "final";   // real results screen is up (see setupLiveResults)
+  els.results.innerHTML = html + actionsHTML(req, result);
+  if (result) {
+    _fitState = {arrows: [], flares: [], live: false};
+    repaintRose();
+    wireRoseCompass();
+  }
+  $("result-announcement").textContent = result?.announcement ||
+    els.results.querySelector(".no-flares").textContent + " " + orbitSource(req.tleMode);
+  wireActions(req, [], origin, dest, null, result);
+  els.results.dataset.state = "final";
 }
 
 // Advisory banners: out-of-range date fallback, and which satellite data was used.
 // The data-source note shows on EVERY run so it is always clear whether the
 // positions came from synthetic (approximate) or real Starlink elements.
 function notesHTML(req) {
-  let html = "";
+  let html = routeNote(req);
   if (req && req.tleMode === "synthetic") {
     if (req.outOfRange)
       // Out of the current TLE's range → synthetic by design (anchored to the requested
@@ -1729,7 +2125,7 @@ function notesHTML(req) {
     else
       // In range but the real data isn't loaded (offline / download failed). The whole
       // note is a button: clicking it downloads the current TLE (with a loading
-      // indicator) and reloads, re-running this search with real data.
+      // indicator) and repeats this search with real data.
       html += `<button type="button" class="sim-note synth synth-load" id="loadsats">` +
               `⚠ Synthetic satellites — couldn't load current data.<br>` +
               `<span class="synth-cta">CLICK HERE TO LOAD CURRENT SATELLITES</span></button>`;
@@ -1737,97 +2133,152 @@ function notesHTML(req) {
   else if (req && req.tleMode === "cache")
     html += `<div class="sim-note real">Real Starlink data (current TLE).</div>`;
   else if (req && req.tleMode === "file")
-    html += `<div class="sim-note real">Using your uploaded TLE file.</div>`;
+    html += `<div class="sim-note synth">SHF checked the orbits in your file. Verify that the satellites are Starlink and the dates cover your report. Sitrec loads its own orbit data.</div>`;
   return html;
 }
 
 // ---------------------------------------------------------------------------
 // Main submit handler
 // ---------------------------------------------------------------------------
-function formError(msg) { setStatus(""); statusLine(msg, "err"); }
+// Show one message at the field to correct. Keep any existing help in the
+// accessible description and restore it when the user edits the form.
+let fieldError = null;
+function clearFormError() {
+  setStatus("");
+  if (!fieldError) return;
+  const {input, error, help} = fieldError;
+  error.hidden = true;
+  input.removeAttribute("aria-invalid");
+  if (help) input.setAttribute("aria-describedby", help);
+  else input.removeAttribute("aria-describedby");
+  fieldError = null;
+}
+
+function formError(input, message) {
+  const field = input.closest(".field");
+  const id = input.id + "-error";
+  let error = $(id);
+  if (!error) {
+    error = document.createElement("div");
+    error.id = id;
+    error.className = "help err";
+    error.setAttribute("role", "alert");
+    field.appendChild(error);
+  }
+  error.hidden = false;
+  error.textContent = message;
+  const help = input.getAttribute("aria-describedby");
+  fieldError = {input, error, help};
+  input.setAttribute("aria-invalid", "true");
+  input.setAttribute("aria-describedby", help ? help + " " + id : id);
+  input.focus({preventScroll: true});
+  field.scrollIntoView({block: "center"});
+}
 
 async function onSubmit(e) {
   e.preventDefault();
+  if (els.go.disabled) return;
+  clearFormError();
+  if (!Number.isFinite(wallTime())) return formError(els.date.value ? els.time : els.date, "Choose a valid date and time.");
+  const flight = els.flight.checked, route = isRoute();
+  const report = !route && e.submitter !== els.forecast;
+  if (flight && !els.origin.value.trim()) return formError(els.origin,
+    route ? "Choose a departure airport or enter coordinates." :
+      "Enter the aircraft position at the sighting, or use the location button if you are there now.");
+  if (route && !els.dest.value.trim()) return formError(els.dest, "Enter a destination for the route.");
+  const bearingDeg = report ? parseBearing(els.bearing.value) : null;
+  if (Number.isNaN(bearingDeg)) return formError(els.bearing,
+    "Enter a compass direction such as NW or a true bearing from 0° to 360°. You can also leave it blank.");
+  if (flight && (!els.alt.validity.valid || (els.alt.value && +els.alt.value <= 0)))
+    return formError(els.alt, "Enter a positive aircraft altitude in feet or leave blank for 37,000 ft.");
+  if (route && (!els.duration.validity.valid || (els.duration.value && (+els.duration.value <= 0 || +els.duration.value > 48))))
+    return formError(els.duration, "Enter a duration up to 48 hours or leave it blank for an estimate.");
+
+  els.go.disabled = els.forecast.disabled = true;
+  try {
+    const origin = await previewOrigin(!els.origin.value.trim());
+    if (!origin) return formError(els.origin, els.zoneNote.textContent);
+    if (selectedMs === null) {
+      if (!els.occurrence.hidden) return formError(els.occurrence, "Choose which occurrence of this time to check.");
+      return formError(inputZone() ? els.time : els.zone, els.zoneNote.textContent);
+    }
+    const startMs = selectedMs;
+    const req = {startMs, zone: inputZone(), airborne: flight, assumedAltitude: flight && !els.alt.value, options: {}};
+    const altitude = (+els.alt.value || 37000) * 0.0003048;
+    let dest = null;
+    if (route) {
+      try {
+        dest = await resolveField(els.dest);
+      } catch (err) {
+        if (isRoute()) formError(els.dest, err.message);
+        return;
+      }
+      const distKm = greatCircleDistanceKm(origin.lat, origin.lon, dest.lat, dest.lon);
+      const durationSec = els.duration.value ? +els.duration.value * 3600 : distKm / 875 * 3600 + 1800;
+      Object.assign(req, {mode: "flight", origin: {lat: origin.lat, lon: origin.lon},
+        dest: {lat: dest.lat, lon: dest.lon}, cruiseAltKm: altitude, durationSec, autoDuration: !els.duration.value});
+    } else {
+      Object.assign(req, {mode: "fixed", lat: origin.lat, lon: origin.lon,
+        altKm: flight ? altitude : origin.altKm || 0});
+      if (report) {
+        req.reportWindowSec = 3600;
+        req.report = {azDeg: sunAzimuthAt(startMs, origin.lat, origin.lon),
+          timeLabel: clock(startMs, req.zone).time,
+          bearingDeg, bearingText: els.bearing.value.trim()};
+      } else req.maxLookAheadSec = 86400;
+    }
+    req.outOfRange = Math.abs(startMs - Date.now()) > 7 * ONE_DAY;
+    if (els.formScreen.hidden || origin !== formOrigin || flight !== els.flight.checked || route !== isRoute()) return;
+    runScan(req, origin, dest);
+  } catch (err) {
+    statusLine(err.message, "err");
+  } finally {
+    els.go.disabled = els.forecast.disabled = false;
+  }
+}
+
+let scanId = 0;
+function orbitRecord(stats) {
+  const build = new URLSearchParams(VERSION).get("v");
+  const record = ["Checked " + new Date().toISOString().slice(0, 19).replace("T", " ") + " UTC"];
+  if (/^\d+$/.test(build)) record.push("SHF build " + build);
+  if (stats.satsTotal) record.push(stats.satsTotal.toLocaleString("en-US") +
+    (stats.satsTotal === 1 ? " orbit scanned" : " orbits scanned"));
+  if (stats.orbitEpochs) {
+    const dates = stats.orbitEpochs.map(ms => new Date(ms).toISOString().slice(0, 10));
+    record.push("Orbit reference dates (UTC) " + [...new Set(dates)].join(" to "));
+  }
+  return record.join(" · ");
+}
+
+async function runScan(req, origin, dest, tleText) {
+  const id = ++scanId;
   if (activeWorker) { activeWorker.terminate(); activeWorker = null; }
   stopLiveTimer();
-
-  // Validate while still on the form.
-  const dt = parseDateTime();
-  if (!dt) { formError("Please choose a valid date and time."); return; }
-  setStatus("");
-
-  // Go straight to the results screen — the scan populates it in real time (no separate
-  // loading screen). The thin top bar shows scan progress.
+  lastResults = null;
   navigateResults();
-  setupLiveResults();
+  setupLiveResults(req, origin, dest);
   showTopProgress(true); setTopProgress(0);
   liveFlares = []; liveDirty = false; liveCtx = null;
-
   try {
-    // Origin: typed value, or the browser's location if blank.
-    let origin;
-    if (els.origin.value.trim()) {
-      origin = await resolveField(els.origin);
-      if (!origin) throw new Error("Couldn't find that origin — check the spelling.");
-    } else {
-      setLiveStatus("Getting your location…");
-      origin = await resolveBrowserLocation();
-    }
-
-    let dest = null;
-    if (els.dest.value.trim()) {
-      dest = await resolveField(els.dest);
-      if (!dest) throw new Error("Couldn't find that destination — check the spelling.");
-    }
-
-    // Interpret the entered wall-clock in the chosen zone (UTC if toggled, else the
-    // location's zone when known, else browser local); sync the button for a later Edit.
-    const interpTz = tzMode === "utc" ? "UTC" : (origin.tz || "");
-    if (tzMode !== "utc") setFormTz(origin.tz, origin.tzSource);
-
-    // The real current TLE is only accurate within ~a week of "now". Within that window
-    // we use it; beyond it we fall back to a synthetic constellation anchored to the
-    // requested date (so the seasonal flare geometry for THAT date stays meaningful — no
-    // need to clamp to today the way real-only data forced). inRange drives that choice.
-    const startMs = wallClockToUTCms(dt.y, dt.mo, dt.d, dt.h, dt.mi, interpTz);
-    const WEEK = 7 * 86400 * 1000;
-    const inRange = Math.abs(startMs - Date.now()) <= WEEK;
-
-    const options = {};
-    const LOOK_AHEAD_DAYS = 1;   // the flare geometry recurs daily — no need to look further
-
-    let req;
-    if (!dest) {
-      req = { mode: "fixed", lat: origin.lat, lon: origin.lon, altKm: origin.altKm || 0,
-              startMs, maxLookAheadSec: LOOK_AHEAD_DAYS * 86400, options };
-      setLiveStatus(`Searching near ${escapeHtml(origin.short || origin.name)}…`);
-    } else {
-      const distKm = greatCircleDistanceKm(origin.lat, origin.lon, dest.lat, dest.lon);
-      const durationSec = (+els.duration.value > 0)
-        ? +els.duration.value * 3600
-        : distKm / 875 * 3600 + 1800;   // ~875 km/h cruise + 30 min overhead
-      const cruiseAltKm = (+els.alt.value > 0 ? +els.alt.value : 37000) * 0.3048 / 1000;
-      req = { mode: "flight", origin: { lat: origin.lat, lon: origin.lon }, dest: { lat: dest.lat, lon: dest.lon },
-              cruiseAltKm, durationSec, startMs, options };
-      setLiveStatus(`Checking the ${escapeHtml(origin.short || origin.name)} → ${escapeHtml(dest.short || dest.name)} flight…`);
-    }
-    req.outOfRange = !inRange;   // requested date is beyond the current TLE's useful range
-
-    // --- TLE ---
-    setLiveStatus("Loading satellite data…");
-    let tleText;
-    try {
-      const tle = await getTLEText(els.tlefile, (m) => setLiveStatus(escapeHtml(m)), new Date(startMs), inRange);
+    if (!tleText) {
+      setLiveStatus("Loading satellite data…");
+      const tle = await getTLEText(els.tlefile, m => {
+        if (id === scanId && !req.report) setLiveStatus(escapeHtml(m));
+      }, new Date(req.startMs), !req.outOfRange);
+      if (id !== scanId) return;
       tleText = tle.text;
       req.tleMode = tle.mode;
-    } catch (err) {
-      showTopProgress(false);
-      renderError(err.message, req, origin, dest);
-      return;
     }
 
     // --- run the STREAMING worker; populate the page live at 10 Hz ---
-    setLiveStatus("Scanning…");
+    if (req.report) {
+      const source = els.results.querySelector(".result-source");
+      $("activity-heading").textContent = activityHeading(null, req.tleMode);
+      source.textContent = orbitSource(req.tleMode);
+      source.classList.toggle("simulated", req.tleMode === "synthetic");
+    }
+    setLiveStatus(req.report ? "Scanning the reported time…" : "Scanning…");
     liveCtx = { req, origin, dest };
     liveFlares = []; liveDirty = false;
     startLiveTimer();
@@ -1835,16 +2286,20 @@ async function onSubmit(e) {
     const w = new Worker("flareWorker.js" + VERSION, { type: "module" });
     activeWorker = w;
     w.onmessage = (ev) => {
+      if (id !== scanId) return;
       const m = ev.data || {};
       if (m.type === "flares") {
         // A loop, not push(...m.flares): a large batch would pass the argument limit.
         if (m.flares && m.flares.length) { for (const f of m.flares) liveFlares.push(f); liveDirty = true; }
+      } else if (m.type === "activity" && req.report) {
+        showEarlyActivity(req, m);
       } else if (m.type === "progress") {
         setTopProgress(m.fraction);
       } else if (m.type === "result") {
         // Final authoritative (deduped, sorted) set — replace the live view with the
         // polished results (animated rose, Open-in-Sitrec, notes).
         stopLiveTimer(); showTopProgress(false);
+        if (req.report) req.orbitRecord = orbitRecord(m.stats);
         lastResults = { flares: m.flares, stats: m.stats, req, origin, dest };
         renderResults(m.flares, m.stats, req, origin, dest);
         w.terminate(); activeWorker = null;
@@ -1855,6 +2310,7 @@ async function onSubmit(e) {
       }
     };
     w.onerror = (err) => {
+      if (id !== scanId) return;
       stopLiveTimer(); showTopProgress(false);
       renderError(err.message || "the worker failed to run", req, origin, dest);
       try { w.terminate(); } catch (_) {}
@@ -1862,8 +2318,9 @@ async function onSubmit(e) {
     };
     w.postMessage({ req, tleText });
   } catch (err) {
+    if (id !== scanId) return;
     stopLiveTimer(); showTopProgress(false);
-    renderError(err && err.message ? err.message : String(err));
+    renderError(err && err.message ? err.message : String(err), req, origin, dest);
   }
 }
 
@@ -1932,6 +2389,7 @@ if (isLocalHost) {
 // ---------------------------------------------------------------------------
 function setNowDefaults() {
   const now = new Date();
+  defaultMs = Math.floor(now.getTime() / 60000) * 60000;
   const pad = (n) => String(n).padStart(2, "0");
   els.date.value = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   els.time.value = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
@@ -1950,6 +2408,7 @@ function wireTLEControls() {
     tleFetchInFlight = p;   // so a search started now waits for this download
     try {
       const text = await p;
+      els.tlefile.value = "";
       els.tlestatus.className = "help ok";
       const n = countSats(text);
       els.tlestatus.textContent = `✓ Current TLE loaded — ${n} satellite${n === 1 ? "" : "s"}. (Used for the next search.)`;
@@ -2147,23 +2606,22 @@ function wireInstall() {
 function init() {
   setNowDefaults();
   startBackgroundTLEFetch();   // start downloading the current TLE immediately (best-effort)
-  loadAirports();   // fire-and-forget; searchAirports degrades gracefully until ready
-  // Origin picks set the time-zone button to that location's zone; destination doesn't
-  // affect the observer's zone, so it has no onPick.
-  // A suggestion is an airport record. Most carry a zone; the rest are filled in at
-  // submit time by ensureTz, so leave the chip on the browser's zone until then.
-  wireAutocomplete(els.origin, els.originSug, (rec) => setFormTz(rec.tz, ""));
-  wireAutocomplete(els.dest, els.destSug);
-  // Time-zone button: tap toggles local ↔ UTC. Typing a new origin clears the known
-  // zone (back to browser-local) until it's picked or resolved; changing the date/time
-  // refreshes the abbreviation in case it crosses a DST boundary.
-  els.tzbtn.addEventListener("click", toggleTimeZone);
-  if (els.originLocate) els.originLocate.addEventListener("click", locateOrigin);
-  els.origin.addEventListener("input", () => setFormTz("", ""));
-  els.date.addEventListener("change", updateTzButton);
-  els.time.addEventListener("change", updateTzButton);
-  els.time.addEventListener("input", updateTimeEcho);
-  updateTzButton();
+  loadAirports().catch(() => {});   // coordinates still work without the airport list
+  wireZones();
+  wireAutocomplete(els.origin, els.originSug, () => { clearFormError(); clearOrigin(); previewOrigin(); });
+  wireAutocomplete(els.dest, els.destSug, () => { clearFormError(); previewDestination(); });
+  els.dest.addEventListener("input", previewDestination);
+  els.originLocate.addEventListener("click", locateOrigin);
+  els.origin.addEventListener("input", previewTypedOrigin);
+  els.origin.addEventListener("blur", () => previewOrigin());
+  try { if (localStorage.getItem(observerKey) === "flight") els.flight.checked = true; } catch (_) {}
+  for (const input of [els.flight, els.ground, els.route]) {
+    input.addEventListener("change", () => {
+      try { localStorage.setItem(observerKey, els.flight.checked ? "flight" : "ground"); } catch (_) {}
+      showObserver();
+    });
+  }
+  showObserver();
   wireTLEControls();
   // Delegated: the synthetic-data note is re-rendered as a button on each result; one
   // listener on the stable container handles every instance without re-binding.
@@ -2171,6 +2629,8 @@ function init() {
     const btn = e.target.closest("#loadsats");
     if (btn) onLoadCurrentSats(btn);
   });
+  els.form.addEventListener("input", clearFormError);
+  els.form.addEventListener("change", clearFormError);
   els.form.addEventListener("submit", onSubmit);
   // History-backed navigation: the form is the base entry; sub-views push a state and
   // popstate renders the target. Edit/Back go through history.back() so the on-screen
@@ -2178,14 +2638,12 @@ function init() {
   history.replaceState({ screen: "form" }, "");
   window.addEventListener("popstate", (e) => renderScreen((e.state && e.state.screen) || "form"));
   els.edit.addEventListener("click", () => history.back());   // results → back to the form
+  $("new-report").addEventListener("click", newReport);
   // "i" buttons (one per screen) open the info page; Back returns to the caller.
   for (const b of document.querySelectorAll("[data-info]")) b.addEventListener("click", navigateInfo);
   if (els.infoBack) els.infoBack.addEventListener("click", () => history.back());
   wireInstall();
   registerServiceWorker();
-  // If we just reloaded after "CLICK HERE TO LOAD CURRENT SATELLITES", re-run that
-  // search now against the real TLE that was fetched before the reload.
-  restorePendingRealSearch();
 }
 
 if (document.readyState === "loading") {

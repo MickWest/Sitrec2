@@ -200,6 +200,22 @@ export function greatCircleInterpolate(latA, lonA, latB, lonB, f) {
     return { lat, lon };
 }
 
+// Use the same observer for the worker's flare geometry and the sky drawn at
+// each instant of a replay. An airborne sighting stays at its recorded fix.
+export function createObserverAt(req) {
+    if (req.mode !== "flight") {
+        const fixed = {lat: req.lat, lon: req.lon, altKm: req.altKm || 0};
+        return () => fixed;
+    }
+    const {origin, dest, startMs, durationSec, cruiseAltKm} = req;
+    const durationMs = durationSec * 1000;
+    return t => {
+        const f = Math.max(0, Math.min(1, (t - startMs) / durationMs));
+        const {lat, lon} = greatCircleInterpolate(origin.lat, origin.lon, dest.lat, dest.lon, f);
+        return {lat, lon, altKm: cruiseAltKm};
+    };
+}
+
 // Great-circle distance (km) on the WGS84 mean radius — haversine.
 export function greatCircleDistanceKm(latA, lonA, latB, lonB) {
     const R = (2 * WGS84.a + WGS84.b) / 3; // mean radius

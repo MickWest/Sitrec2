@@ -4,18 +4,17 @@
 // function (fixed point or great-circle flight path), then runs a PROGRESSIVE flare scan
 // that STREAMS results as it goes:
 //
-//   1. Find the productive band (Sun within the flare-window elevation range). Fixed-mode
-//      seeks forward to the next band; flight-mode uses the flight window.
-//   2. Find the "prime time" in that band — when the Sun is nearest the optimal flare
-//      depression — and split the band into short chunks ORDERED by distance from prime.
-//   3. Scan each chunk at full resolution, posting its flares as soon as they're found, so
-//      the densest (prime) region appears first and the swarm fans out from there. Summed
-//      over chunks the work equals one full scan, so the final set is identical — it just
-//      arrives incrementally instead of all at the end.
+//   1. Use the report window around the entered time, the flight window, or (for a
+//      fixed forecast) seek forward to the next productive band.
+//   2. Order short chunks by distance from the report time or, for forecasts, from
+//      "prime time" — when the Sun is nearest the optimal flare depression.
+//   3. Scan each chunk at full resolution, posting its flares as soon as they're found.
+//      The final result merges overlaps and sorts the flares by peak time.
 //
 // Message protocol (worker -> main):
 //   { type:"flares", flares:[...] }   a batch of newly-found (deduped) flares
 //   { type:"progress", fraction }     0..1 scan progress (drives the top bar)
+//   { type:"activity", bins }         first complete pass over the report interval
 //   { type:"result", flares, stats }  final authoritative (deduped, sorted) set + stats
 //   { type:"error", message }
 
@@ -30,8 +29,9 @@ self.onmessage = (e) => { if (handle) handle(e); else pending.push(e); };
 const VERSION = new URL(import.meta.url).search;
 const satellite = await import("./lib/satellite.es.js" + VERSION);
 const { createFlareEngine, FLARE_DEFAULTS } = await import("./flareEngine.js" + VERSION);
-const { greatCircleInterpolate } = await import("./geo.js" + VERSION);
+const { createObserverAt } = await import("./geo.js" + VERSION);
 const astro = await import("./astro.js" + VERSION);
+const { compareSighting, reportRadiusMinutes } = await import("./sighting.js" + VERSION);
 
 // Optimal Sun depression (degrees below the horizon) for horizon flares — "prime time"
 // is the moment in the band nearest this. ~40° below matches the nominal 550 km window.
@@ -46,25 +46,17 @@ handle = (e) => {
     try {
         const engine = createFlareEngine(satellite);
         const sats = engine.parseTLE(tleText);
+        if (!sats.length) throw new Error("No usable satellite orbits found. Check the satellite data and try again.");
         const opt = req.options || {};
         const maxSunEl = opt.maxSunElevationDeg ?? FLARE_DEFAULTS.maxSunElevationDeg;
         const minSunEl = opt.minSunElevationDeg ?? FLARE_DEFAULTS.minSunElevationDeg;
         const startMs = req.startMs;
-
-        // Observer position at time t (fixed point, or moving along the great-circle flight).
-        let observerAt;
-        if (req.mode === "flight") {
-            const durMs = req.durationSec * 1000;
-            observerAt = (t) => {
-                let f = (t - startMs) / durMs;
-                if (f < 0) f = 0; else if (f > 1) f = 1;
-                const gc = greatCircleInterpolate(req.origin.lat, req.origin.lon, req.dest.lat, req.dest.lon, f);
-                return { lat: gc.lat, lon: gc.lon, altKm: req.cruiseAltKm };
-            };
-        } else {
-            const fixed = { lat: req.lat, lon: req.lon, altKm: req.altKm || 0 };
-            observerAt = () => fixed;
+        const isReport = req.mode === "fixed" && req.reportWindowSec != null;
+        if (isReport && (!Number.isFinite(req.reportWindowSec) || req.reportWindowSec <= 0)) {
+            throw new Error("Invalid report time window.");
         }
+
+        const observerAt = createObserverAt(req);
         const inBand = (t) => {
             const lla = observerAt(t);
             const el = astro.sunElevationDeg(lla.lat, lla.lon, new Date(t));
@@ -90,16 +82,15 @@ handle = (e) => {
                 if (list) {
                     for (const g of list) {
                         if (f.startMs <= g.endMs + EPS && g.startMs <= f.endMs + EPS) {
-                            if (f.startMs < g.startMs) g.startMs = f.startMs;
-                            if (f.endMs > g.endMs) g.endMs = f.endMs;
-                            if (f.peakGlintDeg < g.peakGlintDeg) {   // adopt the better peak sample
-                                g.peakMs = f.peakMs; g.peakGlintDeg = f.peakGlintDeg;
-                                g.azDeg = f.azDeg; g.elDeg = f.elDeg; g.compass = f.compass;
-                                g.rangeKm = f.rangeKm; g.satAltKm = f.satAltKm;
-                                g.obsLat = f.obsLat; g.obsLon = f.obsLon;
-                                g.intensity = f.intensity; g.dAzDeg = f.dAzDeg; g.dElDeg = f.dElDeg;
-                                g.peakMagnitude = f.peakMagnitude;
-                            }
+                            // Keep all peak fields together (including visibility and fade).
+                            // The run and its full-brightness core can span both chunks.
+                            const peak = f.peakGlintDeg < g.peakGlintDeg ? f : g;
+                            Object.assign(g, peak, {
+                                startMs: Math.min(g.startMs, f.startMs),
+                                endMs: Math.max(g.endMs, f.endMs),
+                                coreStartMs: Math.min(g.coreStartMs || f.coreStartMs, f.coreStartMs || g.coreStartMs),
+                                coreEndMs: Math.max(g.coreEndMs || f.coreEndMs, f.coreEndMs || g.coreEndMs),
+                            });
                             merged = true;
                             break;
                         }
@@ -126,8 +117,9 @@ handle = (e) => {
             return best;
         };
 
-        // Scan a window [w0,w1] in short chunks ordered by distance from prime time tP,
-        // streaming each chunk's flares. Returns the number of flares found in this window.
+        let productiveSteps = 0;
+        // Scan a window [w0,w1] in short chunks ordered by distance from time tP,
+        // streaming each chunk's flares. Return true if any new peak is visible.
         const scanWindow = (w0, w1, tP) => {
             const span = w1 - w0;
             const nChunks = Math.max(1, Math.min(MAX_CHUNKS, Math.round(span / CHUNK_TARGET_MS)));
@@ -136,31 +128,56 @@ handle = (e) => {
             for (let i = 0; i < nChunks; i++) chunks.push([w0 + i * chunkMs, w0 + (i + 1) * chunkMs]);
             chunks.sort((a, b) => Math.abs((a[0] + a[1]) / 2 - tP) - Math.abs((b[0] + b[1]) / 2 - tP));
             const before = allFlares.length;
+            // Use the merged runs here. Early streamed copies can be missing a
+            // brighter peak in the next chunk. Wait for both sides, even on a quiet day.
+            const minutes = reportRadiusMinutes(req.airborne);
+            const lastReportChunk = isReport ? chunks.findLastIndex(([a, b]) =>
+                a <= startMs + minutes * 60000 && b >= startMs - minutes * 60000) : -1;
             for (let i = 0; i < chunks.length; i++) {
-                engine.scan({
+                const { stats } = engine.scan({
                     sats, observerAt,
                     startMs: Math.max(w0, chunks[i][0] - OVERLAP_MS),
                     endMs: Math.min(w1, chunks[i][1] + OVERLAP_MS),
                     options: opt,
                     onFlares: emit,
                 });
+                productiveSteps += stats.productiveSteps;
+                if (i === lastReportChunk) {
+                    const {bins, count, direction} = compareSighting(allFlares, startMs, req.report?.bearingDeg, minutes);
+                    let near;
+                    if (!req.airborne) {
+                        const result = compareSighting(allFlares, startMs, req.report?.bearingDeg);
+                        near = {totalPeaks: result.totalPeaks, count: result.count};
+                    }
+                    self.postMessage({type: "activity", bins, count, direction, near});
+                }
                 self.postMessage({ type: "progress", fraction: (i + 1) / chunks.length });
             }
-            return allFlares.length - before;
+            for (let i = before; i < allFlares.length; i++) {
+                if (allFlares[i].visible) return true;
+            }
+            return false;
         };
 
         let scannedSessions = 0;
         let bandStart = null, bandEnd = null;
 
-        if (req.mode === "flight") {
+        if (isReport) {
+            // A report is about a specific instant. Include activity before that
+            // instant, and never substitute a later session if this window is quiet.
+            const radiusMs = req.reportWindowSec * 1000;
+            bandStart = startMs - radiusMs;
+            bandEnd = startMs + radiusMs;
+            scannedSessions = 1;
+            scanWindow(bandStart, bandEnd, startMs);
+        } else if (req.mode === "flight") {
             bandStart = startMs;
             bandEnd = startMs + req.durationSec * 1000;
             const tP = findPrimeTime(bandStart, bandEnd) ?? (bandStart + bandEnd) / 2;
             scannedSessions = 1;
             scanWindow(bandStart, bandEnd, tP);
         } else {
-            // Fixed: seek forward to the next productive band and scan it; if it yields no
-            // flares (rare for the dense constellation), advance to the next band.
+            // A band with just faint glints must not end a visible-flare forecast.
             const lookAheadSec = req.maxLookAheadSec || 86400;
             const limitMs = startMs + lookAheadSec * 1000;
             let cursor = startMs;
@@ -172,16 +189,19 @@ handle = (e) => {
                     self.postMessage({ type: "progress", fraction: 0 });   // still searching for the window
                 }
                 if (bStart === null) break;
-                bStart = Math.max(startMs, bStart - PROBE_MS);
-                // Seek to the end of the band.
+                // Probe from the first in-band sample. The padding added to
+                // the start of the scan can itself be outside the band.
                 let bEnd = limitMs;
-                for (let t = bStart; t <= limitMs; t += PROBE_MS) {
+                for (let t = bStart + PROBE_MS; t <= limitMs; t += PROBE_MS) {
                     if (!inBand(t)) { bEnd = Math.min(limitMs, t + PROBE_MS); break; }
                 }
+                bStart = Math.max(startMs, bStart - PROBE_MS);
                 scannedSessions++;
                 const tP = findPrimeTime(bStart, bEnd) ?? (bStart + bEnd) / 2;
                 const found = scanWindow(bStart, bEnd, tP);
-                if (found > 0) { bandStart = bStart; bandEnd = bEnd; break; }
+                if (found) { bandStart = bStart; bandEnd = bEnd; break; }
+                allFlares.length = 0;
+                byId.clear();
                 cursor = bEnd + PROBE_MS;
             }
             if (bandStart === null) { bandStart = startMs; bandEnd = startMs; }   // none found
@@ -194,14 +214,26 @@ handle = (e) => {
             satsFlaring: new Set(allFlares.map((f) => f.noradId)).size,
             flares: allFlares.length,
             windowSec: (bandEnd - bandStart) / 1000,
-            productiveSteps: allFlares.length > 0 ? 1 : 0,
+            productiveSteps,
             scannedSessions,
-            searchedFromMs: startMs,
+            searchedFromMs: isReport ? bandStart : startMs,
             sessionStartMs: bandStart,
             sessionEndMs: bandEnd,
-            lookAheadSec: req.maxLookAheadSec || 86400,
-            exhausted: req.mode !== "flight" && allFlares.length === 0,
+            lookAheadSec: isReport ? req.reportWindowSec : req.maxLookAheadSec || 86400,
+            exhausted: !isReport && req.mode !== "flight" && allFlares.length === 0,
         };
+        // Element epochs identify the input data. They are not a guarantee
+        // of orbital accuracy throughout that date range.
+        if (isReport && req.tleMode !== "synthetic") {
+            let first = Infinity, last = -Infinity;
+            for (const {satrec} of sats) {
+                const epoch = (satrec.jdsatepoch - 2440587.5) * 86400000;
+                if (!Number.isFinite(epoch)) continue;
+                first = Math.min(first, epoch);
+                last = Math.max(last, epoch);
+            }
+            if (first <= last) stats.orbitEpochs = [first, last];
+        }
         self.postMessage({ type: "result", flares: allFlares, stats });
     } catch (err) {
         self.postMessage({ type: "error", message: err && err.message ? err.message : String(err) });

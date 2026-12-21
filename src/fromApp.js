@@ -37,6 +37,9 @@ export function parseFromAppParams(urlParams) {
     return {
         mode: urlParams.get("mode") === "flight" ? "flight" : "fixed",
         lat, lon, firstMs, lastMs,
+        sighting: urlParams.get("sighting") === "1",
+        bearing: num("bearing"),
+        observerAltFt: num("observerAltFt"),
         peakMs: num("peakMs", (firstMs + lastMs) / 2),            // peak flare (start frame)
         peakAz: num("peakAz", 0),
         peakEl: num("peakEl", 8),
@@ -94,7 +97,7 @@ export function buildFromAppSitch(p) {
         // Aim the look camera at the peak flare direction (overriding the base az/el).
         ptzAngles: {
             ...(base.ptzAngles || { kind: "PTZUI", roll: 0, fov: 30, showGUI: true, gui: "camera" }),
-            az: p.peakAz, el: p.peakEl,
+            az: p.bearing ?? p.peakAz, el: p.peakEl,
         },
     };
 }
@@ -267,12 +270,13 @@ export async function finishFromApp(p) {
         const trackNode = await buildAppFlightTrack(p);
         if (trackNode && typeof trackNode.p === "function") observerECEF = trackNode.p(tl.peakFrame);
     } else {
-        // Ground-based observer, raised 50 ft above ground (the default camera track
-        // is the fixed camera position).
+        // A single aircraft position uses the reported MSL altitude. Ground
+        // cameras retain the usual 50 ft clearance above terrain.
         const cam = NodeMan.get("fixedCameraPosition", false);
         if (cam) {
-            cam.setLLA(p.lat, p.lon, 50 * FT_TO_M);
-            cam.agl = true;
+            const airborne = p.sighting && Number.isFinite(p.observerAltFt);
+            cam.agl = !airborne;
+            cam.setLLA(p.lat, p.lon, (airborne ? p.observerAltFt : 50) * FT_TO_M);
             if (typeof cam.recalculateCascade === "function") cam.recalculateCascade();
             if (typeof cam.p === "function") observerECEF = cam.p(0);
         }
@@ -282,7 +286,9 @@ export async function finishFromApp(p) {
     // Sun's azimuth just above the horizon (where horizon flares appear) and follows
     // the Sun along the horizon as the timeline advances.
     const los = NodeMan.get("CameraLOSController", false);
-    if (los && los.inputs["Horizon Flare Region"]) los.selectOption("Horizon Flare Region");
+    // A witness bearing is independent evidence. Keep that aim fixed for comparison.
+    const aim = p.sighting && Number.isFinite(p.bearing) ? "Manual" : "Horizon Flare Region";
+    if (los?.inputs[aim]) los.selectOption(aim);
 
     // Turn off the red Line-Of-Sight display (no traverse target here, it just clutters).
     const losDisplay = NodeMan.get("displayLOS", false);
@@ -294,8 +300,8 @@ export async function finishFromApp(p) {
     // Frame the main 3D view on the look camera + the flare band/region.
     frameMainView(observerECEF, p.peakAz);
 
-    // Start on the peak flare and play forward at real time (1×).
+    // Hold a sighting on its reported frame. Forecasts play from the peak.
     par.playbackSpeed = 1;
     par.frame = tl.peakFrame;
-    par.paused = false;
+    par.paused = !!p.sighting;
 }

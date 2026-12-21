@@ -415,6 +415,17 @@ export const helpDocs = [
         chatDesc: "Investigating Starlink satellite flares, and more generally recreating a sighting seen from a fixed spot on the ground: loading satellites for a date (Satellite menu, 'Load LEO Satellites For Date'), orbital data and why very recent events need a few days' wait, and the flare band / sun-angle tools. Its step-by-step walkthrough (date and time, camera location by street address, pointing direction, adding the video, refining) applies to any ground-observer case, not just Starlink.",
     },
 
+    {
+        file: "docs/StarlinkGroundReports", labelKey: "menus.help.documentation.starlinkGroundReports",
+        section: "analysis", role: "tutorial",
+        chatDesc: "How to record a ground witness account, check the reported time and direction in Starlink Horizon Flares (SHF), interpret active minutes and bearing counts, and compare evidence in Sitrec.",
+    },
+    {
+        file: "docs/StarlinkFlightReports", labelKey: "menus.help.documentation.starlinkFlightReports",
+        section: "analysis", role: "tutorial",
+        chatDesc: "How to check a pilot report in Starlink Horizon Flares (SHF) using aircraft position, altitude and bearing to the light. Explains route forecasts, active minutes and follow-up with a flight track in Sitrec.",
+    },
+
     // ── Bespoke examples (not typical) ──────────────────────────────────────
     // Deliberately NOT in the Help menu — no `section`. These are
     // one-off case studies rather than things a typical user needs, so they are linked
