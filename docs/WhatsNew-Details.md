@@ -9,6 +9,30 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.225.0 (2026-12-21)
+
+### New Features
+- The World Trade Center sitch opens at 10 am New York daylight time. The camera orbits the intact site and surrounding buildings in sunlight. (15d4fac2; data/custom/WorldTradeCenter.json)
+- The new presets model ribbed towers and fountain plazas. Tower stories fit above the entrance without moving the roof. (15d4fac2; tools/vehicles/CivicBuildings.js, tools/vehicles/towerLevels.js)
+- Match Terrain requires a local Sitrec page and a paired local `SitrecBridge` with the optional terrain worker. Use Camera → Match Terrain… → Pair SitrecBridge to save the public code from `--terrain-pair` for this origin. Detect and Search verify the bridge before sending images or search data to the local worker, which compares skylines, inner ridges, shores and slopes in a search area. Users can review ranked camera positions before applying one and undo the change in one step. Agents can start or cancel searches and inspect results through `SitrecBridge`. (cf9b341e; src/skyline/TerrainMatchPanel.js, src/skyline/TerrainMatchSession.js, src/CSitrecAPI.js, src/LocalComputeBridge.js)
+- SHF compares reported times and bearings with flare predictions for the observer’s location and altitude. It shares time zone lookup with Sitrec and preserves the reported bearing and aircraft altitude for reconstruction. Separate guides cover recording and checking ground and flight reports. (a540783d; tools/shf/sighting.js, tools/shf/flareWorker.js, src/fromApp.js)
+
+### Improvements
+- Office building models now accommodate more stories and roof shapes. Window layouts can vary between the front and ends. (15d4fac2; tools/vehicles/buildings.js, tools/vehicles/groundParameters.js)
+- The Look View can render at higher resolutions. This lets users see finer detail in the scene. (15d4fac2; data/custom/SitCustom.js, src/nodes/CNodeTerrainUI.js)
+- Draped maps can multiply their colors by the underlying ground color to preserve shadows. This option also works with partially transparent overlays. (15d4fac2; src/nodes/CNodeGroundOverlay.js)
+- Linked manual or overridden settings give the camera and target the same wind. The revised labels and tooltips explain that atmospheric data can give different winds at each position and altitude. Saved values remain valid. (b0941c09; src/nodes/CNodeWind.js, src/i18n/en.js)
+- Labels now specify what “Local” means for personal templates, terrain tiles and the selected time zone. Image analysis labels distinguish the surrounding background ring from the object, and thermal processing uses “Detail Enhancement”. (b0941c09; src/i18n/en.js, src/SitchTemplates.js, src/nodes/CNodeTerrainUI.js)
+
+### Bug Fixes
+- Photo imports check filenames and hosted URLs against saved video slots. The check covers both pending and completed restores. (f593fab6; src/VideoSlots.js, src/CFileManagerParse.js)
+- Restoring a photo preserves the saved camera and time even if the image loads late. Users can still apply EXIF metadata explicitly. (f593fab6; src/EXIFUtils.js, src/CFileManagerParse.js)
+- Facade filtering reduces moiré on distant windows. It smooths the repeating detail as the building recedes. (15d4fac2; src/procedural/FacadeLOD.js, src/nodes/CNodeSynthBuildingProcedural.js)
+- Orthographic views now retain the correct scale. The projection override matches the scale of an orthographic camera. (15d4fac2; src/ViewUtils.js)
+- Flat terrain now shares the sea level used for building placement so the ground clears lower floors. The mesh interpolates local geoid height across each tile, which can shift existing Flat imagery. (15d4fac2; src/QuadTreeTile.js, src/nodes/CNodeTerrain.js)
+- Terrain tiles that finish loading late now receive shadows. This includes tiles still pending when the sitch restores lighting. (15d4fac2; src/nodes/CNodeTerrain.js, src/QuadTreeTile.js)
+- When a catalog merge changes the orbit selected by `bestSatWithRange`, `CSatellite` clears both cached interpolation times. This lets the position update even when playback stays paused. (src/nodes/CSatellite.js)
+
 ## Version 2.224.1 (2026-12-17)
 
 ### Security

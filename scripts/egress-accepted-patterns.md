@@ -723,6 +723,45 @@ entry here: an id, what the code does, where the data goes, the release, and its
 - **Limits** — Only the restored media URLs and names in this local log.
   No automatic transmission, other file contents, settings or audio.
 
+### `paired-terrain-worker` — accepted 2.225.0
+- **Code** in `src/skyline/TerrainMatchSession.js`, `src/LocalComputeBridge.js` and
+  `tools/SitrecBridge/mcp-server.js` sends a JPEG of the current frame for Detect
+  skyline or Search terrain. Search also sends precise camera or site coordinates,
+  options, and any supplied observations, notes, landmarks, altitudes and water geometry.
+- **Destination** is the paired bridge on 127.0.0.1 ports 9780–9799 and its local
+  terrain worker over standard input. The worker uses temporary job files.
+  The local page stores the public pairing code and preferred port. Discovery
+  sends the page origin and a fresh challenge. Each connection requires a signature
+  for that challenge, origin and actual port using the key paired from Terminal.
+- **Limits** are a local page on localhost, 127.0.0.1 or local.metabunk.org and
+  explicit detection or search, including `matchTerrainRun`. No frame or search
+  data on discovery, sitch load or an unverified connection. No remote worker.
+
+### `terrain-search-map-requests` — accepted 2.225.0
+- **Trigger** is a Match Terrain search started by the user or API with offline
+  mode off. The optional local worker caches the public maps and fetches missing
+  data only. Detection alone needs no map request.
+- **Data** is one-degree Copernicus GLO-30 tile names to
+  `copernicus-dem-30m.s3.amazonaws.com` and, for automatic lake mapping without
+  supplied polygons, a HydroLAKES envelope rounded out to tenths of a degree
+  to `services5.arcgis.com`.
+- **Limits** exclude frames, precise coordinates, annotations, identifiers,
+  other user data or other destinations from these map requests.
+
+### `shf-open-sighting-in-sitrec` — accepted 2.225.0
+- **Trigger** is an explicit click on **Open in Sitrec** in a ground or
+  airborne sighting result in `tools/shf/app.js`. Checking a sighting alone
+  does not open this URL.
+- **Destination** is the Sitrec page on the same origin. The query opens the
+  scene in `src/fromApp.js`. Browser history and site logs can retain the URL.
+- **Data** includes latitude and longitude to five decimal places, place name
+  when available, sighting and window times in milliseconds, camera azimuth
+  and elevation, the numeric bearing when supplied (also used for azimuth)
+  and the reported or assumed aircraft altitude in whole feet when airborne.
+  It also selects a fixed position, sighting mode and the applicable channel.
+- **Limits** exclude the witness statement, raw bearing text, uploaded files,
+  automatic navigation and other origins.
+
 ## Refused — never covered by an entry
 
 - **A URL parameter that can name any host** for the application to load (2.172.0,

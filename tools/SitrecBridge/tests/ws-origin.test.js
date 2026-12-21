@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {spawn, spawnSync} from "node:child_process";
+import {createPublicKey, randomBytes, verify} from "node:crypto";
 import {once} from "node:events";
 import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -176,6 +177,27 @@ async function localClient(t, port) {
     const cancel = id => send({type: "local-compute-cancel", id});
     return {ws, hello, request, cancel, messages};
 }
+
+test("pairing proves the listener's own port and origin for a fresh challenge", {timeout: 15000}, async t => {
+    const home = mkdtempSync(join(tmpdir(), "sitrec-pair-"));
+    t.after(() => rmSync(home, {recursive: true, force: true}));
+    const env = {HOME: home, USERPROFILE: home, SITREC_TERRAIN_WORKER: SERVER_PATH};
+    const pair = () => spawnSync(process.execPath, [SERVER_PATH, "--terrain-pair"], {
+        env: {...process.env, ...env}, encoding: "utf8",
+    });
+    const first = pair();
+    assert.equal(first.status, 0);
+    assert.equal(pair().stdout, first.stdout);
+    const key = createPublicKey({key: Buffer.from(first.stdout.trim(), "base64"), type: "spki", format: "der"});
+    const port = await startBridge(t, env);
+    const {ws, messages} = await connect(t, port, SITREC_PAGE_ORIGIN);
+    const terrainChallenge = randomBytes(32).toString("hex");
+    ws.send(JSON.stringify({type: "local-compute-client", terrainChallenge, origin: HOSTILE_ORIGIN}));
+    const hello = await waitForMessage(messages, "local-compute-hello");
+    const data = JSON.stringify(["sitrec-terrain-v1", SITREC_PAGE_ORIGIN, port, terrainChallenge]);
+    assert.ok(verify("sha256", Buffer.from(data), {key, dsaEncoding: "ieee-p1363"},
+        Buffer.from(hello.terrainProof, "base64")));
+});
 
 test("terrain workers cannot be selected relative to the caller", {timeout: 8000}, async t => {
     const port = await startBridge(t, {SITREC_TERRAIN_WORKER: "mcp-server.js"});

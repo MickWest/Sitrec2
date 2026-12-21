@@ -9,6 +9,30 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.225.0 (2026-12-21)
+
+### New Features
+- **World Trade Center** lets you fly around the original complex and neighboring buildings in morning light.
+- **Building presets** now include ribbed towers and fountain plazas.
+- **Match Terrain** (Camera → Match Terrain…) compares a photo or paused frame with terrain in a chosen area on your computer. To review possible camera positions, use a local Sitrec page and pair SitrecBridge with the optional terrain worker installed.
+- **Check sighting** compares a ground observer’s or flight crew’s reported time and bearing with predicted Starlink flares at their location and altitude.
+
+### Improvements
+- **Office buildings** now support more floors, roof shapes and window layouts.
+- **Look View** now supports higher resolutions.
+- **Multiply with ground** keeps shadows visible through a ground overlay.
+- **Camera Wind** (Physics → Wind) replaces Local Wind and explains how Target Wind uses the linked settings.
+- **Clearer labels** now identify personal templates, terrain tiles, the selected time zone and the background around a tracked object.
+
+### Bug Fixes
+- Fixed photos appearing twice when reopening a sitch.
+- Fixed restored photos changing the saved camera or clock.
+- Fixed distracting patterns on distant windows by reducing moiré.
+- Fixed incorrect scale in orthographic views.
+- Fixed Flat terrain hiding lower floors of buildings. Imagery may shift in existing sitches that use Flat elevation.
+- Fixed missing shadows on terrain tiles that load late.
+- Fixed satellite positions staying out of date when a catalog update selects a better orbit while playback is paused.
+
 ## Version 2.224.1 (2026-12-17)
 
 ### Security

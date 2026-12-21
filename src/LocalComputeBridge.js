@@ -1,3 +1,5 @@
+import {terrainChallenge, terrainPairingCode, terrainVerificationKey, verifyTerrainBridge} from "./skyline/TerrainPairing";
+
 const LOCAL_COMPUTE_PORT_MIN = 9780;
 const LOCAL_COMPUTE_PORT_MAX = 9799;
 const LOCAL_COMPUTE_CONNECT_TIMEOUT_MS = 800;
@@ -43,6 +45,7 @@ export class LocalComputeBridge {
     }
 
     async connect() {
+        if (this.verifiedCode && this.verifiedCode !== terrainPairingCode()) this.close();
         if (this.connected) return this.hello;
         if (this.connectPromise) return this.connectPromise;
 
@@ -56,12 +59,15 @@ export class LocalComputeBridge {
     async scanPorts() {
         this.close();
         this.lastError = null;
+        const terrain = this.capability === "terrainMatch";
+        const code = terrain ? terrainPairingCode() : null;
+        const key = terrain ? await terrainVerificationKey(code) : null;
 
         for (const candidate of this.candidatePorts()) {
             const {port, probeFirst} = candidate;
             try {
                 if (probeFirst && !await this.hasPortListener(port)) continue;
-                const hello = await this.tryPort(port);
+                const hello = await this.tryPort(port, code, key);
                 if (hello?.capabilities?.[this.capability]) {
                     this.rememberPort(port);
                     return hello;
@@ -75,7 +81,7 @@ export class LocalComputeBridge {
         }
 
         if (this.capability === "terrainMatch") {
-            throw new Error("No SitrecBridge with Terrain Match found. Check the local worker and bridge.");
+            throw new Error("No verified SitrecBridge with Terrain Match found. Check pairing and the local worker.");
         }
         throw new Error(this.lastError || "No SitrecBridge Local Compute server found");
     }
@@ -155,7 +161,8 @@ export class LocalComputeBridge {
         }
     }
 
-    tryPort(port) {
+    tryPort(port, code, key) {
+        const challenge = this.capability === "terrainMatch" ? terrainChallenge() : null;
         return new Promise((resolve, reject) => {
             let settled = false;
             let ws;
@@ -184,13 +191,13 @@ export class LocalComputeBridge {
                 ws.send(JSON.stringify({
                     type: "local-compute-client",
                     origin: window.location.origin,
-                    ...(this.capability === "terrainMatch" ? {} : {
+                    ...(challenge ? {terrainChallenge: challenge} : {
                         href: window.location.href, userAgent: navigator.userAgent,
                     }),
                 }));
             };
 
-            ws.onmessage = (event) => {
+            ws.onmessage = async (event) => {
                 if (settled) return;
                 let msg;
                 try {
@@ -203,6 +210,19 @@ export class LocalComputeBridge {
                     if (!msg.capabilities?.[this.capability]) {
                         finish(reject, new Error(`No ${this.capability} on port ${port}`));
                         return;
+                    }
+                    if (challenge) {
+                        ws.onmessage = null;
+                        let valid = false;
+                        try {
+                            valid = await verifyTerrainBridge(key, port, challenge, msg.terrainProof);
+                        } catch { /* Malformed proof. Never include the listener's reply in an error. */ }
+                        if (settled) return;
+                        if (!valid || !code || code !== terrainPairingCode() || ws.readyState !== WebSocket.OPEN) {
+                            finish(reject, new Error("Terrain bridge verification failed"));
+                            return;
+                        }
+                        this.verifiedCode = code;
                     }
                     this.ws = ws;
                     this.port = port;
@@ -248,6 +268,7 @@ export class LocalComputeBridge {
     }
 
     handleClose() {
+        this.verifiedCode = null;
         const pending = [...this.pending.values()];
         this.pending.clear();
         for (const p of pending) {
@@ -283,6 +304,9 @@ export class LocalComputeBridge {
             this.connect().then(() => {
                 // Other callers can share the same connection attempt.
                 if (signal?.aborted) return;
+                if (action === "terrain_match" && (!this.verifiedCode || this.verifiedCode !== terrainPairingCode())) {
+                    throw new Error("Pair SitrecBridge before sending terrain data.");
+                }
                 timer = setTimeout(() => stop(new Error(`Local Compute ${action} timed out`)),
                     LOCAL_COMPUTE_REQUEST_TIMEOUT_MS);
                 this.pending.set(id, {resolve, reject, onProgress, timer});

@@ -136,6 +136,18 @@
       "mayReceive": ["coarse-area"]
     },
     {
+      "host": "copernicus-dem-30m.s3.amazonaws.com",
+      "purpose": "Copernicus GLO-30 elevation tiles for Match Terrain",
+      "trigger": "a user or API starts a local terrain search with offline mode off and a required one-degree tile missing from cache",
+      "mayReceive": ["coarse-area"]
+    },
+    {
+      "host": "services5.arcgis.com",
+      "purpose": "HydroLAKES water polygons for Match Terrain",
+      "trigger": "a local terrain search with automatic lake mapping, no supplied polygons, offline mode off and a cache miss, using bounds rounded outward to tenths of a degree",
+      "mayReceive": ["coarse-area"]
+    },
+    {
       "host": "*.amazonaws.com",
       "purpose": "operator-configured object storage; the bucket host is set in configuration, not in code. An isolated deployment may instead point storage at its own host with S3_ENDPOINT, which is read from the deployment configuration and never from a request",
       "trigger": "the user chooses to upload or share a file, or opens a shared file",

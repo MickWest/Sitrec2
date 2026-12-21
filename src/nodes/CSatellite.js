@@ -1215,6 +1215,12 @@ export class CSatellite {
             } else {
                 const choice = bestSatWithRange(satrecs, tleDateNum);
                 satrec = choice.sat;
+                // A catalogue merge can change the chosen orbit even while paused.
+                // Neither interpolation endpoint can be reused across that change.
+                if (best.sat[i] !== satrec) {
+                    satData.timeA = undefined;
+                    satData.timeB = undefined;
+                }
                 best.satrecs[i] = satrecs;
                 best.count[i] = satrecs.length;
                 best.lo[i] = choice.lo;

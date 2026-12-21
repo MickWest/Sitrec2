@@ -54,6 +54,12 @@ import {DEV_TOOLS} from "./dev-tools.js";
 import {SITMAP_TOOLS} from "./sitmap-tools.js";
 import {requestSitMap} from "./extension/sitmap.js";
 import * as diag from "./diagnostics.js";
+import {terrainPairingCode, terrainProof} from "./terrain-pairing.js";
+
+if (process.argv.includes("--terrain-pair")) {
+    console.log(terrainPairingCode());
+    process.exit(0);
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -743,13 +749,16 @@ function setupLocalComputeConnection(ws, hello, req) {
     log(`Local Compute client connected${origin ? ` from ${origin}` : ""}`);
     localComputeSockets.add(ws);
     diag.record("local-compute-connect", {origin, clients: localComputeSockets.size});
+    const capabilities = localComputeCapabilities();
     sendLocalCompute(ws, {
         type: "local-compute-hello",
         protocolVersion: 1,
         serverPid: process.pid,
         cwd: SITREC_CWD,
         boundPort,
-        capabilities: localComputeCapabilities(),
+        capabilities,
+        terrainProof: capabilities.terrainMatch
+            ? terrainProof(hello.terrainChallenge, origin, req.socket.localPort) : undefined,
     });
 
     ws.on("error", () => ws.terminate());

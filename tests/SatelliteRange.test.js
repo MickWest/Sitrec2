@@ -38,6 +38,26 @@ test('all selected orbit classes count, including slow eccentric and high orbits
     expect(satData.every(s=>!s.invalidPosition)).toBe(true);
 });
 
+test('a better orbit merged while paused replaces both interpolation endpoints',()=>{
+    const {sats,satData}=setup();
+    const s=satData[0];
+    const original=s.satrecs[0];
+    // Only a later record was available on the first render.
+    original.epochdays+=1;
+    original.jdsatepoch+=1;
+    sats.updateAllSatellites(date);
+    const oldA=s.ecefA;
+    const preferred=record(1,15,0.001,90);
+    s.satrecs.push(preferred);
+    sats.updateAllSatellites(date);
+    expect(s.ecefA).not.toBe(oldA);
+    expect(s.ecef).toEqual(satelliteECEF(preferred,date,a,b));
+    expect(s.ecefB).toEqual(satelliteECEF(preferred,new Date(s.timeB),a,b));
+    const freshA=s.ecefA;
+    sats.updateAllSatellites(date);
+    expect(s.ecefA).toBe(freshA);
+});
+
 test('category/search selection changes the denominator without counting hidden bad data',()=>{
     const {sats,satData}=setup();
     satData[1].satrecs[0].no=NaN;

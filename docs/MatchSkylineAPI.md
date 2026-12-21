@@ -21,6 +21,13 @@ features such as overlapping ridges, a far shore or a patch of level ground. The
 compares the picture with simulated views from nearby camera positions. It needs a local
 Sitrec page and a running SitrecBridge with the optional terrain worker.
 
+Before the first search, run `node mcp-server.js --terrain-pair` in your SitrecBridge
+folder. In a downloaded bundle use `node mcp-server.mjs --terrain-pair`. In **Camera →
+Match Terrain… → Pair SitrecBridge**, paste the public code from your own Terminal and
+choose **Save code**. The browser remembers it for this origin. **Forget** removes it.
+Detect and Search, including API calls, require proof from that bridge before sending
+the image or search data. Update and restart an older bridge if verification fails.
+
 1. Drop a photo into a custom sitch, or pause the video on a clear frame. Select its camera.
    Turn off fisheye and panoramic projection.
 2. Choose **Camera → Match Terrain…**. Check the latitude and longitude. These start at
@@ -46,7 +53,7 @@ look wrong.
 
 ### Agent and script calls
 
-Use the selected camera and a local SitrecBridge with the optional worker.
+Use the selected camera and a paired local SitrecBridge with the optional worker.
 Only start after you have evidence for an approximate position.
 
 ```js

@@ -1,6 +1,23 @@
 /** @jest-environment jsdom */
 import {getLocalComputeBridge, getTerrainComputeBridge, LocalComputeBridge} from "../src/LocalComputeBridge";
 import {getTerrainComputeBridge as unavailable} from "../src/secureStubs/LocalComputeBridge";
+import {generateKeyPairSync, sign, webcrypto} from "node:crypto";
+import {TextEncoder} from "node:util";
+import {saveTerrainPairing, terrainPairingCode} from "../src/skyline/TerrainPairing";
+
+const {publicKey, privateKey} = generateKeyPairSync("ec", {namedCurve: "prime256v1"});
+const code = publicKey.export({type: "spki", format: "der"}).toString("base64");
+beforeAll(() => {
+    Object.defineProperty(window, "crypto", {value: webcrypto, configurable: true});
+    window.TextEncoder = TextEncoder;
+});
+beforeEach(async () => saveTerrainPairing(code));
+afterEach(() => localStorage.clear());
+
+function proof(port, challenge) {
+    const data = JSON.stringify(["sitrec-terrain-v1", window.location.origin, port, challenge]);
+    return sign("sha256", Buffer.from(data), {key: privateKey, dsaEncoding: "ieee-p1363"}).toString("base64");
+}
 
 test("terrain discovery skips a motion-only server without interrupting motion", async () => {
     const motion = getLocalComputeBridge(), terrain = getTerrainComputeBridge();
@@ -18,7 +35,9 @@ test("terrain discovery skips a motion-only server without interrupting motion",
         }
         send(message) {
             expect(JSON.parse(message).type).toBe("local-compute-client");
+            const {terrainChallenge} = JSON.parse(message);
             this.onmessage({data: JSON.stringify({type: "local-compute-hello",
+                terrainProof: terrainChallenge && proof(this.port, terrainChallenge),
                 capabilities: {motionAnalysis: true, terrainMatch: this.port === 9795}})});
         }
         close() {
@@ -47,6 +66,50 @@ test("terrain discovery skips a motion-only server without interrupting motion",
     }
 });
 
+test.each(["missing", "wrong port", "old challenge", "valid"])("terrain listener proof: %s", async kind => {
+    const original = window.WebSocket;
+    const sent = [];
+    const bridge = new LocalComputeBridge("terrainMatch");
+    bridge.candidatePorts = () => [{port: 9795, probeFirst: false}];
+    const params = {image: "distinctivePhoto", options: {lat: 50.112233}};
+    window.WebSocket = class {
+        static OPEN = 1;
+        constructor() {
+            this.readyState = 1;
+            queueMicrotask(() => this.onopen());
+        }
+        send(raw) {
+            const msg = JSON.parse(raw);
+            sent.push(msg);
+            const response = msg.type === "local-compute-client"
+                ? {type: "local-compute-hello", capabilities: {terrainMatch: true},
+                    terrainProof: kind === "missing" ? undefined : proof(kind === "wrong port" ? 9794 : 9795,
+                        kind === "old challenge" ? "0".repeat(64) : msg.terrainChallenge)}
+                : {type: "local-compute-response", id: msg.id, ok: true, result: 42};
+            queueMicrotask(() => this.onmessage({data: JSON.stringify(response)}));
+        }
+        close() { this.readyState = 3; }
+    };
+    try {
+        const result = bridge.request("terrain_match", params);
+        if (kind === "valid") {
+            await expect(result).resolves.toBe(42);
+            expect(sent[1].params).toEqual(params);
+            await saveTerrainPairing("");
+            await expect(bridge.request("terrain_match", params)).rejects.toThrow(/Pair SitrecBridge/);
+            expect(sent).toHaveLength(2);
+        } else {
+            await expect(result).rejects.toThrow(/verified/);
+            expect(sent).toHaveLength(1);
+        }
+        expect(sent[0]).toEqual({type: "local-compute-client", origin: window.location.origin,
+            terrainChallenge: expect.stringMatching(/^[0-9a-f]{64}$/)});
+    } finally {
+        bridge.close();
+        window.WebSocket = original;
+    }
+});
+
 test("cancellation before connection does not submit a job", async () => {
     const bridge = new LocalComputeBridge("terrainMatch");
     const ac = new AbortController();
@@ -65,6 +128,7 @@ test("cancellation targets only the submitted job and drops late progress", asyn
     const bridge = new LocalComputeBridge("terrainMatch");
     const messages = [];
     bridge.connect = () => Promise.resolve();
+    bridge.verifiedCode = terrainPairingCode();
     bridge.ws = {readyState: WebSocket.OPEN, send: raw => messages.push(JSON.parse(raw))};
     const ac = new AbortController();
     const progress = jest.fn();

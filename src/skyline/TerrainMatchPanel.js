@@ -1,4 +1,5 @@
 import {captureModalKeyboard} from "../ModalKeyboard";
+import {saveTerrainPairing, terrainPairingCode} from "./TerrainPairing";
 
 // The scene owns the photo and the bridge actions. Only an explicit Apply invokes a camera change.
 const features = {
@@ -112,6 +113,12 @@ function markup() {
         </div>
         <iframe title="Interactive comparison of the top camera" sandbox="allow-scripts" referrerpolicy="no-referrer" tabindex="0" hidden></iframe>
         <aside><div class="config">
+            <details class="pairing"><summary>Pair SitrecBridge</summary>
+            <p>Run <code>node mcp-server.js --terrain-pair</code> in your SitrecBridge folder.
+            For the downloaded bundle use <code>mcp-server.mjs</code>. Paste only the public code from your own Terminal.</p>
+            <label>Public pairing code<textarea name="pairingCode" spellcheck="false" autocomplete="off"></textarea></label>
+            <div class="row"><button data-action="pair">Save code</button>
+            <button data-action="forget">Forget</button></div></details><hr>
             <h3>Search area</h3><div class="grid">
             ${Object.entries(numeric).map(([key, [label, min, max]]) =>
                 `<label>${label}${input(key, label, min, max)}</label>`).join("")}</div>
@@ -380,6 +387,24 @@ export function openTerrainMatchPanel({imageUrl, width, height, defaults, detect
         get(".status").classList.toggle("warning", warning);
     };
     let closed = false, release, active, automaticMarks;
+    const pairing = get(".pairing");
+    pairing.open = !terrainPairingCode();
+    const updatePairing = async code => {
+        try {
+            await saveTerrainPairing(code);
+            field("pairingCode").value = "";
+            pairing.open = !code;
+            notice(code ? "Code saved. Detect or search to verify the bridge." : "Bridge pairing removed.");
+        } catch {
+            notice("Could not save the pairing. Check the code and browser storage.", true);
+        }
+    };
+    button("pair").onclick = () => {
+        const code = field("pairingCode").value.trim();
+        if (!code) return notice("Paste the public code from SitrecBridge.", true);
+        return updatePairing(code);
+    };
+    button("forget").onclick = () => updatePairing("");
     function close() {
         if (closed) return;
         closed = true;

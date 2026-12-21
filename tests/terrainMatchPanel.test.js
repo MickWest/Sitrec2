@@ -1,5 +1,7 @@
 /** @jest-environment jsdom */
 import {openTerrainMatchPanel} from "../src/skyline/TerrainMatchPanel";
+import {generateKeyPairSync, webcrypto} from "node:crypto";
+import {terrainPairingCode} from "../src/skyline/TerrainPairing";
 
 const defaults = {
     lat: 45.5, lon: 11.5, radiusM: 100, spacingM: 50, refine: 1, rangeKm: 30, nearM: 0,
@@ -28,6 +30,25 @@ function open(extra = {}) {
 }
 
 afterEach(() => { panel?.close(); });
+
+test("pairing is local, checks the public code and can be forgotten without sending a frame", async () => {
+    Object.defineProperty(window, "crypto", {value: webcrypto, configurable: true});
+    const {detect, search} = open();
+    const input = get('[name="pairingCode"]');
+    const {publicKey} = generateKeyPairSync("ec", {namedCurve: "prime256v1"});
+    const code = publicKey.export({type: "spki", format: "der"}).toString("base64");
+    input.value = "not a pairing code";
+    await button("pair").onclick();
+    expect(terrainPairingCode()).toBe("");
+    input.value = code;
+    await button("pair").onclick();
+    expect(terrainPairingCode()).toBe(code);
+    expect(input.value).toBe("");
+    await button("forget").onclick();
+    expect(terrainPairingCode()).toBe("");
+    expect(detect).not.toHaveBeenCalled();
+    expect(search).not.toHaveBeenCalled();
+});
 
 test("opening has no side effects, comparison is isolated, and only explicit rank selection applies", async () => {
     const {detect, search, apply} = open();

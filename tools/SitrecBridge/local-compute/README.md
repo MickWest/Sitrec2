@@ -24,7 +24,17 @@ SciPy and Pillow available to `python3 -I`. The worker needs a writable temporar
 directory and cache in its installation.
 
 On a local Sitrec page, load a photo and choose **Camera → Match Terrain…**.
-The page looks for a bridge advertising `terrainMatch` when you detect or search.
+Run `node mcp-server.js --terrain-pair` from the SitrecBridge folder under the
+same account as the bridge. For the bundled server use `mcp-server.mjs`.
+Paste the public code from that Terminal into **Pair SitrecBridge** and click
+**Save code**. The command creates a signing key in `~/.sitrec/terrain-bridge.pem`
+on first use. Keep that file private. Repeat the command to show the same public
+code. Use **Forget** to clear the code for this browser origin.
+
+The page requires a fresh signature from a bridge advertising `terrainMatch`
+on each connection. This checks the listener before sending the photo or search
+data. It assumes a trusted local page, user account and worker installation.
+Processes with access to the same signing key share the same identity.
 This worker receives the current image directly as JPEG pixels. It can use a dropped
 photo without a video URL. It processes one search at a time and removes temporary
 job files on completion or cancellation. It caches public elevation and lake data.
