@@ -682,6 +682,17 @@ const nl = {
         },
     },
     custom: {
+        wind: {
+            cameraFromLabel: "Camerawind uit",
+            cameraSpeedLabel: "Windsnelheid bij camera",
+            cameraOverrideLabel: "Camerawind instellen",
+            cameraSourceLabel: "Bron camerawind",
+            targetFromLabel: "Doelwind uit",
+            targetSpeedLabel: "Windsnelheid bij doel",
+            targetOverrideLabel: "Doelwind instellen",
+            targetSourceLabel: "Bron doelwind",
+            estimateLabel: "Camerawind schatten",
+        },
         settings: {
             title: "Instellingen",
             tooltipLoggedIn: "Gebruikersspecifieke instellingen opgeslagen op server (met cookie-back-up)",
@@ -828,7 +839,12 @@ const nl = {
         skyPlot: { label: "Hemeldiagram" },
         celestialVector: { label: "{{name}}-vector", tooltip: "Een richtingsvector tonen die naar {{name}} wijst" },
     },
+    cloudLayers: {
+        windModes: {local: "Windinstellingen camera", target: "Windinstellingen doel"},
+    },
     synthClouds: {
+        useCameraWind: "Camerawind gebruiken",
+        useTargetWind: "Doelwind gebruiken",
         name: { label: "Naam" },
         visible: { label: "Zichtbaar" },
         editMode: { label: "Bewerkingsmodus" },
@@ -1126,16 +1142,17 @@ const nl = {
             label: "Tijdstempel",
             tooltip: "Tijdstempel in UU:MM:SS.SS-formaat tonen",
         },
+        selectedZone: "gekozen tijdzone",
         dateLocal: {
-            label: "Datum (lokaal)",
+            label: "Datum ({{zone}})",
             tooltip: "Huidige datum in de geselecteerde tijdzone tonen",
         },
         timeLocal: {
-            label: "Tijd (lokaal)",
+            label: "Tijd ({{zone}})",
             tooltip: "Huidige tijd in de geselecteerde tijdzone tonen",
         },
         dateTimeLocal: {
-            label: "Datum & tijd (lokaal)",
+            label: "Datum & tijd ({{zone}})",
             tooltip: "Volledige datum en tijd in de geselecteerde tijdzone tonen",
         },
         dateUTC: {
@@ -1746,7 +1763,7 @@ const nl = {
         startDistanceGUI: "Startafstand",
         targetVCGUI: "Doel vert. snelheid",
         targetSpeedGUI: "Doelsnelheid",
-        lockWind: "Doelwind vergrendelen op lokaal",
+        lockWind: "Doelwind koppelen aan camerawind",
         jetTAS: "TAS",
         turnRate: "Bochtensnelheid",
         totalTurn: "Totale bocht",

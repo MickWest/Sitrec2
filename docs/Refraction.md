@@ -265,7 +265,7 @@ The other views keep the Standard model with its settings. To change those setti
 To see lasers, set **Model** to **Ray-traced**, open the editor, then tick **Show lasers in the scene and cross-section** on the
 **Lasers** tab. One laser is already there, and **＋ Add laser** adds more.
 
-![The Ray-traced refraction window on its Ray paths tab. Six boxes give Local k at 1 m, Local k at 50 m, Local k at camera, Rays hitting the surface, Samples above the surface and Folded ray pairs. Below them is a side-view chart over 50.0 km. Teal rays fan out from a camera at 35 m. The higher rays go on to the right, and the lower rays curve down toward a gray curved sea. A green laser beam curves down with them. The chart background is green in its upper part and blue in its lower part, with a level edge between them](docimages/refraction-ray-paths.jpg)
+![The Ray-traced refraction window on its Ray paths tab. Six boxes give Refraction coefficient at 1 m, Refraction coefficient at 50 m, Refraction coefficient at camera, Rays hitting the surface, Samples above the surface and Folded ray pairs. Below them is a side-view chart over 50.0 km. Teal rays fan out from a camera at 35 m. The higher rays go on to the right, and the lower rays curve down toward a gray curved sea. A green laser beam curves down with them. The chart background is green in its upper part and blue in its lower part, with a level edge between them](docimages/refraction-ray-paths.jpg)
 
 The **Ray paths** tab with the **Ducting inversion** preset, a camera 35.00 m above the sea, and
 one laser. The chart is a side view of the light, with the camera at the left. The teal lines are

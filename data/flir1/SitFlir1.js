@@ -262,9 +262,9 @@ export const SitFlir1 = {
 
 
 
-    targetWind: { kind: "Wind",from: 0, knots: 100, name: "Target", arrowColor: "cyan", lock: "localWind", gui:"physics"},
-    localWind:  { kind: "Wind", from: 0, knots: 70,  name: "Local",  arrowColor: "cyan", lock: "targetWind", gui:"physics"},
-    lockWind: {kind: "GUIFlag", value: false, desc: "Lock Wind", gui:"physics"},
+    targetWind: { kind: "Wind",from: 0, knots: 100, name: "Target", arrowColor: "cyan", gui:"physics"},
+    localWind:  { kind: "Wind", from: 0, knots: 70,  name: "Camera",  arrowColor: "cyan", lock: "targetWind", gui:"physics"},
+    lockWind: {kind: "GUIFlag", value: false, desc: "Link Target Wind to Camera", gui:"physics"},
 
     initialHeading: { kind: "Heading", heading: 227, name: "Initial", jetOrigin: "jetOrigin", arrowColor: "green", gui:"physics" },
 

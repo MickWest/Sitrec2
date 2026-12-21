@@ -21,6 +21,7 @@ import {
     GLOBAL_TEMPLATE_LABEL,
     LOCAL_TEMPLATE_COLOR,
     LOCAL_TEMPLATE_LABEL,
+    displayTemplateLabel,
     TEMPLATE_SORT_STEP,
     fetchBundledTemplates,
     fetchGlobalTemplates,
@@ -870,7 +871,7 @@ export class CSitchBrowser {
         if (loggedIn) {
             const localTemplateCount = this._templatesWithLabel(LOCAL_TEMPLATE_LABEL).length;
             this._localTemplatesLink = this._makeSidebarLink(
-                "Local Templates" + (localTemplateCount ? ` (${localTemplateCount})` : ""),
+                "My Templates" + (localTemplateCount ? ` (${localTemplateCount})` : ""),
                 () => { this.activeLabel = LOCAL_TEMPLATE_LABEL; this._onFilterChanged(); },
                 this.activeLabel === LOCAL_TEMPLATE_LABEL
             );
@@ -1015,7 +1016,7 @@ export class CSitchBrowser {
         }
         if (this._localTemplatesLink) {
             const c = this._templatesWithLabel(LOCAL_TEMPLATE_LABEL).length;
-            this._localTemplatesLink.textContent = "Local Templates" + (c ? ` (${c})` : "");
+            this._localTemplatesLink.textContent = "My Templates" + (c ? ` (${c})` : "");
         }
         if (this._privateLink) {
             const c = this.sitches.filter(s =>
@@ -1080,8 +1081,8 @@ export class CSitchBrowser {
                 textOverflow: "ellipsis", whiteSpace: "nowrap",
                 color: (this.activeLabel === label.name) ? "#e0e0e0" : "#8ab4f8",
             });
-            nameSpan.textContent = label.name;
-            nameSpan.title = label.name;
+            nameSpan.textContent = displayTemplateLabel(label.name);
+            nameSpan.title = nameSpan.textContent;
             row.appendChild(nameSpan);
 
             const count = Object.values(this.sitchLabels).filter(arr => arr.includes(label.name)).length;
@@ -1491,7 +1492,7 @@ export class CSitchBrowser {
         });
 
         const nameSpan = document.createElement("span");
-        nameSpan.textContent = label.name;
+        nameSpan.textContent = displayTemplateLabel(label.name);
 
         item.appendChild(cb);
         item.appendChild(dot);
@@ -2217,7 +2218,7 @@ export class CSitchBrowser {
         if (this.activeLabel === "Featured") return "Featured Sitches";
         if (this.activeLabel === "Unlabeled") return "Unlabeled Sitches";
         if (this.activeLabel === GLOBAL_TEMPLATE_LABEL) return "Global Templates";
-        if (this.activeLabel === LOCAL_TEMPLATE_LABEL) return "Local Templates";
+        if (this.activeLabel === LOCAL_TEMPLATE_LABEL) return "My Templates";
         if (this.activeLabel) return `Label: ${this.activeLabel}`;
         return "Browse Sitches";
     }
@@ -2303,8 +2304,8 @@ export class CSitchBrowser {
                 maxWidth: "100px", overflow: "hidden", textOverflow: "ellipsis",
                 whiteSpace: "nowrap", lineHeight: "16px",
             });
-            chip.textContent = labelName;
-            chip.title = labelName;
+            chip.textContent = displayTemplateLabel(labelName);
+            chip.title = chip.textContent;
             container.appendChild(chip);
         }
 
@@ -2323,8 +2324,8 @@ export class CSitchBrowser {
                 maxWidth: "100px", overflow: "hidden", textOverflow: "ellipsis",
                 whiteSpace: "nowrap", lineHeight: "16px",
             });
-            chip.textContent = labelName;
-            chip.title = labelName;
+            chip.textContent = displayTemplateLabel(labelName);
+            chip.title = chip.textContent;
             container.appendChild(chip);
         }
 
@@ -2340,7 +2341,7 @@ export class CSitchBrowser {
                 color: global ? GLOBAL_TEMPLATE_COLOR : LOCAL_TEMPLATE_COLOR, whiteSpace: "nowrap",
             });
             order.textContent = String(shown.sortOrder);
-            order.title = global ? "Sort Order on the start screen" : "Sort Order of your local templates on the start screen";
+            order.title = global ? "Sort Order on the start screen" : "Sort Order of your personal templates on the start screen";
             container.appendChild(order);
         }
         return container;
@@ -2492,7 +2493,7 @@ export class CSitchBrowser {
         const saved = this._savedLocalTemplateSortOrders ?? {};
         if (sameSortOrders(this.localTemplateSortOrders, saved)) return;
         this.localTemplateSortOrders = {...saved};
-        showError("The order of your local templates could not be saved.");
+        showError("The order of your personal templates could not be saved.");
         this.applyFilterAndSort();
         if (this.overlay) this.rebuildContent();
     }

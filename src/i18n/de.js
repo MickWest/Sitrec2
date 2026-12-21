@@ -682,6 +682,17 @@ const de = {
         },
     },
     custom: {
+        wind: {
+            cameraFromLabel: "Kamerawind aus",
+            cameraSpeedLabel: "Kamerawindgeschwindigkeit",
+            cameraOverrideLabel: "Kamerawind vorgeben",
+            cameraSourceLabel: "Kamerawindquelle",
+            targetFromLabel: "Zielwind aus",
+            targetSpeedLabel: "Zielwindgeschwindigkeit",
+            targetOverrideLabel: "Zielwind vorgeben",
+            targetSourceLabel: "Zielwindquelle",
+            estimateLabel: "Kamerawind schätzen",
+        },
         settings: {
             title: "Einstellungen",
             tooltipLoggedIn: "Benutzerspezifische Einstellungen, auf dem Server gespeichert (mit Cookie-Sicherung)",
@@ -828,7 +839,12 @@ const de = {
         skyPlot: { label: "Himmelsdiagramm" },
         celestialVector: { label: "{{name}}-Vektor", tooltip: "Einen Richtungsvektor anzeigen, der auf {{name}} zeigt" },
     },
+    cloudLayers: {
+        windModes: {local: "Kamerawindeinstellungen", target: "Zielwindeinstellungen"},
+    },
     synthClouds: {
+        useCameraWind: "Kamerawind verwenden",
+        useTargetWind: "Zielwind verwenden",
         name: { label: "Name" },
         visible: { label: "Sichtbar" },
         editMode: { label: "Bearbeitungsmodus" },
@@ -1126,16 +1142,17 @@ const de = {
             label: "Zeitstempel",
             tooltip: "Zeitstempel im Format HH:MM:SS.SS anzeigen",
         },
+        selectedZone: "gewählte Zeitzone",
         dateLocal: {
-            label: "Datum (lokal)",
+            label: "Datum ({{zone}})",
             tooltip: "Aktuelles Datum in der ausgewählten Zeitzone anzeigen",
         },
         timeLocal: {
-            label: "Uhrzeit (lokal)",
+            label: "Uhrzeit ({{zone}})",
             tooltip: "Aktuelle Uhrzeit in der ausgewählten Zeitzone anzeigen",
         },
         dateTimeLocal: {
-            label: "Datum & Uhrzeit (lokal)",
+            label: "Datum & Uhrzeit ({{zone}})",
             tooltip: "Vollständiges Datum und Uhrzeit in der ausgewählten Zeitzone anzeigen",
         },
         dateUTC: {
@@ -1746,7 +1763,7 @@ const de = {
         startDistanceGUI: "Startentfernung",
         targetVCGUI: "Ziel-Vertikalgeschw.",
         targetSpeedGUI: "Zielgeschwindigkeit",
-        lockWind: "Zielwind auf lokal fixieren",
+        lockWind: "Zielwind mit Kamerawind verknüpfen",
         jetTAS: "TAS",
         turnRate: "Kurvenrate",
         totalTurn: "Gesamtkurve",

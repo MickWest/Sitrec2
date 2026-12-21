@@ -224,6 +224,7 @@ class LookSystem {
         }
         if (index === 2) this.controls.set("lookCamera", paired);
         this.cameras.push(node);
+        if (index === 2) this.setup.refreshWindCameraLabels?.();
         this.syncCameraPanels();
         this.selected = node.id;
         const choices = this.choices();

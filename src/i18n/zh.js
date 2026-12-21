@@ -682,6 +682,17 @@ const zh = {
         },
     },
     custom: {
+        wind: {
+            cameraFromLabel: "相机处风向（来向）",
+            cameraSpeedLabel: "相机处风速",
+            cameraOverrideLabel: "手动指定相机处的风",
+            cameraSourceLabel: "相机处风数据源",
+            targetFromLabel: "目标处风向（来向）",
+            targetSpeedLabel: "目标处风速",
+            targetOverrideLabel: "手动指定目标处的风",
+            targetSourceLabel: "目标处风数据源",
+            estimateLabel: "估算相机处的风",
+        },
         settings: {
             title: "设置",
             tooltipLoggedIn: "每用户设置保存到服务器（带 cookie 备份）",
@@ -828,7 +839,12 @@ const zh = {
         skyPlot: { label: "天空图" },
         celestialVector: { label: "{{name}} 矢量", tooltip: "显示指向 {{name}} 的方向矢量" },
     },
+    cloudLayers: {
+        windModes: {local: "相机风设置", target: "目标风设置"},
+    },
     synthClouds: {
+        useCameraWind: "使用相机处的风",
+        useTargetWind: "使用目标处的风",
         name: { label: "名称" },
         visible: { label: "可见" },
         editMode: { label: "编辑模式" },
@@ -1130,16 +1146,17 @@ const zh = {
             label: "时间戳",
             tooltip: "以 HH:MM:SS.SS 格式显示时间戳",
         },
+        selectedZone: "所选时区",
         dateLocal: {
-            label: "日期（本地）",
+            label: "日期（{{zone}}）",
             tooltip: "以选定时区显示当前日期",
         },
         timeLocal: {
-            label: "时间（本地）",
+            label: "时间（{{zone}}）",
             tooltip: "以选定时区显示当前时间",
         },
         dateTimeLocal: {
-            label: "日期时间（本地）",
+            label: "日期时间（{{zone}}）",
             tooltip: "以选定时区显示完整日期和时间",
         },
         dateUTC: {
@@ -1750,7 +1767,7 @@ const zh = {
         startDistanceGUI: "起始距离",
         targetVCGUI: "目标垂直速度",
         targetSpeedGUI: "目标速度",
-        lockWind: "锁定目标风为本地风",
+        lockWind: "将目标风与相机风关联",
         jetTAS: "TAS",
         turnRate: "转弯率",
         totalTurn: "总转弯角",

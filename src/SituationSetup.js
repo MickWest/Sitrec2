@@ -1173,7 +1173,7 @@ export async function SetupFromKeyAndData(key, _data, depth=0) {
                 from: data.from,
                 knots: data.knots,
                 max: data.max,
-                name: "Local",
+                name: "Camera",
                 arrowColor: "yellow",
                 originTrack: data.originTrack,
             }, guiPhysics)

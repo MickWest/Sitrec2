@@ -350,14 +350,14 @@ export class RefractionTool {
         this.observerElement = element("p", "rf-observer", "Camera follows the selected 3D view.", page);
         const stats = element("dl", "rf-diagnostics", null, page);
         this.diagnosticFields = {};
-        for (const [key, label] of Object.entries({kAt1m: "Local k at 1 m", kAt50m: "Local k at 50 m",
-            kAtObserver: "Local k at camera", groundHits: "Rays hitting the surface",
+        for (const [key, label] of Object.entries({kAt1m: "Refraction coefficient at 1 m", kAt50m: "Refraction coefficient at 50 m",
+            kAtObserver: "Refraction coefficient at camera", groundHits: "Rays hitting the surface",
             reachedSamples: "Samples above the surface", foldedPairs: "Folded ray pairs"})) {
             const row = element("div", "", null, stats);
             element("dt", "", label, row);
             this.diagnosticFields[key] = element("dd", "", "—", row);
         }
-        element("p", "rf-hint", "Last traced fan: k compares local bending with Earth curvature. Folds indicate reversed ray order; they do not guarantee a visible mirage. Sample coverage is not scene visibility.", page);
+        element("p", "rf-hint", "Last traced fan: the refraction coefficient k compares local bending with Earth curvature. Folds indicate reversed ray order; they do not guarantee a visible mirage. Sample coverage is not scene visibility.", page);
         this.updateDiagnostics();
         this.sideCanvas = element("canvas", "rf-side", null, page);
         const s = this.settings, grid = element("div", "rf-grid", null, page);

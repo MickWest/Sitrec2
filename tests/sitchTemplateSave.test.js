@@ -8,6 +8,7 @@ import {parse} from '@babel/parser';
 jest.mock('../src/SitchTemplates', () => ({
     GLOBAL_TEMPLATE_LABEL: 'Global Template',
     LOCAL_TEMPLATE_LABEL: 'Local Template',
+    displayTemplateLabel: jest.requireActual('../src/SitchTemplates').displayTemplateLabel,
     ownTemplateLabels: jest.fn(),
     updateGlobalTemplates: jest.fn(),
     addLocalTemplateLabel: jest.fn(),
@@ -300,6 +301,9 @@ describe('Save as Template', () => {
 
         expect(await manager.saveSitchAsTemplate()).toBe(true);
 
+        expect(showChoice.mock.calls[0][1].options).toContainEqual(expect.objectContaining({
+            label: 'Personal Template', value: 'Local Template',
+        }));
         expect(addLocalTemplateLabel).toHaveBeenCalledWith('Satellites');
         expect(updateGlobalTemplates).not.toHaveBeenCalled();
     });

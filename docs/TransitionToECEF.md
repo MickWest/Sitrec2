@@ -328,7 +328,7 @@ In the old flat-plane EUS system, both methods gave equivalent results because a
 
 Additionally, TRC's internal jet simulation did not match `CNodeJetTrack`'s behavior:
 - TRC started at heading 0° (north); the actual jet starts at 315°
-- TRC had no wind; `CNodeJetTrack` includes 120-knot local wind
+- TRC had no wind; `CNodeJetTrack` includes 120-knot camera wind
 - TRC used `RLLAToECEF_radii(Sit.lat, Sit.lon, altitude)` as origin; `CNodeJetTrack` uses `jetOrigin`
 
 **Fix — complete rewrite of CNodeTurnRateFromClouds:**

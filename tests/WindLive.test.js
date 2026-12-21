@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-// Target and Local Wind read the wind field live (2026-11-03): on each frame, at each
+// Target and Camera Wind read the wind field live (2026-11-03): on each frame, at each
 // user's position, height and time. Before, they held one reading taken at a load, and a
 // user that read them with v(f) got the frame-0 wind for every frame.
 //
@@ -193,7 +193,7 @@ describe("a live Target Wind", () => {
         expect(target.windSignature()).not.toBe(before);
     });
 
-    test("Lock Target Wind to Local: the target gets Local Wind, at the target", () => {
+    test("Link Target Wind to Camera: the target gets Camera Wind, at the target", () => {
         const local = windNode("localWind", {override: true, from: 300, knots: 12, lock: "targetWind"});
         const target = windNode("targetWind");
         nodes.localWind = local;
@@ -208,6 +208,41 @@ describe("a live Target Wind", () => {
             delete nodes.localWind;
             delete nodes.targetWind;
         }
+    });
+
+    test("linked controls preserve the target settings across save and unlink", () => {
+        const local = windNode("localWind", {override: true, from: 300, knots: 12, lock: "targetWind"});
+        const target = windNode("targetWind", {
+            from: 150, knots: 6, override: true, simpleSerials: [], recalculateCascade: jest.fn(),
+            originTrack: {p: () => LLAToECEF(34, -117, 1000)}, extraRecalculate: 0,
+        });
+        nodes.localWind = local;
+        nodes.targetWind = target;
+        lockWind.value = true;
+        try {
+            local.recalculate();
+            target.update(10);
+            expect(target).toMatchObject({from: 300, knots: 12});
+            expect(target.modSerialize()).toMatchObject({from: 150, knots: 6, override: true});
+            local.override = false;
+            target.update(10);
+            expect(target.knots).toBeCloseTo(10);
+            expect(local.windStateAt(10, LLAToECEF(34, -117, 6000)).knots).toBeCloseTo(30);
+            lockWind.value = false;
+            target.update(10);
+            expect(target).toMatchObject({from: 150, knots: 6});
+        } finally {
+            lockWind.value = false;
+            delete nodes.localWind;
+            delete nodes.targetWind;
+        }
+    });
+
+    test("older Camera Wind names upgrade without renaming custom winds", () => {
+        const camera = windNode("localWind");
+        expect(camera.windName("Local")).toBe("Camera");
+        expect(camera.windName("Jet")).toBe("Jet");
+        expect(windNode("cloudWind").windName("Local")).toBe("Local");
     });
 
     test("with no data at a point it keeps its last values and says so", () => {

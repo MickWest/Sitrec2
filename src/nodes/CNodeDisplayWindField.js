@@ -98,7 +98,7 @@ const _scratchObjectPos = new Vector3();
 
 // The frame on screen: the playhead, clamped to the sitch. This file read
 // `Sit.currentFrame ?? 0` until 2026-11-02, but nothing ever set it, so every
-// lookup here (Target/Local Wind at a load, the Camera and Target readouts, the
+// lookup here (Target/Camera Wind at a load, the Camera and Target readouts, the
 // telemetry field, the nearby-lines centre) used frame 0.
 function playheadFrame() {
     const last = Math.max(0, (Sit?.frames ?? 1) - 1);
@@ -260,10 +260,8 @@ export class CNodeDisplayWindField extends CNode3DGroup {
         this.sourceLocal = v.sourceLocal ?? "manual";
 
         // Default mode (sourceSeparate === false): one source dropdown
-        // drives both target and local. Toggling true exposes a separate
-        // local dropdown for independent control. Distinct from
-        // "Lock Target Wind to Local" (which mirrors the *manual From/Knots
-        // values* between the two wind nodes).
+        // drives both target and camera. Linking the target to the camera
+        // takes precedence over this choice for the target calculation.
         this.sourceSeparate = v.sourceSeparate ?? false;
 
         this.frameCount = 0;
@@ -476,7 +474,7 @@ export class CNodeDisplayWindField extends CNode3DGroup {
     // Wind from a source at a place, a height and a time: {u, v, status}, with
     // u east and v north in m/s, and status as listed at NO_DATA (u and v are
     // null when there is nothing to give). Everything that shows or uses a
-    // wind reads this: Target and Local Wind at their users' positions on
+    // wind reads this: Target and Camera Wind at their users' positions on
     // every frame (CNodeWind.windStateAt), the Show Wind at readouts, the
     // balloon and the contrails.
     //
@@ -1205,6 +1203,10 @@ export class CNodeDisplayWindField extends CNode3DGroup {
         return !!this._trackForAnchor(anchor);
     }
 
+    cameraReadoutLabel() {
+        return NodeMan.exists("lookCamera2") ? "Camera 1" : "Camera";
+    }
+
     // Resolve the camera/target track for a given anchor type. Mirrors the
     // fallback chains used by _windNodePositions / _referenceLatLon so the
     // anchored inspect points use the same nodes as the rest of the wind
@@ -1297,7 +1299,7 @@ export class CNodeDisplayWindField extends CNode3DGroup {
         }
 
         // Camera, Target and Traverse anchors, at the track's own position and
-        // height. They read Local Wind and Target Wind themselves
+        // height. They read Camera Wind and Target Wind themselves
         // (windStateAt), so a readout always shows what that wind node gives
         // its users there, Override, Manual and Lock included. The traverse
         // is a place where the target can be, so it reads Target Wind.
@@ -1317,7 +1319,7 @@ export class CNodeDisplayWindField extends CNode3DGroup {
             const trackAltM = lla.z - meanSeaLevelOffset(lla.x, lla.y);
             const windNode = NodeMan.get(windId, false);
             points.push({
-                id: anchor, color, label: anchor[0].toUpperCase() + anchor.slice(1),
+                id: anchor, color, label: anchor === "camera" ? this.cameraReadoutLabel() : anchor[0].toUpperCase() + anchor.slice(1),
                 lat: lla.x, lon: lla.y, altMSL: trackAltM,
                 windNode: typeof windNode?.windStateAt === "function" ? windNode : null,
                 ecef: pos,
@@ -1356,7 +1358,7 @@ export class CNodeDisplayWindField extends CNode3DGroup {
         // Render each point. seenIds tracks which arrows/divs are still
         // active so we can clean up leftovers from the previous frame.
         // The speed is in the Wind panel's unit (Units, or knots with Wind in
-        // Knots), the same as the Target and Local Wind sliders.
+        // Knots), the same as the Target and Camera Wind sliders.
         const unit = this.windSpeedUnit();
         // Heights in the height unit of Units (feet, or metres for Metric).
         const heightUnit = this.windHeightUnit();
@@ -1511,7 +1513,7 @@ export class CNodeDisplayWindField extends CNode3DGroup {
 
     // The speed unit changed (Wind in Knots, or Units): every row that shows a
     // speed gets the new unit. CUnits calls changeUnits / updateDesc on every
-    // node that has them; Target and Local Wind have their own.
+    // node that has them; Target and Camera Wind have their own.
     refreshWindSpeedRows() {
         for (const id of ["targetWind", "localWind"]) NodeMan.get(id, false)?.refreshSpeedGUI?.();
         this.onWindSpeedUnitChanged?.();   // Max Speed (CustomManagerSetup)
@@ -1655,10 +1657,9 @@ export class CNodeDisplayWindField extends CNode3DGroup {
             ? ` Wind data ${heightText(facts.bottomM, hu)} to ${heightText(facts.topM, hu)}.` : "";
         switch (facts.kind) {
             case "manual": {
-                const tw = NodeMan.get("targetWind", false);
-                const value = tw && Number.isFinite(tw.from) && Number.isFinite(tw.knots)
-                    ? ` ${Math.round(tw.from)}° at ${windSpeedText(tw.knots, this.windSpeedUnit())},` : "";
-                return `Manual:${value} the same at every place, height and time.`;
+                const wind = NodeMan.get(role === "camera" ? "localWind" : "targetWind", false);
+                return wind && Number.isFinite(wind.from) && Number.isFinite(wind.knots)
+                    ? `${Math.round(wind.from)}° at ${windSpeedText(wind.knots, this.windSpeedUnit())}` : "Manual";
             }
             case "grid": {
                 const grid = facts.gridDeg != null ? `, ${facts.gridDeg}° grid` : "";
@@ -1698,17 +1699,21 @@ export class CNodeDisplayWindField extends CNode3DGroup {
     }
 
     // The Status line: where Target Wind (and, with Separate Wind Sources,
-    // Local Wind) comes from.
+    // Camera Wind) comes from.
     provenanceText() {
         const target = this._anchorLatLon("target");
         const camera = this._anchorLatLon("camera");
         const ref = target ?? camera ?? this._referenceLatLon();
-        const role = target ? "target" : "camera";
+        // The manual field uses Target Wind even without a target track.
+        const role = target || this.source === "manual" ? "target" : "camera";
         let text = this._factsLine(this.sourceFacts(this.source, ref?.lat, ref?.lon), role);
-        if (this.sourceSeparate && this.sourceLocal !== this.source) {
+        const cameraSource = this.sourceKeyFor("local");
+        if (cameraSource !== this.source || (this.source === "manual" && NodeMan.get("localWind", false))) {
             const at = camera ?? ref;
-            text = `Target: ${text} Local: `
-                + this._factsLine(this.sourceFacts(this.sourceLocal, at?.lat, at?.lon), "camera");
+            const cameraText = this._factsLine(this.sourceFacts(cameraSource, at?.lat, at?.lon), "camera");
+            const linked = NodeMan.get("lockWind", false)?.value;
+            text = `${linked ? "Field" : "Target"}: ${text}\nCamera: ${cameraText}`;
+            if (linked) text += "\nTarget linked to Camera Wind.";
         }
         if (this._levelQueueActive > 0 || this._levelQueue.length > 0 || this._omInFlight.size > 0) {
             text += " Loading more data…";
@@ -1789,7 +1794,7 @@ export class CNodeDisplayWindField extends CNode3DGroup {
             Array.isArray(this._needsPostDeserializeReloadGFS) ||
             !!this._reloadInFlight ||
             !!this.fetching ||
-            // Data that windAt asked for (live Target/Local Wind, readouts).
+            // Data that windAt asked for (live Target/Camera Wind, readouts).
             this._levelQueueActive > 0 || this._levelQueue.length > 0 ||
             this._omInFlight.size > 0;
         return {hasPending};
@@ -2469,7 +2474,7 @@ export class CNodeDisplayWindField extends CNode3DGroup {
 
         const points = this._windNodePositions();
         if (points.length === 0) {
-            throw new Error("No target/local wind node with an origin track");
+            throw new Error("No camera or target track available for wind data");
         }
 
         const altM = altFt * 0.3048;
@@ -2571,7 +2576,7 @@ export class CNodeDisplayWindField extends CNode3DGroup {
     // Wind of a telemetry track at frame f, in knots: {from, knots}, or null.
     // Read through the wind node bound to the track (CNodeWind.trackWindAt),
     // which maps a frame to a row by TIME, so the field, the readouts and
-    // Target/Local Wind use one row rule. A frame-fraction row (the old rule,
+    // Target/Camera Wind use one row rule. A frame-fraction row (the old rule,
     // which ignores time stamps) is the fallback when no wind node is bound.
     _telemetryWindAt(trackId, td, f) {
         for (const id of ["targetWind", "localWind"]) {
@@ -2684,7 +2689,7 @@ export class CNodeDisplayWindField extends CNode3DGroup {
     // The displayed grid from scattered samples (soundings, Open-Meteo
     // columns, the Manual and Track values at the wind nodes): at each node,
     // the 1/d² blend of the K = 3 nearest samples, the same blend that the
-    // readouts and Target/Local Wind read at a point (_blendSoundingProfiles),
+    // readouts and Target/Camera Wind read at a point (_blendSoundingProfiles),
     // and a coverage that fades with the distance to the nearest sample.
     //
     // 1° nodes, as GFS. Until 2026-11-03 they were 5° apart (about 550 km), and
@@ -2820,7 +2825,7 @@ export class CNodeDisplayWindField extends CNode3DGroup {
     }
 
     // The one sounding blend, used by the readouts, the lines, the balloon and
-    // Target/Local Wind alike (two copies disagreed before 2026-11-02: one
+    // Target/Camera Wind alike (two copies disagreed before 2026-11-02: one
     // dropped a station above its top, the other held its top wind, which gave
     // a 32 kt step in 100 ft between the readout and Target Wind).
     //
@@ -2886,9 +2891,9 @@ export class CNodeDisplayWindField extends CNode3DGroup {
             : {u: usum / wsum, v: vsum / wsum, status: "ok"};
     }
 
-    // ── Get Target and Local Wind ready after a load ─────────────────
+    // ── Get Target and Camera Wind ready after a load ─────────────────
     //
-    // Target and Local Wind read the wind live, at their users' positions on
+    // Target and Camera Wind read the wind live, at their users' positions on
     // every frame (CNodeWind.windStateAt), so nothing is copied into them
     // here. Before 2026-11-03 this wrote one reading, taken at the load, into
     // their From and Knots, and that stayed until the next load. This only

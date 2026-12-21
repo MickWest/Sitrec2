@@ -28,11 +28,11 @@ export class CNodeWind extends CNode {
 
         this.from = v.from;  // true heading of the wind soruce. North = 0
         this.knots = v.knots
-        this.name = v.name ?? v.id // if no name is supplied, use the id
+        this.name = this.windName(v.name);
 
         this.max = v.max ?? 200;
 
-        // Target or Local Wind (null for any other wind node). Under a Wind
+        // Target or Camera Wind (null for any other wind node). Under a Wind
         // Source other than Manual, such a node READS the wind field: at each
         // user's position, height and time, on every frame (windStateAt). Its
         // From and Knots then show the value at its own track, read-only,
@@ -62,18 +62,18 @@ export class CNodeWind extends CNode {
                     }
                 }
             };
-            // Target and Local Wind say what they are for; any other wind
+            // Target and Camera Wind say what they are for; any other wind
             // node (Object, Cloud in older sitches) keeps the generic text.
             const tipGroup = {targetWind: "target", localWind: "local"}[this.id];
             const fromTip = tipGroup ? t(`custom.wind.${tipGroup}From.tooltip`) : t("misc.windFrom.tooltip");
             const knotsTip = tipGroup ? t(`custom.wind.${tipGroup}Knots.tooltip`) : t("misc.windKnots.tooltip");
-            this.guiFrom = this.gui.add (this, "from", 0,359,1).name(this.name+" Wind From").tooltip(fromTip).onChange(onManualWindEdit).wrap()
+            this.guiFrom = this.gui.add (this, "from", 0,359,1).name(this.windLabel("From")).tooltip(fromTip).onChange(onManualWindEdit).wrap()
             // The speed row is in the Wind panel's speed unit (speedInUnit);
             // the node keeps knots. It was "Wind Knots", in knots, until
             // 2026-11-03 (decision D4).
             const unit = this.speedUnit();
             this.guiKnots = this.gui.add (this, "speedInUnit", 0, this.max * unit.fromKnots, 1)
-                .name(`${this.name} Wind Speed (${unit.abbrev})`).tooltip(knotsTip).onChange(onManualWindEdit)
+                .name(`${this.windLabel("Speed")} (${unit.abbrev})`).tooltip(knotsTip).onChange(onManualWindEdit)
             // Whole numbers: a live value (read from the source on each frame)
             // showed every decimal, such as 226.481.
             this.guiFrom.decimals?.(0);
@@ -81,7 +81,7 @@ export class CNodeWind extends CNode {
             if (tipGroup) {
                 // Shown by _syncLiveGUI when the source is not Manual.
                 this.guiOverride = this.gui.add(this, "override")
-                    .name(`Override ${this.name} Wind`)
+                    .name(this.windLabel("Override"))
                     .tooltip(t(`custom.wind.${tipGroup}Override.tooltip`))
                     .onChange(() => {
                         this._syncLiveGUI();
@@ -125,11 +125,23 @@ export class CNodeWind extends CNode {
         this.recalculate()
     }
 
+    // Old definitions and saved mods both carry the former display name.
+    windName(name) {
+        if (this.id === "localWind" && (!name || name === "Local")) return "Camera";
+        return name ?? this.id;
+    }
+
+    windLabel(field) {
+        if (this.id === "localWind" && this.name === "Camera") return t("custom.wind.camera" + field + "Label");
+        if (this.id === "targetWind" && this.name === "Target") return t("custom.wind.target" + field + "Label");
+        return field === "Override" ? `Override ${this.name} Wind` : `${this.name} Wind ${field}`;
+    }
+
     modSerialize() {
         return {
             ...super.modSerialize(),
-            from: this.from,
-            knots: this.knots,
+            from: this._unlinkedWind?.from ?? this.from,
+            knots: this._unlinkedWind?.knots ?? this.knots,
             name: this.name,
             max: this.max,
             lock: this.lock,
@@ -141,7 +153,8 @@ export class CNodeWind extends CNode {
         super.modDeserialize(v);
         this.from = v.from;
         this.knots = v.knots;
-        this.name = v.name;
+        this.name = this.windName(v.name);
+        this._unlinkedWind = null;
         this.max = v.max;
         this.lock = v.lock;
         this.override = !!v.override;
@@ -161,25 +174,28 @@ export class CNodeWind extends CNode {
 
     show(visible=true) {
         super.show(visible)
+        this._showControls(visible);
+        return this;
+    }
+
+    _showControls(visible) {
         this.guiFrom.show(visible)
         this.guiKnots.show(visible)
         // The Override checkbox follows the sliders, when it is offered at all.
         this._guiShown = visible;
         if (this.guiOverride) this.guiOverride.show(visible && !!this._overrideOffered);
-        return this;
     }
 
     // The "hide inactive inputs" cascade walks downward from each Switch
     // and hides any input whose downstream consumers are all hidden. For
-    // wind nodes that's the wrong behavior — Target / Local Wind From/
+    // wind nodes that's the wrong behavior — Target / Camera Wind From/
     // Knots are user-facing fields the user expects to see *and edit*
     // even when no current Switch happens to be reading the node (e.g.
     // when the camera-track switch picks a non-track-driven choice).
     //
-    // Make hide() a no-op so the cascade can't hide us. The Lock Target
-    // Wind to Local logic uses show(false) directly to hide targetWind
-    // when locked — that explicit user-driven path still works because
-    // show() is unaffected.
+    // Make hide() a no-op so the cascade can't hide us. The Link Target
+    // Wind to Camera option hides only the controls. The target must stay
+    // in the calculation graph while it follows Camera Wind.
     hide() {
         // intentionally empty — see comment above
     }
@@ -210,7 +226,7 @@ export class CNodeWind extends CNode {
     refreshSpeedGUI() {
         if (!this.guiKnots) return;
         const unit = this.speedUnit();
-        this.guiKnots.name(`${this.name} Wind Speed (${unit.abbrev})`);
+        this.guiKnots.name(`${this.windLabel("Speed")} (${unit.abbrev})`);
         this.guiKnots.max(this.max * unit.fromKnots);
         this.guiKnots.updateDisplay();
     }
@@ -228,7 +244,7 @@ export class CNodeWind extends CNode {
 
     // The source this node reads from the wind field, or null when it gives
     // its own From and Knots: Manual source, Override on, no wind field, or a
-    // wind node that is not Target or Local Wind.
+    // wind node that is not Target or Camera Wind.
     liveSourceKey() {
         if (!this.role || this.override) return null;
         const wf = NodeMan.get("windField", false);
@@ -237,8 +253,8 @@ export class CNodeWind extends CNode {
         return key && key !== "manual" ? key : null;
     }
 
-    // Target Wind gives Local Wind's wind when "Lock Target Wind to Local" is
-    // on (Local Wind carries `lock: "targetWind"`).
+    // Target Wind gives Camera Wind's wind when "Link Target Wind to Camera" is
+    // on (Camera Wind carries `lock: "targetWind"`).
     _lockedTo() {
         if (this.role !== "target") return null;
         if (!NodeMan.get("lockWind", false)?.value) return null;
@@ -287,7 +303,7 @@ export class CNodeWind extends CNode {
     // recalculates at once, in its onChange.)
     windSignature() {
         const locked = this._lockedTo();
-        if (locked) return `lock:${locked.windSignature()}`;
+        if (locked) return `lock:${locked.windCacheKey()}`;
         if (this.override) return "override";
         if (this.trackSource) return `track:${this.trackSource}`;
         const key = this.liveSourceKey();
@@ -525,11 +541,18 @@ export class CNodeWind extends CNode {
         // positions, so a change here needs no recalculation.
         // A telemetry wind is the same at every position, so a node with no
         // track of its own still shows it.
+        const linked = this._lockedTo();
+        if (this.role === "target" && NodeMan.get("lockWind", false)) {
+            // Older linked saves hid the node itself, blocking recalculation.
+            this.visible = true;
+            if (this.guiFrom && this._guiShown !== !linked) this._showControls(!linked);
+            this._syncLink(linked);
+        }
         const anchor = this._anchorPosition(f) ?? (this.trackSource ? this.position : null);
         const state = anchor ? this.windStateAt(f, anchor) : null;
         this.liveState = state;
         const live = !!state && state.status !== "manual" && state.status !== "override";
-        if (live && Number.isFinite(state.from) && Number.isFinite(state.knots)
+        if ((live || linked) && state && Number.isFinite(state.from) && Number.isFinite(state.knots)
             && (this.from !== state.from || this.knots !== state.knots)) {
             this.from = state.from;
             this.knots = state.knots;
@@ -545,25 +568,12 @@ export class CNodeWind extends CNode {
         // try again on a later frame.
         const signature = this.windSignature();
         if (signature !== this._lastWindSignature && !Globals.dontRecalculate) {
+            const linkChanged = this._lastWindSignature?.startsWith("lock:") || linked;
             this._lastWindSignature = signature;
             this.recalculateCascade();
-        }
-
-        // if we have a lock, then hide the gui of the wind we lock to
-        if (this.lock !== undefined) {
-            if (NodeMan.exists("lockWind")) {
-                const lock = NodeMan.get("lockWind");
-                const target = NodeMan.get(this.lock);
-
-                if (lock.value) {
-                    this.updateLockedWind()
-                }
-
-                if (lock.value !== target.visible) {
-                    target.recalculate();
-                }
-
-                target.show(!lock.value)
+            if (linkChanged) {
+                const field = NodeMan.get("windField", false);
+                if (field?.source === "manual" && field.windU) field.fetchWindForAltitude(field.windAltFt);
             }
         }
 
@@ -637,33 +647,31 @@ export class CNodeWind extends CNode {
         }
     }
 
-    updateLockedWind() {
-        const target = NodeMan.get(this.lock);
-        target.from = this.from;
-        target.knots = this.knots;
-        target.guiFrom.updateDisplay()
-        target.guiKnots.updateDisplay()
+    // The compass, synthetic clouds and manual field read from/knots directly.
+    // Keep those current without losing the independent settings on unlink/save.
+    _syncLink(linked) {
+        if (linked) {
+            this._unlinkedWind ??= {from: this.from, knots: this.knots};
+            // An atmospheric source is sampled at the target in update().
+            if (!this.originTrack || (!linked.liveSourceKey() && !linked.trackSource)) {
+                this.from = linked.from;
+                this.knots = linked.knots;
+            }
+        } else if (this._unlinkedWind) {
+            this.from = this._unlinkedWind.from;
+            this.knots = this._unlinkedWind.knots;
+            this._unlinkedWind = null;
+            this.guiFrom?.updateDisplay();
+            this.guiKnots?.updateDisplay();
+        }
     }
 
     recalculate() {
-         if (this.dontRecurse) return;
-         this.dontRecurse = true;
-
-        if (this.lock !== undefined) {
-            if (NodeMan.exists("lockWind")) {
-                const lock = NodeMan.get("lockWind");
-                if (lock.value) {
-                    this.updateLockedWind()
-                }
-            }
+        // Make manual edits effective before the field is rebuilt, even if paused.
+        if (this.role === "local" && this.lock && NodeMan.get("lockWind", false)?.value) {
+            const target = NodeMan.get(this.lock, false);
+            target?._syncLink(this);
         }
-
-        this.dontRecurse = false;
-
-        // var A = Sit.jetOrigin.clone()
-        //
-        // var B = A.clone().add(this.p().multiplyScalar(Sit.frames))
-        // DebugArrowAB(this.id+" Wind",A,B,this.arrowColor,true,GlobalScene)
     }
 
 }

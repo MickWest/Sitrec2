@@ -3651,7 +3651,7 @@ class CTrackManager extends CManager {
             value: options.windVariability ?? 20,
             start: 0, end: 100, step: 1,
             desc: "Wind Variability (%)",
-            tip: "Random gustiness as a percentage of the local wind speed",
+            tip: "Random gustiness as a percentage of wind speed at the balloon",
         }, guiFolder);
         new CNodeGUIValue({
             id: trackID + "_seed",

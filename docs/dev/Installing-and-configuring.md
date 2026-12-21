@@ -966,7 +966,7 @@ access again on later visits.
 copy needs a modern browser and any static HTTP server.
 
 **Terrain:** every serverless build removes the built-in internet map and elevation sources.
-The default is then the **Local** source, which reads tiles from `../sitrec-terrain/`. If no
+The default is then the **Local Tiles** source, which reads tiles from `../sitrec-terrain/`. If no
 tiles are there, each tile request returns 404. Before you build, define keyless map and
 elevation sources: see
 [SERVERLESS.md](https://github.com/MickWest/Sitrec2/blob/main/SERVERLESS.md#terrain).

@@ -207,7 +207,7 @@ export const CONTROL_REASONS = {
     manualGain: "Used only with Gain mode = Manual.",
     adaptiveGain: "Used only with Automatic or Plateau gain.",
     plateau: "Used only with Gain mode = Plateau equalization.",
-    localEnhancement: "Set nonzero Local enhancement to use this control.",
+    localEnhancement: "Set nonzero Detail Enhancement to use this control.",
     radiometric: "Used only with Fixed radiometric gain or the Radiance diagnostic view.",
     diffraction: "Enable Diffraction to use this control.",
     wavelengthBlur: "Used only with Diffraction or nonzero turbulence blur.",

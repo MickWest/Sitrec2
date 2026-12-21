@@ -13,7 +13,7 @@ The **Wind** folder in the **Physics** menu sets the wind at the camera platform
 1. Set the sitch date, time and camera position first. Sitrec fetches wind for that date, and soundings near that position.
 2. Open the **Physics** menu in the top menubar, then expand the **Wind** folder.
 3. From **Wind Source**, pick **GFS (NOAA)** for any date from 23 August 2009 to today, or **UWYO Soundings** / **IGRA2 Soundings** for earlier dates. GFS data before 22 March 2021 comes from an older archive that has gaps.
-4. Set **Altitude** to the height where you want to see the wind. It sets the level of the streamlines and arrows. Target Wind and Local Wind do not use this slider: they read the source on every frame, at the position and height of the target and the camera.
+4. Set **Altitude** to the height where you want to see the wind. It sets the level of the streamlines and arrows. Target Wind and Camera Wind do not use this slider: they read the source on every frame, at the position and height of the target and the camera.
 5. **Show Wind Lines** is auto-toggled on the first time you pick one of the sources in step 3 — the streamlines appear once the data has loaded (allow up to a minute the first time; after that it's cached). [**Status**](#status) then says where the wind comes from, for example `GFS 2023-06-15 18Z, 1° grid. Heights 33 ft above the ground to 101,000 ft.`
 6. To read the wind at the target or the camera, use [**Show Wind at**](#show-wind-at). **Target Wind From** and **Target Wind Speed** show the same value at the target.
 
@@ -25,7 +25,7 @@ A few terms used throughout. If you've used Sitrec before some of these will be 
 
 - A **sitch** (short for *situation*) is one Sitrec scene: a place, a span of time, and the camera, tracks, objects and video that recreate an event. You can save and share a sitch, but it is a sitch before you save it.
 - **target** — the object the user is tracking (a UFO, an aircraft, a satellite).
-- **camera platform / local** — the observer's vantage point (the jet, ship, balloon, or fixed station the camera lives on).
+- **camera platform** — the observer's vantage point (the jet, ship, balloon, or fixed station the camera lives on).
 - **From** — meteorological convention. "Wind from 270°" means the wind is *blowing from the west*. Sitrec follows this everywhere.
 - **wind field** — a global 2D grid of wind vectors, sampled by the streamlines and the arrow overlay.
 - **sounding** — one profile of wind, temperature and pressure against height, measured by a radiosonde, the instrument that a weather balloon carries.
@@ -37,19 +37,19 @@ A few terms used throughout. If you've used Sitrec before some of these will be 
 Sitrec keeps two kinds of wind state side by side:
 
 - **Target Wind** — the wind acting on the *target* (the thing you are tracking). Used by traverse methods that compute target motion through the air (e.g. **Constant Air Speed**) and by **Manual + Wind** targets. In [Traverse Analysis and the Verdict](TraverseAnalysis.md#analysis-integrity), Target Wind is the **supplied wind**: each wind-dependent fit runs once with it and once with a wind of its own.
-- **Local Wind** — the wind acting on the *camera platform* (the jet, ship, balloon you are looking from). Used by the **Flight Sim** camera, which it blows along.
+- **Camera Wind** (formerly **Local Wind**) — the wind acting on the *camera platform* (the jet, ship, balloon you are looking from). Used by the **Flight Sim** camera, which it blows along.
 
 Each has a direction (true degrees, north = 0, blowing **from** that direction) and a speed. The Wind folder shows every wind speed in the speed unit of **Units** (knots, mph or km/h), or in knots when [**Wind in Knots**](#wind-in-knots) is on, and every height in the height unit of **Units** (feet, or metres for **Metric**). By default both come from the same **Wind Source**; [Separate Wind Sources](#separate-wind-sources) can give them different inputs, within limits.
 
-![Target and Local wind concept](wind-images/target-local-concept.svg)
+![Target and Camera wind concept](wind-images/target-local-concept.svg)
 
 Behind the controls is a third object: the **wind field**, a coarse global 2D grid of wind vectors. This is what the streamlines and arrow overlay sample. Every source fills the wind field.
 
-An **atmospheric source** is any source except **Manual** or a telemetry **Track:** entry. Under any source except **Manual**, Target Wind and Local Wind *read* the source. On every frame, each thing that uses the wind (a traverse, the **Flight Sim** camera, the traverse analysis) gets the wind at its own position, height and time. As the clip plays and the target climbs, the wind it gets changes with it. The sliders then show the value at the target (or the camera) on the current frame, and you cannot change them: to set your own value, turn on **Override Target Wind** or **Override Local Wind**. A telemetry **Track:** entry gives the track's wind at the time of each frame, the same at every position. With **Manual**, you set the wind with the sliders.
+An **atmospheric source** is any source except **Manual** or a telemetry **Track:** entry. Under any source except **Manual**, Target Wind and Camera Wind *read* the source. On every frame, each thing that uses the wind (a traverse, the **Flight Sim** camera, the traverse analysis) gets the wind at its own position, height and time. As the clip plays and the target climbs, the wind it gets changes with it. The sliders then show the value at the target (or the camera) on the current frame, and you cannot change them: to set your own value, turn on **Override Target Wind** or **Override Camera Wind**. A telemetry **Track:** entry gives the track's wind at the time of each frame, the same at every position. With **Manual**, you set the wind with the sliders.
 
-![Atmospheric sources fill the wind field, and Target and Local Wind read them on every frame. The wind field feeds streamlines and arrows. A telemetry Track entry gives Target and Local Wind one track row on each frame. With Manual, the Target value fills the wind field.](wind-images/sources-overview.svg)
+![Atmospheric sources fill the wind field, and Target and Camera Wind read them on every frame. The wind field feeds streamlines and arrows. A telemetry Track entry gives Target and Camera Wind one track row on each frame. With Manual, the Target value fills the wind field.](wind-images/sources-overview.svg)
 
-*Target and Local Wind read an atmospheric source directly on every frame, at the position and height where the wind is used, not through the wind field's grid. With **Manual**, the Target Wind sliders fill the field. A telemetry **Track:** entry gives Target and Local Wind the track's wind at each frame's time, and fills the field from the same track.*
+*Target and Camera Wind read an atmospheric source directly on every frame, at the position and height where the wind is used, not through the wind field's grid. With **Manual**, the Target Wind sliders fill the field. A telemetry **Track:** entry gives Target and Camera Wind the track's wind at each frame's time, and fills the field from the same track.*
 
 ### What the wind data is
 
@@ -57,42 +57,41 @@ An **atmospheric source** is any source except **Manual** or a telemetry **Track
 
 ## GUI reference
 
-The Wind folder lives under **Physics**. Controls below appear in roughly the order they are shown: Target and Local Wind, **Show Wind at**, the source rows with **Status** under them, **Wind in Knots**, the altitude and line rows, the **Wind Line Style** folder, then the buttons and the sounding rows.
+The Wind folder lives under **Physics**. Controls below appear in roughly the order they are shown: Target and Camera Wind, **Show Wind at**, the source rows with **Status** under them, **Wind in Knots**, the altitude and line rows, the **Wind Line Style** folder, then the buttons and the sounding rows.
 
 ![The Wind GUI panel under Physics](wind-images/wind-gui-panel.jpg)
 
 *The Wind folder in the **Physics** menu, expanded, with a **Manual** wind. The **Show Wind at** folder is open and turned on.*
 
-### Target and Local Wind
+<a id="target-and-local-wind"></a>
 
-The four sliders show Target Wind and Local Wind. What you can do with them depends on the source:
+### Target and Camera Wind
 
-- **Manual**: you set them, and they stay. **Target Wind From** and **Target Wind Speed** also define the wind field; the Local sliders do not change the field. See [Manual source vs. Override](#manual-source-vs-override) below.
+The four sliders show Target Wind and Camera Wind. What you can do with them depends on the source:
+
+- With **Manual**, set the two winds independently. **Target Wind** also sets the wind lines and arrows. If you link the target to the camera, the Camera Wind sliders control both winds and the lines and arrows. See [Manual source vs. Override](#manual-source-vs-override) below.
 - **Any other source**: they are gray and read-only. They show the wind that the source gives at the target (or the camera) on the current frame, so they change as the clip plays, as the target changes height, and when new data loads. The things that use the wind do not read the sliders: each reads the source at its own position, height and time, on every frame.
-- **Override Target Wind** / **Override Local Wind** (shown under any source except **Manual**): turn it on to use your own value. The sliders then start at the live value, and you can change them. The same wind is then used at every place, height and time, and no load changes it. Turn it off to follow the source again. Override is saved with the sitch.
+- **Override Target Wind** / **Override Camera Wind** (shown under any source except **Manual**): turn it on to use your own value. The sliders then start at the live value, and you can change them. The same wind is then used at every place, height and time, and no load changes it. Turn it off to follow the source again. Override is saved with the sitch.
 
 | Control | What it does |
 |---|---|
 | **Target Wind From** | Direction (true degrees) the *target's* wind is blowing **from**. North = 0, east = 90. |
 | **Target Wind Speed** | Speed at the target, in the unit in brackets: the speed unit of **Units**, or knots with **Wind in Knots**. The row was **Target Wind Knots**, always in knots, before November 2026. |
 | **Override Target Wind** | Use the Target Wind sliders in place of the source. |
-| **Local Wind From** | Same as above, for the camera platform. |
-| **Local Wind Speed** | Same as above, for the camera platform. |
-| **Override Local Wind** | Use the Local Wind sliders in place of the source. |
-| **Lock Target Wind to Local** | Makes Target Wind the same as Local Wind: the target gets the Local Wind source (or the Local Wind values, with **Manual** or **Override**), read at the target. It hides the Target sliders until you turn it off. |
+| **Camera Wind From** | Same as above, for the camera platform. |
+| **Camera Wind Speed** | Same as above, for the camera platform. |
+| **Override Camera Wind** | Use the Camera Wind sliders in place of the source. |
+| **Link Target Wind to Camera** | The target uses the Camera Wind settings. Its sliders are hidden until you turn the link off. Unlinking restores the independent target settings. |
 
-> **"Lock Target Wind to Local" vs. "Separate Wind Sources" — they sound similar; they aren't.**
->
-> | | Same source | Separate source |
-> |---|---|---|
-> | Values free | default | turn on **Separate Wind Sources** |
-> | Values locked | turn on **Lock Target Wind to Local** | rarely useful (Lock would override Separate) |
->
-> "Lock" ties the *numbers* together. "Separate" gives each side its own *source dropdown*, within the limits in [Separate Wind Sources](#separate-wind-sources).
+**When do the two wind values match?**
+
+- With **Manual** or **Override Camera Wind**, linking gives the target the same direction and speed as the camera. A linked telemetry track gives both the reading for the current frame.
+- With atmospheric data, linking applies the same source at two positions. For example, a profile can give 30 kt at the aircraft and 10 kt at a lower target.
+- **Separate Wind Sources** lets you select a source for each. While linked, the target calculation follows Camera Wind. The wind lines and arrows still use the Target Wind Source.
 
 ### Show Wind at
 
-A folder of places where Sitrec shows the wind. At each place there is a readout, with the speed, the direction that the wind blows from and the altitude used, and an arrow in the main view that points the way the wind blows. The folder is directly under the Target and Local Wind rows.
+A folder of places where Sitrec shows the wind. At each place there is a readout, with the speed, the direction that the wind blows from and the altitude used, and an arrow in the main view that points the way the wind blows. The folder is directly under the Target and Camera Wind rows.
 
 The checkbox at the right of the folder title turns all the readouts on or off. It is off in a new sitch, and the rows in the folder are gray while it is off. Each row turns one place on or off:
 
@@ -106,7 +105,7 @@ The checkbox at the right of the folder title turns all the readouts on or off. 
 
 To set several rows at once, press one checkbox and drag over the others.
 
-The **Camera** readout shows Local Wind there, and the **Target** and **Traverse** readouts show Target Wind there, so they always agree with the sliders, with **Override** and with **Lock Target Wind to Local**. The other readouts show the **Wind Source**. Each readout gives, from the top:
+The **Camera** readout shows Camera Wind at the camera track. With several cameras, **Camera 1** is the reference for this readout and the wind sliders. The Flight Sim cameras share the wind settings. **Target** and **Traverse** each use Target Wind at their own positions. With atmospheric data the two readouts can differ. The other readouts show the **Wind Source**. Each readout gives, from the top:
 
 - the speed, in the unit of the Wind folder (see [Wind in Knots](#wind-in-knots));
 - **FROM** and the direction that the wind blows from;
@@ -133,11 +132,11 @@ A sitch saved with the older **Inspect Wind** checkbox turned on opens with this
 
 ### The compass
 
-The compass in a view has two small triangles. The yellow triangle shows the direction that Target Wind comes from, and the green triangle the direction that Local Wind comes from, on the current frame. The text under the compass names the Wind Source as the menu does (with Separate Wind Sources and two different sources, both: target / local). Hold the pointer on the compass to see this as a tooltip.
+The compass in a view has two small triangles. The yellow triangle shows the direction that Target Wind comes from, and the green triangle the direction that Camera Wind comes from, on the current frame. The text under the compass names the Wind Source as the menu does (with Separate Wind Sources and two different sources, both: target / camera). Hold the pointer on the compass to see this as a tooltip.
 
 ### Wind Source
 
-Single dropdown when **Separate Wind Sources** is off. The label changes to **Target Wind Source** when the toggle is on, and a second dropdown (**Local Wind Source**) appears below it.
+Single dropdown when **Separate Wind Sources** is off. The label changes to **Target Wind Source** when the toggle is on, and a second dropdown (**Camera Wind Source**) appears below it.
 
 Available sources:
 
@@ -148,17 +147,17 @@ Available sources:
 | **IGRA2 Soundings** | NOAA NCEI's Integrated Global Radiosonde Archive. Same idea as UWYO but a different upstream archive. | A different archive from UWYO. Can have dates or stations that UWYO does not. |
 | **Manual Soundings** | Every loaded sounding, blended together: files you dragged in (a UWYO `.csv`/`.txt`, an IGRA2 `.txt`, or an XML wind profile) and any fetched earlier. | When you want curated profiles instead of automatic nearest-station fetches. |
 | **open-meteo** | Per-track-point fetches from the Open-Meteo public API (no key, rate-limited). | Useful for one-off lookups; not great for filling a whole grid. |
-| **Manual** | A single uniform wind defined by **Target Wind From / Speed**. | Quick experiments, sitches without specific weather, or when the real data is missing/wrong. |
-| **Track: \<name\>** | If your sitch has a track file with embedded wind columns (MISB-formatted WindDirection / WindSpeed), each loaded track shows up as its own option. For a telemetry track the wind value comes straight from the track row at the current frame. For a sounding track (IGRA2, UWYO, or an XML wind profile) the entry reads that one profile at the altitude of the target, and of the camera for Local Wind, with no blend with other soundings. WindSpeed is read as metres per second, the MISB standard unit, and shown in the speed unit of the Wind folder. In the menu, the Track entries are in two groups: **Profiles (read by height)** for sounding and profile tracks, and **Telemetry tracks (read by time)** for the others. | Aircraft data files (e.g. military pod metadata) that already contain wind telemetry; or one particular sounding, used alone. If no track carries wind, no Track: entry appears. |
+| **Manual** | Set a direction and speed for the camera and another for the target. Each stays constant at all heights. | Quick experiments, sitches without specific weather, or when the real data is missing/wrong. |
+| **Track: \<name\>** | If your sitch has a track file with embedded wind columns (MISB-formatted WindDirection / WindSpeed), each loaded track shows up as its own option. For a telemetry track the wind value comes straight from the track row at the current frame. For a sounding track (IGRA2, UWYO, or an XML wind profile) the entry reads that one profile at the altitude of the target, and of the camera for Camera Wind, with no blend with other soundings. WindSpeed is read as metres per second, the MISB standard unit, and shown in the speed unit of the Wind folder. In the menu, the Track entries are in two groups: **Profiles (read by height)** for sounding and profile tracks, and **Telemetry tracks (read by time)** for the others. | Aircraft data files (e.g. military pod metadata) that already contain wind telemetry; or one particular sounding, used alone. If no track carries wind, no Track: entry appears. |
 
 **Selecting GFS, UWYO, IGRA2, Manual Soundings or a Track: source for the first time** auto-toggles **Show Wind Lines** on once and triggers the data load — both happen in one step, so the streamlines appear as soon as the data arrives. If you turn the lines off explicitly, that auto-show won't fire again for that source in the same session.
 
 #### Manual source vs. Override
 
-These are easy to confuse — they share the Target sliders.
+Both options let you set direction and speed by hand.
 
-- **Override** (a checkbox for Target Wind and one for Local Wind) uses a value that you type in place of the source, for what-ifs. It lasts until you turn it off. See [Target and Local Wind](#target-and-local-wind).
-- **Manual source** (the dropdown choice **Manual**) tells the wind field "there is no atmospheric data — synthesize one wind from the Target sliders." The value is the same everywhere, but the lines fade with distance from the target and camera. With **Target Wind Speed** = 0, the default in a new custom sitch, the field is all zero and the streamlines are invisible, even if **Local Wind Speed** is not zero.
+- **Override** (a checkbox for Target Wind and one for Camera Wind) uses a value that you type in place of the source, for what-ifs. It lasts until you turn it off. See [Target and Camera Wind](#target-and-camera-wind).
+- **Manual source** (the dropdown choice **Manual**) tells the wind field "there is no atmospheric data — synthesize one wind from the Target sliders." The value is the same everywhere, but the lines fade with distance from the target and camera. With **Target Wind Speed** = 0, the default in a new custom sitch, the field is all zero and the streamlines are invisible, even if **Camera Wind Speed** is not zero.
 
 #### Manual Soundings
 
@@ -168,13 +167,13 @@ Picking **Manual Soundings** blends every sounding that is loaded, including any
 
 ### Separate Wind Sources
 
-Off (default): a single Wind Source feeds both target and local. Toggling it on reveals **Local Wind Source** so the two can use different inputs.
+Off (default): a single Wind Source feeds both target and camera. Toggling it on reveals **Camera Wind Source** so the two can use different inputs.
 
 A common reason to turn this on: a sitch where the camera platform has a track-file wind (MISB-derived) and you want the target to use real GFS data instead of inheriting from the platform.
 
-Each side reads its own source on every frame. GFS levels and open-meteo data load when a side needs them, and a sounding source loads its soundings when you pick it. The streamlines and the arrows show the Target Wind Source only. When the two sources are different, **Status** describes each one ("Target: … Local: …"). With **Manual** as Local Wind Source, you set Local Wind with its sliders.
+Each side reads its own source on every frame. GFS levels and open-meteo data load when a side needs them, and a sounding source loads its soundings when you pick it. The streamlines and the arrows show the Target Wind Source only. When the two sources are different, **Status** describes each one ("Target: … Camera: …"). With **Manual** as Camera Wind Source, you set Camera Wind with its sliders.
 
-When you turn **Separate** off again, Local Wind Source snaps back to whatever Target is set to, so the two pipelines don't quietly drift out of sync.
+When you turn **Separate** off again, Camera Wind Source snaps back to whatever Target is set to, so the two pipelines don't quietly drift out of sync.
 
 ### Status
 
@@ -183,7 +182,7 @@ Says where the wind comes from, on as many lines as it needs: the source, the ti
 - `GFS 2025-09-19 18Z–2025-09-20 00Z, blended in time for 21Z, 1° grid. Heights 33 ft above the ground to 101,000 ft.` The times are the cycles of the data that Sitrec has, which can be an earlier cycle than the one asked for. At a cycle time exactly, or when the later cycle is not published yet, there is one cycle.
 - `UWYO: 3 soundings, nearest launched 2025-09-19 12Z. 128 km from the target. Wind data 397 ft to 107,090 ft.`
 - `Track: wx-probe: one profile, 2025-09-19 20:50Z (no time in the file: the sitch start). 24 km from the target. Wind data 0 ft to 30,000 ft.`
-- `Manual: 270° at 15 kt, the same at every place, height and time.`
+- `Target: 277° at 30 kt` and `Camera: 285° at 70 kt`
 
 Heights are in the height unit of **Units** (feet, or metres for **Metric**), and speeds in the unit of the Wind folder.
 - `Track: N12345: the wind in the track, at the time of each frame.`
@@ -198,11 +197,11 @@ It changes speeds only. Heights on the Wind folder (**Altitude**, **Status**, th
 
 ### Altitude
 
-The altitude [above mean sea level (MSL)](GIS.md#three-kinds-of-height) that the streamlines and arrows show. The row gives its unit: **Altitude (ft)**, or **Altitude (m)** with **Metric** units. The slider ranges from 0 to 60,000 ft (18,288 m), in steps of 10 ft or 5 m. Target Wind and Local Wind do not use it: they are read at the height where the wind is used.
+The altitude [above mean sea level (MSL)](GIS.md#three-kinds-of-height) that the streamlines and arrows show. The row gives its unit: **Altitude (ft)**, or **Altitude (m)** with **Metric** units. The slider ranges from 0 to 60,000 ft (18,288 m), in steps of 10 ft or 5 m. Target Wind and Camera Wind do not use it: they are read at the height where the wind is used.
 
 For GFS, Sitrec blends the two pressure levels above and below this altitude, and the two cycles around the time of the current frame. For the lines and arrows it places each level at its standard-atmosphere height, so the match to the real pressure surface is approximate. When you release the slider, Sitrec fetches any levels that are not cached and rebuilds the streamlines.
 
-For the wind at one point (Target Wind, Local Wind, a **Show Wind at** readout), GFS also takes the ground into account. It puts the GFS 10 m wind 10 m above the terrain at that point, places each pressure level at its real height there (the height of that pressure in the model), leaves out each level that is under the terrain, and blends the two levels around the point. The model's values under the ground are not wind, so they are not used. A level that the point needs and that is not loaded yet loads then; until it arrives, the readout says **loading…**.
+For the wind at one point (Target Wind, Camera Wind, a **Show Wind at** readout), GFS also takes the ground into account. It puts the GFS 10 m wind 10 m above the terrain at that point, places each pressure level at its real height there (the height of that pressure in the model), leaves out each level that is under the terrain, and blends the two levels around the point. The model's values under the ground are not wind, so they are not used. A level that the point needs and that is not loaded yet loads then; until it arrives, the readout says **loading…**.
 
 ![Altitude maps to GFS pressure levels](wind-images/altitude-stack.svg)
 
@@ -221,7 +220,7 @@ Lock-to-Camera/Target/Traverse is useful when you want the streamlines to always
 
 ### Nearby Wind Only / Nearby Radius (km)
 
-Sitrec's wind grid is global, with 1° cells. For the sounding and open-meteo sources, each cell is the same blend of the nearest data that the readouts and Target and Local Wind use. So where the lines are at the height of a readout (for example with **Lock Altitude to** the camera), they point the same way as its arrow, within a degree or two; in a very light wind close to a station the difference can be larger. **Nearby Wind Only** is on by default (**Nearby Radius (km)** = 250): it restricts streamline seeding to a lat/lon box of that radius around the camera position, which is faster to compute and easier to read when you're zoomed in close. Turn it off to seed streamlines everywhere that the source has coverage: the whole globe for GFS. For the sounding, open-meteo, Manual and Track sources, the lines fade with distance from the data points and stop about 2,200 km away.
+Sitrec's wind grid is global, with 1° cells. For the sounding and open-meteo sources, each cell is the same blend of the nearest data that the readouts and Target and Camera Wind use. When the lines and a readout use the same source and height with no override, their directions usually agree within a degree or two. In a very light wind close to a station the difference can be larger. **Nearby Wind Only** is on by default (**Nearby Radius (km)** = 250): it restricts streamline seeding to a lat/lon box of that radius around the camera position, which is faster to compute and easier to read when you're zoomed in close. Turn it off to seed streamlines everywhere that the source has coverage: the whole globe for GFS. For the sounding, open-meteo, Manual and Track sources, the lines fade with distance from the data points and stop about 2,200 km away.
 
 The arrows overlay (see below) is unaffected.
 
@@ -263,9 +262,15 @@ Re-runs the current source's load. Useful if:
 - You moved the scene (different camera lat/lon) and want the fetcher to pick new nearby soundings;
 - A GFS or open-meteo load failed and you want to retry. After a failed UWYO or IGRA2 fetch, this does not fetch again: pick another source, then pick the sounding source again.
 
-### Local from Constant Camera
+<a id="local-from-constant-camera"></a>
 
-Estimates the wind at the camera platform from the camera track, on the assumption that the platform flew at a constant airspeed. It finds the single horizontal wind that makes the airspeed along the track most nearly constant, writes it into **Local Wind From** / **Local Wind Speed**, and turns on **Override Local Wind**, so the result stays. The Wind Source and Target Wind do not change. **Status** then shows the result, e.g. `Local wind: 270° / 45 kt (σ=3.2 kt, …)`, where σ is the remaining spread in airspeed. The speeds are in the unit of the Wind folder.
+### Estimate Camera Wind
+
+Use **Estimate Camera Wind** when an aircraft changes heading while flying at roughly constant airspeed. A straight track at constant ground speed cannot identify a unique wind. With multiple cameras, the estimate uses the Camera 1 track.
+
+Sitrec finds the single horizontal wind that minimizes the spread in airspeed over the track. It sets **Camera Wind From** and **Camera Wind Speed** and turns on **Override Camera Wind**. The source selection stays the same. A linked target also uses this estimate.
+
+**Status** shows the result, for example `Camera wind: 270° / 45 kt (σ=3.2 kt)`. The σ value gives the remaining spread in airspeed, in the speed unit of the Wind folder.
 
 ### Sounding Count
 
@@ -288,8 +293,9 @@ If UWYO has nothing for that station and date, Sitrec tries the next 4 nearest s
 
 ### Quick wind for a synthetic sitch
 1. Leave Wind Source on **Manual**.
-2. Type the wind you want into **Target Wind From / Speed**.
-3. (Optional) Toggle **Show Wind Lines** to see the uniform field.
+2. Set **Camera Wind From** and **Camera Wind Speed**.
+3. Set **Target Wind From** and **Target Wind Speed**, or turn on **Link Target Wind to Camera** to use the same wind for both.
+4. Turn on **Show Wind Lines** to see the uniform field defined by Target Wind.
 
 ### Real wind for a known date/place
 1. Set the sitch date, time and camera position.
@@ -312,7 +318,7 @@ If UWYO has nothing for that station and date, Sitrec tries the next 4 nearest s
 ### Camera and target on different inputs
 1. Turn on **Separate Wind Sources**.
 2. Pick the **Target Wind Source** (e.g. GFS).
-3. Pick the **Local Wind Source** (e.g. a Track:* option from a MISB-equipped track).
+3. Pick the **Camera Wind Source** (e.g. a Track:* option from a MISB-equipped track).
 
 ## XML wind profiles
 
@@ -328,7 +334,7 @@ To try settings without a change to the installation, paste them into **Sitrec �
 
 To use a file, drag the `.xml` file onto the page, or use **File → Import File**. It appears as a sounding track at the position in the file, named after the file. Sitrec also sets **Wind Source** to the file's own entry, **Track: \<filename\>**, so Target Wind comes from that profile at once, at the target's altitude. You can select a different source afterwards. When you open a saved sitch, its saved wind source is kept.
 
-After the import, a message in the main view says what the import did: the number of wind levels and the heights they cover, the distance from the target, the time of the data, the new Wind Source, and the Target Wind and Local Wind that it gives now. The message starts with a warning when the profile is more than 200 km from the target, or more than 3 hours from the time of the current frame: its wind may not be the wind at the target.
+After the import, a message in the main view says what the import did: the number of wind levels and the heights they cover, the distance from the target, the time of the data, the new Wind Source, and the Target Wind and Camera Wind that it gives now. The message starts with a warning when the profile is more than 200 km from the target, or more than 3 hours from the time of the current frame: its wind may not be the wind at the target.
 
 A value that the file marks as missing (the layout's `_MISSING_VALUES` setting, for example `-9999,999`) is taken as missing. So is a value that cannot be real: a wind direction outside 0–360°, a wind speed over 200 m/s, or an altitude outside −500 to 50,000 m. The browser console says how many values were ignored. A level with no wind gets the wind interpolated from the levels above and below it, by its east and north parts. Above the highest wind level and below the lowest, the profile gives that level's wind.
 
@@ -360,5 +366,6 @@ Sitrec reads one position and one profile from a file. Wind direction is taken a
 
 ### Save / load
 
+- Saving with **Link Target Wind to Camera** on preserves the independent target settings. Turn the link off to use them again. Older saves that already replaced the target values with camera values have no record of the earlier values.
 - **GFS data travels with the sitch.** Both local and server saves include the loaded GFS grids, including both times of a blend. Reopening uses those values. **Refresh Wind Data** requests new data. Other times or altitudes may need a download. Older saves that contain only a list of levels still fetch the grids when opened.
-- **Override is saved, with its values.** Under a source other than **Manual**, Target Wind and Local Wind without Override are read from the source again when the sitch opens; the numbers on the sliders at the save are not used.
+- **Override is saved, with its values.** Under a source other than **Manual**, Target Wind and Camera Wind without Override are read from the source again when the sitch opens; the numbers on the sliders at the save are not used.

@@ -122,7 +122,7 @@ export const SitGoFast = {
     localWind: { kind:"Wind",
         from: 270,
         knots: 120,  // was 120 knots from the west
-        name: "Local",
+        name: "Camera",
         arrowColor: "cyan"
     },
 
@@ -293,7 +293,7 @@ export const SitGoFast = {
         //     id: "localWind",
         //     from: 270,
         //     knots: 120,  // was 120 knots from the west
-        //     name: "Local",
+        //     name: "Camera",
         //     arrowColor: "cyan"
         //
         // }, gui)

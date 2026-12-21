@@ -182,7 +182,7 @@ export function buildTemplateScreen({
         screen.appendChild(makeSection("Global Templates", globalTemplates, onOpenTemplate));
     }
     if (localTemplates.length > 0) {
-        screen.appendChild(makeSection("Local Templates", localTemplates, onOpenTemplate));
+        screen.appendChild(makeSection("My Templates", localTemplates, onOpenTemplate));
     }
     if (globalTemplates.length === 0 && localTemplates.length === 0) {
         const empty = document.createElement("div");

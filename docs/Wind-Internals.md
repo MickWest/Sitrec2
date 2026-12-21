@@ -44,7 +44,7 @@ Per source: a sounding source uses `_blendSoundingProfiles` (three nearest stati
 
 **The wind nodes.** `CNodeWind` (`targetWind`, `localWind`) has a `role` ("target", "local"); `sourceKeyFor(role)` on the wind field gives its source. `windStateAt(f, position)` returns `{from, knots, status, sourceKey}`, in this order:
 
-1. Target Wind with **Lock Target Wind to Local** on: Local Wind's `windStateAt` at the same position.
+1. Target Wind with **Link Target Wind to Camera** on: Camera Wind's `windStateAt` at the same position.
 2. **Override** on: its own From/Knots, status `override`.
 3. A telemetry `trackSource`: `trackWindAt(f)`.
 4. A source other than Manual: `windAt` at the position's latitude, longitude and MSL height. With no wind there, its last From/Knots with that status.
@@ -332,7 +332,7 @@ In both cases the streamline shader and the arrow overlay want a *grid* to read 
 
 The implementation choices in `_buildGridFromSamples` (`src/nodes/CNodeDisplayWindField.js`):
 
-- **Grid: 360 × 181 cells (1°), as GFS.** The streamline integrator and the arrows interpolate bilinearly between cells, so the cell size sets how far the lines can be from the blend itself, which the readouts and Target/Local Wind read at a point. The grid adds no data: the blend is defined at every point. Until 2026-11-03 the cells were 5° (72 × 37), and with three soundings that disagreed (93°, 205° and 206° within 400 km) the lines at a camera between them gave 176° at 6.1 kt where the readout gave 190° at 8.1 kt; at 1° they give 189° at 7.8 kt. A build takes a few milliseconds.
+- **Grid: 360 × 181 cells (1°), as GFS.** The streamline integrator and the arrows interpolate bilinearly between cells, so the cell size sets how far the lines can be from the blend itself, which the readouts and Target/Camera Wind read at a point. The grid adds no data: the blend is defined at every point. Until 2026-11-03 the cells were 5° (72 × 37), and with three soundings that disagreed (93°, 205° and 206° within 400 km) the lines at a camera between them gave 176° at 6.1 kt where the readout gave 190° at 8.1 kt; at 1° they give 189° at 7.8 kt. A build takes a few milliseconds.
 - **Distance: haversine on the sphere, in degrees.** Treats the globe as a unit sphere; close enough at this resolution.
 - **Power: `wᵢ = 1 / dᵢ²`.** A common choice (sometimes called *Shepard's method* with p = 2). Higher `p` makes the field hug each sample more tightly; lower `p` smears them. `p = 2` strikes the standard balance.
 - **`u = Σ wᵢ uᵢ / Σ wᵢ`, same for `v`.** Wind is a 2-D vector, so each component IDW's independently.
@@ -341,7 +341,7 @@ The implementation choices in `_buildGridFromSamples` (`src/nodes/CNodeDisplayWi
 
 **Why not GFS?** GFS already arrives as a regular 1° lat/lon grid covering the entire globe — there's nothing to interpolate. `_fillFromGridSource` (the shared gfs/custom path) skips IDW entirely and applies the proxy JSON's grid as-is (at its native 360×181 resolution — no downsampling). Coverage is a flat 1.0 everywhere because GFS has data everywhere (the `windCov` array is simply absent, and `sampleCoverage()` returns 1.0).
 
-**Why not Manual?** Manual is a single user-typed (from, knots) value. When target/local wind-node track positions exist, `_fillFromManual` anchors that one (u, v) at those positions and runs IDW via `_buildGridFromSamples` — just like the sounding sources — so the field fades with distance via coverage. Only when there are no wind-node positions does it fall back to `_buildUniformGrid`, which writes the same (u, v) into every cell.
+**Why not Manual?** Manual is a single user-typed (from, knots) value. When target/camera wind-node track positions exist, `_fillFromManual` anchors that one (u, v) at those positions and runs IDW via `_buildGridFromSamples` — just like the sounding sources — so the field fades with distance via coverage. Only when there are no wind-node positions does it fall back to `_buildUniformGrid`, which writes the same (u, v) into every cell.
 
 ### Cache layers
 
@@ -380,7 +380,7 @@ The last attempted display time is tracked separately from the displayed field. 
 
 - **Time-varying GFS** — only the f000 analysis is fetched; forecasts (f003, f006, …) are not currently used.
 - **Forecast hours between cycles** — between two cycles Sitrec blends the two analyses linearly in time (decision D5); it does not read the forecast hours (f001…f005) between them.
-- **Real level heights in the displayed lines** — the streamlines and arrows place the two levels around **Altitude** at their standard heights (`bracketingLevels`); only a point (Target and Local Wind, the readouts) uses the real heights.
+- **Real level heights in the displayed lines** — the streamlines and arrows place the two levels around **Altitude** at their standard heights (`bracketingLevels`); only a point (Target and Camera Wind, the readouts) uses the real heights.
 - **Interactive display above 60,000 ft** — the GUI altitude slider and track-altitude lock clamp at 60,000 ft. The GFS/custom level table itself reaches 10 hPa (about 101,000 ft), and balloon baking calls `ensureLevelsUpToAltitude()` to prefetch every level through one bracket above the requested climb altitude, with at most three level requests in flight at once. Sounding coverage at those altitudes still depends on the loaded profile.
 - **Resolution > 1°** — code paths exist (`build_nomads_url(... resolution="0p25")`) but PHP doesn't expose a `resolution` parameter to the browser.
 

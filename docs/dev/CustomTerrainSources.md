@@ -80,7 +80,7 @@ SITREC_ENABLE_DEFAULT_ELEVATION_SOURCES=false
 
 Only `SITREC_CUSTOM_*` sources and the built-in offline-safe sources stay. Your own
 `config.js` sources are also removed, unless an entry sets `offlineSafe: true`. The
-remaining map choices include local/debug/flat sources; elevation retains Flat and Local.
+remaining map choices include local/debug/flat sources; elevation retains Flat and Local Tiles.
 The [secure build](Secure-Build.md) forces both settings to `false`.
 
 ### Elevation format detection
@@ -293,10 +293,10 @@ ten times too tall. [Imagery powered by Esri](https://www.esri.com/en-us/legal/t
 
 ## Local terrain mirror
 
-The **Local** map and elevation sources read a folder of pre-downloaded tiles, laid out as
+The **Local Tiles** map and elevation sources read a folder of pre-downloaded tiles, laid out as
 `imagery/esri/{z}/{y}/{x}.jpg` (`y` before `x`) and `elevation/{z}/{x}/{y}.png`. To build it,
 run `SITREC_TERRAIN_DIR=<folder> MAX_IMG=8 node scripts/download_local_tiles.js`. This reaches
-imagery zoom 8 and elevation zoom 6, the deepest that Local reads. It downloads about 93,000
+imagery zoom 8 and elevation zoom 6, the deepest that Local Tiles reads. It downloads about 93,000
 tiles. The imagery is Esri World Imagery, so check that licence first. Put the folder beside the
 application as `sitrec-terrain/`. In a container, mount it at `/var/www/html/sitrec-terrain`.
 For a serverless build, see [Sitrec Serverless Build](https://github.com/MickWest/Sitrec2/blob/main/SERVERLESS.md#terrain).

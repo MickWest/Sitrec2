@@ -953,6 +953,35 @@ export class CNodeVideoInfoUI extends CNodeViewUI {
         }, 530);
     }
 
+    addSelectedZoneControls(folder) {
+        this.zoneControls = ["dateLocal", "timeLocal", "dateTimeLocal"].map(item => {
+            const property = "show" + item[0].toUpperCase() + item.slice(1);
+            const control = folder.add(this, property).tooltip(t(`videoInfo.${item}.tooltip`)).listen()
+                .onChange(v => {
+                    if (v) this.positionItemToAvoidOverlaps(item);
+                    this.updateVisibility();
+                });
+            return {control, item};
+        });
+        this.updateZoneLabels();
+    }
+
+    updateZoneLabels() {
+        const name = GlobalDateTimeNode?.getTimeZoneName?.();
+        const zone = name && name !== "???" && name !== "UTC" ? name.split(" ")[0] : t("videoInfo.selectedZone");
+        for (const {control, item} of this.zoneControls) {
+            control.name(t(`videoInfo.${item}.label`, {zone}));
+        }
+        this.displayedZone = name;
+    }
+
+    update(frame) {
+        super.update(frame);
+        if (this.zoneControls && this.displayedZone !== GlobalDateTimeNode?.getTimeZoneName?.()) {
+            this.updateZoneLabels();
+        }
+    }
+
     getLocalDate(date) {
         const offsetHours = GlobalDateTimeNode?.getTimeZoneOffset() || 0;
         const offsetMs = offsetHours * 60 * 60 * 1000;
@@ -1049,20 +1078,7 @@ export class CNodeVideoInfoUI extends CNodeViewUI {
             .listen()
             .onChange(v => { if (v) this.positionItemToAvoidOverlaps('timestamp'); this.updateVisibility(); });
 
-        folder.add(this, "showDateLocal").name(t("videoInfo.dateLocal.label"))
-            .tooltip(t("videoInfo.dateLocal.tooltip"))
-            .listen()
-            .onChange(v => { if (v) this.positionItemToAvoidOverlaps('dateLocal'); this.updateVisibility(); });
-
-        folder.add(this, "showTimeLocal").name(t("videoInfo.timeLocal.label"))
-            .tooltip(t("videoInfo.timeLocal.tooltip"))
-            .listen()
-            .onChange(v => { if (v) this.positionItemToAvoidOverlaps('timeLocal'); this.updateVisibility(); });
-
-        folder.add(this, "showDateTimeLocal").name(t("videoInfo.dateTimeLocal.label"))
-            .tooltip(t("videoInfo.dateTimeLocal.tooltip"))
-            .listen()
-            .onChange(v => { if (v) this.positionItemToAvoidOverlaps('dateTimeLocal'); this.updateVisibility(); });
+        this.addSelectedZoneControls(folder);
 
         folder.add(this, "showDateUTC").name(t("videoInfo.dateUTC.label"))
             .tooltip(t("videoInfo.dateUTC.tooltip"))

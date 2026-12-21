@@ -26,7 +26,7 @@ export class   CNodeATFLIRUI extends CNodeViewUI {
         super({...v, defaultFont: MQ9_FONT, defaultAlign: "left", defaultFontSize: v.defaultFontSize ?? 3.5});
         this.fontReady = ensureMQ9FontLoaded();
         this.showHideController?.tooltip("Show ATFLIR-style symbology over the view.\n"
-            + "CAS (calibrated airspeed, knots) and Mach use the camera track's speed minus Local Wind.\n"
+            + "CAS (calibrated airspeed, knots) and Mach use the camera track's speed minus Camera Wind.\n"
             + "Pressure and temperature come from the track metadata when present, else from a standard atmosphere at the camera's MSL (mean sea level) height.\n"
             + "Altitude shows pressure altitude in 10 ft steps when the metadata has pressure, else MSL height.\n"
             + "The overlays of a sitch with the ATFLIR pod use the jet's TAS (true airspeed) and the jet altitude instead.\n"
@@ -144,7 +144,7 @@ export class   CNodeATFLIRUI extends CNodeViewUI {
         this.airData ??= {};
         Object.assign(this.airData, airDataFromTAS(tasMPS, pressurePa, temperatureK), {
             tasMPS, pressurePa, temperatureK,
-            speedSource: Number.isFinite(jetTAS) ? "configured TAS" : wind ? "track minus local wind" : "track, zero wind assumed",
+            speedSource: Number.isFinite(jetTAS) ? "configured TAS" : wind ? "track minus Camera Wind" : "track, zero wind assumed",
             pressureSource: pressureHpa > 0 ? "metadata/profile" : "standard atmosphere",
             temperatureSource: temperatureC !== null && temperatureC > -273.15 ? "metadata/profile" : "standard atmosphere",
         });

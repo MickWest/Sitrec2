@@ -159,12 +159,12 @@ In the layer's **Wind** folder:
 
 | Control | What it does |
 |---|---|
-| **Source** | **Atmospheric Profile**: the wind at the layer's altitude from a loaded sounding, or Local Wind if no sounding is loaded. **Local Wind** and **Target Wind**: the sitch's wind settings, at the layer's altitude. **Custom**: the direction and speed below. **None**: the clouds do not move. The default is **Local Wind** |
+| **Source** | **Atmospheric Profile**: the wind at the layer's altitude from a loaded sounding, or Camera Wind Settings if no sounding is loaded. **Camera Wind Settings** and **Target Wind Settings** use the selected settings at the layer’s position and altitude. Atmospheric wind can differ from the reading at the camera or target. **Custom**: the direction and speed below. **None**: the clouds do not move. The default is **Camera Wind** |
 | **From (°)** | The direction the wind comes *from*, in degrees true: 0 is north, 90 is east. Shown only for Custom |
 | **Speed (knots)** | The wind speed. Shown only for Custom |
 
 For a volume type, the wind is taken at the middle of the layer's thickness. For a sheet type, it is
-taken at the sheet's altitude. When the Local Wind or Target Wind changes with time, the clouds
+taken at the sheet's altitude. When the Camera Wind or Target Wind changes with time, the clouds
 follow each change: they do not jump. To load a sounding, see [Wind in Sitrec](Wind.md).
 
 ---
@@ -247,5 +247,5 @@ clouds by default.
 
 - [The Lighting Menu](Lighting.md)
 - [Atmospheric Aerial Perspective](AtmosphericAerialPerspective.md): the haze that distant clouds fade into
-- [Wind in Sitrec](Wind.md): Local Wind, Target Wind and soundings
+- [Wind in Sitrec](Wind.md): Camera Wind, Target Wind and soundings
 - [Adding Objects and Tracks](SceneObjects.md#clouds): the flat cloud patches of **Add (Legacy) → Clouds**

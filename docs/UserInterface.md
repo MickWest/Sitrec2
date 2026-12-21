@@ -310,10 +310,10 @@ center of each reticle is on the center of the Moon. The dark part of the Moon d
 Its settings are in **View → Reticle OSD**, which is shown while the reticle is on:
 
 - **Show Clock** draws the date and time in the lower left of the image, as MM/DD/YY HH:MM:SS.
-  It shows the sitch's local time.
+  It shows the time in the zone selected in **Time → Time Zone**.
 - **Clock at Start** is what the camera's clock read at the start of the sitch, as
   MM/DD/YY HH:MM:SS, for a camera whose clock was not set correctly. The clock then counts on
-  from that reading. Leave it empty to show the sitch's local time.
+  from that reading. Leave it empty to show the time in the zone selected in **Time → Time Zone**.
 
 ## Units
 

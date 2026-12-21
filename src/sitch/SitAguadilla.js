@@ -669,18 +669,19 @@ export const SitAguadilla = {
 
         }, guiTweaks)
 
-        // zero wind for traversing
-        // NOTE, this is not used, and needs setting up so that there's
-        // a zero velocity for the balloon, and this wind variable
-        // is used to solve the path based on LOS.
-        new CNodeWind({
+        // The green compass marker uses Camera Wind. The recorded aircraft
+        // path is fixed and the traverse uses Target Wind.
+        const cameraWind = new CNodeWind({
             id: "localWind",
             from: 70,
             knots: 0,
-            name: "Local",
+            name: "Camera",
             arrowColor: "cyan"
 
         }, guiTweaks)
+        const tip = "Sets the green wind marker on the compass. The aircraft follows its recorded track. The traverse uses Target Wind.";
+        cameraWind.guiFrom.tooltip(tip);
+        cameraWind.guiKnots.hide();
 
         new CNodeHeading({
             id: "initialHeading",

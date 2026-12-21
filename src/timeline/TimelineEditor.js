@@ -44,7 +44,9 @@ export class TimelineEditor extends GraphEditor {
         this.media = new MediaRows(this, tools);
         this.units = el(tools, "select");
         this.units.title = "Ruler units";
-        for (const unit of ["Frames", "Elapsed", "UTC", "Local"]) el(this.units, "option", "", unit);
+        for (const unit of ["Frames", "Elapsed", "UTC", "Local"]) {
+            el(this.units, "option", "", unit === "Local" ? "Selected Zone" : unit).value = unit;
+        }
         this.units.onchange = () => this.draw();
         this.script = new ScriptPanel(this, bar, el(bar, "div", "script-tools"));
         bar.insertBefore(this.script.switcher, tools);

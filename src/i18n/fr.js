@@ -682,6 +682,17 @@ const fr = {
         },
     },
     custom: {
+        wind: {
+            cameraFromLabel: "Vent caméra venant de",
+            cameraSpeedLabel: "Vitesse du vent caméra",
+            cameraOverrideLabel: "Imposer le vent caméra",
+            cameraSourceLabel: "Source du vent caméra",
+            targetFromLabel: "Vent cible venant de",
+            targetSpeedLabel: "Vitesse du vent cible",
+            targetOverrideLabel: "Imposer le vent cible",
+            targetSourceLabel: "Source du vent cible",
+            estimateLabel: "Estimer le vent caméra",
+        },
         settings: {
             title: "Paramètres",
             tooltipLoggedIn: "Paramètres par utilisateur enregistrés sur le serveur (avec sauvegarde par cookie)",
@@ -828,7 +839,12 @@ const fr = {
         skyPlot: { label: "Diagramme céleste" },
         celestialVector: { label: "Vecteur {{name}}", tooltip: "Afficher un vecteur de direction pointant vers {{name}}" },
     },
+    cloudLayers: {
+        windModes: {local: "Réglages du vent caméra", target: "Réglages du vent cible"},
+    },
     synthClouds: {
+        useCameraWind: "Utiliser le vent caméra",
+        useTargetWind: "Utiliser le vent cible",
         name: { label: "Nom" },
         visible: { label: "Visible" },
         editMode: { label: "Mode édition" },
@@ -1126,16 +1142,17 @@ const fr = {
             label: "Horodatage",
             tooltip: "Afficher l'horodatage au format HH:MM:SS.SS",
         },
+        selectedZone: "fuseau choisi",
         dateLocal: {
-            label: "Date (locale)",
+            label: "Date ({{zone}})",
             tooltip: "Afficher la date actuelle dans le fuseau horaire sélectionné",
         },
         timeLocal: {
-            label: "Heure (locale)",
+            label: "Heure ({{zone}})",
             tooltip: "Afficher l'heure actuelle dans le fuseau horaire sélectionné",
         },
         dateTimeLocal: {
-            label: "Date et heure (locale)",
+            label: "Date et heure ({{zone}})",
             tooltip: "Afficher la date et l'heure complètes dans le fuseau horaire sélectionné",
         },
         dateUTC: {
@@ -1744,7 +1761,7 @@ const fr = {
         startDistanceGUI: "Distance de départ",
         targetVCGUI: "Vitesse vert. cible",
         targetSpeedGUI: "Vitesse cible",
-        lockWind: "Verrouiller le vent cible sur le vent local",
+        lockWind: "Lier le vent de la cible à celui de la caméra",
         jetTAS: "TAS",
         turnRate: "Taux de virage",
         totalTurn: "Virage total",

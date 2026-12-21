@@ -170,7 +170,7 @@ flight between 180° turns; 0 turns this off), **Transition Time**, **Climb Rate
 (feet per minute) and **Manual Bank**. **Leg Length** and **Transition Time** show only for
 the **Manual Turn Rate** source, and **Manual Bank** only for the **Manual Bank** source.
 
-The local wind (**Physics → Wind**) blows the aircraft along. It is 70 knots from 285° by
+The camera wind (**Physics → Wind**) blows the aircraft along. It is 70 knots from 285° by
 default, so set it to 0 for still air.
 
 **Roll View with Bank** (also in **Physics → Simple Flight Sim**, default off) rolls the
@@ -1022,5 +1022,5 @@ the ground on the circle is higher, so it can fly below the terrain. Set **Orbit
 - [Keyboard Shortcuts](KeyboardShortcuts.md): C and X, WASD walking, and PageUp/PageDown
   for camera height
 - [User Interface](UserInterface.md): Free Look, and the look view's header menu
-- [Wind in Sitrec](Wind.md): the local and target winds used by Flight Sim and Manual + Wind
+- [Wind in Sitrec](Wind.md): the camera and target winds used by Flight Sim and Manual + Wind
 - [Ground Track](GroundTrack.md): lines of sight from points on the ground

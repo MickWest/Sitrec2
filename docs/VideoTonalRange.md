@@ -2,7 +2,7 @@
 
 The Tonal Range Graph shows how the brightness levels recorded in a video are spread out in
 each frame, and how that spread changes through the clip. Use it to find where the levels
-change, and to compare a tracked object with its local background. A **level** is the number
+change, and to compare a tracked object with its surrounding background. A **level** is the number
 from 0 to 255 that the graph reads for a pixel. A higher level is brighter in the recorded
 picture. Levels are not a measurement of the real light, and they do not give the distance,
 size or power of an object. See [What the values mean](#what-the-values-mean).
@@ -21,7 +21,7 @@ The **Display** dropdown in the **Tonal Range Graph** folder has four modes:
 
 - **Percentile bands**, the default, plots three lines and two shaded bands.
 - **Histogram over time** shows the full distribution.
-- **Object − local background** and **Contrast / local IQR** need a Point Track. See
+- **Object − surrounding background** and **Contrast / ring IQR** need a Point Track. See
   [Comparing an object with the background](#comparing-an-object-with-the-background).
 
 In **Percentile bands**, the 5th percentile (blue) is the level at or below which 5% of the
@@ -110,16 +110,16 @@ not zero readings.
 
 First measure the object's positions with [Point Track](PointTrack.md) (**Video → Point Track**).
 Then tick **Tracked object** in the **Tonal Range Graph** folder. This adds two lines: the object
-mean (green), which is the mean level inside a measuring circle at the object, and the local
+mean (green), which is the mean level inside a measuring circle at the object, and the ring
 median (pink), which is the median level of a background ring around it. While the graph is
 visible, each change to the track starts a fresh analysis.
 
-![The same graph with two more lines, named Object mean and Local median in the legend. The green Object mean line starts near level 122, rises to about 150 between about frames 70 and 100, and rises again to about 190 between about frames 120 and 150. The pink Local median line stays close to the white median line. After frame 100 the blue, white and orange lines run level. A yellow vertical line stands at frame 165. The text above the plot reads Frame 165: P5 41.0, median 94.0, P95 115.0, span 74.0, 921149 pixels.](docimages/video-tonal-range-tracked-object.jpg)
+![The same graph with two more lines, named Object mean and Median of surrounding ring in the legend. The green Object mean line starts near level 122, rises to about 150 between about frames 70 and 100, and rises again to about 190 between about frames 120 and 150. The pink Median of surrounding ring line stays close to the white median line. After frame 100 the blue, white and orange lines run level. A yellow vertical line stands at frame 165. The text above the plot reads Frame 165: P5 41.0, median 94.0, P95 115.0, span 74.0, 921149 pixels.](docimages/video-tonal-range-tracked-object.jpg)
 
 This is **Tracked object** ticked on the same clip, after a Point Track of the small light. At the
-exposure change, the object mean and the local median rise with the whole-frame lines. From about
+exposure change, the object mean and the ring median rise with the whole-frame lines. From about
 frame 120 to frame 150, only the light brightens: the object mean rises, and the whole-frame lines
-and the local median do not. The readout gives 921149 pixels, not the 921600 of the first graph. The
+and the ring median do not. The readout gives 921149 pixels, not the 921600 of the first graph. The
 end of this section explains why.
 
 **Object radius (px)** sets the aperture, the measuring circle that follows each tracked
@@ -134,7 +134,7 @@ aperture, with its own **Frequency Radius (px)**.
 
 Set **Object radius (px)** so that the circle just contains the object. A larger circle averages
 in background. If the object reaches past twice the radius, it enters the background ring and
-changes the local median. Keep the ring clear of reticles and other scene objects.
+changes the ring median. Keep the ring clear of reticles and other scene objects.
 
 The aperture uses the tracked positions before **Output Smoothing**. Frames with no point
 remain gaps, interpolated frames too. A frame that Point Track marks as estimated (amber) is not a gap: the graph measures
@@ -142,19 +142,19 @@ at the estimated position, and neither the graph nor the CSV marks it.
 
 The last two **Display** modes show:
 
-- **Object − local background:** the object mean minus the local median. Negative means that the
+- **Object − surrounding background:** the object mean minus the ring median. Negative means that the
   object is darker than its surroundings.
-- **Contrast / local IQR:** that difference divided by the local background's interquartile
+- **Contrast / ring IQR:** that difference divided by the surrounding ring’s interquartile
   range (IQR), the span from its 25th to its 75th percentile. A value of +3 means that the object
-  mean is three IQRs above the local median.
+  mean is three IQRs above the ring median.
 
 These modes use existing tracking positions even when **Tracked object** is unticked.
 
-**Contrast / local IQR** stays the same if the camera multiplies every level by one positive
+**Contrast / ring IQR** stays the same if the camera multiplies every level by one positive
 number and adds one number, and the scene does not change. Clipping, nonlinear processing and
 spatially varying image processing can change it. It is not a calibrated signal-to-noise ratio
 (SNR). If the IQR is 0, which a dark, even sky can give, this mode shows a gap: use **Object −
-local background** for those frames.
+surrounding background** for those frames.
 
 While **Tracked object** is ticked or one of these two modes is selected, Sitrec leaves the
 object and guard gap out of the whole-frame values on each frame that has a position. The max
@@ -178,8 +178,8 @@ share one `sourceFrame`. In a row with no measurement, the statistics fields are
 | `count` | Pixels in the whole-frame values |
 | `min`, `p05`, `p25`, `median`, `p75`, `p95`, `max`, `mean` | The whole-frame values |
 | `span` | `p95` minus `p05` |
-| `target`, `local` | The object mean and the local median |
-| `contrast`, `relativeContrast` | **Object − local background** and **Contrast / local IQR** |
+| `target`, `local` | The object mean and the ring median |
+| `contrast`, `relativeContrast` | **Object − surrounding background** and **Contrast / ring IQR** |
 | `targetCount`, `localCount` | Pixels in the aperture and in the background ring |
 
 ## See also
