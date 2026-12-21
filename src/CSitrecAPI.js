@@ -4932,7 +4932,11 @@ class CSitrecAPI {
     // into `captured` for the duration of the call, and whatever it collected comes back in
     // the result. See AGENT_SOURCES, Globals.errorDialogSinks, and _runAttributed.
     async handleAPICall(call, source = "ui") {
-        console.log("Handling API call:", call);
+        if (call.fn === "matchTerrainRun") {
+            console.log("Starting terrain search request.");
+        } else {
+            console.log("Handling API call:", call);
+        }
         const apiFn = this.api[call.fn];
         if (!apiFn) {
             return {

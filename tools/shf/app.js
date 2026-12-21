@@ -1444,7 +1444,9 @@ function openInSitrec(req, flares, origin, dest, peakMs) {
   q.set("firstMs", String(Math.round(t1)));
   q.set("lastMs", String(Math.round(t2)));
   q.set("peakMs", String(Math.round(pkMs)));
-  if (origin.name) q.set("place", origin.name);
+  // A coordinate input uses the original text as its display name. Only
+  // the rounded lat/lon fields belong in the URL for that kind of input.
+  if (origin.name && origin.source !== "coordinates") q.set("place", origin.name);
 
   if (dest) {
     q.set("dlat", dest.lat.toFixed(5));

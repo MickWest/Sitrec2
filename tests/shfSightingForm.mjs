@@ -195,6 +195,7 @@ for (const value of [opened.href, JSON.stringify(request), JSON.stringify(localS
 }
 assert.equal(ground.get("mode"), "fixed");
 assert.equal(ground.get("sighting"), "1");
+assert.ok(ground.get("place"), "retain airport names");
 assert.equal(+ground.get("peakMs"), Date.parse("2026-06-21T02:30Z"));
 assert.equal(+ground.get("firstMs"), Date.parse("2026-06-21T01:30Z"));
 assert.equal(+ground.get("lastMs"), Date.parse("2026-06-21T03:30Z"));
@@ -549,5 +550,12 @@ await navigate(() => $("new-report").click());
 assert.ok($("ground").checked && !$("statement-field").open);
 assert.equal($("origin")._geoOrigin, null);
 await navigate(() => history.forward());
+enter("origin", "39.91234567, -84.21234567");
+await until(() => $("zone-name").textContent.startsWith("Local · "));
+const coordinates = await submit(Array(60).fill(0));
+assert.equal(coordinates.get("lat"), "39.91235");
+assert.equal(coordinates.get("lon"), "-84.21235");
+assert.ok(!coordinates.has("place"));
+assert.doesNotMatch(decodeURIComponent(opened.href), /39\.91234567|84\.21234567/);
 window.close();
 console.log("ALL PASS");

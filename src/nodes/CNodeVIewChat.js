@@ -1068,7 +1068,7 @@ class CNodeViewChat extends CNodeViewText {
                 credentials: 'include',
             });
             const response = await res.json();
-            console.log("Chatbot response:", response);
+            console.log("Received chatbot response.");
             if (response.debug) {
                 this.addDebugMessage(`Server debug: ${JSON.stringify(response.debug)}`);
             }
@@ -1325,6 +1325,9 @@ class CNodeViewChat extends CNodeViewText {
         // same rule for itself — this is the near half of the same gate, not the whole of
         // it. (The BYOK path never reaches here in the first place; see sendToLLMDirect.)
         if (!isNLULoggingUser()) return;
+        // A mixed batch or its prompt can repeat the terrain coordinates and
+        // observations. Keep the entire batch out of the fallback log.
+        if (apiCalls?.some(call => call?.fn === "matchTerrainRun")) return;
         try {
             await fetch(withTestUser(SITREC_SERVER + 'logNLU.php'), {
                 method: 'POST',
@@ -1407,7 +1410,7 @@ class CNodeViewChat extends CNodeViewText {
                 credentials: 'include',
             });
             const response = await res.json();
-            console.log("Session continue response:", response);
+            console.log("Received chat continuation.");
             if (response.debug) {
                 this.addDebugMessage(`Continue debug: ${JSON.stringify(response.debug)}`);
             }

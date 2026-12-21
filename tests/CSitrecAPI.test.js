@@ -2050,8 +2050,15 @@ describe("Analysis discovery", () => {
         const terrainCommand = jest.fn(async () => ({state: "running", jobId: "terrain-1"}));
         mockNodeGet.mockImplementation(id => id === "lookView" ? {lookSystem: {activeCamera: {cameraIndex: 2}}}
             : id === "matchSkyline2" ? {terrainCommand} : undefined);
-        const args = {options: {offline: true}};
-        const start = await sitrecAPI.call("matchTerrainRun", args);
+        const args = {options: {offline: true, lat: 31.12345678, lon: -91.87654321}};
+        const logged = jest.spyOn(console, "log").mockImplementation(() => {});
+        let start;
+        try {
+            start = await sitrecAPI.call("matchTerrainRun", args);
+            expect(JSON.stringify(logged.mock.calls)).not.toMatch(/31\.12345678|91\.87654321/);
+        } finally {
+            logged.mockRestore();
+        }
         expect(start.result).toMatchObject({success: true, jobId: "terrain-1"});
         expect(terrainCommand).toHaveBeenCalledWith("run", args);
         const status = await sitrecAPI.call("matchTerrainStatus", {});

@@ -9,6 +9,13 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.225.1 (2026-12-21)
+
+### Security
+- For coordinate input, `openInSitrec` now omits the `place` parameter because the display name repeats the original text. The URL retains latitude and longitude rounded to five decimal places and still includes names for named locations. (tools/shf/app.js)
+- `handleAPICall` logs a fixed message for `matchTerrainRun` so the console entry omits search arguments. Hosted chat replies and continuations also produce fixed messages. Other API calls retain their existing console output. (src/CSitrecAPI.js, src/nodes/CNodeVIewChat.js)
+- The optional maintainer log skips the prompt and entire command batch when any call runs `matchTerrainRun`. This keeps coordinates and observations repeated elsewhere in the batch out of the fallback log. (src/nodes/CNodeVIewChat.js)
+
 ## Version 2.225.0 (2026-12-21)
 
 ### New Features

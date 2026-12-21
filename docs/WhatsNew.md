@@ -9,6 +9,13 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.225.1 (2026-12-21)
+
+### Security
+- Fixed **Open in Sitrec** links from Starlink sighting reports including the original coordinates as a place name alongside the rounded coordinates.
+- Fixed terrain search details and hosted chat replies appearing in the browser console.
+- Fixed chat prompts and commands for terrain searches reaching the optional maintainer log.
+
 ## Version 2.225.0 (2026-12-21)
 
 ### New Features
