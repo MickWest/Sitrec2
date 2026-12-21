@@ -194,7 +194,7 @@ ffmpeg -i input.mov -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart+
 bitrate, and any EXIF data. It appears for every video and image, even one with no EXIF.
 
 **Video → Video Readout** draws information over the video: the filename, frame number,
-timecode, timestamp, and dates and times in UTC or local time. **Show Video Readout**, the checkbox on the folder title, is the
+timecode, timestamp, and dates and times in UTC or the zone selected in **Time → Time Zone**. The menu shows the selected zone abbreviation or UTC offset. **Show Video Readout**, the checkbox on the folder title, is the
 master switch.
 
 ### Videos with MISB metadata

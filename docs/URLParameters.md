@@ -72,7 +72,7 @@ the version of that copy. See
 
 - The name must be exact, with the same capital letters. Write a space as `%20`.
 - Sitrec looks for a global template with that name first. If there is none and you are
-  logged in, it looks in your own local templates.
+  logged in, it looks in **My Templates**.
 - If more than one global template has that name, Sitrec opens the one with the most recent
   save. It is the template that the start screen shows.
 - If there is no template with that name, Sitrec shows an error and then the start screen.
@@ -247,7 +247,7 @@ only on a local development server.
 | Parameter | Purpose |
 |---|---|
 | `regression=1` | Regression-test mode. Disables the sitch browser and some startup behavior |
-| `regressionLocalTerrain=1` | With `regression=1`, forces the `Local` map and elevation sources |
+| `regressionLocalTerrain=1` | With `regression=1`, forces the **Local Tiles** map and elevation sources (`Local` in saved data) |
 | `test` | A comma-separated list of sitch names to load one after another |
 | `testAll=1`, `testAll=2` | Loads every sitch in turn. `2` also uses a fast debug terrain |
 | `tileBoundsMode`, `tileBoundsModeMain`, `tileBoundsModeLook` | Terrain tile culling mode: `legacy`, `metrics`, `sphere` or `obb` |

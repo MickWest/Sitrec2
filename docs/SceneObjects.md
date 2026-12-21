@@ -376,7 +376,7 @@ These are in **Objects → Clouds: *name*** and in the editor.
 | **Properties → Edge Frequency** | 5 | How many waves are added together to make the edge. A higher value gives a finer edge |
 | **Properties → Seed** | 0 | Change it for a different, but repeatable, arrangement of puffs |
 | **Properties → Feather** | 1000 m | Distance inside the edge over which the puffs thin out |
-| **Wind → Wind Mode** | No Wind | *No Wind* keeps the layer still. *Use Local* and *Use Target* move it with the local or target wind. *Custom* uses the two settings below |
+| **Wind → Wind Mode** | No Wind | *No Wind* keeps the layer still. *Use Camera Wind* and *Use Target Wind* copy the displayed direction and speed from **Physics → Wind**, even at a different cloud altitude. *Custom* uses the two settings below |
 | **Wind → Wind From (°)** | 270 | Direction the wind blows from. Shown only for *Custom* |
 | **Wind → Wind (knots)** | 50 | Wind speed. Shown only for *Custom* |
 | **Delete Clouds** | | Deletes the layer, after asking you |

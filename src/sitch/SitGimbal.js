@@ -832,7 +832,7 @@ export function SetupGimbal() {
         id: "localWind",
         from: Sit.localWindFrom,
         knots: Sit.localWindKnots,  // 120 knots from the west
-        name: "Local",
+        name: "Camera",
         arrowColor: "cyan",
         pos: "jetTrack",
         gui: "physics",

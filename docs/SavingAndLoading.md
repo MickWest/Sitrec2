@@ -49,11 +49,11 @@ If you are not logged in, the Server folder shows only **Saving Disabled (click 
 A template is a saved sitch that is a start point for a task. It can have menus open, menus in a sidebar, and options set. A template is a normal saved sitch with a template label. There are two labels:
 
 - **Global Template**: every user sees the template, logged in or not. Only an administrator can add or remove this label.
-- **Local Template**: only you see the template. It is one of your own sitches.
+- **Personal Template**: only you see the template in **My Templates**. Sitrec stores the label with your account on the server.
 
 #### The start screen
 
-When you open Sitrec with no sitch in the address, the start screen shows the templates. **Global Templates** come first, in the order of their **Sort Order** (see [Template options](#template-options)). **Local Templates** come next, in your own order (see [The order of the templates](#the-order-of-the-templates)), when you are logged in and have some.
+When you open Sitrec with no sitch in the address, the start screen shows the templates. **Global Templates** come first, in the order of their **Sort Order** (see [Template options](#template-options)). **My Templates** come next, in your own order (see [The order of the templates](#the-order-of-the-templates)), when you are logged in and have some.
 
 - Click a template to open it.
 - **New Sitch** starts a blank sitch.
@@ -79,15 +79,15 @@ The File menu has two items that start a new sitch:
 
 #### Making a template
 
-To make one of your sitches a template, open the sitch browser, right-click the sitch and select **Local Template**. You can also drag the sitch to **Local Templates** in the sidebar. Clear the label to make it a normal sitch again. An administrator has **Global Template** in the same menu, and can drag a sitch to **Global Templates**.
+To make one of your sitches a template, open the sitch browser, right-click the sitch and select **Personal Template**. You can also drag the sitch to **My Templates** in the sidebar. Clear the label to make it a normal sitch again. An administrator has **Global Template** in the same menu, and can drag a sitch to **Global Templates**.
 
-The sidebar links **Global Templates** and **Local Templates** show the templates. The label does not change the sitch file, and a link to a version of a template opens that version as a normal sitch.
+The sidebar links **Global Templates** and **My Templates** show the templates. The label does not change the sitch file, and a link to a version of a template opens that version as a normal sitch.
 
 #### The order of the templates
 
-In the sitch browser, **Global Templates** and **Local Templates** show the templates in the same order as the start screen. To move a template, drag it in that view. A line shows where the template will go: between two thumbnails, or between two rows in the list. When you release it, Sitrec numbers all the templates of that type again, 100, 200, 300 and so on, in the new order. You can drag a group of selected templates, and they keep their order relative to each other. If the new order cannot be saved, Sitrec shows a message and the order that is saved.
+In the sitch browser, **Global Templates** and **My Templates** show the templates in the same order as the start screen. To move a template, drag it in that view. A line shows where the template will go: between two thumbnails, or between two rows in the list. When you release it, Sitrec numbers all the templates of that type again, 100, 200, 300 and so on, in the new order. You can drag a group of selected templates, and they keep their order relative to each other. If the new order cannot be saved, Sitrec shows a message and the order that is saved.
 
-- You can change the order of your own local templates. The order is saved with your labels. A new local template goes last.
+- You can change the order of your own personal templates. The order is saved with your labels. A new personal template goes last.
 - Only an administrator can change the order of the global templates. The change applies to the start screen of every user.
 - An administrator sees the sort order of each template after its labels.
 
@@ -100,7 +100,7 @@ These saved actions apply to every user who starts from the template. The menu h
 presets for Star Tracker, satellite viewing, and no automatic actions.
 
 Only **Save as Template** saves these options. A normal save does not keep them. A
-template that has no saved options, such as a Local Template made in the sitch browser,
+template that has no saved options, such as a Personal Template made in the sitch browser,
 gets its actions from its name. A template named "Star Tracker" gets the actions of the
 Star Tracker preset, and other names get no automatic actions. These templates keep
 their saved satellite setting.

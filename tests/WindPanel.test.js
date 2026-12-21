@@ -148,6 +148,20 @@ describe("the Status line", () => {
         expect(text).not.toMatch(/Surface|\(3\)/);
     });
 
+    test.each(["manual", "uwyo"])("Manual camera status uses camera values with %s as the field source", source => {
+        const wf = field();
+        Object.assign(wf, {source, sourceLocal: "manual", sourceSeparate: source !== "manual"});
+        const winds = {targetWind: {from: 200, knots: 10}, localWind: {from: 280, knots: 30}};
+        setNodeMan({get: id => winds[id]});
+        try {
+            const status = wf.provenanceText();
+            expect(status).toContain("Camera: 280° at 30 kt");
+            if (source === "manual") expect(status).toContain("Target: 200° at 10 kt");
+        } finally {
+            setNodeMan(undefined);
+        }
+    });
+
     test("with Metric units, the heights are in metres", () => {
         setUnits(UNITS.metric);
         try {

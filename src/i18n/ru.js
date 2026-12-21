@@ -682,6 +682,17 @@ const ru = {
         },
     },
     custom: {
+        wind: {
+            cameraFromLabel: "Ветер у камеры от",
+            cameraSpeedLabel: "Скорость ветра у камеры",
+            cameraOverrideLabel: "Задать ветер у камеры",
+            cameraSourceLabel: "Источник ветра у камеры",
+            targetFromLabel: "Ветер у цели от",
+            targetSpeedLabel: "Скорость ветра у цели",
+            targetOverrideLabel: "Задать ветер у цели",
+            targetSourceLabel: "Источник ветра у цели",
+            estimateLabel: "Оценить ветер у камеры",
+        },
         settings: {
             title: "Настройки",
             tooltipLoggedIn: "Пользовательские настройки сохраняются на сервере (с резервной копией в cookie)",
@@ -828,7 +839,12 @@ const ru = {
         skyPlot: { label: "Карта неба" },
         celestialVector: { label: "Вектор {{name}}", tooltip: "Показать вектор направления к {{name}}" },
     },
+    cloudLayers: {
+        windModes: {local: "Настройки ветра у камеры", target: "Настройки ветра у цели"},
+    },
     synthClouds: {
+        useCameraWind: "Ветер у камеры",
+        useTargetWind: "Ветер у цели",
         name: { label: "Название" },
         visible: { label: "Видимость" },
         editMode: { label: "Режим редактирования" },
@@ -1126,16 +1142,17 @@ const ru = {
             label: "Метка времени",
             tooltip: "Показать метку времени в формате ЧЧ:ММ:СС.СС",
         },
+        selectedZone: "выбранный пояс",
         dateLocal: {
-            label: "Дата (местная)",
+            label: "Дата ({{zone}})",
             tooltip: "Показать текущую дату в выбранном часовом поясе",
         },
         timeLocal: {
-            label: "Время (местное)",
+            label: "Время ({{zone}})",
             tooltip: "Показать текущее время в выбранном часовом поясе",
         },
         dateTimeLocal: {
-            label: "Дата/Время (местное)",
+            label: "Дата/Время ({{zone}})",
             tooltip: "Показать полную дату и время в выбранном часовом поясе",
         },
         dateUTC: {
@@ -1744,7 +1761,7 @@ const ru = {
         startDistanceGUI: "Начальное расстояние",
         targetVCGUI: "Верт. скорость цели",
         targetSpeedGUI: "Скорость цели",
-        lockWind: "Привязать ветер цели к местному",
+        lockWind: "Связать ветер у цели с ветром у камеры",
         jetTAS: "TAS",
         turnRate: "Скорость поворота",
         totalTurn: "Общий поворот",

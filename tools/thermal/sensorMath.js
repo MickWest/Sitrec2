@@ -582,7 +582,7 @@ export function plateauEqualization(drive, factor = 4, bins = 256) {
  */
 export function localMean(image, width, height, sigmaPx) {
     if (sigmaPx === 0) return image.slice();
-    if (!(Number.isFinite(sigmaPx) && sigmaPx > 0)) throw new RangeError("Local radius must be nonnegative");
+    if (!(Number.isFinite(sigmaPx) && sigmaPx > 0)) throw new RangeError("Enhancement Radius must be nonnegative");
     const kernel = gaussianKernel(sigmaPx, Math.ceil(4 * sigmaPx), true);
     const radius = (kernel.width - 1) / 2;
     let input = image;

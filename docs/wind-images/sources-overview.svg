@@ -64,9 +64,9 @@
     <text x="680" y="150" text-anchor="middle" font-size="10" fill="#666">screen-grid overlay</text>
   </g>
 
-  <!-- Target and Local Wind -->
+  <!-- Target and Camera Wind -->
   <rect x="375" y="296" width="170" height="60" rx="10" fill="#fff7e0" stroke="#c80" stroke-width="2"/>
-  <text x="460" y="322" text-anchor="middle" font-size="14" font-weight="700" fill="#c80">Target / Local Wind</text>
+  <text x="460" y="322" text-anchor="middle" font-size="14" font-weight="700" fill="#c80">Target / Camera Wind</text>
   <text x="460" y="340" text-anchor="middle" fill="#666" font-size="11">the four sliders</text>
 
   <!-- Flows -->

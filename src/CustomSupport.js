@@ -1547,7 +1547,7 @@ export class CCustomManager {
         if (!guiMenus.simpleFlightSim) return;
         const folder = guiMenus.simpleFlightSim;
         folder.tooltip("A simple flight simulator that makes a jet track for the camera. "
-            + "It starts at the Manual camera position, flies at TAS and drifts with the local wind.\n"
+            + "It starts at the Manual camera position, flies at TAS and drifts with Camera Wind.\n"
             + "Used when Camera > Location > Position is Flight Sim.");
 
         if (!NodeMan.exists("legLength")) {

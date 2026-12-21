@@ -283,12 +283,12 @@ sitch = {
         force: true,
     },
 
-    // local wind is the wind at the camera location
+    // Camera Wind uses the primary camera track.
     localWind: {
         kind: "Wind",
         from: 285,
         knots: 70,
-        name: "Local",
+        name: "Camera",
         arrowColor: "cyan",
         lock: "targetWind",
         gui: "wind",
@@ -297,7 +297,7 @@ sitch = {
     },
 
     // we can lock them so they are the same, defaults to not locked
-    lockWind: {kind: "GUIFlag", value: false, desc: "Lock Target Wind to Local", gui: "wind"},
+    lockWind: {kind: "GUIFlag", value: false, desc: "Link Target Wind to Camera", gui: "wind"},
 
 
     ////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -322,7 +322,7 @@ sitch = {
         // note, no units. This is a legacy value that is in knots
         kind: "GUIValue", value: 500, start: 0, end: 1000, step: 1, desc: "TAS", gui: "simpleFlightSim", // unitType: "speed",
         elastic: true, elasticMin: 5, elasticMax: 1000,
-        tooltip: "True airspeed of the flight-sim jet, in knots. Sitrec adds the local wind (Physics > Wind), so the ground speed is different.\nThe Manual Bank and Horizon Extractor turn rates also use it.\nUsed when Camera > Location > Position is Flight Sim.",
+        tooltip: "True airspeed of the flight-sim jet, in knots. Sitrec adds Camera Wind (Physics > Wind), so the ground speed is different.\nThe Manual Bank and Horizon Extractor turn rates also use it.\nUsed when Camera > Location > Position is Flight Sim.",
     },
 
     // turnRate should really be derived from the bank angle, but we'll use it for now

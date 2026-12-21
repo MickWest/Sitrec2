@@ -33,6 +33,7 @@ import {normalizeTemplateOptions, templateOptions} from "./TemplateOptions";
 import {
     GLOBAL_TEMPLATE_LABEL,
     LOCAL_TEMPLATE_LABEL,
+    displayTemplateLabel,
     addLocalTemplateLabel,
     defaultTemplateSortOrder,
     fetchStartScreenTemplates,
@@ -424,7 +425,7 @@ export const saveMethods = {
         let newLabel = null;
         if (existingLabels.length > 0) {
             const update = await showConfirm(
-                `"${templateName}" is a template (${existingLabels.join(", ")}).\n\n` +
+                `"${templateName}" is a template (${existingLabels.map(displayTemplateLabel).join(", ")}).\n\n` +
                 "Save the current sitch as a new version of this template?",
                 {title: "Change Template", yesLabel: "Change Template", noLabel: "Cancel"}
             );
@@ -435,7 +436,7 @@ export const saveMethods = {
                 options: [
                     {label: GLOBAL_TEMPLATE_LABEL, value: GLOBAL_TEMPLATE_LABEL, primary: true, color: "#1976d2",
                         description: "All users see it on the start screen."},
-                    {label: LOCAL_TEMPLATE_LABEL, value: LOCAL_TEMPLATE_LABEL, color: "#1976d2",
+                    {label: displayTemplateLabel(LOCAL_TEMPLATE_LABEL), value: LOCAL_TEMPLATE_LABEL, color: "#1976d2",
                         description: "Only you see it on the start screen."},
                     {label: "Cancel", value: null, cancel: true, color: "#757575"},
                 ],

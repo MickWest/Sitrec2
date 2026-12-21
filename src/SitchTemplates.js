@@ -28,7 +28,11 @@ import {validSortOrder} from "./TemplateOptions";
 export {usesBundledTemplates};
 
 export const GLOBAL_TEMPLATE_LABEL = "Global Template";
+// Stored in existing user metadata. Translate only the visible label.
 export const LOCAL_TEMPLATE_LABEL = "Local Template";
+export function displayTemplateLabel(label) {
+    return label === LOCAL_TEMPLATE_LABEL ? "Personal Template" : label;
+}
 export const GLOBAL_TEMPLATE_COLOR = "#12b5cb";
 export const LOCAL_TEMPLATE_COLOR = "#7cb342";
 

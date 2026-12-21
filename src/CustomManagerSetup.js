@@ -440,7 +440,7 @@ export const setupMethods = {
 
         // Say what an XML profile import did, in the main view (plan phase 3
         // item 5). Until 2026-11-03 the import changed Wind Source, Target Wind
-        // and Local Wind with no message. A profile far from the target, or far
+        // and Camera Wind with no message. A profile far from the target, or far
         // from the sitch time, is a warning: its wind may not be the wind there.
         const PROFILE_FAR_KM = 200;
         const PROFILE_FAR_HOURS = 3;
@@ -448,7 +448,7 @@ export const setupMethods = {
             const profile = altitudeProfileForSourceKey(sourceKey);
             const wn = this._windNode;
             if (!profile || !wn) return;
-            // The load that setValue started: Target and Local Wind read it.
+            // The load that setValue started: Target and Camera Wind read it.
             try {
                 await (this._windLoadInFlight ?? Promise.resolve());
             } catch {
@@ -487,7 +487,7 @@ export const setupMethods = {
                 if (hours != null && hours > PROFILE_FAR_HOURS) warnings.push(`${timeGap(hours)} from the sitch time`);
             }
             sentences.push(`Wind Source is now ${name}.`);
-            for (const [id, word] of [["targetWind", "Target Wind"], ["localWind", "Local Wind"]]) {
+            for (const [id, word] of [["targetWind", "Target Wind"], ["localWind", "Camera Wind"]]) {
                 const node = NodeMan.get(id, false);
                 if (typeof node?.windStateAt !== "function") continue;
                 const pos = node._anchorPosition?.(par.frame) ?? node.position;
@@ -740,7 +740,7 @@ export const setupMethods = {
                 setRenderOne(true);
             })
             .asFolderToggle();
-        showAtFolder.add(wn, "inspectCamera").name("Camera")
+        const cameraReadout = showAtFolder.add(wn, "inspectCamera").name(wn.cameraReadoutLabel())
             .tooltip(t("custom.wind.showAtCamera.tooltip")).listen().asListCheckbox()
             .onChange(() => setRenderOne(true));
         showAtFolder.add(wn, "inspectTarget").name("Target")
@@ -836,14 +836,12 @@ export const setupMethods = {
         // Default mode (this._windNode.sourceSeparate === false): a single
         // "Wind Source" dropdown drives both target and local wind.
         // Separate mode (this._windNode.sourceSeparate === true): two dropdowns
-        // — "Target Wind Source" + "Local Wind Source" — operate
+        // — "Target Wind Source" + "Camera Wind Source" — operate
         // independently. Toggling separate→shared snaps the local
         // selection back to the target's value.
         //
-        // The "Lock Target Wind to Local" toggle is a different concept
-        // entirely: it mirrors the *manual* From/Knots values between
-        // the two wind nodes. Source selection is per-pipeline; manual
-        // value mirroring is per-field.
+        // The "Link Target Wind to Camera" toggle is a different concept
+        // entirely: the target uses the camera settings at the target position.
         //
         // Both dropdowns share the same option set, which is rebuilt
         // whenever TrackManager fires tracksChanged so MISB tracks with
@@ -923,7 +921,7 @@ export const setupMethods = {
         // shared mode the local source mirrors the target by way of
         // onTargetSourceChange and the local dropdown is hidden anyway.
         //
-        // The displayed lines show the target's source only. Local Wind reads
+        // The displayed lines show the target's source only. Camera Wind reads
         // its own source through the wind field's windAt (which loads GFS
         // levels and Open-Meteo columns when it needs them); soundings are
         // loaded here, as for the target source.
@@ -1006,7 +1004,7 @@ export const setupMethods = {
 
         const onSeparateChange = () => {
             if (wn.sourceSeparate) {
-                if (this._windSourceCtrl) this._windSourceCtrl.name("Target Wind Source").tooltip(targetSourceTooltip());
+                if (this._windSourceCtrl) this._windSourceCtrl.name(t("custom.wind.targetSourceLabel")).tooltip(targetSourceTooltip());
                 if (this._windSourceLocalCtrl) this._windSourceLocalCtrl.show();
             } else {
                 if (this._windSourceCtrl) this._windSourceCtrl.name("Wind Source").tooltip(targetSourceTooltip());
@@ -1024,7 +1022,7 @@ export const setupMethods = {
         // is needed. .listen() syncs the dropdown when the node is
         // restored from save.
         this._windSourceCtrl = windFolder.add(wn, "source", this._windSourceOptions)
-            .name(wn.sourceSeparate ? "Target Wind Source" : "Wind Source")
+            .name(wn.sourceSeparate ? t("custom.wind.targetSourceLabel") : "Wind Source")
             .tooltip(targetSourceTooltip())
             .listen()
             .onChange(onTargetSourceChange);
@@ -1038,7 +1036,7 @@ export const setupMethods = {
             .onChange(onSeparateChange);
 
         this._windSourceLocalCtrl = windFolder.add(wn, "sourceLocal", this._windSourceOptions)
-            .name("Local Wind Source")
+            .name(t("custom.wind.cameraSourceLabel"))
             .tooltip(localSourceTooltip())
             .listen()
             .onChange(onLocalSourceChange);
@@ -1054,7 +1052,7 @@ export const setupMethods = {
             const ctrl = this._windStatusCtrl;
             const text = document.createElement("div");
             text.className = "wind-status-text";
-            text.style.cssText = "white-space:normal;line-height:1.3;font-size:11px;"
+            text.style.cssText = "white-space:pre-line;line-height:1.3;font-size:11px;"
                 + "padding:3px 0;user-select:text;-webkit-user-select:text;cursor:text;";
             ctrl.$input.style.display = "none";
             ctrl.$widget.appendChild(text);
@@ -1110,10 +1108,10 @@ export const setupMethods = {
                 this[ctrlField].setValueQuietly(wn[prop]);
             };
             reattach("_windSourceCtrl", "source",
-                wn.sourceSeparate ? "Target Wind Source" : "Wind Source",
+                wn.sourceSeparate ? t("custom.wind.targetSourceLabel") : "Wind Source",
                 onTargetSourceChange, targetSourceTooltip());
             reattach("_windSourceLocalCtrl", "sourceLocal",
-                "Local Wind Source",
+                t("custom.wind.cameraSourceLabel"),
                 onLocalSourceChange, localSourceTooltip());
             if (!wn.sourceSeparate && this._windSourceLocalCtrl) {
                 this._windSourceLocalCtrl.hide();
@@ -1445,26 +1443,24 @@ export const setupMethods = {
         // Fit local wind from a constant-airspeed camera assumption. Solves
         // for the single horizontal wind vector that minimizes airspeed
         // standard deviation across the track, then writes it into
-        // localWind.from/knots with Override on, so the fit is the Local Wind
-        // and the Wind Source (and Target Wind) stay as they are. (Until
+        // localWind.from/knots with Override on, so the fit is the Camera Wind
+        // and the Wind Source (and any independent Target Wind) stay as they are. (Until
         // 2026-11-03 this switched the source to Manual.)
         const fitLocalFromConstantCamera = () => {
             const localWind = NodeMan.exists("localWind") ? NodeMan.get("localWind") : null;
             if (!localWind) {
-                par.windStatus = "Fit failed: no localWind node";
+                par.windStatus = "Fit failed: Camera Wind is unavailable";
                 return;
             }
             // Order: prefer the smoothed switch in the custom sitch (noise
             // suppression sharpens the fit), then the raw switch, then the
             // legacy single-purpose ids used by SitGimbal / SitAguadilla.
             let track = null;
-            let trackId = null;
             for (const id of ["cameraTrackSwitchSmooth", "cameraTrackSwitch", "jetTrack", "cameraTrack"]) {
                 if (NodeMan.exists(id)) {
                     const cand = NodeMan.get(id);
                     if (cand && typeof cand.p === "function") {
                         track = cand;
-                        trackId = id;
                         break;
                     }
                 }
@@ -1502,12 +1498,18 @@ export const setupMethods = {
             }
 
             const unit = this._windNode?.windSpeedUnit?.() ?? {abbrev: "kt", fromKnots: 1};
-            par.windStatus = `Local wind: ${localWind.from}° / ${windSpeedText(localWind.knots, unit)}`
-                + ` (σ=${(result.finalCostKnots * unit.fromKnots).toFixed(1)} ${unit.abbrev}, ${trackId})`;
+            par.windStatus = `Camera wind: ${localWind.from}° / ${windSpeedText(localWind.knots, unit)}`
+                + ` (σ=${(result.finalCostKnots * unit.fromKnots).toFixed(1)} ${unit.abbrev})`;
         };
-        windFolder.add({fitLocalFromConstantCamera}, "fitLocalFromConstantCamera")
-            .name("Local from Constant Camera")
-            .tooltip(t("custom.wind.localFromConstantCamera.tooltip"));
+        const estimateWind = windFolder.add({fitLocalFromConstantCamera}, "fitLocalFromConstantCamera")
+            .name(t("custom.wind.estimateLabel"));
+
+        this.refreshWindCameraLabels = () => {
+            cameraReadout.name(wn.cameraReadoutLabel());
+            estimateWind.tooltip(t("custom.wind.localFromConstantCamera.tooltip")
+                + (NodeMan.exists("lookCamera2") ? "\n" + t("custom.wind.primaryCamera") : ""));
+        };
+        this.refreshWindCameraLabels();
 
         // ── Sounding-loader controls (used by UWYO/IGRA2 sources) ──
         // `balloonCount` drives how many nearby soundings auto-load. Manual
@@ -1517,7 +1519,7 @@ export const setupMethods = {
         windFolder.add(this, "_importSounding").name(t("custom.balloons.importSounding.label"))
             .tooltip(t("custom.balloons.importSounding.tooltip"));
 
-        // "Lock Target Wind to Local" is the lockWind GUIFlag from the sitch
+        // "Link Target Wind to Camera" is the lockWind GUIFlag from the sitch
         // data, made by SituationSetup before this runs. A saved sitch keeps
         // its own copy of that definition (GUIFlag is not merged by
         // updateNewCustomFields), so a tooltip added in SitCustom.js would

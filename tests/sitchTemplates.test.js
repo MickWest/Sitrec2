@@ -183,7 +183,7 @@ describe('the start screen', () => {
 
         expect(onStartScreen()).toBe(true);
         expect(cardNames('Global Templates')).toEqual(['Video', 'Flares']);
-        expect(cardNames('Local Templates')).toEqual(['Alpha Local', 'Zulu Local']);
+        expect(cardNames('My Templates')).toEqual(['Alpha Local', 'Zulu Local']);
     });
 
     test('a click on a template of a different user opens it as a template from that user', async () => {
@@ -257,7 +257,7 @@ describe('the start screen', () => {
         await openBrowser();
 
         expect(cardNames('Global Templates')).toEqual(['Video', 'Flares']);
-        expect(document.querySelector('[data-template-section="Local Templates"]')).toBeNull();
+        expect(document.querySelector('[data-template-section="My Templates"]')).toBeNull();
         button('Login').click();
         expect(fileManager.loginServer).toHaveBeenCalledTimes(1);
     });
@@ -266,14 +266,14 @@ describe('the start screen', () => {
         await openBrowser({metadata: {...OWN_METADATA, sitchLabels: {'Zulu Local': ['Local Template', 'Deleted'], 'Alpha Local': ['Local Template'], Flares: ['Deleted']}}});
 
         expect(cardNames('Global Templates')).toEqual(['Video']);
-        expect(cardNames('Local Templates')).toEqual(['Alpha Local']);
+        expect(cardNames('My Templates')).toEqual(['Alpha Local']);
     });
 
     test('a sitch with the two template labels shows one time', async () => {
         await openBrowser({metadata: {...OWN_METADATA, sitchLabels: {Flares: ['Local Template']}}});
 
         expect(cardNames('Global Templates')).toEqual(['Video', 'Flares']);
-        expect(document.querySelector('[data-template-section="Local Templates"]')).toBeNull();
+        expect(document.querySelector('[data-template-section="My Templates"]')).toBeNull();
     });
 
     test('with no template, the sitch browser is the start screen', async () => {
@@ -474,7 +474,7 @@ describe('File > New Sitch from Template', () => {
 
         expect(onStartScreen()).toBe(true);
         expect(cardNames('Global Templates')).toEqual(['Video', 'Flares']);
-        expect(cardNames('Local Templates')).toEqual(['Alpha Local', 'Zulu Local']);
+        expect(cardNames('My Templates')).toEqual(['Alpha Local', 'Zulu Local']);
 
         button('Cancel').click();
         expect(browser.overlay).toBeNull();
@@ -716,7 +716,7 @@ describe('the order of the templates in the sitch browser', () => {
 
     test('the start screen shows the local templates in their sort order', async () => {
         await openBrowser({metadata: LOCAL_ORDER});
-        expect(cardNames('Local Templates')).toEqual(['Zulu Local', 'Alpha Local']);
+        expect(cardNames('My Templates')).toEqual(['Zulu Local', 'Alpha Local']);
     });
 
     test('an administrator drags a global template before another, and the list is numbered again', async () => {
@@ -828,7 +828,7 @@ describe('the order of the templates in the sitch browser', () => {
         await browser._metadataSaveQueue;
 
         expect(showError).toHaveBeenCalledTimes(1);
-        expect(showError.mock.calls[0][0]).toBe('The order of your local templates could not be saved.');
+        expect(showError.mock.calls[0][0]).toBe('The order of your personal templates could not be saved.');
         expect(shownNames(browser)).toEqual(['Zulu Local', 'Alpha Local']);
         expect(browser.localTemplateSortOrders).toEqual(LOCAL_ORDER.localTemplateSortOrders);
     });

@@ -23,7 +23,7 @@ To compare several objects, add their tracks in **Video → Point Track**. Under
 turn on **Frequency Analysis** for each one. With **Single Graph** on (the default, in
 **Frequency Analysis Settings**), one window draws every track's spectrum, each line in its
 track color. A list at the top of the plot gives each track's line color, its largest peak,
-and its radius and position smoothing. The light grey local background line is that of the
+and its radius and position smoothing. The light grey surrounding background line is that of the
 first track in the Track List. With **Single Graph** off, each track has its
 own window, which shows its track name and remains attached to it when you switch
 **Edit Track**. The main **Frequency Analysis** checkbox shows or hides all graphs.
@@ -127,7 +127,7 @@ graph's settings and layout are saved with the sitch.
 
 ### Read the graph
 
-![Frequency Analysis on a generated test clip: the green object curve peaks at 1.49 Hz, the pink local background curve stays low there, and a dashed line marks the 0.5 Hz peak search floor.](docimages/pointtrack-frequency-graph.jpg)
+![Frequency Analysis on a generated test clip: the green object curve peaks at 1.49 Hz, the pink surrounding background curve stays low there, and a dashed line marks the 0.5 Hz peak search floor.](docimages/pointtrack-frequency-graph.jpg)
 
 This screenshot uses a generated test clip with a regularly flashing object. It is not real
 footage. The smaller peaks to the right of 1.49 Hz are harmonics: repetitions at multiples of
@@ -139,9 +139,9 @@ the main frequency.
   For example, a smooth variation from 80 to 120 has a semi-amplitude of 20. The scale fits the
   largest value in the frequency range that the peak search covers. A curve that is taller at
   lower frequencies is cut off at the top of the plot.
-- **Green — Object − background:** the spectrum of the object's brightness after local
-  background subtraction.
-- **Pink — Local background × aperture area:** the spectrum of the surrounding background,
+- **Green — Object − background:** the spectrum of the object's brightness after subtracting
+  the surrounding background.
+- **Pink — Surrounding background × aperture area:** the spectrum of the surrounding background,
   scaled to the same measuring area and amplitude units for comparison.
 - **Header:** In/Out frames, sample count, duration, source frame rate, independent bin spacing
   and the largest eligible peak. The printed peak is not a significance test.
@@ -154,7 +154,7 @@ the main frequency.
   percent of its own track's mean flux. If the mean flux of one track is zero, every curve on
   the single graph is in DN·pixels, because the graph has one vertical axis.
 
-![Single Graph on a generated test clip with three point tracks. On the video, Track 2 is blue and Track 3 is orange; Track 1 is the track being edited, so it shows the yellow cursor. Below, one Frequency Analysis graph has a green peak at 1.49 Hz, a blue peak at 2.49 Hz and an orange peak at 4.01 Hz. The list at the top of the plot gives each track's peak, and a light grey line marks the local background of Track 1.](docimages/pointtrack-frequency-single-graph.jpg)
+![Single Graph on a generated test clip with three point tracks. On the video, Track 2 is blue and Track 3 is orange; Track 1 is the track being edited, so it shows the yellow cursor. Below, one Frequency Analysis graph has a green peak at 1.49 Hz, a blue peak at 2.49 Hz and an orange peak at 4.01 Hz. The list at the top of the plot gives each track's peak, and a light grey line marks the surrounding background of Track 1.](docimages/pointtrack-frequency-single-graph.jpg)
 
 This screenshot uses a generated test clip in which three objects brighten and dim at 1.5, 2.5
 and 4 Hz. It is not real footage. The light grey background curve stays near zero, because the
@@ -213,7 +213,7 @@ nearest point (see [When the object cannot be seen](PointTrack.md#when-the-objec
 | **Frequency Analysis** | Shows or hides the graph and the green measuring circle. |
 | **Frequency Radius (px)** | Measuring-circle radius in original video pixels. Default **4**, range **2–100**. The 2-pixel minimum is an aperture limit, not a minimum object diameter. |
 | **Amplitude as percent** | On by default. Divides semi-amplitude by the absolute mean object-minus-background flux and multiplies by 100. Off uses **DN·pixels**, recorded pixel value times pixel area. Effectively zero mean flux also uses DN·pixels. |
-| **Show local background** | On by default. Shows the pink comparison curve, using the same scale as the object. |
+| **Show surrounding background** | On by default. Shows the pink comparison curve, using the same scale as the object. |
 | **Peak search floor (Hz)** | Default **0.5 Hz**, range **0–30 Hz**. Limits which frequency gets the largest-peak label, and which frequencies set the vertical scale. It does not remove any part of the spectrum. |
 | **Recalculate** | Measures the video frames again. Most input changes already trigger this automatically. |
 | **Export CSV** | Saves the spectrum, analysis settings and individual frame measurements to `PointTrackFrequency.csv`. Available results are exported only once a spectrum exists. |
@@ -287,7 +287,7 @@ The CSV contains three tables separated by blank lines:
    mask state, irregular timing, minimum/maximum frame rates, `peak_floor_hz` and
    `interpolated_frames`, the number of frames with no tracked point.
 3. **Frame measurements:** source frame, time in seconds from the first selected sample,
-   original-pixel X/Y position, signed object flux, local background, aperture area, clipped
+   original-pixel X/Y position, signed object flux, surrounding background, aperture area, clipped
    fraction and `position`. `position` is `tracked`, or `interpolated` for a
    [frame with no tracked point](#frames-with-no-tracked-point).
 
@@ -359,7 +359,7 @@ for more about recorded levels and limited-range video.
 ### 2. Measure the object and subtract the background
 
 The measuring circle is an **aperture**. This means an area of the image, not the camera's
-lens aperture. A surrounding ring estimates the local background:
+lens aperture. A surrounding ring estimates the surrounding background:
 
 ![A circular object aperture of radius r, an unused gap, and a background ring from 1.75r to 2.5r.](docimages/frequency-analysis-aperture.png)
 
@@ -525,7 +525,7 @@ peak even though the source does not flicker.
 
 ### Background subtraction leaves noise
 
-Subtracting the median ring level estimates and removes the local background level. Random
+Subtracting the median ring level estimates and removes the surrounding background level. Random
 pixel fluctuations inside the object circle remain. Making the aperture larger can capture
 more of the object, but once it contains the object, extra area mainly adds background noise.
 For independent pixels with equal noise, the noise in a sum grows roughly with the square
@@ -549,7 +549,7 @@ absence does not prove the object peak is real: the ring samples different pixel
 
 ### A changing background can look like a slow brightness change
 
-The object flux is the object's pixels minus the local background level. The pixels of an
+The object flux is the object's pixels minus the surrounding background level. The pixels of an
 opaque object, and pixels at the recorded limit, do not get brighter when the background
 behind them gets brighter. The flux then follows the background with the opposite sign: a
 brighter background gives a smaller flux, although the object did not change.
@@ -563,7 +563,7 @@ picture two times in 12.8 seconds, which gave both curves a peak at 0.22 Hz.
 To check for it:
 
 1. Compare the green and pink curves at the low end of the graph.
-2. Export the CSV and plot signed object flux against local background. Points near a
+2. Export the CSV and plot signed object flux against surrounding background. Points near a
    straight line that falls to the right show that the flux follows the background.
 3. Raise the peak search floor above the slow change. The label and the vertical scale then
    go to the faster repetition.

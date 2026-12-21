@@ -924,7 +924,13 @@ export class CNodeSynthClouds extends CNode3DGroup {
         const windFolder = this.guiFolder.addFolder('Wind').close();
         windFolder.tooltip(t("synthClouds.wind.tooltip"));
         
-        const windModes = ["No Wind", "Use Local", "Use Target", "Custom"];
+        // Keep saved mode values independent of the displayed names.
+        const windModes = {
+            "No Wind": "No Wind",
+            [t("synthClouds.useCameraWind")]: "Use Local",
+            [t("synthClouds.useTargetWind")]: "Use Target",
+            "Custom": "Custom",
+        };
         this.windModeController = windFolder.add(this, 'windMode', windModes)
             .name(t("synthClouds.windMode.label")).tooltip(t("synthClouds.windMode.tooltip"))
             .onChange(() => {

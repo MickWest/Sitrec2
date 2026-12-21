@@ -144,8 +144,8 @@ const definitions = [
     number("frameRateHz", "processing", "Hz", 30, 1, 240, 0.01, "Frame rate", "Converts frame deltas to seconds for adaptive gain; repeated frames recompute the current window without smoothing."),
     number("minimumWindowCounts", "processing", "count", 32, 1, 16383, 1, "Minimum window", "Like a camera's maximum gain: a scene with less spread than this is widened equally about its middle, so low contrast stays mid-gray. The default only steadies a nearly uniform frame. For the MX-15 preset near 295 K, about 250 counts per kelvin at the sensor."),
     number("plateauFactor", "processing", "1", 4, 0.01, 100, 0.1, "Histogram plateau", "Cap per detector-level bin = factor × pixel count / 16384; discarded counts are not redistributed."),
-    number("localAmount", "processing", "1", 0, 0, 5, 0.05, "Local enhancement", "Signed unsharp detail before output clipping; produces opposite-sign rings."),
-    number("localRadiusPx", "processing", "pixel", 3, 0, 20, 0.1, "Local radius", "Gaussian sigma in detector pixels; finite support is four sigma."),
+    number("localAmount", "processing", "1", 0, 0, 5, 0.05, "Detail Enhancement", "Signed unsharp detail before output clipping; produces opposite-sign rings."),
+    number("localRadiusPx", "processing", "pixel", 3, 0, 20, 0.1, "Enhancement Radius", "Gaussian sigma in detector pixels. The filter extends to four sigma."),
     number("radiometricLow", "processing", "1e20 photon/s/m²/sr", 0, 0, 1e5, 0.01, "Radiometric low", "Fixed lower photon-radiance endpoint, recovered from counts using the exposure factor."),
     // Calculated MX-15 initial endpoint: (7e6 * (1-256/16383)) / 8363835.07150155.
     // normalizeSettings derives it again from the selected exposure and detector.

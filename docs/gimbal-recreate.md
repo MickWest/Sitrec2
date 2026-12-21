@@ -25,7 +25,7 @@ elevation (el) and traverse.
 2. Open **Physics → Scenarios → Gimbal Analysis**. (The Gimbal Analysis
    items appear when you first open the Scenarios folder.)
 3. (Optional) Set the parameters. Cloud Wind From, Cloud Wind Knots and Show Glare
-   are in this folder. Target and local wind are in **Physics → Wind**. Tgt Start Dist
+   are in this folder. Target and camera wind are in **Physics → Wind**. Tgt Start Dist
    and Target Speed are in the **Traverse** menu. The new sitch copies these values,
    so set them before you click. To match the built-in sitch, use the values in
    "What's different" below.
@@ -35,7 +35,7 @@ The page reloads into a fresh sitch with:
 - Jet track at 28.5 N, 79.5 W, 25000 ft (Gimbal defaults)
 - Az, bank and glare switches fed from the built-in Gimbal CSVs, plus an elevation
   ramp (el Start and el Rise sliders)
-- Clouds, winds (cloud/target/local), traverse switch, set to Constant Air Speed
+- Clouds, winds (cloud/target/camera), traverse switch, set to Constant Air Speed
   (change LOS Traverse Method in the Traverse menu after the sitch loads)
 - SA Page with HAFUs for the target and a fleet of five objects
 - ATFLIR pod + HUD overlays
@@ -76,7 +76,7 @@ Recommended order (later steps assume earlier ones are done):
 
 | Button | What it adds | Needs |
 | --- | --- | --- |
-| Core (az/el/bank/winds/jetTrack/SAPage) | CSV parse + az/bank/glare switches, elevation ramp, cloud/target/local winds, turn-rate, jet track, SA Page, line of sight from the jet | Base sitch |
+| Core (az/el/bank/winds/jetTrack/SAPage) | CSV parse + az/bank/glare switches, elevation ramp, cloud/target/camera winds, turn-rate, jet track, SA Page, line of sight from the jet | Base sitch |
 | Traverse Nodes | Straight-line / const-ground / const-air / const-air-AB / const-altitude traverses + the traverse switch | Core |
 | Air Track (target airspeed) | Target motion relative to the target wind | Core + Traverse |
 | Track LOS Display Nodes | Line-of-sight, jet track and traverse display tracks | Core + Traverse |
@@ -128,7 +128,7 @@ drop the video into it.
 On a Gimbal sitch, the Create buttons are replaced by **Apply Parameter Changes**.
 
 To change wind, use Cloud Wind From, Cloud Wind Knots, Target Wind From, Target Wind Speed,
-Local Wind From and Local Wind Speed at the top level of the **Physics** menu (the speed rows
+Camera Wind From and Camera Wind Speed at the top level of the **Physics** menu (the speed rows
 give their unit, which follows **Units**). These change
 the scene at once. Tgt Start Dist, Target Speed and LOS Traverse Method are in the
 **Traverse** menu.
@@ -142,14 +142,14 @@ makes the next load run only the clicked steps.
 
 ## What's different vs. built-in `gimbal`
 
-Both Create buttons take target wind, local wind, Tgt Start Dist and Target Speed from the
+Both Create buttons take target wind, camera wind, Tgt Start Dist and Target Speed from the
 sitch you start from. A new sitch does not match the built-in Gimbal (Far) sitch unless you
 set these values first:
 
 | Setting | Fresh base sitch | Gimbal (Far) |
 | --- | --- | --- |
 | Target wind | 277° at 0 kt | 274° at 65 kt |
-| Local wind | 285° at 70 kt | 270° at 120 kt |
+| Camera wind | 285° at 70 kt | 270° at 120 kt |
 | Tgt Start Dist | 1 NM | 32 NM |
 | Target Speed | 320 kt | 340 kt |
 

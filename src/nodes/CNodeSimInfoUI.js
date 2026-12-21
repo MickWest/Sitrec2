@@ -352,20 +352,7 @@ export class CNodeSimInfoUI extends CNodeVideoInfoUI {
             .asFolderToggle();
 
         // Date/time rows reuse the videoInfo i18n strings (identical labels).
-        folder.add(this, "showDateLocal").name(t("videoInfo.dateLocal.label"))
-            .tooltip(t("videoInfo.dateLocal.tooltip"))
-            .listen()
-            .onChange(v => { if (v) this.positionItemToAvoidOverlaps('dateLocal'); this.updateVisibility(); });
-
-        folder.add(this, "showTimeLocal").name(t("videoInfo.timeLocal.label"))
-            .tooltip(t("videoInfo.timeLocal.tooltip"))
-            .listen()
-            .onChange(v => { if (v) this.positionItemToAvoidOverlaps('timeLocal'); this.updateVisibility(); });
-
-        folder.add(this, "showDateTimeLocal").name(t("videoInfo.dateTimeLocal.label"))
-            .tooltip(t("videoInfo.dateTimeLocal.tooltip"))
-            .listen()
-            .onChange(v => { if (v) this.positionItemToAvoidOverlaps('dateTimeLocal'); this.updateVisibility(); });
+        this.addSelectedZoneControls(folder);
 
         folder.add(this, "showDateUTC").name(t("videoInfo.dateUTC.label"))
             .tooltip(t("videoInfo.dateUTC.tooltip"))

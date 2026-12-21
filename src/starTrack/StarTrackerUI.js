@@ -5696,7 +5696,7 @@ export function setupStarTrackerMenu() {
             + "the slider value is used.");
     threshSigmaController =
         tweaks.add(params, "threshSigma", 2, 10, 0.25).name("Detect threshold (sigma)")
-            .tooltip("How far above the local background a blob must be to count as a detection, in "
+            .tooltip("How far above the surrounding background a blob must be to count as a detection, in "
                 + "sigma (standard deviations of the background noise). Higher = fewer, brighter "
                 + "detections.\nAuto detect threshold sets this value when it is on.");
     // A hand-edited value is a user preference, not a measurement - it must survive sitch

@@ -19,9 +19,9 @@
     <polygon points="-30,18 30,18 18,-12 -18,-12" fill="#fff" stroke="#0a7" stroke-width="2"/>
     <text x="0" y="42" text-anchor="middle" fill="#0a7" font-weight="600">Camera platform</text>
     <text x="0" y="58" text-anchor="middle" fill="#666">jet, ship, balloon…</text>
-    <!-- Local wind arrow -->
+    <!-- Camera wind arrow -->
     <line x1="-90" y1="-30" x2="-30" y2="-15" stroke="#0a7" stroke-width="3" marker-end="url(#arrowL)"/>
-    <text x="-90" y="-40" text-anchor="middle" fill="#0a7" font-weight="600">Local Wind</text>
+    <text x="-90" y="-40" text-anchor="middle" fill="#0a7" font-weight="600">Camera Wind</text>
   </g>
 
   <!-- Target (right) -->
@@ -40,7 +40,7 @@
 
   <!-- Caption -->
   <text x="380" y="30" text-anchor="middle" font-size="16" font-weight="700" fill="#222">Two winds, two places</text>
-  <text x="380" y="52" text-anchor="middle" fill="#444">Sitrec tracks <tspan fill="#0a7" font-weight="600">Local Wind</tspan> at the camera platform and <tspan fill="#c33" font-weight="600">Target Wind</tspan> at the tracked object.</text>
+  <text x="380" y="52" text-anchor="middle" fill="#444">Sitrec tracks <tspan fill="#0a7" font-weight="600">Camera Wind</tspan> at the camera platform and <tspan fill="#c33" font-weight="600">Target Wind</tspan> at the tracked object.</text>
   <text x="380" y="70" text-anchor="middle" fill="#444">By default both come from the same source. <tspan font-style="italic">Separate Wind Sources</tspan> can give them different inputs, within limits.</text>
 
   <!-- footer -->

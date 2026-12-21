@@ -296,7 +296,7 @@ export class CNodeTerrainUI extends CNode {
                 Local: {
                     allowInServerless: true,
                     offlineSafe: true,
-                    name: "Local",
+                    name: "Local Tiles",
                     mapURL: (z,x,y) => {
                         return `${SITREC_TERRAIN}imagery/esri/${z}/${y}/${x}.jpg`
                     },
@@ -544,7 +544,7 @@ export class CNodeTerrainUI extends CNode {
             Local: {
                 allowInServerless: true,
                 offlineSafe: true,
-                name: "Local",
+                name: "Local Tiles",
                 // Tiles stored in sitrec-terrain/elevation/z/x/y.png
                 mapURL: (z,x,y) => {
                     return `${SITREC_TERRAIN}elevation/${z}/${x}/${y}.png`
@@ -1736,7 +1736,7 @@ export class CNodeTerrainUI extends CNode {
             .tooltip("Height above mean sea level. +40 ft = +12.192 m. The surface intersects the loaded geometry at this height.")
             .onChange(changed);
         addDistance("oceanSurfaceDatumOffset", "Datum correction", "small", 1, -100, 100, 0.01)
-            .tooltip("Local height correction added to EGM96 and the sea level. Use a surveyed waterline to align a dataset with a different vertical datum. Terrain and 3D tile accuracy still limit the result.")
+            .tooltip("Height correction for this area, added to EGM96 and the sea level. Use a surveyed waterline to align a dataset with a different vertical datum. Terrain and 3D tile accuracy still limit the result.")
             .onChange(changed);
         addDistance("oceanSurfaceWidthKm", "Coverage", "big", 1000, 1, 100, 1)
             .tooltip("Width of the sea surface, centered near the look camera. Follows large camera moves. Reflections use Effects > Water Reflection.")

@@ -201,7 +201,7 @@ export class CNode3DObject extends CNode3DGroup {
             ["roll", "Roll°", "Positive lowers the right side."],
         ]) {
             const control = this.gui.add(this.instanceRotation, key, -180, 180, 0.1).name(label).listen()
-                .tooltip("Local offset for this object only, relative to its track and banking. " + direction)
+                .tooltip("Rotation relative to this object’s track and banking. " + direction)
                 .onChange(() => this.instanceRotationChanged());
             allowAnimation(control);
             this.rotationControls.push(control);

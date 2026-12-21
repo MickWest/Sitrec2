@@ -54,7 +54,7 @@ has no visible effect. Elevation Type still drives the queries.
 | **AWS Terrarium** (the Metabunk default) | mixed — SRTM (EGM96), 3DEP (NAVD88), GMTED, ETOPO1 | ~3.7 m posts at 40° N |
 | **National Map 3DEP GeoTIFF** (US only) | NAVD88 | ~7.3 m posts at 40° N |
 | **Flat** | the WGS84 ellipsoid | no relief — the default when a server install configures no elevation source |
-| **Local** | as the stored tiles | elevation tiles stored with an offline install, zoom 6 at most (about 2.4 km posts at the equator) |
+| **Local Tiles** | as the stored tiles | elevation tiles stored with an offline install, zoom 6 at most (about 2.4 km posts at the equator) |
 
 Two things the numbers do not tell you:
 

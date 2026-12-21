@@ -682,6 +682,17 @@ const ja = {
         },
     },
     custom: {
+        wind: {
+            cameraFromLabel: "カメラ位置の風向（吹く元）",
+            cameraSpeedLabel: "カメラ位置の風速",
+            cameraOverrideLabel: "カメラ位置の風を手動指定",
+            cameraSourceLabel: "カメラ位置の風のデータ源",
+            targetFromLabel: "目標位置の風向（吹く元）",
+            targetSpeedLabel: "目標位置の風速",
+            targetOverrideLabel: "目標位置の風を手動指定",
+            targetSourceLabel: "目標位置の風のデータ源",
+            estimateLabel: "カメラ位置の風を推定",
+        },
         settings: {
             title: "設定",
             tooltipLoggedIn: "ユーザー設定はサーバーに保存されます（cookieバックアップ付き）",
@@ -828,7 +839,12 @@ const ja = {
         skyPlot: { label: "天球図" },
         celestialVector: { label: "{{name}}ベクトル", tooltip: "{{name}}への方向ベクトルを表示" },
     },
+    cloudLayers: {
+        windModes: {local: "カメラの風設定", target: "目標の風設定"},
+    },
     synthClouds: {
+        useCameraWind: "カメラ位置の風を使用",
+        useTargetWind: "目標位置の風を使用",
         name: { label: "名前" },
         visible: { label: "表示" },
         editMode: { label: "編集モード" },
@@ -1130,16 +1146,17 @@ const ja = {
             label: "タイムスタンプ",
             tooltip: "HH:MM:SS.SS形式でタイムスタンプを表示",
         },
+        selectedZone: "選択した時間帯",
         dateLocal: {
-            label: "日付（ローカル）",
+            label: "日付（{{zone}}）",
             tooltip: "選択したタイムゾーンで現在の日付を表示",
         },
         timeLocal: {
-            label: "時刻（ローカル）",
+            label: "時刻（{{zone}}）",
             tooltip: "選択したタイムゾーンで現在の時刻を表示",
         },
         dateTimeLocal: {
-            label: "日時（ローカル）",
+            label: "日時（{{zone}}）",
             tooltip: "選択したタイムゾーンで日付と時刻を表示",
         },
         dateUTC: {
@@ -1748,7 +1765,7 @@ const ja = {
         startDistanceGUI: "開始距離",
         targetVCGUI: "ターゲット垂直速度",
         targetSpeedGUI: "ターゲット速度",
-        lockWind: "ターゲット風をローカルにロック",
+        lockWind: "目標の風をカメラの風に連動",
         jetTAS: "TAS",
         turnRate: "旋回率",
         totalTurn: "合計旋回",
