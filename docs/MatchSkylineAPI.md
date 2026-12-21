@@ -12,6 +12,82 @@ This page is for AI agents and scripts that use the [MCP Bridge](MCPBridge.md)
 `{success, fn, result}` (`call` as a promise), and the fields named on this page are inside
 `result`.
 
+## Match Terrain
+
+### Camera menu
+
+Use **Match Terrain…** when you know the approximate area of a photograph and can see
+features such as overlapping ridges, a far shore or a patch of level ground. The tool
+compares the picture with simulated views from nearby camera positions. It needs a local
+Sitrec page and a running SitrecBridge with the optional terrain worker.
+
+1. Drop a photo into a custom sitch, or pause the video on a clear frame. Select its camera.
+   Turn off fisheye and panoramic projection.
+2. Choose **Camera → Match Terrain…**. Check the latitude and longitude. These start at
+   the look camera. Set the search radius and spacing in metres. **Range** controls how far
+   each candidate camera can see. Start with a small area.
+3. Use **Search terrain** for an automatic first pass, or use **Detect skyline** and
+   correct its trace. Trace separate **Ridges** with **New ridge** between crests. Mark
+   samples of **Flat** or **Steep** land and the **Far shore** where you can see them.
+   Leave one recognizable feature out so you can check it independently. **Export** saves
+   your marks for reuse on the same picture.
+4. In **Best comparison**, compare the simulated view with your photo. Check the warnings,
+   the other positions with similar scores, and the feature you left out. A small loss is a
+   close fit to the inputs. It does not give a distance error or prove the location.
+5. **Apply #** uses the chosen camera and its fitted height above mean sea level, even
+   if the scene uses a different ground model. Turn off relative pointing and zero any
+   camera angle offsets first. **Undo** restores the prior camera and altitude mode.
+   You can close the panel without changing the camera.
+
+The worker receives a JPEG of the displayed frame on this computer. Map services receive
+requests for the search area unless you tick **Offline cache only**. The worker uses its
+own elevation and lake data. Missing water or tree cover can make even the right camera
+look wrong.
+
+### Agent and script calls
+
+Use the selected camera and a local SitrecBridge with the optional worker.
+Only start after you have evidence for an approximate position.
+
+```js
+const {result: job} = await sitrecAPI.call("matchTerrainRun", {
+    options: {lat: 45.1, lon: 6.2, radiusM: 300, spacingM: 100, rangeKm: 35, offline: true}
+});
+// Poll on the same camera until state is complete, failed or cancelled.
+const {result: status} = await sitrecAPI.call("matchTerrainStatus", {});
+if (status.jobId === job.jobId && status.state === "complete" && !status.stale) {
+    console.table(status.ranked);
+    await sitrecAPI.call("matchTerrainOpen", {});  // review without moving the camera
+}
+```
+
+- `matchTerrainRun` takes a search object. Omit `observations` for automatic detection.
+  `options` defaults to the camera position, 250 m radius, 75 m spacing, 35 km range,
+  `nearM: 0`, `aglM: 1.7`, `refine: 1`, `water: "auto"` and `offline: false`. Offline
+  searches require cached map data. `heading`, `pitch`, `roll` and `hfov` each take
+  [minimum, maximum] in degrees. Use equal limits to fix an angle or [330, 390] to
+  cross north. Heading is clockwise from north, pitch is positive up, and positive
+  roll lowers the right axis of the camera. The worker uses horizontal field of view.
+- Optional top-level `sites` is a list of up to 256 [latitude, longitude, optional
+  altitude in metres] arrays, replacing the grid. `altM` sets an absolute camera
+  altitude. Use `waterGeoJSON` for local water polygons and `waterLevelM` for a
+  common water level. Absolute altitudes are metres above mean sea level.
+- `observations` needs `size: [width, height]` in pixels of the search image. Use the
+  dimensions shown in the panel. Larger frames are reduced to at most 4096 pixels on
+  a side and 12.6 megapixels. Use [x, y] from the upper left for `skyline`, `shore`,
+  `flat` and `steep`. Each entry in `ridges` is a separate ordered list of points.
+  Optional top-level `landmarks` holds [x, y, latitude, longitude] ground controls.
+- Poll `matchTerrainStatus` (MCP tool `sitrec_match_terrain_status`) for `progress`,
+  `warnings`, up to 15 `ranked` candidates, the `skylineOnly` alternative and any
+  `error`. Lower loss fits the inputs better. Check another feature and the spread
+  of close candidates. Status omits the photo, marks and interactive HTML.
+- `matchTerrainStop({jobId})` cancels an active search. `matchTerrainOpen()` opens
+  the manual editor or reviews the last result for the current image. Close it before
+  another API run or apply. Only use `matchTerrainApply({jobId, rank: 1})` when the
+  user wants a camera change. Ranks start at one. Apply converts roll and field of
+  view, requires the original frame and creates one undo step. Jobs stay in memory
+  for the selected camera and are never saved in the scene.
+
 ## Functions
 
 | Function | What it does |

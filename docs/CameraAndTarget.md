@@ -446,6 +446,8 @@ To drive this tool from a script, see [Fit Points API](FitPointsAPI.md).
 
 ### Camera → Match Skyline
 
+See [Camera → Match Terrain](MatchSkylineAPI.md#match-terrain).
+
 Finds the camera position, heading, tilt and field of view from the shape of the horizon in
 the video. It needs a loaded video or image that shows hills or mountains against the sky,
 and an elevation source (**Terrain → Elevation Type**, not **Flat**). It needs no landmarks.

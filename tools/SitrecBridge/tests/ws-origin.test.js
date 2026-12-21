@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import {spawn} from "node:child_process";
+import {spawn, spawnSync} from "node:child_process";
 import {once} from "node:events";
-import {mkdtempSync, rmSync} from "node:fs";
+import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -18,11 +18,14 @@ const EXTENSION_ORIGIN = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
 const HOSTILE_ORIGIN = "https://evil.example";
 const SITREC_PAGE_ORIGIN = "http://localhost:8080"; // admitted for Local Compute only
 
-async function startBridge(t) {
+async function startBridge(t, env = {}) {
     const logDir = mkdtempSync(join(tmpdir(), "sitrec-bridge-origin-"));
     const child = spawn(process.execPath, [SERVER_PATH], {
         env: {
             ...process.env,
+            ...env,
+            SITREC_BRIDGE_PAIRED_ORIGIN: "",
+            SITREC_BRIDGE_HOST: "127.0.0.1",
             SITREC_BRIDGE_PORT: "0",
             SITREC_BRIDGE_FALLBACK_PORT_MIN: "0",
             SITREC_BRIDGE_FALLBACK_PORT_MAX: "0",
@@ -162,4 +165,76 @@ test("Local Compute clients and local processes still connect", {timeout: 8000},
     assert.ok(local.ws, `local process upgrade refused: ${local.refused}`);
     local.ws.send(JSON.stringify({type: "force-extension"}));
     await waitForMessage(local.messages, "version-info");
+});
+
+async function localClient(t, port) {
+    const {ws, messages} = await connect(t, port, SITREC_PAGE_ORIGIN);
+    const send = msg => ws.send(JSON.stringify(msg));
+    send({type: "local-compute-client"});
+    const hello = await waitForMessage(messages, "local-compute-hello");
+    const request = (id, params = {}) => send({type: "local-compute-request", action: "terrain_match", id, params});
+    const cancel = id => send({type: "local-compute-cancel", id});
+    return {ws, hello, request, cancel, messages};
+}
+
+test("terrain workers cannot be selected relative to the caller", {timeout: 8000}, async t => {
+    const port = await startBridge(t, {SITREC_TERRAIN_WORKER: "mcp-server.js"});
+    const client = await localClient(t, port);
+    assert.equal(client.hello.capabilities.terrainMatch, false);
+    assert.equal(client.hello.capabilities.motionAnalysis, true);
+    client.request("missing");
+    assert.equal((await waitForMessage(client.messages, "local-compute-response")).ok, false);
+});
+
+test("terrain progress, ownership, cancellation and worker failure stay isolated", {timeout: 15000}, async t => {
+    if (spawnSync("python3", ["-I", "--version"]).status !== 0) return t.skip("python3 unavailable");
+    const dir = mkdtempSync(join(tmpdir(), "sitrec-compute-"));
+    const worker = join(dir, "mock.py");
+    t.after(() => rmSync(dir, {recursive: true, force: true}));
+    writeFileSync(worker, `
+import json, sys, time
+assert sys.flags.isolated and len(sys.argv) == 1
+opts = json.load(sys.stdin)
+if opts.get('delay'):
+    print(json.dumps(dict(type="progress",progress={"step":1})), flush=True)
+    time.sleep(10)
+print(json.dumps(dict(type="result",result={"done":True})))
+`);
+    const port = await startBridge(t, {SITREC_TERRAIN_WORKER: worker});
+    const a = await localClient(t, port);
+    const b = await localClient(t, port);
+    assert.equal(a.hello.capabilities.terrainMatch, true);
+    a.request("one", {delay: true});
+    assert.deepEqual((await waitForMessage(a.messages, "local-compute-progress")).progress, {step: 1});
+    b.request("one");
+    assert.match((await waitForMessage(b.messages, "local-compute-response")).error, /duplicate/i);
+    b.cancel("one");
+    await waitForMessage(b.messages, "local-compute-error");
+    b.messages.length = 0;
+    b.request("two");
+    assert.match((await waitForMessage(b.messages, "local-compute-response")).error, /busy/i);
+    a.cancel("one");
+    assert.equal((await waitForMessage(a.messages, "local-compute-response")).error, "Cancelled");
+    async function waitForIdle() {
+        for (let i = 0; i < 60; ++i) {
+            if (!(await status(port)).busy) return;
+            await delay(50);
+        }
+        assert.fail("job did not stop");
+    }
+    await waitForIdle();
+    a.messages.length = 0;
+    a.request("three", {delay: true});
+    await waitForMessage(a.messages, "local-compute-progress");
+    a.ws.close();
+    await waitForIdle();
+    b.messages.length = 0;
+    b.request("four");
+    assert.deepEqual((await waitForMessage(b.messages, "local-compute-response")).result, {done: true});
+    // An exit while the bridge is still writing the image must not take down the bridge.
+    writeFileSync(worker, "raise SystemExit(1)\n");
+    b.messages.length = 0;
+    b.request("five", {image: "x".repeat(1024*1024)});
+    assert.equal((await waitForMessage(b.messages, "local-compute-response")).ok, false);
+    await waitForIdle();
 });

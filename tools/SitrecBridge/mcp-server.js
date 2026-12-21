@@ -31,11 +31,11 @@ import {
     ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import {WebSocket, WebSocketServer} from "ws";
-import {existsSync, readFileSync} from "fs";
+import {existsSync, readFileSync, statSync} from "fs";
 import {spawn} from "child_process";
 import {randomBytes} from "crypto";
 import {fileURLToPath} from "url";
-import {dirname, join} from "path";
+import {dirname, isAbsolute, join} from "path";
 import {createServer} from "http";
 import {
     DEFAULT_IDLE_RELEASE_MS,
@@ -688,13 +688,47 @@ function isAllowedWebSocketOrigin(origin) {
     return isExtensionOrigin(origin) || isAllowedLocalComputeOrigin(origin);
 }
 
+// Optional installation adjacent to the bridge, or explicitly configured by
+// the process owner. Never search the caller's working directory for a worker.
+function terrainWorkerPath() {
+    const path = process.env.SITREC_TERRAIN_WORKER ?? join(__dirname, "../../private/probes/TerrainWorker.py");
+    if (!isAbsolute(path)) return null;
+    try {
+        return statSync(path).isFile() ? path : null;
+    } catch {
+        return null;
+    }
+}
+
 function localComputeCapabilities() {
     return {
         motionAnalysis: true,
         motionAnalysisWorker: "python-opencv",
+        terrainMatch: !!terrainWorkerPath(),
         localComputeInstall: true,
         cancel: true,
     };
+}
+
+function forgetLocalComputeJob(id, job) {
+    // A late close event must not remove a newer job with the same ID.
+    if (localComputeJobs.get(id) === job) localComputeJobs.delete(id);
+}
+
+function stopLocalComputeJob(id, job) {
+    job.finalSent = true;
+    try { job.proc.kill("SIGTERM"); } catch {}
+    if (!job.terrain) {
+        forgetLocalComputeJob(id, job);
+        return;
+    }
+    // The terrain worker gets a little time to clean up. Keep its slot
+    // reserved until the child has actually closed.
+    const timer = setTimeout(() => {
+        try { job.proc.kill("SIGKILL"); } catch {}
+    }, 2000);
+    timer.unref();
+    job.proc.once("close", () => clearTimeout(timer));
 }
 
 function setupLocalComputeConnection(ws, hello, req) {
@@ -718,6 +752,7 @@ function setupLocalComputeConnection(ws, hello, req) {
         capabilities: localComputeCapabilities(),
     });
 
+    ws.on("error", () => ws.terminate());
     ws.on("message", (raw) => {
         let msg;
         try {
@@ -727,6 +762,7 @@ function setupLocalComputeConnection(ws, hello, req) {
             return;
         }
 
+        if (!msg || typeof msg !== "object") return;
         if (msg.type === "local-compute-ping") {
             sendLocalCompute(ws, {type: "local-compute-pong", time: Date.now()});
             return;
@@ -734,11 +770,11 @@ function setupLocalComputeConnection(ws, hello, req) {
 
         if (msg.type === "local-compute-cancel") {
             const job = localComputeJobs.get(msg.id);
-            if (job) {
-                job.finalSent = true;
-                try { job.proc.kill("SIGTERM"); } catch {}
-                localComputeJobs.delete(msg.id);
+            if (job && !job.finalSent && job.ws === ws) {
+                stopLocalComputeJob(msg.id, job);
                 sendLocalCompute(ws, {type: "local-compute-response", id: msg.id, ok: false, error: "Cancelled"});
+            } else {
+                sendLocalCompute(ws, {type: "local-compute-error", id: msg.id, error: "No active job on this connection"});
             }
             return;
         }
@@ -757,10 +793,7 @@ function setupLocalComputeConnection(ws, hello, req) {
         localComputeSockets.delete(ws);
         diag.record("local-compute-disconnect", {clients: localComputeSockets.size});
         for (const [id, job] of [...localComputeJobs]) {
-            if (job.ws === ws) {
-                try { job.proc.kill("SIGTERM"); } catch {}
-                localComputeJobs.delete(id);
-            }
+            if (job.ws === ws && !job.finalSent) stopLocalComputeJob(id, job);
         }
     });
 }
@@ -775,7 +808,8 @@ async function runLocalComputeRequest(ws, msg) {
         runLocalComputeInstall(ws, msg);
         return;
     }
-    if (action !== "motion_analysis") {
+    const terrain = action === "terrain_match";
+    if (!terrain && action !== "motion_analysis") {
         sendLocalCompute(ws, {type: "local-compute-response", id, ok: false, error: `Unsupported Local Compute action: ${action}`});
         return;
     }
@@ -784,44 +818,61 @@ async function runLocalComputeRequest(ws, msg) {
         return;
     }
 
-    const python = process.env.SITREC_LOCAL_COMPUTE_PYTHON || "python3";
-    const workerPath = join(__dirname, "local-compute", "motion_analysis_worker.py");
-    const proc = spawn(python, [workerPath], {
-        cwd: SITREC_CWD,
+    const workerPath = terrain ? terrainWorkerPath() : join(__dirname, "local-compute", "motion_analysis_worker.py");
+    if (terrain) {
+        if (!workerPath) throw new Error("Terrain matching worker is not installed");
+        if ([...localComputeJobs.values()].some(job => job.terrain)) throw new Error("Terrain matching worker is busy");
+        if (!params || typeof params !== "object" || Array.isArray(params)) throw new Error("Expected terrain request object");
+    }
+    const input = JSON.stringify(params || {});
+    if (terrain && Buffer.byteLength(input) > 18 * 1024 * 1024) throw new Error("Terrain request exceeds 18 MiB");
+    const python = terrain ? "python3" : (process.env.SITREC_LOCAL_COMPUTE_PYTHON || "python3");
+    const proc = spawn(python, terrain ? ["-I", workerPath] : [workerPath], {
+        cwd: terrain ? dirname(workerPath) : SITREC_CWD,
         stdio: ["pipe", "pipe", "pipe"],
         env: {...process.env, PYTHONUNBUFFERED: "1"},
     });
 
-    const job = {proc, ws, stderr: "", finalSent: false};
+    const job = {proc, ws, stderr: "", finalSent: false, terrain};
     localComputeJobs.set(id, job);
 
     const fail = (error) => {
         if (job.finalSent) return;
         job.finalSent = true;
-        localComputeJobs.delete(id);
+        if (!terrain) forgetLocalComputeJob(id, job);
         sendLocalCompute(ws, {type: "local-compute-response", id, ok: false, error});
     };
 
     let buffer = "";
+    proc.stdout.setEncoding("utf8");
     proc.stdout.on("data", (chunk) => {
-        buffer += chunk.toString();
+        if (job.finalSent) return;
+        buffer += chunk;
         let nl;
         while ((nl = buffer.indexOf("\n")) >= 0) {
             const line = buffer.slice(0, nl).trim();
             buffer = buffer.slice(nl + 1);
+            if (job.finalSent || job.reply) return;
             if (!line) continue;
             let payload;
             try {
                 payload = JSON.parse(line);
             } catch (e) {
-                log(`Local Compute worker emitted non-JSON: ${line.slice(0, 200)}`);
+                if (!terrain) log(`Local Compute worker emitted non-JSON: ${line.slice(0, 200)}`);
                 continue;
             }
+            if (!payload || typeof payload !== "object") continue;
             if (payload.type === "progress") {
                 sendLocalCompute(ws, {type: "local-compute-progress", id, progress: payload.progress || {}});
+            } else if (terrain && (payload.type === "result" || payload.type === "error")) {
+                // The next request can start immediately after the response.
+                // Wait for the process to exit before releasing the terrain slot.
+                job.reply = payload.type === "result"
+                    ? {ok: true, result: payload.result}
+                    : {ok: false, error: payload.error || "Terrain matching worker error"};
             } else if (payload.type === "result") {
                 job.finalSent = true;
-                localComputeJobs.delete(id);
+                forgetLocalComputeJob(id, job);
                 sendLocalCompute(ws, {type: "local-compute-response", id, ok: true, result: payload.result});
             } else if (payload.type === "error") {
                 fail(payload.error || "Local Compute worker error");
@@ -840,15 +891,23 @@ async function runLocalComputeRequest(ws, msg) {
     });
 
     proc.on("close", (code, signal) => {
-        if (job.finalSent) {
-            localComputeJobs.delete(id);
+        forgetLocalComputeJob(id, job);
+        if (job.finalSent) return;
+        if (job.reply && (!job.reply.ok || code === 0)) {
+            job.finalSent = true;
+            sendLocalCompute(ws, {type: "local-compute-response", id, ...job.reply});
             return;
         }
-        const tail = job.stderr ? `\n${job.stderr}` : "";
+        const tail = !terrain && job.stderr ? `\n${job.stderr}` : "";
         fail(`Local Compute worker exited with ${signal || code}${tail}`);
     });
 
-    proc.stdin.end(JSON.stringify(params || {}));
+    proc.stdin.on("error", (err) => {
+        if (job.finalSent) return;
+        fail(`Local Compute worker input failed: ${err.code || "write error"}`);
+        stopLocalComputeJob(id, job);
+    });
+    proc.stdin.end(input);
 }
 
 function runLocalComputeInstall(ws, msg) {
@@ -881,7 +940,7 @@ function runLocalComputeInstall(ws, msg) {
     const fail = (error) => {
         if (job.finalSent) return;
         job.finalSent = true;
-        localComputeJobs.delete(id);
+        forgetLocalComputeJob(id, job);
         sendLocalCompute(ws, {type: "local-compute-response", id, ok: false, error});
     };
 
@@ -917,13 +976,13 @@ function runLocalComputeInstall(ws, msg) {
 
     proc.on("close", (code, signal) => {
         if (job.finalSent) {
-            localComputeJobs.delete(id);
+            forgetLocalComputeJob(id, job);
             return;
         }
         if (stdoutBuffer.trim()) sendLine(stdoutBuffer, "stdout");
         if (stderrBuffer.trim()) sendLine(stderrBuffer, "stderr");
         job.finalSent = true;
-        localComputeJobs.delete(id);
+        forgetLocalComputeJob(id, job);
 
         if (code === 0) {
             sendLocalCompute(ws, {

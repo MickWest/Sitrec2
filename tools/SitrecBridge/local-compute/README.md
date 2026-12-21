@@ -1,7 +1,7 @@
 # Sitrec Local Compute
 
-Local Compute is an optional helper for **Video → Motion Analysis**. It is part
-of SitrecBridge. It runs the full-range analysis on your own computer in native
+Local Compute can run **Video → Motion Analysis** and **Camera → Match Terrain…**. It is part
+of SitrecBridge. For motion, it runs the full-range analysis on your own computer in native
 Python/OpenCV, and returns the result to Sitrec. See
 [Motion Analysis](https://www.metabunk.org/sitrec/docs/MotionAnalysis.html#local-compute).
 
@@ -9,8 +9,29 @@ Local Compute works only when the Sitrec page comes from `local.metabunk.org`,
 `localhost` or `127.0.0.1`. The Bridge refuses pages from `www.metabunk.org`, so
 Motion Analysis on the public site runs in the browser.
 
-The worker reads the video from its URL. A video that you dropped into Sitrec
+The motion worker reads the video from its URL. A video that you dropped into Sitrec
 and have not uploaded has no URL, so that analysis runs in the browser.
+
+## Optional terrain matching
+
+The separate terrain worker is an optional installation. The Bridge download and
+the motion installer do not include it. A development checkout with the worker
+installed in its usual location discovers it automatically. Otherwise set
+`SITREC_TERRAIN_WORKER` in the MCP server environment to the absolute path of
+`TerrainWorker.py` in a complete worker installation. Restart SitrecBridge after
+updating the server or its environment. Use Python 3.10 or later with NumPy,
+SciPy and Pillow available to `python3 -I`. The worker needs a writable temporary
+directory and cache in its installation.
+
+On a local Sitrec page, load a photo and choose **Camera → Match Terrain…**.
+The page looks for a bridge advertising `terrainMatch` when you detect or search.
+This worker receives the current image directly as JPEG pixels. It can use a dropped
+photo without a video URL. It processes one search at a time and removes temporary
+job files on completion or cancellation. It caches public elevation and lake data.
+Select **Offline cache only** to prevent map requests. A missing tile can then
+prevent a search. The camera changes only when you apply a candidate.
+
+The rest of this guide covers the motion worker.
 
 ## Before you start
 

@@ -2046,6 +2046,19 @@ describe('CSitrecAPI setCameraToEyeLevel', () => {
 });
 
 describe("Analysis discovery", () => {
+    test("terrain calls route to the selected camera, including the read-only status tool", async () => {
+        const terrainCommand = jest.fn(async () => ({state: "running", jobId: "terrain-1"}));
+        mockNodeGet.mockImplementation(id => id === "lookView" ? {lookSystem: {activeCamera: {cameraIndex: 2}}}
+            : id === "matchSkyline2" ? {terrainCommand} : undefined);
+        const args = {options: {offline: true}};
+        const start = await sitrecAPI.call("matchTerrainRun", args);
+        expect(start.result).toMatchObject({success: true, jobId: "terrain-1"});
+        expect(terrainCommand).toHaveBeenCalledWith("run", args);
+        const status = await sitrecAPI.call("matchTerrainStatus", {});
+        expect(status.result.state).toBe("running");
+        expect(terrainCommand).toHaveBeenLastCalledWith("status", {});
+        expect(mockMarkSitchDirty).not.toHaveBeenCalled();
+    });
     test("returns an actionable prerequisite and hides restricted functions", async () => {
         mockNodeGet.mockReturnValue(undefined);
         const {result} = await sitrecAPI.handleAPICall({fn:"findCapabilities",args:{query:"satellite matches path"}},"chat");
@@ -2058,9 +2071,10 @@ describe("Analysis discovery", () => {
     });
     test("external scenes cannot start jobs or send a date without confirmation", async () => {
         mockIsSitchExternal.mockReturnValue(true);
-        for (const fn of ["startAnalysis","compareSatellite","compareSondeTrajectory"]) {
+        for (const fn of ["startAnalysis","compareSatellite","compareSondeTrajectory",
+            "matchTerrainRun","matchTerrainApply","matchTerrainOpen","matchTerrainStop"]) {
             expect((await sitrecAPI.handleAPICall({fn,args:{}},"chat")).success).toBe(false);
         }
-        expect(mockShowChoice).toHaveBeenCalledTimes(3);
+        expect(mockShowChoice).toHaveBeenCalledTimes(7);
     });
 });

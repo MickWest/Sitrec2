@@ -218,6 +218,12 @@ ordinary camera nodes, and both are undoable.
 - **Match Skyline** — from the shape of the horizon, with no landmarks: `matchSkylineStatus`,
   `matchSkylineConfigure`, `matchSkylineDetect`, `matchSkylineEdit`, `matchSkylineRun`,
   `matchSkylineSelect`, `matchSkylineStop`, `matchSkylineClear`. See `docs/MatchSkylineAPI.md`.
+- **Match Terrain** uses inner ridges, slope samples and shores on a local Sitrec page.
+  With a terrain worker and an approximate position, use `sitrec_api_call` for
+  `matchTerrainRun({options: {lat, lon, radiusM}})`. The frame stays local. Use
+  `offline: true` inside options to avoid map requests. Poll `sitrec_match_terrain_status`
+  and use `matchTerrainOpen` for comparison. Check warnings and independent features.
+  Apply a reviewed rank only on request. See `docs/MatchSkylineAPI.md#match-terrain`.
 
 Match Skyline in four calls: put the camera near the place with `gotoLLA({lat, lon, alt: 2})`
 and give it an approximate field of view; `matchSkylineDetect()` and screenshot the video

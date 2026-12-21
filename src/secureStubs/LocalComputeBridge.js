@@ -12,10 +12,16 @@ globalThis.__SITREC_SECURE_STUBS__ = (globalThis.__SITREC_SECURE_STUBS__ || []).
 const NOT_AVAILABLE = "Local compute is not available in this build";
 
 let singleton = null;
+let terrainSingleton = null;
 
 export function getLocalComputeBridge() {
     if (!singleton) singleton = new LocalComputeBridge();
     return singleton;
+}
+
+export function getTerrainComputeBridge() {
+    if (!terrainSingleton) terrainSingleton = new LocalComputeBridge();
+    return terrainSingleton;
 }
 
 export class LocalComputeBridge {

@@ -22,6 +22,7 @@
     "fy": {"type":"number","minimum":0,"maximum":1}
   },
   "tools": {
+    "matchTerrainStatus": {"description":"Inspect the selected camera's local Match Terrain job, progress, warnings and ranked candidates. Start with matchTerrainRun via sitrec_api_call. Review the skyline-only alternative and check stale before applying a rank.","params":{},"required":[]},
     "matchSkylineStatus": {"description":"Inspect Match Skyline settings, progress and ranked camera candidates. Check inliers, rmsPx and positionSpreadMetres before applying any match.","params":{},"required":[]},
     "thermalRadiance": {"description":"Integrate blackbody energy and photon radiance over an infrared wavelength band.","params":{"temperatureK":"temperatureK","minUm":"minUm","maxUm":"maxUm"},"required":["temperatureK","minUm","maxUm"]},
     "sampleVideoStatistics": {"description":"Read up to 100 frames from existing video tonal, compression QP and noise pattern analyses.","params":{"startFrame":"startFrame","endFrame":"endFrame","stride":"stride"},"required":["startFrame","endFrame"]},

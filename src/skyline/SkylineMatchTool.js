@@ -60,7 +60,7 @@ const NO_FRAME_NOW = "The video has no frame at this time";
  * The frame that the video view shows now: its number in the video, and its picture.
  * @returns {{view, frame, image}|{error: string}}
  */
-function currentFrame(node) {
+export function currentFrame(node) {
     const view = node.overlayView;
     const videoData = view?.videoData;
     if (!videoData) return {error: "No video or image is loaded"};
@@ -271,6 +271,18 @@ function lensChangedSince(match, node) {
  */
 export function applyMatch(node, index) {
     const match = node.matches[index];
+    const result = writeCameraMatch(node, match);
+    if (result.ok) {
+        node.matchIndex = index;
+        node.horizonCurve = match.curve;
+        setRenderOne(true);
+    }
+    return result;
+}
+
+// Both matchers share switch ordering, lens checks and the same single undo step.
+// A terrain match can supply an orthometric height directly in metres.
+export function writeCameraMatch(node, match, description = "Match Skyline") {
     const fit = cameraNode("fitCameraPoints", node.cameraIndex);
     if (!match || !fit) return {ok: false, reason: "Could not write to the camera"};
     const changed = lensChangedSince(match, node);
@@ -298,11 +310,12 @@ export function applyMatch(node, index) {
         after.choices.fovSwitch = "userFOV";
     }
     if (free.position) {
-        // Keep whichever meaning the altitude field has: metres over the ground, or metres
-        // over mean sea level.
-        const altitude = before.agl
+        // Match Skyline uses the current altitude mode. A terrain worker supplies
+        // an absolute height from its own elevation model.
+        if (match.mslMetres != null) after.agl = false;
+        const altitude = after.agl
             ? match.heightAboveGround
-            : match.height - meanSeaLevelOffset(match.lat, match.lon);
+            : match.mslMetres ?? (match.height - meanSeaLevelOffset(match.lat, match.lon));
         after.lla = [match.lat, match.lon, altitude];
         after.choices.cameraTrackSwitch = "fixedCamera";
     }
@@ -315,11 +328,8 @@ export function applyMatch(node, index) {
     UndoManager?.add({
         undo: () => write(before, lensBefore),
         redo: () => write(after, match.fovDeg),
-        description: "Match Skyline",
+        description,
     });
-    node.matchIndex = index;
-    node.horizonCurve = match.curve;
-    setRenderOne(true);
     return {ok: true};
 }
 

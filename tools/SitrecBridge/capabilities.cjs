@@ -6,6 +6,7 @@ const tasks = [
     ["Stop analysis", "cancelAnalysis stop cancel job", "AIAssistant", "cancelAnalysis", "Supply the running job ID."],
     ["Fit Camera to Points", "landmark fit residual error solve camera position photo geolocation control points", "FitPointsAPI", "fitPointsStatus", "Read camera and per-point errors. Add known landmarks before solving."],
     ["Match Skyline", "match horizon ridgeline mountain skyline terrain locate photograph geolocation", "MatchSkylineAPI", "matchSkylineStatus", "Inspect candidates and progress. Detection needs an image and terrain."],
+    ["Match Terrain", "photo geolocation camera local search mountain inner ridges valley slope meadow shoreline lake", "MatchSkylineAPI", "matchTerrainStatus", "Use matchTerrainRun via sitrec_api_call with options {lat,lon,radiusM}. Local terrain worker required. Poll status, inspect alternatives and review before applying."],
     ["Terrain", "where roof corner pixel ground building coordinates ray projection surface world", "GIS", "pickWorldPoint", "Pick a rendered 3D view fraction. Sky can miss."],
     ["Tracks", "sample track positions trajectory speed distance bearing closest approach separation nearby aircraft ADSB UTC", "Tracks", "sampleTrack", "Use listTracks for exact IDs. Supply otherId to measure separation."],
     ["Line of Sight", "sample sight lines los direction azimuth elevation rays export", "TraverseAnalysis", "sampleSightLines", "Read the traverse sight line over a frame interval."],

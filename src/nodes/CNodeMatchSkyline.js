@@ -59,6 +59,7 @@ import {cameraNode} from "../CameraContext";
 // loads. A match draws over it. The picture of the match stays until Search Radius, Grid
 // Spacing or Lock Position changes (then the preview is back), or until Clear Search Results.
 
+import {showError} from "../showError";
 import {CNodeViewUI} from "./CNodeViewUI";
 import {GlobalDateTimeNode, guiMenus, NodeMan, setRenderOne, Units} from "../Globals";
 import {BRUSH_MAX_AT_720, maxBrushSizeFor} from "./CNodeMaskOverlay";
@@ -87,6 +88,11 @@ const SETTINGS = {
     showGrid: true,         // draw the search on the terrain in the main view
     brushSize: 0,           // radius of the Skyline Editor's cursor in video pixels; 0 = not set yet
 };
+
+function localTerrainAvailable() {
+    return typeof window !== "undefined"
+        && ["localhost", "127.0.0.1", "local.metabunk.org"].includes(window.location.hostname);
+}
 
 export class CNodeMatchSkyline extends CNodeViewUI {
     constructor(v) {
@@ -180,6 +186,8 @@ export class CNodeMatchSkyline extends CNodeViewUI {
     }
 
     dispose() {
+        this.terrainDisposed = true;
+        this.terrainSession?.dispose();
         this.running?.abort.abort();
         this.stopRestoring();
         if (this.previewTimer) clearTimeout(this.previewTimer);
@@ -204,6 +212,12 @@ export class CNodeMatchSkyline extends CNodeViewUI {
                 "the terrain round the camera is searched for the place and pose that give the same line.\n" +
                 "Needs an elevation source, and a skyline of hills or mountains with some shape to it.\n" +
                 "Turn it on with the checkbox in the folder title.");
+
+        if (localTerrainAvailable()) {
+            parent.add(this, "openTerrainMatch").name("Match Terrain…")
+                .tooltip("Search for the camera using the current picture, inner ridges, shores and ground slopes. "
+                    + "Requires the local terrain worker in SitrecBridge.");
+        }
 
         this.gui.add(this, "enabled").name("Enable Match Skyline").listen()
             .onChange((on) => this.setEnabled(on))
@@ -534,6 +548,22 @@ export class CNodeMatchSkyline extends CNodeViewUI {
     async loadTool() {
         this.tool = await import(/* webpackChunkName: "skyline-match" */ "../skyline/SkylineMatchTool");
         return this.tool;
+    }
+
+    // The local matcher shares this camera's video binding, but has its own
+    // lifecycle. Opening it never enables or edits Match Skyline.
+    async terrainCommand(action, args = {}) {
+        if (!localTerrainAvailable()) throw new Error("Match Terrain needs a local Sitrec page and SitrecBridge");
+        if (!this.terrainSession) {
+            const {createTerrainSession} = await import(/* webpackChunkName: "match-terrain" */ "../skyline/TerrainMatchTool");
+            if (this.terrainDisposed) throw new Error("Camera closed");
+            this.terrainSession ??= createTerrainSession(this);
+        }
+        return this.terrainSession.command(action, args);
+    }
+
+    openTerrainMatch() {
+        return this.terrainCommand("open").catch(error => showError(error.message));
     }
 
     // ---------- the Skyline Editor ----------

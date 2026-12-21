@@ -213,6 +213,7 @@ const TRANSIENT_CALLS = new Set([
     "thermalRadiance", "sampleVideoStatistics", "findCapabilities", "sampleTrack", "sampleSightLines", "samplePointTrack", "projectVideoPixel",
     "inspectVideoTiming", "compareSightLines", "compareSatellite", "estimateTrackWind",
     "starFitStatus", "sampleMotion", "analysisJobStatus", "matchSkylineStatus", "listTracks", "getTrackPosition",
+    "matchTerrainStatus", "matchTerrainRun", "matchTerrainStop", "matchTerrainOpen",
     "getCameraLLA",
     "setCameraAltitude",
     "setDateTime",
@@ -267,7 +268,8 @@ const TRANSIENT_CALLS = new Set([
 // Transient actions can still send data outside the page. Explicitly exclude
 // uploads, sounding imports and dated catalog requests on untrusted scenes.
 export const CHAT_READ_ONLY_CALLS = new Set(
-    [...TRANSIENT_CALLS].filter(fn => !["getShareLink", "compareSondeTrajectory", "compareSatellite"].includes(fn))
+    [...TRANSIENT_CALLS].filter(fn => !["getShareLink", "compareSondeTrajectory", "compareSatellite",
+        "matchTerrainRun", "matchTerrainStop", "matchTerrainOpen"].includes(fn))
 );
 
 // Calls whose return value has information the model must read before it can answer the
@@ -278,6 +280,7 @@ export const CHAT_READ_ONLY_CALLS = new Set(
 // the model. Keep this explicit so additions are auditable rather than guessed from a name.
 export const CHAT_MODEL_RESULT_CALLS = new Set([
     ...Object.keys(analysisTools),
+    "matchTerrainRun", "matchTerrainStop", "matchTerrainOpen", "matchTerrainApply",
     "matchSkylineStatus", "matchSkylineRun", "matchSkylineDetect", "matchSkylineEdit",
     "getGroundAltitude",
     "pickWorldPoint",
@@ -655,6 +658,40 @@ class CSitrecAPI {
                     fit.fitNow(false);
                     return {success: true, ...this._fitSummary(fit)};
                 }
+            },
+
+            matchTerrainRun: {
+                doc: "Start a local terrain search on the selected camera's photo or paused frame. "
+                    + "Requires SitrecBridge with the terrain worker. Sends the frame to local compute only. "
+                    + "Public map services receive the search area unless options.offline is true. "
+                    + "Poll matchTerrainStatus. Inspect a separate feature and warnings before matchTerrainApply. "
+                    + "Starts without moving the camera.",
+                params: {
+                    options: "Optional object with lat, lon (default look camera), radiusM, spacingM, rangeKm, nearM, aglM, refine, offline, water ('auto' or 'none') and heading, pitch, roll, hfov as [min,max] degrees. Roll positive right down",
+                    sites: "Optional list of [lat,lon] or [lat,lon,altitude metres] instead of a grid",
+                    observations: "Optional object with size [width,height], skyline, shore, flat and steep pixel pairs, ridges as lists of pixel pairs. Omit to use automatic image matching",
+                    landmarks: "Optional list of [x,y,lat,lon] mapped ground controls",
+                    waterGeoJSON: "Optional local lake Polygon, MultiPolygon or FeatureCollection",
+                    waterLevelM: "Optional constant lake level in metres",
+                    altM: "Optional fixed camera altitude in metres above mean sea level",
+                },
+                fn: args => this._terrainCommand("run", args),
+            },
+            matchTerrainStop: {
+                doc: "Cancel a running Match Terrain search on this camera.",
+                params: {jobId: "Terrain job ID from matchTerrainRun"},
+                fn: args => this._terrainCommand("stop", args),
+            },
+            matchTerrainOpen: {
+                doc: "Open Match Terrain to mark the current frame or review its last local search. "
+                    + "The user can inspect a comparison and apply a candidate.",
+                fn: () => this._terrainCommand("open"),
+            },
+            matchTerrainApply: {
+                doc: "Apply a reviewed terrain camera on its original frame in one undoable step. "
+                    + "Use only when the user wants to change the scene.",
+                params: {jobId: "Terrain job ID from matchTerrainStatus", rank: "One-based camera rank (integer)"},
+                fn: args => this._terrainCommand("apply", args),
             },
 
             // ---- Match Skyline --------------------------------------------------------
@@ -2921,6 +2958,7 @@ class CSitrecAPI {
 
         const jobs = new AnalysisJobs();
         const analysis = {
+            matchTerrainStatus: () => this._terrainCommand("status"),
             startAnalysis: ({kind}, source) => jobs.start(kind, source),
             analysisJobStatus: ({jobId}, source) => jobs.status(jobId, source),
             cancelAnalysis: ({jobId}, source) => jobs.status(jobId, source, true),
@@ -3119,6 +3157,12 @@ class CSitrecAPI {
     }
 
     // ---- Match Skyline helpers (see the matchSkyline* API entries) ----
+
+    async _terrainCommand(action, args = {}) {
+        const node = this._skylineNode();
+        if (!node) return {success: false, error: "Match Terrain needs a custom scene with a photo or video."};
+        return {success: true, ...await node.terrainCommand(action, args)};
+    }
 
     _skylineNode() {
         return selectedCameraNode("matchSkyline");
