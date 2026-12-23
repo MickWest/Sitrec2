@@ -716,6 +716,7 @@ function invertSim(T) {
  *   `onProgress({tried, maxHypotheses, candidates, quadsDone, quadsTotal})` is called on the
  *   same beat, before the yield, so a caller can show that the search is alive and how far
  *   through its budget it is. Both are called at most every PROGRESS_INTERVAL_MS.
+ *   `retryCompactQuads` lets a still retry an exhausted search with fewer quad anchors.
  *   `onCandidate({points, mirrored, matched, nImage, fraction})` is called for each hypothesis
  *   that survives verification, with `points` the four quad stars in image coordinates.
  * @returns {Promise<{ok: boolean, reason?: string} | {ok: true, matches, centerRaDeg,
@@ -726,7 +727,24 @@ export async function solveField(imageStars, catalog, indexes, opts = {}) {
     try {
         const indices = opts.visibilityMask ? imageStars.map((s, i) => i)
             .filter(i => !starIsMasked(opts.visibilityMask, imageStars[i].x, imageStars[i].y)) : null;
-        const out = await solveFieldInner(indices ? indices.map(i => imageStars[i]) : imageStars, catalog, indexes, opts);
+        const visible = indices ? indices.map(i => imageStars[i]) : imageStars;
+        let out = await solveFieldInner(visible, catalog, indexes, opts);
+        // Clouds can outshine stars in total flux. A retry on the brightest blobs
+        // can therefore lose the field before point-source ranking even runs.
+        // Limit only the stars that form quads. All visible detections still vote.
+        const compactQuadStars = 16;
+        if (opts.retryCompactQuads && !out.ok && out.exhausted && out.nQuadStars > compactQuadStars
+            && !opts.shouldStop?.()) {
+            if (DIAG) DIAG = {...newDiag(), firstAttempt: DIAG};
+            // On a 57-source cloudy still, 16–19 anchors recovered the same field.
+            // Halving the match radius excluded two coincident cloud patches. Keep
+            // the pixel floor and allow the tighter rematch to converge.
+            const {verifyPixelFraction, refineRounds} = {...STAR_IDENTIFY_DEFAULTS, ...opts};
+            out = await solveFieldInner(visible, catalog, indexes, {
+                ...opts, imageQuadStars: compactQuadStars, verifyPixelFraction: verifyPixelFraction / 2,
+                refineRounds: Math.max(refineRounds, 6),
+            });
+        }
         if (indices && out.matches) for (const m of out.matches) m.image = indices[m.image];
         if (DIAG) out.diag = DIAG;
         return out;
@@ -993,6 +1011,7 @@ async function solveFieldInner(imageStars, catalog, indexes, opts) {
     }
 
     if (DIAG) { DIAG.tried = tried; DIAG.candidates = candidates.length; }
+    const exhausted = tried >= O.maxHypotheses;
     if (!candidates.length) {
         // Say how close the best one came, and to WHICH bar. The chance figure is the
         // informative one on an over-detected image: `expected` scales with the number of
@@ -1003,7 +1022,7 @@ async function solveFieldInner(imageStars, catalog, indexes, opts) {
                 + ` against ${best.nProjected} catalog stars in view)`
             : "";
         return {ok: false, reason: `no verified match (${tried} hypotheses tried)${near}`,
-            best};
+            best, exhausted, nQuadStars: bpts.length};
     }
     // Finalise candidates BEST-FIRST until one carries the full consensus. Refinement is the
     // stricter judge, and the best provisional is occasionally a lucky wrong one - discarding
@@ -1017,7 +1036,7 @@ async function solveFieldInner(imageStars, catalog, indexes, opts) {
         if (done.ok) return done;
         lastFailure = done;
     }
-    return lastFailure;
+    return {...lastFailure, exhausted, nQuadStars: bpts.length};
 }
 
 /**

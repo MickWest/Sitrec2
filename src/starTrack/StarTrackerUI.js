@@ -2492,6 +2492,8 @@ export async function identifyStars(opts = {}) {
                 const {bx0, by0, bx1, by1} = starBounds(stars);
                 const boundsPad = 12;
                 solved = await solveField(stars, catalog, [quadIndexes[tier]], {
+                    retryCompactQuads: myResult.still && !myResult.timelapse && !denseStill,
+                    shouldStop: () => !fresh(),
                     ...(myResult.videoW ? {
                         center: [(bx0 + bx1) / 2, (by0 + by1) / 2],
                         width: Math.max(bx1 - bx0, by1 - by0),

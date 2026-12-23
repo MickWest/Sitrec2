@@ -431,6 +431,34 @@ describe("StarIdentify blind solve", () => {
         expect(result.ok).toBe(false);
     });
 
+    test("a cloudy photo retries with compact quad anchors and verifies the entire field", async () => {
+        // Rounded detections in flux order and a sampled foreground mask. Several
+        // clouds outrank even Polaris by flux. None of the sources are clipped.
+        const {width: W, height: H, measurements, mask} = JSON.parse(fs.readFileSync(
+            path.join(__dirname, "fixtures/cloudyStarField.json"), "utf8"));
+        const stars = measurements.map(([x, y, snr, extent, elongation]) => ({x, y, snr, extent, elongation}));
+        const visibilityMask = {width: mask[0].length, height: mask.length, bounds: [0, 0, W, H],
+            data: Uint8Array.from(mask.join(""), cell => cell === "#" ? 1 : 0)};
+        const wide = buildQuadIndex(catalog, STAR_IDENTIFY_DEFAULTS.tiers[3]);
+        const result = await solveField(stars, catalog, [wide], {
+            center: [W / 2, H / 2], width: H, bounds: [-12, -12, W + 12, H + 12],
+            visibilityMask, retryCompactQuads: true, debug: true,
+        });
+        expect(result.ok).toBe(true);
+        expect(result.diag.firstAttempt.tried).toBe(STAR_IDENTIFY_DEFAULTS.maxHypotheses);
+        expect(result.nImage).toBe(57);
+        expect(result.matches.length).toBeGreaterThanOrEqual(33);
+        expect(result.rmsPx).toBeLessThan(2.5);
+        expect(result.mirrored).toBe(false);
+        expect(Math.abs(result.fovDeg - 69.3)).toBeLessThan(0.5);
+        const hip = new Map(result.matches.map(m => [m.image, m.hip]));
+        expect(hip.get(5)).toBe(9640);    // Almach
+        expect(hip.get(10)).toBe(3179);   // Schedar
+        expect(hip.get(13)).toBe(11767);  // Polaris
+        expect(hip.has(1)).toBe(false);   // Cloud patches near faint catalog stars
+        expect(hip.has(2)).toBe(false);
+    }, 30000);
+
     test("too few stars refuses honestly", async () => {
         const result = await solveField([{x: 1, y: 1}, {x: 2, y: 2}], catalog, [index]);
         expect(result.ok).toBe(false);
