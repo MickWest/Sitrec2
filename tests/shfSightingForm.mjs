@@ -23,6 +23,7 @@ const {compareSighting} = await import(new URL("sighting.js", root));
 globalThis.Worker = class {
     postMessage({req, tleText}) {
         request = req;
+        assert.equal(document.querySelector("#results .flare-visibility"), null);
         if (mockBins) {
             const radius = mockBins.length / 2;
             assert.equal($("activity-heading").textContent, "Checking Starlink activity…");
@@ -66,8 +67,12 @@ async function load(preference = "") {
     window.DeviceOrientationEvent = undefined;
     Object.defineProperty(navigator, "onLine", {value: false});
     navigator.clipboard = {writeText: async text => { copied = text; }};
+    const registrations = [];
+    navigator.serviceWorker = {register: async (url, options) => registrations.push([url, options.scope])};
     if (preference) localStorage.setItem("shfObserver", preference);
     await import(new URL("app.js?v=" + preference, root));
+    if (document.readyState !== "complete") await new Promise(resolve => window.addEventListener("load", resolve, {once: true}));
+    assert.deepEqual(registrations, [["sw.js?v=" + preference, "./"]]);
 }
 
 function enter(id, value) {
@@ -206,6 +211,7 @@ assert.equal($("activity-rate").textContent, "0 flares per minute on average");
 assert.match($("activity-window").textContent, /22:30 ±30 min/);
 assert.match($("results").textContent, /no bright flares/i);
 assert.match(document.querySelector(".context-line").textContent, /0 predicted bright flares/);
+assert.equal(document.querySelector("#results .flare-visibility"), null);
 assert.doesNotMatch(document.querySelector(".activity-interpretation").textContent, /outside this window/);
 assert.ok(document.querySelector("#results .compass-rose"));
 assert.ok(document.querySelector("#results .horizon-view .report-markers"));
@@ -384,6 +390,7 @@ assert.deepEqual(preview, activity());
 assert.match(document.querySelector(".sighting-result .mismatch").textContent, /No match · 0 flares within ±10° of 180° true/);
 assert.match($("result-announcement").textContent, /another direction/);
 assert.match(document.querySelector(".context-line").textContent, /83 predicted bright flares/);
+assert.match(document.querySelector("#results .flare-visibility").textContent, /lighting and atmospheric conditions/);
 $("copy-summary").click();
 await until(() => copied);
 assert.match(copied, /82 predicted bright flares across all directions within ±5 min/);
@@ -494,6 +501,7 @@ enter("alt", "");
 const overnight = await submit();
 assert.equal(+overnight.get("flightStartMs"), Date.parse("2026-10-01T01:30Z"));
 assert.match(document.querySelector("#results .r-when").textContent, /Flight forecast · Sep 30 .* – Oct 1 .* EDT/);
+assert.match(document.querySelector("#results .flare-visibility").textContent, /Not all predicted flares will be visible/);
 assert.match(document.querySelector("#results .r-meta").textContent, /JFK → LHR · Oct 1 \d\d:\d\d–\d\d:\d\d UTC · peak .* EDT/);
 assert.match(routeNote(), /\(estimated\) · 37,000 ft \(assumed\)/);
 assert.match(routeNote(), /level flight .*great-circle.*Sitrec adds climb and descent/);
@@ -507,6 +515,7 @@ enter("time", "08:30");
 enter("duration", "1.5");
 await submit();
 assert.match(document.querySelector("#results .verdict").textContent, /No bright flares predicted/);
+assert.equal(document.querySelector("#results .flare-visibility"), null);
 assert.match(document.querySelector("#results .r-meta").textContent,
     /Flight forecast · Oct 1 08:30–10:00 EDT · JFK → DAY · Oct 1 12:30–14:00 UTC/);
 assert.match(routeNote(), /1 h 30 min · 37,000 ft \(assumed\)/);
