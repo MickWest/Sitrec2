@@ -839,6 +839,14 @@ button.sim-note.synth-load.load-err {
 .legend .lg-arrow { color: #ffcf3f; font-weight: 700; }
 .legend .lg-hour { color: #ffcf3f; font-weight: 700; }
 .legend .lg-sunevent { color: #ff8a3d; font-weight: 700; }
+.flare-visibility {
+  margin: 4px 0;
+  color: #ffe36b;
+  font-size: .9rem;
+  line-height: 1.3;
+  text-align: center;
+  text-wrap: balance;
+}
 
 /* loading panel */
 .loading {

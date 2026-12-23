@@ -1977,6 +1977,7 @@ function renderResults(flares, stats, req, origin, dest) {
     ? result.html + reportPanels(result.bins, horizon, visible.length)
     : forecastHeader + '<div class="sky-panels">' + roseBoxHTML() + horizon +
       '</div>' + skyLegend()) +
+    '<p class="flare-visibility">Not all predicted flares will be visible. Visibility depends on lighting and atmospheric conditions.</p>' +
     actionsHTML(req, result);
   $("result-announcement").textContent = result?.announcement ||
     els.results.querySelector(".r-when").textContent + ". " + els.results.querySelector(".r-dir").textContent + ". " + orbitSource(req.tleMode);
@@ -2431,15 +2432,18 @@ function wireTLEControls() {
 }
 
 // Register the service worker that makes this an installable, offline-capable PWA.
-// Relative scriptURL + scope so it works at any deploy path; updateViaCache:"none"
-// so each new build's sw.js (with its version stamp) is always picked up fresh.
+// Use the build URL for the worker too. updateViaCache skips the browser cache,
+// but a CDN can still serve an older copy of an unversioned sw.js.
 // Skipped under automation (navigator.webdriver) to keep e2e runs deterministic.
 function registerServiceWorker() {
   if (!("serviceWorker" in navigator) || navigator.webdriver) return;
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("sw.js", { scope: "./", updateViaCache: "none" })
+  const register = () => {
+    navigator.serviceWorker.register("sw.js" + VERSION, { scope: "./", updateViaCache: "none" })
       .catch((e) => console.warn("Service worker registration failed:", e && e.message));
-  });
+  };
+  // The dynamic imports at the top of this module can finish after window.load.
+  if (document.readyState === "complete") register();
+  else window.addEventListener("load", register, {once: true});
 }
 
 // ---------------------------------------------------------------------------
