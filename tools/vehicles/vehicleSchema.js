@@ -104,6 +104,21 @@ const styledGroups = (keys, note) => ROAD_GROUPS.map(group => ({...group, fields
 const styledCarGroups = styledGroups(styledCarFields, "The styled body stretches with its length, width and height. Choose Rounded panels for all the outline controls.");
 const chassisGroups = withRearBodies(styledGroups(chassisFields, "The cab keeps its shape, and the chassis takes the rest of the length. Choose Rounded panels for all the outline controls."),
     options => ({...options, none: "Bare chassis", pickup: "Open bed with sides"}));
+
+// One wall of an unheated balloon. These are estimates for sensitivity studies.
+// Store only two independent fractions in the recipe.
+function filmGroup(p) {
+    if (!isBalloon(p)) return null;
+    const foil = ["foil", "star", "heart"].includes(p.balloonShape);
+    if (!foil && !["oval", "sphere"].includes(p.balloonShape)) return null;
+    return {name: "Infrared film", note: "Estimates per wall. Reflectance is the remaining fraction. A closed balloon transmits through two walls. Mirror direction applies to opaque film only.", fields: [
+        number("filmDeltaK", "Temperature above air · K", -100, 100, .1, 0),
+        number("filmEmissivity", "Emissivity", 0, 1, .01, foil ? .05 : .8),
+        number("filmTransmittance", "Transmittance", 0, 1, .01, foil ? 0 : .15),
+        number("filmMirror", "Sky/ground mirror fraction", 0, 1, .01, foil ? 1 : 0),
+    ]};
+}
+
 export function parameterGroups(p) {
     if (p.craftStyle) {
         const groups = legacyGroups(p);
@@ -128,7 +143,8 @@ export function parameterGroups(p) {
     const lightFields=isBalloon(p)?["lightsEnabled","lightGain"]:isMultirotor(p)?["lightsEnabled","positionLights","landingLights","strobeLights","beaconLights","lightGain","flashPeriod","flashDuration"]:null;
     const lights=lightFields?{...LIGHT_GROUP,note:isBalloon(p)?"Warm light follows the flame. Envelope glow is set in Basket, tether & glow.":"Editable status LEDs and auxiliary lights. Colors are generic visual defaults, not flight-status telemetry.",fields:LIGHT_GROUP.fields.filter(f=>lightFields.includes(f.key)).map(f=>({...f,label:({positionLights:"Motor status LEDs",landingLights:"Downward auxiliary light",strobeLights:"White strobe",beaconLights:"Red beacon"})[f.key]??f.label}))}:LIGHT_GROUP;
     const shown = p.engineType === "jet" ? groups : groups.filter(group => group.name !== "Jet exhaust");
-    return [SCALE_GROUP,...(groups === AIRCRAFT_GROUPS ? detailGroups(p).map(group => ({...group, fields: group.fields.filter(f => !f.measuredOnly)})) : []),...shown,BRAND_GROUP,lights,VEHICLE_THERMAL_GROUP];
+    const film = filmGroup(p);
+    return [SCALE_GROUP,...(groups === AIRCRAFT_GROUPS ? detailGroups(p).map(group => ({...group, fields: group.fields.filter(f => !f.measuredOnly)})) : []),...shown,BRAND_GROUP,lights,VEHICLE_THERMAL_GROUP,...(film ? [film] : [])];
 }
 // The parameters that every type of object has: the scale, the lights, the lettering and the thermal values.
 function lightParameters(input) {
@@ -198,6 +214,11 @@ export function normalizeParameters(input = {}) {
     const defaults=balloon||kite||bird?{positionLights:false,landingLights:false,beaconLights:false,strobeLights:false}:drone?{landingLights:false,beaconLights:false,strobeLights:false}:{};
     const p = {vehicleType: input.vehicleType, ...(drone?{droneStyle:"multirotor"}:{}), ...lightParameters({...defaults,...input})};
     normalizeFields(input, drone?DRONE_GROUPS:balloon?BALLOON_GROUPS:kite?KITE_GROUPS:bird?BIRD_GROUPS:ROAD_GROUPS, p);
+    const film = filmGroup(p);
+    if (film) {
+        normalizeFields(input, [film], p);
+        p.filmTransmittance = Math.min(p.filmTransmittance, 1 - p.filmEmissivity);
+    }
     if(isRoad(p)) {
         // The adjustable body has no compactor, fire or ambulance body. A box takes its place.
         if (!isStyledCar(p) && chassisOnly.includes(p.cargoStyle)) p.cargoStyle = "box";

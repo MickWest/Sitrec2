@@ -92,6 +92,19 @@ export function setupThermalMenu(view, parent, readoutView) {
     });
 }
 
+// Store two independent fractions. Editing reflectance holds transmission fixed.
+// Keep the getters live across zone resets and in-place restores.
+export function thermalFractions(read, write) {
+    return {
+        get emissivity() {return read("emissivity");},
+        set emissivity(e) {write({emissivity: e, transmittance: Math.min(this.transmittance, 1 - e)});},
+        get transmittance() {return Math.min(read("transmittance") ?? 0, 1 - this.emissivity);},
+        set transmittance(t) {write({transmittance: t, emissivity: Math.min(this.emissivity, 1 - t)});},
+        get reflectance() {return Math.max(0, 1 - this.emissivity - this.transmittance);},
+        set reflectance(r) {write({emissivity: Math.max(0, 1 - this.transmittance - r)});},
+    };
+}
+
 export function setupObjectThermalMenu(node, update = () => {markSitchDirty(); setRenderOne(true);}) {
     const folder = node.gui.addFolder(t("thermal.object.title")).close().tooltip(t("thermal.object.titleTooltip"));
     // listen(): a load, a chapter switch or an undo restores node.thermal in place (CNode3DObject.modDeserialize).
@@ -100,8 +113,11 @@ export function setupObjectThermalMenu(node, update = () => {markSitchDirty(); s
     // Same ranges and steps as the shared schema's objectTemperatureK and emissivity.
     folder.add(node.thermal, "temperatureK", 0, 3000, 1)
         .name(t("thermal.object.temperatureK")).tooltip(t("thermal.object.uniformTemperatureKTooltip")).listen().onChange(update);
-    folder.add(node.thermal, "emissivity", 0, 1, 0.01)
-        .name(t("thermal.object.emissivity")).tooltip(t("thermal.object.uniformEmissivityTooltip")).listen().onChange(update);
+    const fractions = thermalFractions(key => node.thermal[key], values => Object.assign(node.thermal, values));
+    for (const key of ["emissivity", "transmittance", "reflectance"]) {
+        folder.add(fractions, key, 0, 1, 0.01).name(t(`thermal.object.${key}`))
+            .tooltip(t(`thermal.object.uniform${key[0].toUpperCase() + key.slice(1)}Tooltip`)).listen().onChange(update);
+    }
     folder.add(node.thermal, "skyGroundReflection", 0, 1, 0.01)
         .name(t("thermal.object.skyGroundReflection")).tooltip(t("thermal.object.skyGroundReflectionTooltip")).listen().onChange(update);
     // Zone controls use the same resolved vehicle signature, loaded on demand.
@@ -117,8 +133,10 @@ export function setupObjectThermalMenu(node, update = () => {markSitchDirty(); s
 
 export function objectThermalState(value = {}) {
     // Estimated authoring default: ambient reference in thermalSchema.js.
+    const emissivity = Number.isFinite(value?.emissivity) ? Math.max(0, Math.min(1, value.emissivity)) : 1;
     return {mode: value?.mode === "uniform" ? "uniform" : "inherit",
-        temperatureK: value?.temperatureK ?? 293, emissivity: value?.emissivity ?? 1,
+        temperatureK: value?.temperatureK ?? 293, emissivity,
+        transmittance: Number.isFinite(value?.transmittance) ? Math.max(0, Math.min(1 - emissivity, value.transmittance)) : 0,
         skyGroundReflection: Number.isFinite(value?.skyGroundReflection) ? Math.max(0, Math.min(1, value.skyGroundReflection)) : 0,
         // Null means from scene, including saves made before instance controls.
         airTemperatureK: Number.isFinite(value?.airTemperatureK) ? value.airTemperatureK : null,

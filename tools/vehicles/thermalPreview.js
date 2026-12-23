@@ -139,8 +139,15 @@ export function resolveVehicleThermal(recipe, {airTemperatureK, mach, power, can
         else if (p.engineType === "jet") profile = p.bodyStyle === "jet" ? "fighter" : "high_bypass_turbofan";
         else if (["car", "truck"].includes(p.vehicleType)) profile = /electric|ev-/.test(recipe.presetId ?? "") ? "electric" : "road_combustion";
     }
-    return resolveSignatures({...recipe, thermal: {profile, powerFraction: power ?? p.thermalPower, mach: mach ?? p.thermalMach,
-        canopyPowerFraction: canopyPower ?? null, skinEmissivityMWIR: p.thermalEmissivity}}, airTemperatureK ?? p.thermalAmbientK);
+    const airK = airTemperatureK ?? p.thermalAmbientK;
+    const film = p.vehicleType === "balloon" && Number.isFinite(p.filmEmissivity);
+    const zone = ["foil", "star", "heart"].includes(p.balloonShape) ? "metallized_envelope" : "latex_envelope";
+    const zones = film ? {[zone]: {
+        temperatureK: Math.max(0, airK + p.filmDeltaK), emissivity: p.filmEmissivity,
+        transmittance: p.filmTransmittance, skyGroundReflection: p.filmMirror,
+    }} : undefined;
+    return resolveSignatures({...recipe, thermal: {profile, zones, powerFraction: power ?? p.thermalPower, mach: mach ?? p.thermalMach,
+        canopyPowerFraction: canopyPower ?? null, skinEmissivityMWIR: p.thermalEmissivity}}, airK);
 }
 
 // Changes are scoped to one draw; a failed pipeline cannot leave the visible editor altered.

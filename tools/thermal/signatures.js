@@ -680,6 +680,7 @@ export const ZONE_TABLE = [
             "default": 0.8,
             "status": "assumed MWIR prior, material and angle dependent"
         },
+        "transmittance_3_5": {"default": 0.15, "min": 0, "max": 0.95, "status": "assumed per stretched wall"},
         "scaling": "Film thermal balance; gas has little direct MWIR emission, sunlight and pressure/film thickness affect equilibrium.",
         "source_ids": [
             "BALLOON",
@@ -704,6 +705,7 @@ export const ZONE_TABLE = [
             "default": 0.05,
             "status": "assumed MWIR prior, material and angle dependent"
         },
+        "skyGroundReflection": 1,
         "scaling": "Low epsilon implies strong reflection for opaque exposed metal. Sky-facing normals can reflect low radiance; sunlit/ground-facing normals need not.",
         "source_ids": [
             "THERMAL",
@@ -1278,6 +1280,8 @@ export function resolveSignatures(recipe = {}, ambientK = 293, mach, power) {
     const airframe = {
         temperatureK: finite(thermal.temperatureK, skinK, 0, 3000, "temperatureK"), emissivity,
         ...(transmittance > 0 ? {transmittance} : {}), ...(!profile && thermal.volume === true ? {volume: true} : {}),
+        ...(!profile && thermal.skyGroundReflection !== undefined ?
+            {skyGroundReflection: finite(thermal.skyGroundReflection, 0, 0, 1, "skyGroundReflection")} : {}),
         ...(!profile && transmittance > 0 && Number.isFinite(thermal.directTransmittance) ?
             {directTransmittance: Math.min(transmittance, Math.max(0, thermal.directTransmittance))} : {}),
         ...(!profile && transmittance > 0 && thermal.lobeFraction !== undefined ? {lobeFraction: thermal.lobeFraction, lobeHwhmDeg: thermal.lobeHwhmDeg} : {}),
@@ -1330,6 +1334,7 @@ export function resolveSignatures(recipe = {}, ambientK = 293, mach, power) {
             temperatureK = zones.jet_cavity.temperatureK + reheat * Math.max(0, referenceK - zones.jet_cavity.temperatureK);
         }
         zones[id] = {temperatureK, emissivity: zone.emissivity_3_5.default,
+            ...(zone.skyGroundReflection !== undefined ? {skyGroundReflection: zone.skyGroundReflection} : {}),
             ...(zone.transmittance_3_5 ? {transmittance: zone.transmittance_3_5.default} : {}),
             ...diffuser(zone),
             status: "estimated", source: zone.source ?? "Family zone prior and equilibrium power interpolation", fallback: false};
@@ -1379,6 +1384,8 @@ export function resolveSignatures(recipe = {}, ambientK = 293, mach, power) {
             Math.min(1 - emissivity, finite(values.transmittance, base.transmittance ?? 0, 0, 1, "zone transmittance"));
         const {transmittance: _baseTransmittance, directTransmittance: _baseDirect, ...opaque} = base;
         zones[id] = {...opaque, temperatureK: finite(values.temperatureK, base.temperatureK, 0, 3000, "zone temperatureK"),
+            ...(values.skyGroundReflection !== undefined ?
+                {skyGroundReflection: finite(values.skyGroundReflection, 0, 0, 1, "skyGroundReflection")} : {}),
             emissivity, ...(transmittance > 0 ? {transmittance} : {}),
             ...(transmittance > 0 && base.directTransmittance !== undefined ? {directTransmittance: Math.min(transmittance, base.directTransmittance)} : {})};
     }

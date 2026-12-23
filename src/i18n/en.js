@@ -196,11 +196,14 @@ const en = {
         "object": {
             "title": "Thermal surface",
             "titleTooltip": "The temperature and emissivity of this object's surfaces in the physical thermal image (Effects > Physical thermal > Render mode = Physical thermal).\nFor a vehicle model (Object Designer…), opening this folder adds Vehicle thermal state and Zone overrides.",
-            "modeTooltip": "Inherit vehicle zones / ambient: each surface keeps the thermal data of the model, such as the heat zones of a vehicle model with any Zone overrides. Surfaces without thermal data use Ambient fallback temperature (Effects > Physical thermal > Environment).\nUniform surface: every surface of this object uses Temperature and Emissivity below.",
+            "modeTooltip": "Inherit vehicle zones / ambient: each surface keeps the thermal data of the model, such as the heat zones of a vehicle model with any Zone overrides. Surfaces without thermal data use Ambient fallback temperature (Effects > Physical thermal > Environment).\nUniform surface: every surface uses the temperature and infrared fractions below.",
             "uniformTemperatureKTooltip": "Temperature of every surface of this object, in K (kelvin; °C + 273.15). Used only with Render mode = Uniform surface.",
             "skyGroundReflection": "Sky/ground reflection",
             "skyGroundReflectionTooltip": "Fraction of the reflected infrared light that follows the mirror direction on opaque surfaces. At 0 the object uses the scene’s reflected environment. At 1 it reflects the sky or ground according to the viewing angle and surface normal. Emissivity controls how much light can reflect. At emissivity 1 this setting has no effect.",
-            "uniformEmissivityTooltip": "Infrared emissivity of every surface of this object, 0 to 1. 1 is a perfect emitter; a surface below 1 also reflects its surroundings, by the fraction 1 − emissivity. Used only with Render mode = Uniform surface.",
+            "uniformEmissivityTooltip": "Infrared emissivity of every surface of this object, 0 to 1. Emission is this fraction of blackbody radiance at the surface temperature. Raising it can reduce transmission. Used only with Render mode = Uniform surface.",
+            "reflectance": "Reflectance · 1",
+            "uniformReflectanceTooltip": "Uniform surface only. Fraction reflected. Editing it adjusts emissivity, keeping transmittance fixed.",
+            "uniformTransmittanceTooltip": "Uniform surface only. Fraction passing through one wall. Increasing it can reduce emissivity. Two identical walls pass this fraction squared directly.",
             "vehicleStateTooltip": "The air temperature, Mach number and engine power that set the heat zones of this vehicle model. A sky lantern also has Canopy heating.\nEach value comes from the scene, or from an override for this object only.",
             "stateTooltips": {
                 "airTemperatureK": "Air temperature at this object, in K. The skin temperature and the engine zone temperatures start from it.",
@@ -215,7 +218,9 @@ const en = {
             "zoneTooltips": {
                 "temperatureK": "Temperature of this zone's surfaces, in K. An edit overrides the calculated value.",
                 "emissivity": "Infrared emissivity of this zone, 0 to 1. For a gas volume, such as a flame, it sets the radiant intensity, and the transmittance is 1 − emissivity.",
-                "transmittance": "Fraction of the radiation from behind that passes through this thin layer, such as a lantern canopy, 0 to 1. It cannot exceed 1 − emissivity; the control shows the effective value."
+                "reflectance": "Fraction reflected. Editing it adjusts emissivity while keeping transmission fixed. The three fractions sum to one.",
+                "skyGroundReflection": "Fraction of reflection directed toward sky or ground by the mirror angle. Applies to opaque foil only and overrides the object setting.",
+                "transmittance": "Fraction of the radiation from behind that passes through this thin layer, such as a lantern canopy, 0 to 1. Increasing it can reduce emissivity. Two identical walls pass this fraction squared directly."
             },
             "resetTooltip": "Remove the overrides of this zone. The zone uses the calculated values again.",
             "inherit": "Inherit vehicle zones / ambient",

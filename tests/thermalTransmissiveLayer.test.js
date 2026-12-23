@@ -375,3 +375,23 @@ test("a shell's flame glow uniform is set for its own draw and cleared afterward
     expect(material.uniforms.glowSource.value.w).toBe(0);
     pipeline.dispose();
 });
+
+test("switching sensor bands recomputes both walls and the background even at fixed temperatures", () => {
+    const {pipeline, settings} = pipelineFixture();
+    const material = new MeshBasicMaterial({side: DoubleSide});
+    try {
+        for (const transmittance of [0, .75]) {
+            const surface = options => pipeline._surface({temperatureK: 278, emissivity: .2, transmittance},
+                material, options, new Vector3(0, 1, 0));
+            const mid = surface({...settings, bandMinUm: 3, bandMaxUm: 5});
+            const long = surface({...settings, bandMinUm: 8, bandMaxUm: 12});
+            expect(long).not.toBe(mid);
+            const data = pass => pass.uniforms.rangeTexture.value.image.data;
+            expect(data(long)[0]).toBeGreaterThan(data(mid)[0]);
+            if (transmittance) {
+                const inner = 4 * pipeline.rangeLUT.size;
+                expect(data(long)[inner]).toBeGreaterThan(data(mid)[inner]);
+            }
+        }
+    } finally {material.dispose(); pipeline.dispose();}
+});

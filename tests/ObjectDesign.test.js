@@ -114,6 +114,11 @@ test("script paths edit designs without any menu controllers or inactive recipes
     expect(node.geometryParams).toMatchObject({radius:280,widthSegments:18});
     expect(node.materialParams.roughness).toBe(.87);
     expect(node.thermal.temperatureK).toBe(306);
+    control("Thermal/Transmittance").setValue(.75);
+    control("Thermal/Reflectance").setValue(.05);
+    expect(control("Thermal/Emissivity").getValue()).toBeCloseTo(.2);
+    expect(control("Thermal/Transmittance").getValue()).toBe(.75);
+    expect(control("Thermal/Reflectance").getValue()).toBeCloseTo(.05);
     expect(node.common.rotateY).toBe(52);
     expect(node.modelLengthM).toBe(0);
     control("Model").setValue("PA-28-181");

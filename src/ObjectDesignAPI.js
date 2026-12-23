@@ -1,6 +1,7 @@
 import {changeDesignSource, colorParameters, geometryNames, geometrySource, materialNames, materialParameters, objectColor} from "./ObjectDesign";
 import {commonMaterialParams, commonParams, gTypes, materialTypes} from "./nodes/CNode3DObjectGeometry";
 import {isSize, parameterLabel} from "./ObjectDesignControls";
+import {thermalFractions} from "./rendering/ThermalLoader";
 
 // Old scripts name controls by either their key or their displayed label.
 const normalized = name => name.toLowerCase().replace(/\s*\([^)]*\)$/, "").replace(/[ °_-]/g, "");
@@ -66,7 +67,14 @@ export function objectDesignControl(node, path, smallToMeters = 1) {
             ?? parameter(materialTypes[node.common.material.toLowerCase()].params, node.materialParams, d => d.material.parameters);
     }
     if (group === "thermalsurface" || group === "thermal") {
-        return parameter({mode: [["inherit", "uniform"]], temperatureK: [[293, 0, 3000, 1]], emissivity: [[1, 0, 1, .01]]},
+        if (["emissivity", "transmittance", "reflectance"].includes(key)) {
+            const fractions = state => thermalFractions(k => state[k], values => Object.assign(state, values));
+            return control(fractions(node.thermal)[key], (design, value) => {
+                if (!Number.isFinite(value)) throw new Error("Expected a finite number");
+                fractions(design.thermal)[key] = Math.max(0, Math.min(1, value));
+            });
+        }
+        return parameter({mode: [["inherit", "uniform"]], temperatureK: [[293, 0, 3000, 1]], skyGroundReflection: [[0, 0, 1, .01]]},
             node.thermal, d => d.thermal);
     }
     if (group === "solarsurfaceheating") {

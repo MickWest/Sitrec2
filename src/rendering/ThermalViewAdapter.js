@@ -21,7 +21,7 @@ import {ellipsoidAltitude, terrestrialOptsFrom} from "../atmosphere/terrestrialR
 import {meanSeaLevelOffset} from "../EGM96Geoid";
 import {ECEFToLLAVD_radii} from "../LLA-ECEF-ENU";
 import {t} from "../i18n";
-import {thermalStatus} from "./ThermalLoader";
+import {thermalFractions, thermalStatus} from "./ThermalLoader";
 import {createThermalReuseKey, createThermalSceneAdapter, nearestThermalSounding, sceneVehicleThermal, thermalSceneAtmosphere, withThermalRefraction, withThermalScene} from "./ThermalSceneAdapters";
 
 /** Estimated plausibility warning, not a certified operating limit. The 0.95
@@ -615,13 +615,21 @@ export function setupThermalZoneControls(node, folder, update = updateObjectTher
         if (!Number.isFinite(resolved.temperatureK) || !Number.isFinite(resolved.emissivity)) continue;
         const group = parent.addFolder(t(`thermal.zones.${zone}`, {defaultValue: zone})).close()
             .tooltip(t("thermal.object.zoneTooltip")), state = {};
-        // Thin layers (a lantern canopy) also transmit. The scene adapter limits transmittance to 1 - emissivity;
-        // the control shows that effective value.
         const value = key => node.thermal.zones[zone]?.[key] ?? resolved[key];
-        // A gas volume (a flame) transmits 1 - emissivity by definition, so it has no separate control.
-        for (const key of ["temperatureK", "emissivity", ...(resolved.transmittance !== undefined && !resolved.volume ? ["transmittance"] : [])]) {
-            Object.defineProperty(state, key, {get: () => key === "transmittance" ? Math.min(value(key), 1 - value("emissivity")) : value(key),
-                set: value => {node.thermal.zones[zone] = {...node.thermal.zones[zone], [key]: value}; update();}});
+        const write = values => {
+            node.thermal.zones[zone] = {...node.thermal.zones[zone], ...values};
+            update();
+        };
+        const film = !resolved.volume && (resolved.transmittance !== undefined ||
+            zone === "metallized_envelope" || zone === "latex_envelope");
+        const fractions = thermalFractions(value, write);
+        const keys = ["temperatureK", "emissivity"];
+        if (film) keys.push("transmittance", "reflectance");
+        if (resolved.skyGroundReflection !== undefined) keys.push("skyGroundReflection");
+        for (const key of keys) {
+            const linked = film && Object.hasOwn(fractions, key);
+            Object.defineProperty(state, key, {get: () => linked ? fractions[key] : value(key),
+                set: v => {if (linked) fractions[key] = v; else write({[key]: v});}});
             // Same ranges and steps as the shared schema's objectTemperatureK and emissivity.
             const [min, max, step] = key === "temperatureK" ? [0, 3000, 1] : [0, 1, 0.01];
             group.add(state, key, min, max, step).name(t(`thermal.object.${key}`))

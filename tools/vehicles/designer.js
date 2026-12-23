@@ -209,9 +209,14 @@ function updateCockpitControls() {
 
 // Put the value of a parameter into one of its controls. The slider of a field with `log` holds
 // the base-10 logarithm of the value, so equal moves of the slider multiply the value equally.
+function fieldValue(key) {
+    if (key === "filmReflectance") return Math.max(0, +(1 - params.filmEmissivity - params.filmTransmittance).toFixed(10));
+    return params[key];
+}
+
 function show(control, key) {
     if (control.type === "checkbox") control.checked = params[key];
-    else control.value = control.dataset.log ? Math.log10(params[key] + Number(control.dataset.bias)) : params[key];
+    else control.value = control.dataset.log ? Math.log10(params[key] + Number(control.dataset.bias)) : fieldValue(key);
 }
 
 function updateFields() {
@@ -223,12 +228,21 @@ function updateFields() {
 }
 
 function changed(field, value, source) {
-    const next = normalizeParameters({...params, ...(field.key === "livery" ? airlinePaint(value) : {[field.key]: value})});
+    const edits = field.key === "livery" ? airlinePaint(value) : {[field.key]: value};
+    if (field.key === "balloonShape" && value !== params.balloonShape) {
+        // Pick the film estimates for the new shape.
+        Object.assign(edits, {filmEmissivity: undefined, filmTransmittance: undefined, filmMirror: undefined});
+    }
+    if (field.key === "filmReflectance") {
+        edits.filmEmissivity = Math.max(0, 1 - params.filmTransmittance - value);
+    }
+    if (field.key === "filmTransmittance") edits.filmEmissivity = Math.min(params.filmEmissivity, 1 - value);
+    const next = normalizeParameters({...params, ...edits});
     // A number box keeps the text that the user types. The limits change the value that the model
     // uses, but not the text: with a least value of 3, the "2" of "20" must not become "3". The
     // change event of the box (Enter, or the focus goes away) then shows the value that is used.
     const typed = source?.type === "number";
-    if (next[field.key] === params[field.key]) {
+    if (field.key !== "filmReflectance" && next[field.key] === params[field.key]) {
         if(source && !typed && value!==next[field.key])show(source,field.key);
         return;
     }
@@ -248,7 +262,7 @@ function changed(field, value, source) {
         }
     }
     params = next;
-    if (["engineType","lightType","airframe"].includes(field.key)) buildFields();
+    if (["engineType", "lightType", "airframe", "balloonShape"].includes(field.key)) buildFields();
     for (const [key, controls] of fieldControls) for (const control of controls) {
         if (control === source && (typed || value===next[field.key])) continue;
         show(control, key);
@@ -260,6 +274,9 @@ function changed(field, value, source) {
 function buildFields() {
 fieldControls.clear(); $("parameterFolders").replaceChildren();
 for (const group of parameterGroups(params)) {
+    if (group.fields.some(field => field.key === "filmEmissivity")) {
+        group.fields.push({key:"filmReflectance", label:"Reflectance", type:"number", min:0, max:1, step:.01});
+    }
     const folder = document.createElement("details"); folder.open = Boolean(group.open);
     const summary = document.createElement("summary"); summary.textContent = group.name;
     const count = document.createElement("span"); count.className = "folder-count"; count.textContent = String(group.fields.length); summary.append(count);
@@ -282,7 +299,7 @@ for (const group of parameterGroups(params)) {
             for (const control of [input, range]) {control.min = field.min; control.max = field.max; control.step = field.step;}
             // Reference dimensions can be more precise than a slider increment.
             // Keep the full value valid in the numeric editor.
-            const ticks = (params[field.key]-field.min)/field.step;
+            const ticks = (fieldValue(field.key)-field.min)/field.step;
             if (Math.abs(ticks-Math.round(ticks)) > 1e-7) input.step = "any";
             if (field.log) {
                 // The slider moves by ratio (see show). Its values have three significant digits, so the box takes any number.
@@ -292,7 +309,7 @@ for (const group of parameterGroups(params)) {
                 range.min = Math.log10(field.min + bias); range.max = Math.log10(field.max + bias); range.step = 0.01; input.step = "any";
             }
             input.addEventListener("input", () => { if (Number.isFinite(input.valueAsNumber)) changed(field, input.valueAsNumber, input); });
-            input.addEventListener("change", () => { input.value = params[field.key]; });
+            input.addEventListener("change", () => { input.value = fieldValue(field.key); });
             // input fires during the drag; change only fires when the thumb is released.
             range.addEventListener("input", () => changed(field, field.log ?
                 Number((10 ** range.valueAsNumber - Number(range.dataset.bias)).toPrecision(3)) : range.valueAsNumber, range));

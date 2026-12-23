@@ -277,7 +277,8 @@ export function createThermalSceneAdapter(objects, groundRoots, camera, refracti
             if (binding.node.solarSurface?.enabled && mesh.userData.solarSurfacePatch) return mesh.userData.thermal;
             // A surface temperature override must not turn the plume into an opaque solid.
             if (mesh.userData.exhaust && mesh.userData.thermal?.volume) return mesh.userData.thermal;
-            if (thermal?.mode === "uniform") return {temperatureK: thermal.temperatureK, emissivity: thermal.emissivity};
+            if (thermal?.mode === "uniform") return {temperatureK: thermal.temperatureK, emissivity: thermal.emissivity,
+                ...(thermal.transmittance > 0 ? {transmittance: Math.min(thermal.transmittance, 1 - thermal.emissivity)} : {})};
             const zone = mesh.userData.thermal?.zone;
             const override = thermal?.zones?.[zone];
             if (!override) return undefined;

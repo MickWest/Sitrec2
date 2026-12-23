@@ -208,3 +208,28 @@ test("count readouts use the full detector and map top-down pointer coordinates 
     expect(detectorPixelAt(101, 51, rect, {...settings, digitalZoom: 2})).toEqual({column: 2, row: 2, index: 18});
     expect(detectorPixelAt(50, 100, rect, settings)).toBeNull();
 });
+
+test.each([
+    ["balloon-party-blue", "latex_envelope", {emissivity: .8, transmittance: .15}],
+    ["balloon-foil-star", "metallized_envelope", {emissivity: .05, skyGroundReflection: 1}],
+])("%s passes the film properties through the mesh and plain surface resolver", (id, zone, expected) => {
+    const model = generateVehicle(recipe(id));
+    try {
+        withThermalVehicle(model, () => {
+            const film = meshes(model.root).find(mesh => mesh.userData.thermal?.zone === zone);
+            expect(film.userData.thermal).toMatchObject(expected);
+            expect(resolveSignatures(film.userData.thermal).airframe).toMatchObject(expected);
+        });
+    } finally {disposeVehicle(model.root);}
+});
+
+test("an edited balloon film follows ambient temperature and conserves the per-wall fractions", () => {
+    const edited = recipe("balloon-party-blue", {filmDeltaK: -17, filmEmissivity: .2, filmTransmittance: .75});
+    const saved = readVehicleRecipe(JSON.parse(JSON.stringify(edited)));
+    const zone = resolveVehicleThermal(saved, {airTemperatureK: 295}).resolveZone("latex_envelope");
+    expect(zone).toMatchObject({temperatureK: 278, emissivity: .2, transmittance: .75});
+    expect(1 - zone.emissivity - zone.transmittance).toBeCloseTo(.05);
+    const foil = recipe("balloon-foil-round", {filmMirror: .6, filmEmissivity: .4, filmTransmittance: .9});
+    expect(resolveVehicleThermal(foil).resolveZone("metallized_envelope"))
+        .toMatchObject({skyGroundReflection: .6, transmittance: .6});
+});

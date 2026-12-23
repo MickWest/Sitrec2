@@ -449,11 +449,18 @@ test("object Thermal surface controls show values restored in place by a load, c
     try {
         setupObjectThermalMenu(node);
         const controls=gui.controllersRecursive();
-        expect(controls.map(c=>c.property)).toEqual(["mode","temperatureK","emissivity","skyGroundReflection"]);
+        expect(controls.map(c=>c.property)).toEqual(["mode","temperatureK","emissivity","transmittance","reflectance","skyGroundReflection"]);
         // CNode3DObject.modDeserialize assigns into the same object; listening controls pick that up.
         Object.assign(node.thermal,objectThermalState({mode:"uniform",temperatureK:500,emissivity:.7,skyGroundReflection:.82}));
         for (const control of controls) {expect(control._listening).toBe(true);control.updateDisplay();}
-        expect(controls.map(c=>c.getValue())).toEqual(["uniform",500,.7,.82]);
+        expect(controls.map(c=>c.getValue())).toEqual(["uniform",500,.7,0,expect.closeTo(.3),.82]);
+        controls[3].setValue(.8);
+        expect(node.thermal.emissivity).toBeCloseTo(.2);
+        controls[4].setValue(.05);
+        expect(node.thermal.emissivity).toBeCloseTo(.15);
+        expect(node.thermal.transmittance).toBe(.8);
+        controls[2].setValue(.9);
+        expect(node.thermal.transmittance).toBeCloseTo(.1);
     } finally {gui.destroy();}
 });
 

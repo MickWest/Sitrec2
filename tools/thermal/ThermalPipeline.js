@@ -1498,7 +1498,7 @@ export class ThermalPipeline {
         }
         const key = JSON.stringify([attributes.temperatureK, attributes.emissivity, transmittance, imageTransmittance, diffuser,
             !!attributes.volume, original.side, original.visible, attributes.environmentKey ?? settings.environmentTemperatureK,
-            settings.solarScale, this.radianceAdapter?.materialKey]);
+            settings.solarScale, settings.bandMinUm, settings.bandMaxUm, this.radianceAdapter?.materialKey]);
         let surface = this.resources.surfaces.get(key);
         if (!surface) {
             const spectrum = this._surfaceSpectrum(attributes, settings);
@@ -1917,7 +1917,7 @@ export class ThermalPipeline {
                 // otherwise), in 25 m steps.
                 const altitudeM = () => Math.max(0, Math.round((this.radianceAdapter?.surfaceAltitudeM?.(object) ??
                     settings.sensorAltitudeM) / 25) * 25);
-                const reflection = this.radianceAdapter?.skyGroundReflection?.(object) ?? 0;
+                const reflection = attributes.skyGroundReflection ?? this.radianceAdapter?.skyGroundReflection?.(object) ?? 0;
                 const surfaceAttributes = attributes.terrainColor && attributes.terrainClasses?.length ?
                     {...attributes, terrainAltitudeM: attributes.terrainAltitudeM ?? altitudeM()} :
                     (settings.environmentSource === "skyGround" || reflection > 0) && !attributes.sea && !attributes.terrainColor &&
