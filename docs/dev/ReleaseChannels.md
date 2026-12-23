@@ -154,7 +154,9 @@ Compatible frontend defaults in `data/custom/SitCustom.js` are also eligible for
 Beta. Review saved-scene compatibility alongside the consuming frontend code.
 
 The Starlink Flare Predictor (SHF), the standalone browser app in `tools/shf/`, is
-packaged with each new frontend. Its menu link uses that build's assets, while TLE
+packaged with each new frontend. Both Shipped menu links open the standalone app
+at `tools/shf/` under the shared application entry. Beta links use the selected
+build's `tools/shf/index.html` so previews stay separate. TLE
 (two-line element set, satellite orbit data) requests and Open in Sitrec use the
 common application entry. Beta handoffs retain a one-load Beta selection. Other
 tools, tool build scripts and tool dependency changes are outside this quickship

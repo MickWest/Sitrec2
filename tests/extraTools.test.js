@@ -10,7 +10,7 @@
 
 import fs from "fs";
 import path from "path";
-import {EXTRA_TOOLS} from "../src/extraTools";
+import {EXTRA_TOOLS, extraToolURL, SHF_TOOL} from "../src/extraTools";
 import en from "../src/i18n/en";
 
 const TOOLS_DIR = path.resolve(__dirname, "..", "tools");
@@ -30,6 +30,14 @@ function toolPathsOnIndexPage() {
 }
 
 describe("Extra Tools menu", () => {
+    test("Shipped opens standalone SHF, Beta opens its preview and portable copies keep the filename", () => {
+        expect(EXTRA_TOOLS.find(tool => tool.key === "shf")).toBe(SHF_TOOL);
+        expect(extraToolURL(SHF_TOOL, "/sitrec/", "/sitrec/builds/shipped-one/", "shipped")).toBe("/sitrec/tools/shf/");
+        expect(extraToolURL(SHF_TOOL, "/sitrec/", "/sitrec/builds/beta-two/", "beta")).toBe("/sitrec/builds/beta-two/tools/shf/index.html");
+        expect(extraToolURL(SHF_TOOL, "./", "./", "shipped")).toBe("./tools/shf/index.html");
+        expect(extraToolURL({path: "flowgen.html"}, "/app/", "/preview/", "beta")).toBe("/app/tools/flowgen.html");
+    });
+
     test("lists exactly the tools that have a card on tools/index.html", () => {
         const onIndexPage = toolPathsOnIndexPage().sort();
         const inMenu = EXTRA_TOOLS.map(tool => tool.path).sort();

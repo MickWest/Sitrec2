@@ -59,7 +59,7 @@ import {disableScroll, f2m, stripComments, updateDocumentTitle} from './utils'
 import {CSituation} from "./CSituation";
 import {helpDocs, DOC_SECTIONS} from "./docsRegistry";
 import {showDocumentationSearch} from "./documentation/DocumentationSearchDialog";
-import {EXTRA_TOOLS} from "./extraTools";
+import {EXTRA_TOOLS, extraToolURL, SHF_TOOL} from "./extraTools";
 import {parseFromAppParams, buildFromAppSitch, finishFromApp} from "./fromApp.js";
 import {par, resetPar} from "./par";
 
@@ -68,7 +68,7 @@ import * as LAYER from "./LayerMasks"
 import {SetupFrameSlider} from "./nodes/CNodeFrameSlider";
 import {registerNodes} from "./RegisterNodes";
 import {registerSitches, textSitchToObject} from "./RegisterSitches";
-import {approveSitchChannel} from './release/ChannelUI';
+import {approveSitchChannel, currentBuild} from './release/ChannelUI';
 import {takeChannelHandoff} from './release/channelHandoff';
 import {prefetchedText} from './release/startupPrefetch';
 import {installStaleBuildRecovery} from "./StaleBuildRecovery";
@@ -2415,7 +2415,7 @@ async function initializeOnce() {
         // standalone SHF predictor app (tools/shf) — a separate PWA, so it's an external
         // link (opens in a new tab) rather than a sitch button.
         if (sitch === "starlink") {
-            _gui.addExternalLink("SHF App", SITREC_APP + "tools/shf/index.html").perm()
+            _gui.addExternalLink("SHF App", extraToolURL(SHF_TOOL, SITREC_SHARE_APP, SITREC_APP, currentBuild?.channel)).perm()
                 .tooltip("Open the standalone Starlink Horizon Flares (SHF) predictor app");
         }
 
@@ -2495,8 +2495,8 @@ async function initializeOnce() {
         .perm();
     addDopplerGeolocationMenu(extraToolsFolder);
     for (const tool of EXTRA_TOOLS) {
-        const base = tool.perBuild ? SITREC_APP : SITREC_SHARE_APP;
-        extraToolsFolder.addExternalLink(t(`menus.main.extraTools.tools.${tool.key}.label`), base + "tools/" + tool.path).perm()
+        const url = extraToolURL(tool, SITREC_SHARE_APP, SITREC_APP, currentBuild?.channel);
+        extraToolsFolder.addExternalLink(t(`menus.main.extraTools.tools.${tool.key}.label`), url).perm()
             .tooltip(t(`menus.main.extraTools.tools.${tool.key}.tooltip`));
     }
 

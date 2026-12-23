@@ -9,10 +9,16 @@
 // `path` is relative to tools/ and names the page itself, never a bare directory, so a
 // link does not depend on the server's directory index.
 //
-// `perBuild` marks a tool that quickship packages with every frontend build (see
-// docs/dev/ReleaseChannels.md). Its link resolves against that build's assets, so a Beta
-// user gets the Beta copy. Every other tool ships only with a full release, so its link
-// resolves against the channel-neutral application entry, which always has it.
+// Beta previews need their own SHF and an explicit filename on the static server.
+// Shipped uses the standalone PWA so its bookmarks, updates and offline cache are shared.
+export const SHF_TOOL = {key: "shf", path: "shf/index.html", perBuild: true};
+
+export function extraToolURL(tool, appBase, assetBase, channel) {
+    if (tool.perBuild && channel === "beta") return assetBase + "tools/" + tool.path;
+    if (tool.key === "shf" && channel === "shipped" && appBase !== assetBase) return appBase + "tools/shf/";
+    // A local or portable copy may have no directory index.
+    return appBase + "tools/" + tool.path;
+}
 
 export const EXTRA_TOOLS = [
     {key: "losViewer", path: "los-viewer.html"},
@@ -20,7 +26,7 @@ export const EXTRA_TOOLS = [
     {key: "px4Viewer", path: "px4-viewer.html"},
     {key: "irBalloon", path: "IRBalloon/index.html"},
     {key: "compass", path: "compass/index.html"},
-    {key: "shf", path: "shf/index.html", perBuild: true},
+    SHF_TOOL,
     {key: "psfStudio", path: "psf/index.html"},
     {key: "aircraftDesigner", path: "vehicles/index.html"},
     {key: "xmlWindAnalyzer", path: "xml-wind/index.html"},
