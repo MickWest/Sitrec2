@@ -9,6 +9,25 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.226.0 (2026-12-23)
+
+### New Features
+- In the **Object Designer**, you can now pair any of five truck cabs with any rear body, including the new refuse truck, fire engine and ambulance bodies.
+
+### Improvements
+- The **Object Designer** now has more detailed models of 37 military aircraft and helicopters, including the F-16, C-130 and CH-47. Each model lists the sources for its shape and paint.
+- The **Object Designer** also updates all 36 cars, vans, trucks and buses. Saved sitches keep their original shapes, and you can still choose an older vehicle body style or **Adjustable shape** for aircraft.
+- When the **Starlink Flare Predictor** forecasts bright flares for a sighting or flight, it now warns that lighting and atmospheric conditions can hide them.
+- In Shipped releases, **SHF App** and **Starlink Flare Predictor** now open the same standalone app so bookmarks and offline data carry over between releases. Beta still opens the selected preview.
+
+### Bug Fixes
+- Fixed a problem that caused OpenAI to reject even simple messages in Sitrec chat.
+- Fixed military aircraft ignoring their preset light settings, including an extra beacon on the A-10.
+- Fixed car and truck tail lights appearing too bright and tinting nearby paint in the daylight preview.
+- Fixed the gallery sometimes showing an old thumbnail after the picture changed.
+- Fixed a problem that could leave the offline **Starlink Flare Predictor** out of date.
+- Fixed a problem that could prevent **Star Tracker** from identifying stars in partly cloudy photos with up to 200 detections.
+
 ## Version 2.225.1 (2026-12-21)
 
 ### Security

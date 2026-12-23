@@ -9,6 +9,25 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.226.0 (2026-12-23)
+
+### New Features
+- The Object Designer now builds heavy trucks from a cab and chassis with a separate rear body. Any of the five cabs can carry any rear body, including the new refuse truck, fire engine and ambulance bodies. (60af2dac, `tools/vehicles/cars/trucks.js`, `tools/vehicles/styledCar.js`)
+
+### Improvements
+- The Object Designer now models 37 military aircraft and helicopters from drawings and photographs, with sources listed for each model. `measuredAirframe.js` builds the shapes from measurement tables in `airframes/`. The Legacy F-15, F/A-18F and MiG-29 retain their previous appearance through independent preset values. (60af2dac, `tools/vehicles/measuredAirframe.js`, `tools/vehicles/militaryPresets.js`, `tools/vehicles/legacyPresets.js`)
+- All 36 road vehicle presets now use generic bodies built by `styledCar.js` from tables in `cars/`. Recipes using the new shapes require generator revision 21. Saved sitches retain their original shapes, and older body styles and the aircraft option **Adjustable shape** remain available. To keep the shape tables out of startup, `prepareVehicle()` waits for the required family to load before building the model. (60af2dac, `tools/vehicles/styledCar.js`, `tools/vehicles/shapes.js`, `src/procedural/VehicleLoader.js`)
+- The Starlink Flare Predictor now shows a visibility notice when a sighting or flight forecast includes bright flares. The notice explains that lighting and atmospheric conditions can hide a predicted flare and clears before the next request. (a33bf846, `tools/shf/app.js`, `tools/shf/style.css`)
+- Both Starlink Flare Predictor links now use `extraToolURL()` to select the destination by release channel. Shipped builds with separate asset and application URLs open the shared `tools/shf/` address so bookmarks, updates and offline caches persist across releases. Beta uses the selected build's preview, and local and portable copies keep the explicit `index.html` filename. (d1f323b7, `src/extraTools.js`, `src/index.js`)
+
+### Bug Fixes
+- Sitrec chat now starts with 116 tools. Sending all 131 exceeded OpenAI's limit of 128 and caused even simple requests to fail. Chat loads specialist tools on demand and makes room by unloading an older specialist tool that it can load again later. (255d60cf, `sitrecServer/chatbot.php`, `src/CDirectLLMClient.js`, `src/voice/CVoiceSession.js`)
+- Military aircraft now respect the lamp settings in their presets. This removes the beacon that appeared on the A-10 despite its preset disabling it. (60af2dac, `tools/vehicles/aircraft.js`, `tools/vehicles/militaryPresets.js`)
+- The daylight preview now shows dimmer tail lamps on cars and trucks. Excessive brightness previously tinted the surrounding paint. (60af2dac, `src/procedural/ObjectPreview.js`, `tools/vehicles/styledCar.js`)
+- The gallery now uses a fingerprint of the thumbnail images in their URLs. `stampVehicleThumbnails.mjs` updates the fingerprint so the browser requests fresh thumbnails when pictures change. (60af2dac, `scripts/stampVehicleThumbnails.mjs`, `scripts/generateVehicleThumbnails.mjs`)
+- The Starlink Flare Predictor now registers its service worker with a versioned URL to avoid stale copies served by the CDN. If the module finishes loading after the page, `registerServiceWorker()` registers immediately because the page's load event has already fired. (a33bf846, `tools/shf/app.js`)
+- Bright clouds can outrank stars by total light and cause the first identification search to exhaust its attempts. For still photos with up to 200 detections, Star Tracker can now retry with the 16 strongest point sources to form quads. It checks the proposed match against all unmasked detections and tightens the distance limit between stars and catalog positions to reduce chance matches. (9ae7197f, `src/starTrack/StarIdentify.js`, `src/starTrack/StarTrackerUI.js`)
+
 ## Version 2.225.1 (2026-12-21)
 
 ### Security

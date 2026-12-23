@@ -16,6 +16,19 @@ entry here: an id, what the code does, where the data goes, the release, and its
 
 ## Entries
 
+### `vehicle-shape-assets` — accepted 2.226.0
+- **Code** — `src/procedural/VehicleLoader.js` and `src/procedural/ObjectPreview.js`
+  call `prepareVehicle()` when a saved sitch loads a procedural vehicle or a
+  user previews one. If its shape is missing locally, `tools/vehicles/shapes.js`
+  imports the matching aircraft or road vehicle table from a fixed list.
+- **Data** — The application server can see and log the requested JavaScript
+  asset path. The path identifies a model family. Some families contain a
+  single model, so this can identify that model.
+- **Limits** — Only the application's own static assets for these two uses.
+  The request adds no sitch name, object name, position, recipe parameters
+  or file contents. This excludes third-party destinations, arbitrary paths
+  from saved files and separate tracking requests.
+
 ### `script-image-library` — accepted 2.224.0
 - **Code** — `src/scriptedVideo/ScriptImages.js` and `src/CScriptedVideo.js`
   save the sitch's reusable image library across script tabs.
