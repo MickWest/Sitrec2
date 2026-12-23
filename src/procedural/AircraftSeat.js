@@ -3,6 +3,7 @@ import {poseVehicleSpinners} from "./VehicleAnimation";
 import {Group, Matrix4} from "three";
 import {PRESETS} from "../../tools/vehicles/vehicleParameters.js";
 import {createVehicleRecipe,readVehicleRecipe} from "../../tools/vehicles/recipe.js";
+import "../../tools/vehicles/allShapes.js";
 import {generateDisplayVehicle} from "./VehicleGenerator";
 import {disposeVehicle} from "../../tools/vehicles/vehicle.js";
 import {cabinLayout,cabinPosition,hasCockpit,hasPassengerSeats} from "../../tools/vehicles/cabinLayout.js";

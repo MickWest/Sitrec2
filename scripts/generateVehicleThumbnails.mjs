@@ -2,6 +2,7 @@
 import {chromium} from "playwright";
 import {mkdir, writeFile} from "node:fs/promises";
 import path from "node:path";
+import {execFileSync} from "node:child_process";
 
 const url = process.argv[2] || "https://local.metabunk.org/procedural/tools/vehicles/";
 const output = path.resolve("tools/vehicles/thumbnails");
@@ -26,4 +27,5 @@ try {
         await writeFile(path.join(output,`${id}.jpg`),Buffer.from(image,"base64"));
     }
     console.log(`Generated ${ids.length} vehicle thumbnails in ${output}`);
+    execFileSync(process.execPath,["scripts/stampVehicleThumbnails.mjs"],{stdio:"inherit"});
 } finally {await browser.close();}

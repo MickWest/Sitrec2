@@ -1,5 +1,6 @@
 import {createHash} from "crypto";
 import {Box3, PerspectiveCamera, Quaternion, Raycaster, Vector3} from "three";
+import "../tools/vehicles/allShapes.js";
 import {PRESETS} from "../tools/vehicles/vehicleParameters.js";
 import {createVehicleRecipe, readVehicleRecipe} from "../tools/vehicles/recipe.js";
 import {generateDisplayVehicle, generateVehicle} from "../tools/vehicles/generator.js";
@@ -80,7 +81,7 @@ test("A340-600 has four aft-facing separate-flow outlets at recipe positions", (
     } finally {disposeVehicle(model.root);}
 });
 
-test.each(["a340-600", "cessna", "atr", "heli-r44", "heli-h145", "mil-v22", "mil-harrier", "mil-f16c",
+test.each(["a340-600", "cessna", "atr", "heli-r44", "heli-h145", "mil-v22", "mil-harrier", "mil-f16c", "mil-uh60", "mil-su30",
     "drone-mavic3", "balloon-hotair", "balloon-foil-round", "balloon-lantern-white", "road-sedan", "road-dump"])("every generated mesh in %s has a known zone, including livery and lamps", id => {
     const model = generateVehicle(recipe(id, {brandLivery: "sitrec"}));
     try {
@@ -101,7 +102,7 @@ const visibleGeometryHashes = {
 // A recipe saved before a later preset correction keeps the values it was saved with. These
 // restore what each preset held when its hash above was recorded.
 const savedBeforeCorrection = {"road-sedan":{roadShape:"angular", cabFront:30, cabRear:82, beltLevel:54,
-    windshieldRake:35, rearRake:32, roofWidth:87, glassColor:"#173346"},"a340-600": {engineSpacing: 28, wingPanels:false, wingColor:"#b6bec6", wingLowerColor:"#b6bec6"}};
+    windshieldRake:35, rearRake:32, roofWidth:87, glassColor:"#173346", wheelRadius:.34, tireWidth:.24, roughness:.38},"a340-600": {engineSpacing: 28, wingPanels:false, wingColor:"#b6bec6", wingLowerColor:"#b6bec6"}};
 test.each(Object.keys(visibleGeometryHashes))("old %s recipe gains defaults and round-trips the same visible geometry", id => {
     const old = recipe(id, savedBeforeCorrection[id]);
     for (const field of VEHICLE_THERMAL_GROUP.fields) delete old.parameters[field.key];

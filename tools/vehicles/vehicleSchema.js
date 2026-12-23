@@ -1,3 +1,5 @@
+import {AIRFRAME_TRAITS} from "./airframes/names.js";
+import {CAR_NAMES, CHASSIS_CABS} from "./cars/names.js";
 import {PARAMETER_GROUPS as AIRCRAFT_GROUPS, normalizeParameters as normalizeAircraft, readParameterFile as readAircraftFile} from "./aircraftSchema.js";
 import {VEHICLE_THERMAL_GROUP, vehicleThermalDefaults} from "./thermalTags.js";
 import {LIGHT_GROUP} from "./vehicleLights.js";
@@ -8,7 +10,7 @@ import {KITE_GROUPS, isKite} from "./kiteParameters.js";
 import {BIRD_GROUPS, isBird} from "./birdParameters.js";
 import {groundKind, groundShapeGroup, isGroundObject} from "./groundParameters.js";
 import {hasMeshQuality} from "./detail.js";
-import {craftTypes, detailGroups, legacyGroups} from "./legacyParameters.js";
+import {craftTypes, detailGroups, isMeasured, isStyledCar, legacyGroups} from "./legacyParameters.js";
 import {isShip, SHIP_GROUP} from "./shipParameters.js";
 export {isShip} from "./shipParameters.js";
 export {isGroundObject} from "./groundParameters.js";
@@ -31,7 +33,8 @@ export const SCALE_GROUP = {name: "Scale", open: true,
 const scaleOnly = {...SCALE_GROUP, fields: [scale], note: "0.1 makes a 1:10 model."};
 export const ROAD_GROUPS = [
     {name: "Body & cabin", open: true, fields: [
-        choice("roadShape", "Body style", {angular:"Straight-sided",sculpted:"Rounded panels"}, "angular"),
+        choice("roadShape", "Body style", {angular:"Straight-sided",sculpted:"Rounded panels",
+            ...CAR_NAMES}, "angular"),
         number("length", "Body length · m", 0.01, 18, 0.01, 4.65), number("width", "Body width · m", 0.01, 3.4, 0.01, 1.82),
         number("height", "Height · m", 0.01, 4.5, 0.01, 1.46), number("clearance", "Ground clearance · m", 0.01, 0.8, 0.01, 0.17),
         number("beltLevel", "Belt line · % height", 35, 70, 1, 54), number("cabFront", "Cabin starts · % from front", 3, 45, 1, 30),
@@ -49,7 +52,7 @@ export const ROAD_GROUPS = [
         number("steering", "Front-wheel steering · °", -38, 38, 1, 0),
     ]},
     {name: "Cargo & equipment", fields: [
-        choice("cargoStyle", "Rear body", {none: "Passenger body", pickup: "Open pickup bed", box: "Cargo box", flatbed: "Flatbed", dump: "Tipper body", tanker: "Tank", fifthwheel: "Tractor fifth wheel"}, "none"),
+        choice("cargoStyle", "Rear body", {none: "Passenger body", pickup: "Open pickup bed", box: "Cargo box", flatbed: "Flatbed", dump: "Tipper body", tanker: "Tank", fifthwheel: "Tractor fifth wheel", compactor: "Refuse compactor", fire: "Fire engine body", ambulance: "Ambulance body"}, "none"),
         number("cargoLevel", "Cargo top · % height", 55, 100, 1, 100), number("dumpTilt", "Tipper lift · °", 0, 55, 1, 0),
         check("roofRack", "Roof rails / equipment rack", false), check("spoiler", "Rear spoiler", false),
         check("lightbar", "Emergency lightbar", false), check("roofSign", "Taxi roof sign", false),
@@ -71,6 +74,36 @@ const heatedGround = {...groundThermal,fields:[...groundThermal.fields,number("t
 const shipThermal = {name: "Thermal", fields: VEHICLE_THERMAL_GROUP.fields
     .filter(field => ["thermalAmbientK", "thermalEmissivity"].includes(field.key))
     .map(field => field.key === "thermalAmbientK" ? {...field, value: 293} : field)};
+// Most aircraft sliders reshape the adjustable model. A measured shape gets only those that act on it.
+function measuredGroups(p) {
+    const fields = [...AIRCRAFT_GROUPS, ...detailGroups(p)].flatMap(group => group.fields);
+    const pick = names => Object.entries(names).map(([key, label]) => {
+        const field = fields.find(f => f.key === key);
+        return field && {...field, label: label || field.label};
+    }).filter(Boolean);
+    const has = trait => AIRFRAME_TRAITS[trait].includes(p.airframe), rotary = has("rotors");
+    const size = rotary ? {rotorDiameter: "Main rotor diameter · m"} : {span: has("tipMissile") ? "Span across wingtip rails · m" : "Span · m"};
+    return [
+        {name: "Measured airframe", open: true, note: `Length ${rotary ? "scales the whole body" : "and span stretch the measured shape"}. Choose Adjustable shape for all the outline controls.`,
+            fields: pick({airframe: "", length: "Length · m", ...size, gear: "", ...has("tipMissile") ? {tipMissiles: ""} : {}})},
+        {name: "Paint & markings", open: true, fields: pick({bodyColor: "", wingColor: rotary ? "Tail surfaces" : "Wings & tail", accentColor: rotary ? "Rotor blades" : "Radome & antennas",
+            engineColor: rotary ? "Engine exhausts" : "Exhaust petals", roughness: "", nationalMarkings: "", navLights: ""})},
+        ...has("nozzles") ? [AIRCRAFT_GROUPS.find(group => group.name === "Jet exhaust")] : [],
+    ];
+}
+// A styled car has its own cabin, doors and lamps, so the outline controls of the adjustable body do not act on it.
+const styledCarFields = ["roadShape", "length", "width", "height", "glazing", "glassColor", "wheelRadius", "tireWidth", "steering",
+    "roofRack", "spoiler", "lightbar", "roofSign", "mirrors", "grille", "bodyColor", "trimColor", "sideStripe", "roughness"];
+// A cab on a chassis also has the controls of the axles and of the body behind it.
+const chassisFields = [...styledCarFields.filter(key => key !== "spoiler"), "cabHeight", "wheelbase", "axles", "dualRear", "cargoStyle", "cargoLevel", "dumpTilt", "cargoColor"];
+// Each kind of body offers only the rear bodies that it can show. ROAD_GROUPS has them all, because a recipe can hold any of them.
+const chassisOnly = ["compactor", "fire", "ambulance"];
+const withRearBodies = (groups, change) => groups.map(group => ({...group, fields: group.fields.map(field => field.key === "cargoStyle" ? {...field, options: change(field.options)} : field)}));
+const adjustableRoadGroups = withRearBodies(ROAD_GROUPS, options => Object.fromEntries(Object.entries(options).filter(([key]) => !chassisOnly.includes(key))));
+const styledGroups = (keys, note) => ROAD_GROUPS.map(group => ({...group, fields: group.fields.filter(field => keys.includes(field.key)), ...(group.name === "Body & cabin" ? {note} : {})}));
+const styledCarGroups = styledGroups(styledCarFields, "The styled body stretches with its length, width and height. Choose Rounded panels for all the outline controls.");
+const chassisGroups = withRearBodies(styledGroups(chassisFields, "The cab keeps its shape, and the chassis takes the rest of the length. Choose Rounded panels for all the outline controls."),
+    options => ({...options, none: "Bare chassis", pickup: "Open bed with sides"}));
 export function parameterGroups(p) {
     if (p.craftStyle) {
         const groups = legacyGroups(p);
@@ -87,14 +120,15 @@ export function parameterGroups(p) {
     }
     if (isGroundObject(p)) return [hasMeshQuality(p) ? SCALE_GROUP : scaleOnly, groundShapeGroup(p),
         ["officeBlock","ribbedTower","house","garage","chimney"].includes(p.groundKind) ? heatedGround : groundThermal];
+    if (isMeasured(p)) return [SCALE_GROUP, ...measuredGroups(p), BRAND_GROUP, LIGHT_GROUP, VEHICLE_THERMAL_GROUP];
     // Kites have their own LED controls; neither kites nor birds carry lettering.
     if(isKite(p))return [SCALE_GROUP,...KITE_GROUPS,VEHICLE_THERMAL_GROUP];
     if(isBird(p))return [SCALE_GROUP,...BIRD_GROUPS,VEHICLE_THERMAL_GROUP];
-    const groups=isMultirotor(p)?DRONE_GROUPS:isBalloon(p)?BALLOON_GROUPS:isRoad(p)?ROAD_GROUPS:AIRCRAFT_GROUPS;
+    const groups=isMultirotor(p)?DRONE_GROUPS:isBalloon(p)?BALLOON_GROUPS:isStyledCar(p)?(CHASSIS_CABS.includes(p.roadShape)?chassisGroups:styledCarGroups):isRoad(p)?adjustableRoadGroups:AIRCRAFT_GROUPS;
     const lightFields=isBalloon(p)?["lightsEnabled","lightGain"]:isMultirotor(p)?["lightsEnabled","positionLights","landingLights","strobeLights","beaconLights","lightGain","flashPeriod","flashDuration"]:null;
     const lights=lightFields?{...LIGHT_GROUP,note:isBalloon(p)?"Warm light follows the flame. Envelope glow is set in Basket, tether & glow.":"Editable status LEDs and auxiliary lights. Colors are generic visual defaults, not flight-status telemetry.",fields:LIGHT_GROUP.fields.filter(f=>lightFields.includes(f.key)).map(f=>({...f,label:({positionLights:"Motor status LEDs",landingLights:"Downward auxiliary light",strobeLights:"White strobe",beaconLights:"Red beacon"})[f.key]??f.label}))}:LIGHT_GROUP;
     const shown = p.engineType === "jet" ? groups : groups.filter(group => group.name !== "Jet exhaust");
-    return [SCALE_GROUP,...(groups === AIRCRAFT_GROUPS ? detailGroups(p) : []),...shown,BRAND_GROUP,lights,VEHICLE_THERMAL_GROUP];
+    return [SCALE_GROUP,...(groups === AIRCRAFT_GROUPS ? detailGroups(p).map(group => ({...group, fields: group.fields.filter(f => !f.measuredOnly)})) : []),...shown,BRAND_GROUP,lights,VEHICLE_THERMAL_GROUP];
 }
 // The parameters that every type of object has: the scale, the lights, the lettering and the thermal values.
 function lightParameters(input) {
@@ -165,6 +199,8 @@ export function normalizeParameters(input = {}) {
     const p = {vehicleType: input.vehicleType, ...(drone?{droneStyle:"multirotor"}:{}), ...lightParameters({...defaults,...input})};
     normalizeFields(input, drone?DRONE_GROUPS:balloon?BALLOON_GROUPS:kite?KITE_GROUPS:bird?BIRD_GROUPS:ROAD_GROUPS, p);
     if(isRoad(p)) {
+        // The adjustable body has no compactor, fire or ambulance body. A box takes its place.
+        if (!isStyledCar(p) && chassisOnly.includes(p.cargoStyle)) p.cargoStyle = "box";
         p.cabRear = Math.max(p.cabFront + 18, p.cabRear);
         p.wheelRadius = Math.min(p.wheelRadius, p.height * 0.31, p.length / (p.axles * 3.3));
         p.clearance = Math.min(p.clearance, p.wheelRadius * 1.2);

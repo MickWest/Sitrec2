@@ -43,6 +43,7 @@
     {"host": "kronshtadt.ru", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference; no automatic request and no referrer", "mayReceive": ["none"]},
     {"host": "museumofaviation.org", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference; no automatic request and no referrer", "mayReceive": ["none"]},
     {"host": "muzej-policije.gov.hr", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference; no automatic request and no referrer", "mayReceive": ["none"]},
+    {"host": "man.fas.org", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference; no automatic request and no referrer", "mayReceive": ["none"]},
     {"host": "muzeumsp.pl", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference; no automatic request and no referrer", "mayReceive": ["none"]},
     {"host": "onlinecfi.com", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference link, with no automatic request or referrer", "mayReceive": ["none"]},
     {"host": "openairdocs.org", "purpose": "Vehicle Designer source reference link", "trigger": "only when the user opens a model reference link, with no automatic request or referrer", "mayReceive": ["none"]},

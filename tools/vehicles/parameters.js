@@ -35,7 +35,8 @@ const fighter = {bodyStyle: "jet", length: 15, diameter: 1.5, noseLength: 29, ta
 const preset = (id, name, category, parameters) => ({id, name, category, parameters: normalizeParameters(parameters)});
 export const PRESETS = [
     ...AIRLINER_PRESETS.map(item => ({...item, parameters: normalizeParameters(item.parameters)})),
-    ...MILITARY_PRESETS.map(item => ({...item, parameters: normalizeParameters(item.parameters)})),
+    // Keep the lamp switches of a preset. They belong to the vehicle schema, not to this one.
+    ...MILITARY_PRESETS.map(item => ({...item, parameters: {...item.parameters, ...normalizeParameters(item.parameters)}})),
     preset("regional", "CRJ-style · regional jet", "Regional & business", {...business, length: 32.5, diameter: 2.7, span: 26, rootChord: 4.8, sweep: 27, windowCount: 24, livery: "belly"}),
     preset("business", "Gulfstream-style · business jet", "Regional & business", business),
     preset("trijet", "Falcon-style · business trijet", "Regional & business", {...business, length: 23.5, span: 26, engineCount: 3, tailStyle: "conventional", windowCount: 10, accentColor: "#bd924b"}),

@@ -1,4 +1,5 @@
 import {Box3, Vector3} from "three";
+import "../tools/vehicles/allShapes.js";
 import {PRESETS, normalizeParameters, parameterFile, readParameterFile, isRoad, parameterGroups} from "../tools/vehicles/vehicleParameters.js";
 import {kiteLiftingArea} from "../tools/vehicles/kiteFlight.js";
 import {parameterFile as oldFile} from "../tools/vehicles/parameters.js";

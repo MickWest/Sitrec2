@@ -1,6 +1,6 @@
 import {GLTFExporter} from "three/addons/exporters/GLTFExporter.js";
 import {SpotLight} from "three";
-import {generateVehicle} from "./generator.js";
+import {generateVehicle, prepareVehicle} from "./generator.js";
 import {disposeVehicle} from "./vehicle.js";
 
 // glTF has no rectangular emitter. Supply a broad spot with the same
@@ -24,6 +24,7 @@ function prepareFixture(model) {
 }
 
 export async function exportVehicleGLB(recipe) {
+    await prepareVehicle(recipe);
     // Rebuild from the recipe, excluding studio lights, wireframe and preview poses.
     const model = generateVehicle(recipe);
     try {

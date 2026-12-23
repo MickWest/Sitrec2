@@ -1,6 +1,8 @@
 import {visibleVehicleBounds, tagThermalMesh, thermalPartition, addThermalOutlet, addSeparateFlowThermalOutlet} from "./thermalTags.js";
 import * as THREE from "three";
 import {buildCougar} from "./cougar.js";
+import {buildShape} from "./shapes.js";
+import {isMeasured} from "./legacyParameters.js";
 import {buildTrent500} from "./trent500.js";
 import {addJetExhaust} from "./jetExhaust.js";
 import {normalizeParameters, usesCanopy, usesAirlinerWindscreen} from "./aircraftSchema.js";
@@ -47,6 +49,11 @@ function surface(rows, columns, point, reverse = false) {
 export function buildAircraft(input) {
     const p = normalizeParameters(input);
     if (p.cougarCabin && p.bodyStyle === "helicopter") return buildCougar({...p, meshQuality:input.meshQuality});
+    if (isMeasured(p)) {
+        const model = buildShape(p.airframe, {...p, meshQuality:input.meshQuality, brandLivery:input.brandLivery});
+        if (p.jetExhaust) for (const anchor of model.thermalAnchors) addJetExhaust(anchor, {...p, thermalAmbientK:input.thermalAmbientK});
+        return model;
+    }
     const trent = p.trent500 && p.engineType === "jet" && p.engineMount === "wing" && p.engineCount === 4;
     const root = new THREE.Group();
     root.name = "Procedural aircraft";

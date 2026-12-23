@@ -1,3 +1,5 @@
+import {AIRFRAME_NAMES} from "./airframes/names.js";
+import {CAR_NAMES} from "./cars/names.js";
 import {fixtureFields,isFixture} from "./fixtureParameters.js";
 
 // Optional details on conventional aircraft. Older designs keep the original
@@ -5,7 +7,16 @@ import {fixtureFields,isFixture} from "./fixtureParameters.js";
 const number = (key,label,min,max,step,value) => ({key,label,min,max,step,value,type:"number"});
 const color = (key,label,value) => ({key,label,value,type:"color"});
 const check = (key,label) => ({type:"checkbox",key,label,value:false});
+// Shapes built from measured sections. The value names a table for measuredAirframe.js.
+const airframeNames = {adjustable:"Adjustable shape", ...AIRFRAME_NAMES};
+// Other vehicle types have no airframe value: they are not measured.
+export const isMeasured = p => p.airframe !== undefined && Object.hasOwn(AIRFRAME_NAMES,p.airframe);
+// Cars built from design curves. The value names a table for styledCar.js.
+export const isStyledCar = p => (p.vehicleType === "car" || p.vehicleType === "truck") && Object.hasOwn(CAR_NAMES,p.roadShape);
 const details = [
+    {type:"select",key:"airframe",label:"Shape",value:"adjustable",options:airframeNames},
+    {...check("nationalMarkings","National markings"),measuredOnly:true},
+    {...check("tipMissiles","Wingtip missiles"),measuredOnly:true},
     check("cougarCabin","Cougar cabin and rotor head"),
     check("cameraFollowsLook","Aim optical head along Look camera"),
     check("trent500","Trent 500 nacelles"),

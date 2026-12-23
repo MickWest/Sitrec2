@@ -1,4 +1,4 @@
-import {hasAirframeDetails} from "./legacyParameters.js";
+import {hasAirframeDetails, isMeasured, isStyledCar} from "./legacyParameters.js";
 
 // Small envelope shared by Sitrec and the standalone designer.
 // Increment the generator revision when a geometry change alters saved designs.
@@ -11,12 +11,13 @@ const COMMANDER_REVISION = 16;
 export const EXHAUST_REVISION = 17;
 export const FIXTURE_REVISION = 18;
 export const HIGH_RISE_REVISION = 20;
-export const VEHICLE_GENERATOR_REVISION = HIGH_RISE_REVISION;
+export const MEASURED_AIRFRAME_REVISION = 21;
+export const VEHICLE_GENERATOR_REVISION = MEASURED_AIRFRAME_REVISION;
 export const needsHighRiseRevision = p => ["ribbedTower","plaza"].includes(p.groundKind) ||
     (p.groundKind === "officeBlock" && (p.storeys > 60 || p.height > 300 || p.clearance > 0 || p.ribbonCount > 0 ||
         ["dome","truncated","stepped"].includes(p.roofStyle)));
 export const shipRevision = p => p.shipStyle === "freedom" || p.trimaranDetails ? LITTORAL_SHIP_REVISION : SHIP_GENERATOR_REVISION;
-export const legacyRevision = p => p.cougarCabin || p.trent500 ? 19 : p.craftStyle === "light" && p.lightType ? FIXTURE_REVISION : p.commanderAirframe ? COMMANDER_REVISION :
+export const legacyRevision = p => isMeasured(p) || isStyledCar(p) ? MEASURED_AIRFRAME_REVISION : p.cougarCabin || p.trent500 ? 19 : p.craftStyle === "light" && p.lightType ? FIXTURE_REVISION : p.commanderAirframe ? COMMANDER_REVISION :
     p.thunderboltDetails || p.pusherDetails || p.commanderCabin || p.hornetDetails || p.displayTanks ? AIRFRAME_REVISION :
     (p.craftStyle || hasAirframeDetails(p)) ? LEGACY_GENERATOR_REVISION : undefined;
 export function vehicleFileStem(name, maxLength = 80) {

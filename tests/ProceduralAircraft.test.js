@@ -1,6 +1,8 @@
 import {Box3, Raycaster, Vector3} from "three";
+import "../tools/vehicles/allShapes.js";
 import {buildAircraft, disposeAircraft} from "../tools/vehicles/aircraft.js";
 import {DEFAULTS, PRESETS, normalizeParameters, parameterFile, readParameterFile} from "../tools/vehicles/parameters.js";
+import {isMeasured} from "../tools/vehicles/legacyParameters.js";
 
 describe("Procedural aircraft", () => {
     test("presets have unique stable IDs and the researched families use approved reference sources", () => {
@@ -55,16 +57,16 @@ describe("Procedural aircraft", () => {
         for (const aircraft of [kamov, aftKamov]) expect(aircraft.root.getObjectByName("Main rotor").userData.spinDirection)
             .toBe(-aircraft.root.getObjectByName("Upper coaxial rotor").userData.spinDirection);
         expect(osprey.root.getObjectByName("Tilt nacelle 1")).toBeDefined();
-        const bomber = model("b2"), hercules = model("c130h"), il76 = model("il76"), f16 = model("f16c"), f15 = model("f15e"), e2 = model("e2d");
+        const bomber = model("b2"), spartan = model("c27j"), il76 = model("il76"), raptor = model("f22"), f15 = model("f15e"), e2 = model("e2d");
         expect(bomber.root.children.some(p => p.name.startsWith("Vertical fin"))).toBe(false);
         expect(bomber.stats.size.x).toBeCloseTo(52.43, 2);
-        expect(hercules.root.children.filter(p => p.name.startsWith("Windshield"))).toHaveLength(6);
+        expect(spartan.root.children.filter(p => p.name.startsWith("Windshield"))).toHaveLength(6);
         expect(il76.root.children.filter(p => p.name.startsWith("Lower nose glazing"))).toHaveLength(6);
-        expect(f16.root.getObjectByName("Canopy frame")).toBeUndefined();
+        expect(raptor.root.getObjectByName("Canopy frame")).toBeUndefined();
         expect(f15.root.getObjectByName("Canopy frame")).toBeDefined();
         expect(e2.root.children.filter(p => p.name.startsWith("Vertical fin") && !p.name.endsWith("tip"))).toHaveLength(4);
         expect(e2.root.getObjectByName("Radar fairing")).toBeDefined();
-        for (const aircraft of [blackhawk, chinook, kamov, aftKamov, osprey, bomber, hercules, il76, f16, f15, e2]) disposeAircraft(aircraft.root);
+        for (const aircraft of [blackhawk, chinook, kamov, aftKamov, osprey, bomber, spartan, il76, raptor, f15, e2]) disposeAircraft(aircraft.root);
     });
 
     test("new configuration controls survive JSON save and restore", () => {
@@ -74,12 +76,12 @@ describe("Procedural aircraft", () => {
     });
 
     test.each([
-        ["mil-j20", {}], ["mil-f35a", {}], ["mil-su35", {}], ["mil-mig21", {}],
+        ["mil-j20", {}], ["mil-f22", {}], ["mil-su57", {}], ["mil-mig21", {}],
         ["mil-e2d", {}], ["mil-mohajer6", {}], ["737", {}],
         ["mil-j20", {diameter: 0.8, bodyHeight: 0.35, tailRadius: 0, tailLength: 45, tailPosition: 96, tailSpan: 12, finCant: 40}],
         ["mil-j20", {diameter: 5, tailRadius: 75, tailPosition: 66, finChord: 7, engineDiameter: 0.3, engineLength: 0.3}],
         ["mil-j20", {length: 8, engineCount: 4, engineDiameter: 3, engineLength: 9, intakeStyle: "chin"}],
-        ["mil-f35a", {engineCount: 8, engineDiameter: 0.8, intakeStyle: "top"}],
+        ["mil-f22", {engineCount: 8, engineDiameter: 0.8, intakeStyle: "top"}],
     ])("%s keeps fin, intake and exhaust joints closed after edits %j", (id, changes) => {
         const aircraft = buildAircraft({...PRESETS.find(p => p.id === id).parameters, ...changes});
         const hull = aircraft.root.getObjectByName("Fuselage"), ray = new Raycaster();
@@ -153,8 +155,9 @@ describe("Procedural aircraft", () => {
             if (geometry.index) expect(Math.max(...geometry.index.array)).toBeLessThan(geometry.attributes.position.count);
             else expect(geometry.attributes.position.count % 3).toBe(0);
         });
-        const bodyBounds = new Box3().setFromObject(model.root.getObjectByName("Fuselage"));
-        expect(bodyBounds.getSize(new Vector3()).z).toBeCloseTo(preset.parameters.length, 4);
+        // MeasuredAirframe.test.js checks the size of a measured shape, which can have a nose probe or rotors.
+        if (!isMeasured(preset.parameters)) expect(new Box3().setFromObject(model.root.getObjectByName("Fuselage")).getSize(new Vector3()).z)
+            .toBeCloseTo(preset.parameters.length, 4);
         expect(model.stats.size.x).toBeGreaterThanOrEqual(preset.parameters.span - 0.001);
         expect(model.root.children.some(object => object.isLight || object.isCamera)).toBe(false);
         disposeAircraft(model.root);

@@ -1,8 +1,12 @@
 import {buildVehicle} from "./vehicle.js";
 import {readVehicleRecipe} from "./recipe.js";
 import {registerVehicleSpinners} from "./motion.js";
+import {loadShape} from "./shapes.js";
 import {Matrix4} from "three";
 import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
+
+// Wait for this before a model is built from a recipe, unless allShapes.js is imported.
+export const prepareVehicle = recipe => loadShape(readVehicleRecipe(recipe).parameters);
 
 // The editor, picker, native scene and GLB exporter all build the same model.
 export function generateVehicle(value) {

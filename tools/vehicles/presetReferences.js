@@ -53,6 +53,136 @@ const thunderbolt = [
 const sources = {
     "mil-a10":thunderbolt,
     "legacy-a10":[...thunderbolt,["Object Designer A/B","Five rendered silhouette comparisons. No measurements or materials imported."]],
+    "mil-f16c":[
+        ["Lockheed F-16A Fighting Falcon 3-view line drawing.svg","Side, front and plan views with panel joints. Every section, joint and wheel position was measured. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:Lockheed_F-16A_Fighting_Falcon_3-view_line_drawing.svg"],
+    ],
+    "mil-mi8":[
+        ["Mil Mi-17 (\"Hip\") helicopter - side view.svg","Side view. Body, housing, tail and wheel positions were measured. Widths come from published sizes. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:Mil_Mi-17_(%22Hip%22)_helicopter_-_side_view.svg"],
+    ],
+    ...Object.fromEntries(["su30","su27","su33","su35","j11b","j15","j16"].map(id => [`mil-${id}`,[
+        ["Sukhoi Su-30 3-view line drawing.svg","Side, plan and front views. The body, wing, intakes, tail and wheels of the whole Su-27 family come from it. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:Sukhoi_Su-30_3-view_line_drawing.svg"],
+        ["Sukhoi Su-27 3-view line drawing.svg","Shape of the single-seat canopy and the spine behind it. Canard, sensor and fin differences between versions are estimates from photographs.",
+            "https://commons.wikimedia.org/wiki/File:Sukhoi_Su-27_3-view_line_drawing.svg"],
+    ]])),
+    "mil-su34":[
+        ["Sukhoi Su-34 3-view line drawing.gif","Side, plan and front views. The nose, cockpit, spine, canards and tail boom come from it. Wing, engines and fins come from the Su-30 drawing. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:Sukhoi_Su-34_3-view_line_drawing.gif"],
+        ["Sukhoi Su-30 3-view line drawing.svg","The wing, intakes, engines, fins and tailplanes that the Su-34 shares with the Flanker family.",
+            "https://commons.wikimedia.org/wiki/File:Sukhoi_Su-30_3-view_line_drawing.svg"],
+    ],
+    "mil-ah64":[
+        ["McDonnell Douglas AH-64 Apache 3-view line drawing.png","Side, bottom and front views. The hull, cockpit, engine housings, wings and tail were measured with the 14.63 m rotor as the scale. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:McDonnell_Douglas_AH-64_Apache_3-view_line_drawing.png"],
+        ["AH-64E Apache Guardian (53916024226) · photo","Sight turrets, mast radar, engine inlets, lamps and paint. Stores and landing gear struts are placed by eye.",
+            "https://commons.wikimedia.org/wiki/File:AH-64E_Apache_Guardian_(53916024226).jpg"],
+    ],
+    ...Object.fromEntries(["ch47","iran-ch47"].map(id => [`mil-${id}`,[
+        ["Boeing Vertol CH-47 Chinook 3-view line drawing.png","Side, bottom and front views. The hull, pylons, fuel tanks and rotor positions were measured at 15.54 m fuselage length. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:Boeing_Vertol_CH-47_Chinook_3-view_line_drawing.png"],
+        id === "ch47" ? ["U.S. Army Boeing CH-47F Chinook 11-08097 · photo","Window outlines, engine intake screens, wheels and paint.",
+            "https://commons.wikimedia.org/wiki/File:U.S._Army_Boeing_CH-47F_Chinook_11-08097_FDK_MD1.jpg"] :
+            ["CH-47 Iran Air Force Esfahan March 2011 · photo","Camouflage colors, roundel and flag. The pattern is approximate.",
+            "https://commons.wikimedia.org/wiki/File:CH-47_Iran_Air_Force_Esfahan_March_2011.png"],
+    ]])),
+    ...Object.fromEntries(["f15c","f15e","f15ex"].map(id => [`mil-${id}`,[
+        ["McDonnell Douglas F-15 Eagle 3-view.svg","Side, bottom and front views of the two-seat version. Every section, joint and control surface was measured at 19.43 m length. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:McDonnell_Douglas_F-15_Eagle_3-view.svg"],
+        id === "f15c" ? ["McDonnell Douglas F-15C Eagle JP6632874 · photo","Single-seat canopy, two-tone gray and tail markings.",
+            "https://commons.wikimedia.org/wiki/File:McDonnell_Douglas_F-15C_Eagle,_United_States_-_US_Air_Force_(USAF)_JP6632874.jpg"] :
+            ["F-15E Strike Eagle 98-0134 · photo","Dark gray finish and conformal fuel tanks. The tank sections are estimates.",
+            "https://commons.wikimedia.org/wiki/File:EGUL_-_McDonnell_Douglas_F-15E_Strike_Eagle_-_United_States_Air_Force_-_98-0134_LN_(39697054513).jpg"],
+    ]])),
+    ...Object.fromEntries(["f5e","iran-f5e","kowsar"].map(id => [`mil-${id}`,[
+        ["Northrop F-5E Tiger II 3-view.svg","Side, plan and front views. Every section, joint and control surface was measured at 14.45 m length. The span across the bare launchers is 8.13 m. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:Northrop_F-5E_Tiger_II_3-view.svg"],
+        ...id === "kowsar" ? [["Kowsar fighter jet · photo","Side view: the place and height of the two canopies, the intake and the wheels, with the paint. The length is that of the F-5F, 51 ft 7 in in the US Navy fact file.",
+            "https://commons.wikimedia.org/wiki/File:Delivery_of_three_Kowsar_fighter_jets_to_Iranian_Air_Force_(17).jpg"]] : [],
+    ]])),
+    "mil-saeqeh":[
+        ["HESA Saeqeh 3-view.svg","Side, plan and front views at the scale of the F-5E: box intakes, canted fins, tailplane and shorter exhausts. The other sections are those of the F-5E. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:HESA_Saeqeh_3-view.svg"],
+        ["A HESA Saeqeh of IRIAF · photo","Paint and markings.","https://commons.wikimedia.org/wiki/File:A_HESA_Saeqeh_of_IRIAF.jpg"],
+    ],
+    ...Object.fromEntries(["mig29","iran-mig29"].map(id => [`mil-${id}`,[
+        ["Mikoyan MiG-29 3-view.svg","Side, plan and front views with the wheels. Every section, joint and control surface was measured at 17.32 m length, and the span of the drawing is then 11.34 m, against 11.36 m published. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:Mikoyan_MiG-29_3-view.svg"],
+        id === "mig29" ? ["Soviet MiG-29 over Alaska 1989 · photo","Gray and green camouflage, stars and exhausts. The pattern is approximate.","https://commons.wikimedia.org/wiki/File:Soviet_MiG-29_over_Alaska_1989.JPEG"] :
+            ["Air parade of Islamic Republic of Iran Army Day 2013 (25) · photo","Light blue, sand and green camouflage with dark fin caps. The pattern and the markings are approximate.",
+            "https://commons.wikimedia.org/wiki/File:Air_parade_of_Islamic_Republic_of_Iran_Army_Day_2013_(25).jpg"],
+    ]])),
+    "mil-t6":[
+        ["T-6A outline drawing · Federation of American Scientists","Small side, plan and front views by the manufacturer, measured at 10.16 m length. The front view gives 10.19 m of span, as published. The widths of the plan view have their own scale. No drawing data is imported.",
+            "https://man.fas.org/dod-101/sys/ac/t-6.htm"],
+        ["Iraq Air Force T-6A · photo","Side view: canopy frames, seats, exhaust stacks and ventral fin.","https://commons.wikimedia.org/wiki/File:Iraq_Air_Force_T-6A.jpg"],
+        ["455FTS T-6A Texan II · photo","White, navy and red paint, chin intake, spinner and propeller.","https://commons.wikimedia.org/wiki/File:455FTS_T-6A_Texan_II.jpg"],
+    ],
+    "mil-t38":[
+        ["Northrop T-38A Talon 3-view graphic.gif","NASA side, plan and front views with the wheels, measured at 14.14 m length. The drawing gives a span of 7.69 m, against 7.70 m published. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:Northrop_T-38A_Talon_3-view_graphic.gif"],
+        ["T-38C at Whiteman Air Force Base · photo","Paint, bare metal tail, black exhausts and markings.","https://commons.wikimedia.org/wiki/File:509bw-T-38C-whiteman-AFB.jpg"],
+    ],
+    "mil-fa18c":[
+        ["McDonnell Douglas F-18A Hornet 3-view.gif","NASA side, plan and front views with the wheels. Every section, joint and control surface was measured at 17.07 m length and 11.43 m span. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:McDonnell_Douglas_F-18A_Hornet_3-view.gif"],
+        ["F/A-18C Hornet of VMFA-212 · photo","Paint, markings, dark strip on the root extension and fin antennas.",
+            "https://commons.wikimedia.org/wiki/File:McDonnell_Douglas_FA-18C_Hornet_of_VMFA-212_in_flight_over_the_South_China_Sea_on_8_October_2003_(6638451).jpg"],
+    ],
+    ...Object.fromEntries(["fa18e","ea18g"].map(id => [`mil-${id}`,[
+        id === "fa18e" ? ["VFA105 AC.png","Side profile, measured at 18.31 m length, with its panel joints. No drawing data is imported.","https://commons.wikimedia.org/wiki/File:VFA105_AC.png"] :
+            ["VAQ139 NA.png","Side profile, measured at 18.31 m length: two-seat canopy, antennas and markings. No drawing data is imported.","https://commons.wikimedia.org/wiki/File:VAQ139_NA.png"],
+        ["Northrop YF-17 McDonnell Douglas FA-18 Boeing FA-18EF Super Hornet.png","Plan view. The published 13.62 m span includes wingtip missiles. The span across bare launchers, 13.05 m, is read from this drawing.",
+            "https://commons.wikimedia.org/wiki/File:Northrop_YF-17_McDonnell_Douglas_FA-18_Boeing_FA-18EF_Super_Hornet.png"],
+        id === "fa18e" ? ["Four Super Hornets · photo","Front view: slanted intakes, fin angle and wing droop. The wheel positions are estimates.","https://commons.wikimedia.org/wiki/File:Four_Super_Hornets.jpg"] :
+            ["EA-18G Growler of VAQ-209 · photo","Wingtip receiver pods, underside and wing joints. The pod sections and the wheel positions are estimates.",
+                "https://commons.wikimedia.org/wiki/File:Boeing_EA-18G_Growler_of_VAQ-209_in_flight_near_NAS_Point_Mugu,_California_(USA),_19_September_2023_(230919-N-NO326-1104).JPG"],
+    ]])),
+    "mil-mi24":[
+        ["Mil Mi-24 HIND.svg","Side, bottom and front views. The side view was measured at 17.5 m fuselage length. The other two are 30% too wide, so their widths are scaled to the published 6.54 m wing. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:Mil_Mi-24_HIND.svg"],
+        ["Mil Mi-24V Hind 7353 (9309108925) · photo","Side-on photograph. Its wheelbase gives the published 4.39 m, and it confirms the heights, the windows and the wheel positions.",
+            "https://commons.wikimedia.org/wiki/File:Mil_Mi-24V_Hind_7353_(9309108925).jpg"],
+    ],
+    "mil-f35b":[
+        ["F-35B three-view.PNG","Shaded side, plan and front views, laid over the measured F-35A. The canopy, the lift-fan hump and the doors come from it. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:F-35B_three-view.PNG"],
+    ],
+    "mil-f35c":[
+        ["F-35C three-view.PNG","Shaded side, plan and front views, laid over the measured F-35A. The wing, tailplane and fins were measured at 13.1 m span. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:F-35C_three-view.PNG"],
+    ],
+    ...Object.fromEntries(["c130h","c130j30","iran-c130h"].map(id => [`mil-${id}`,[
+        ["Lockheed C-130J Hercules 3-view drawing.svg","Side, plan and front views with panel joints. Every section, window, joint and engine position was measured at 29.79 m length. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:Lockheed_C-130J_Hercules_3-view_drawing.svg"],
+        ["Lockheed C-130 Hercules 3-view.png","Four-blade propellers and wing tanks of the earlier versions. The two fuselage plugs of the J-30 are 2.54 m and 2.03 m.",
+            "https://commons.wikimedia.org/wiki/File:Lockheed_C-130_Hercules_3-view.png"],
+    ]])),
+    "mil-uh60":[
+        ["Sikorsky UH-60 Black Hawk orthographical image.svg","Side, front and plan views. Sections, windows, tail and rotor positions were measured. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:Sikorsky_UH-60_Black_Hawk_orthographical_image.svg"],
+        ["Sikorsky UH-60A Black Hawk 3-view line drawing.png","Public-domain drawing used to check the body taper behind the cabin.",
+            "https://commons.wikimedia.org/wiki/File:Sikorsky_UH-60A_Black_Hawk_3-view_line_drawing.png"],
+    ],
+    "mil-mh60r":[
+        ["Sikorsky UH-60 Black Hawk orthographical image.svg","The Seahawk shares the body and dynamic parts. The sensor nose, radar, launcher and tail wheel are placed by eye.",
+            "https://commons.wikimedia.org/wiki/File:Sikorsky_UH-60_Black_Hawk_orthographical_image.svg"],
+    ],
+    "mil-f35a":[
+        ["Lockheed Martin F-35A Lightning II 3-view drawing.png","Shaded side, plan and front views. Stations, sections, intake outline and panel lines were measured at 15.67 m length. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:Lockheed_Martin_F-35A_Lightning_II_3-view_drawing.png"],
+        ["F-35 Lightning II · specifications","51.4 ft length, 35 ft span, 14.4 ft height, 460 ft² wing area and 22.5 ft tailplane span for the A variant.",
+            "https://en.wikipedia.org/wiki/Lockheed_Martin_F-35_Lightning_II"],
+    ],
+    "mil-jf17":[
+        ["JF-17 Thunder Blueprint (Updated).png","Five-view drawing. Stations, sections, intake outline and panel lines were measured at 14.33 m length. No drawing data is imported.",
+            "https://commons.wikimedia.org/wiki/File:JF-17_Thunder_Blueprint_(Updated).png"],
+        ["JF-17 Thunder · specifications","14.33 m length, 9.44 m span with wingtip missiles, 24.43 m² wing area. The 8.84 m span across bare rails is from the drawing.",
+            "https://en.wikipedia.org/wiki/JF-17_Thunder"],
+        ["JF-17 09-112 · photo","Gray finish, low-visibility markings, intake bump and exhaust.",
+            "https://commons.wikimedia.org/wiki/File:Pakistan_Air_Force_Pakistan_JF-17_Thunder_Bidini-1.jpg"],
+    ],
     "legacy-fa18f":[
         ["User drawing · F/A-18F","Plan, side, front and underside proportions. Gear retracted."],
         ["Object Designer A/B","Rendered silhouette checks against the original in five views. External shapes and paint are approximate."],

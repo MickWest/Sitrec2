@@ -379,15 +379,61 @@ exact camouflage, markings, folding blades/wings and external stores are not
 modeled. Flying-wing area is an approximate planform area. No aerodynamic or
 operational performance is simulated.
 
+### Measured shapes
+
+These presets have a measured shape instead of the adjustable one: JF-17, F-35A, F-35B, F-35C, F-16C,
+F-15C, F-15E, F-15EX, F-5E, the Iranian F-5E, T-38C, T-6A, Saeqeh, Kowsar, MiG-29, the Iranian MiG-29, F/A-18C, F/A-18E, EA-18G, C-130H, C-130J-30, the Iranian C-130H, UH-60M, MH-60R, AH-64E, CH-47F,
+the Iranian CH-47C, Mi-24V, Mi-8/Mi-17, Su-27, Su-30SM, Su-33, Su-34, Su-35S, J-11B, J-15
+and J-16. Their sections, intakes, rotors, windows, panel lines and markings come from line drawings and photographs. **Shape** shows which one is in use.
+Length and span, or length and rotor diameter, stretch it. The other outline controls are hidden because
+they have no effect. **Adjustable shape** brings them back.
+
+`measuredAirframe.js` builds each shape from a table of measurements in `airframes/`. The top of that
+file explains the rows. To add an aircraft:
+
+1. Write its table in `airframes/`, in meters from the nose tip, as read from a drawing at the published
+   length. A variant can share a table: `flanker.js` makes eight aircraft and `f15.js` makes three. End each nozzle's `inner` rows just behind the engine section, or its flat end shows in the exhaust. A test checks this.
+2. Add it to `airframes/index.js`, its name to `airframes/names.js` and its key to the file list in `shapes.js`. Add a
+   new file to the import map in `index.html`. Sitrec loads the names at startup. It loads the file of a shape only
+   when a model needs that shape, and all of them only with the designer or an aircraft seat view. Code that builds a
+   model outside those must wait for `prepareVehicle()` first. `tests/VehicleStartup.test.js` checks all of this.
+3. Set `airframe` in its preset, and add its sources to `presetReferences.js`.
+4. If another preset starts from this one, as the Legacy F-15 does, give that one `airframe: "adjustable"` and
+   its own values, or it takes the new shape.
+
+`tests/MeasuredAirframe.test.js` finds each new table by itself.
+
+Make the thumbnail of each changed preset again with `scripts/generateVehicleThumbnails.mjs`. It also runs
+`scripts/stampVehicleThumbnails.mjs`, which gives the thumbnails a new address so that browsers drop the old
+pictures. A test fails if the pictures and the address do not agree.
+
+Gear positions, cockpit details and internal ducts are estimates. So are the canard, sensor and fin
+differences between the Su-27 versions, the equipment of the MH-60R, the widths of the Mi-8, the stores of the
+AH-64E and the conformal tanks of the F-15E and F-15EX. The drawings are for measurement only: no drawing data is
+in this repository. Sitrec 2.225.1 and earlier cannot open a recipe with a measured shape.
+
 ## Cars, trucks and civil helicopters
 
 The catalog has 36 generic road classes and 15 civil helicopter families. Cars
 include hatchbacks, sedans, wagons, sports cars, SUVs, taxis and patrol cars.
 Trucks include pickups, vans, ambulances, box trucks, flatbeds, tippers, tankers,
 tractors, fire/refuse trucks, buses and coaches. These are generic classes, not
-named production vehicles. Road controls cover cabin proportions, conforming
-windows, pillars, wheelbase, axles, tire size, steering, cargo bodies, tipper lift,
-roof equipment and paint. Dimensions and wheelbase readouts update live.
+named production vehicles.
+
+All 36 have styled bodies: **Body style** shows which one is in use. A styled body has a cabin behind real
+window openings, shaped lamps, door gaps and wheel wells. It stretches with its length, width and height, and it
+keeps the controls for wheels, steering, equipment and paint. **Rounded panels** and **Straight-sided** give the
+adjustable bodies, with controls for cabin proportions and pillars.
+
+Heavy trucks, the light box truck and the ambulance are a styled cab on a chassis. The cab keeps its shape, and the
+length stretches the chassis. **Rear body** puts a cargo box, flatbed, open bed with sides, tipper, tank, tractor coupling, refuse compactor,
+fire engine body or ambulance body on any of the five cabs. **Axle count**, **Wheelbase**, **Cargo top** and **Tipper lift** act on it.
+
+`styledCar.js` builds a car from five curves in a table in `cars/`: the centerline, the roof edge, the belt line, the
+plan view and the sill. The top of that file explains them. `truckBody.js` builds the chassis and the cargo bodies in real meters. To add a car, write its table in `cars/`, add it to
+`cars/index.js`, its name to `cars/names.js` and its file to the import map in `index.html`, and set `roadShape` in its preset. `parts.js` has the lamps, grilles and tails, which fit themselves
+to the size of the car. `tests/StyledCars.test.js` finds each new table by itself, and `tests/StyledTrucks.test.js` puts every
+cargo body on every cab. Sitrec 2.225.1 and earlier cannot open a recipe with a styled car or truck.
 
 Civil helicopter presets include R22/R44/R66, Bell 206/407/505, H125/130/135/145/160,
 AW109/139, S-76 and S-92 families. The Airbus H130/H135/H145/H160 use enclosed tail

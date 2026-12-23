@@ -12,6 +12,7 @@ import {animateVehicleLights} from "./vehicleLights.js";
 import {withSRGBInputs} from "./designColors.js";
 
 import {createVehicleRecipe, readVehicleRecipe} from "./recipe.js";
+import "./allShapes.js";
 import {generateDisplayVehicle} from "./generator.js";
 import {poseVehicleSpinners} from "./motion.js";
 import {createVehicleStudio, residentialViewDirection, transmissionViewDirection} from "./studio.js";
@@ -188,7 +189,7 @@ function updateCockpitControls() {
     }
     if (isRoad(params)) {
         for (const key of ["dumpTilt", "cargoLevel"]) for (const control of fieldControls.get(key) ?? [])
-            control.disabled = key === "dumpTilt" ? params.cargoStyle !== "dump" : !["box", "dump", "tanker"].includes(params.cargoStyle);
+            control.disabled = key === "dumpTilt" ? params.cargoStyle !== "dump" : ["none", "pickup", "flatbed", "fifthwheel"].includes(params.cargoStyle);
         return;
     }
     const canopy = usesCanopy(params);
@@ -247,7 +248,7 @@ function changed(field, value, source) {
         }
     }
     params = next;
-    if (field.key === "engineType" || field.key === "lightType") buildFields();
+    if (["engineType","lightType","airframe"].includes(field.key)) buildFields();
     for (const [key, controls] of fieldControls) for (const control of controls) {
         if (control === source && (typed || value===next[field.key])) continue;
         show(control, key);

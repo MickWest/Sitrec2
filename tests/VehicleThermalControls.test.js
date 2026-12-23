@@ -4,6 +4,7 @@
  */
 import fs from "fs";
 import path from "path";
+import {execFileSync} from "child_process";
 import {THERMAL_PARAMETERS, settingsForPreset} from "../tools/thermal/thermalSchema.js";
 import {ThermalPipeline} from "../tools/thermal/ThermalPipeline.js";
 import {attachThermalDebug, createThermalControls, createVehicleThermalPreview, thermalControlGroups} from "../tools/vehicles/thermalPreview.js";
@@ -312,6 +313,11 @@ test.each(["localhost", "127.0.0.1", "[::1]", "local.metabunk.org", "www.metabun
     const detach = attachThermalDebug(host, debug);
     expect(host.vehicleThermal === debug).toBe(["localhost", "127.0.0.1", "[::1]", "local.metabunk.org"].includes(hostname));
     detach(); expect(host.vehicleThermal).toBeUndefined();
+});
+
+test("the address of a thumbnail changes when a picture changes", () => {
+    // On a failure, run the script without --check: browsers keep the old pictures until the address changes.
+    execFileSync(process.execPath, [path.resolve(__dirname, "../scripts/stampVehicleThumbnails.mjs"), "--check"]);
 });
 
 test("the raw import map versions the thermal dependency graph and ordinary startup keeps it lazy", () => {

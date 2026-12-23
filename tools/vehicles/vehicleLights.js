@@ -52,7 +52,8 @@ export function addVehicleLights(model, p) {
         lens.userData.vehicleLightLens = name;
         lens.material.userData.vehicleLightLens = name;
         lens.material.emissiveIntensity = 1.8;
-        lamps.push({light,lens,intensity,phase});
+        // A point light a few centimeters from the paint burns it out. The preview dims it. Sitrec shows a glow, and that keeps its strength.
+        lamps.push({light,lens,intensity,phase,preview:kind === "point" && lens.userData.onSkin ? .05 : 1});
         return light;
     }
     if (model.obstructionLamps) {
@@ -74,8 +75,8 @@ export function addVehicleLights(model, p) {
     } else if(road) {
         for(const side of [1,-1]) {
             const head=root.getObjectByName(`Headlamp ${side}`), tail=root.getObjectByName(`Tail lamp ${side}`), indicator=root.getObjectByName(`Front indicator ${side}`);
-            if(p.landingLights)lamp(`${side>0?"Left":"Right"} headlight`,"#fff5da",center(head),"spot",false,head);
-            if(p.positionLights)lamp(`${side>0?"Left":"Right"} tail light`,"#ff1b0a",center(tail),"point",false,tail);
+            if(p.landingLights)lamp(`${side>0?"Left":"Right"} headlight`,"#fff5da",head.userData.lampPosition ?? center(head),"spot",false,head);
+            if(p.positionLights)lamp(`${side>0?"Left":"Right"} tail light`,"#ff1b0a",tail.userData.lampPosition ?? center(tail),"point",false,tail);
             if(p.turnSignal==="hazard" || p.turnSignal===(side>0?"left":"right")) {
                 lamp(`${side>0?"Left":"Right"} indicator`,"#ff9900",center(indicator),"point",true,indicator);
                 lamp(`${side>0?"Left":"Right"} rear indicator`,"#ff9900",[side*p.width*0.42,center(tail)[1]+0.12,-L/2],"point",true);
@@ -131,8 +132,8 @@ export function animateVehicleLights(model,time,animate=true,night=true) {
         if (data.kiteLED) {animateKiteLamp(lamp, time, animate); continue;}
         const on=!animate||!data.strobeEvery||((time+lamp.phase*data.strobeEvery)%data.strobeEvery)<data.strobeLength;
         // Keep the light count stable during flashing to avoid shader recompiles.
-        const daylight = model.recipe?.parameters?.vehicleType === "aircraft" || model.recipe?.parameters?.vehicleType === "drone";
-        lamp.light.intensity=on ? lamp.intensity * (!night && daylight ? .002 : .025) : 0;
+        const daylight = ["aircraft","drone","car","truck"].includes(model.recipe?.parameters?.vehicleType);
+        lamp.light.intensity=on ? lamp.intensity * lamp.preview * (!night && daylight ? .002 : .025) : 0;
         lamp.lens.material.emissiveIntensity=on?2.5:0.025;
         if (model.obstructionLamps) updatePreviewGlow(model.root, lamp, lamp.light, on ? 1 : 0, Math.sqrt(lamp.intensity) * .13);
     }

@@ -1,4 +1,5 @@
 import {Color, Group} from "three";
+import "../tools/vehicles/allShapes.js";
 import {PRESETS} from "../tools/vehicles/vehicleParameters.js";
 import {createVehicleRecipe, readVehicleRecipe} from "../tools/vehicles/recipe.js";
 import {copyProceduralModel, copyVehicleRecipe} from "../tools/vehicles/recipeFormat.js";

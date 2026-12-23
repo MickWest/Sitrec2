@@ -1,8 +1,10 @@
 import {groupVehiclePresets} from "./catalog.js";
-import {VEHICLE_GENERATOR_REVISION} from "./recipeFormat.js";
+
+// A fingerprint of the thumbnail files, written by scripts/stampVehicleThumbnails.mjs.
+const THUMBNAIL_VERSION = "b52781032a";
 
 export function modelThumbnail(id, base) {
-    return new URL(`thumbnails/${id}.jpg?v=${VEHICLE_GENERATOR_REVISION}`, base).href;
+    return new URL(`thumbnails/${id}.jpg?v=${THUMBNAIL_VERSION}`, base).href;
 }
 
 // The standalone preset chooser and Sitrec's object browser share a single

@@ -2,6 +2,8 @@ import {visibleVehicleBounds, tagThermalMesh, thermalPartition, addThermalOutlet
 import * as THREE from "three";
 import {segments} from "./detail.js";
 import {addRoadBody, tireGeometry} from "./roadBody.js";
+import {isStyledCar} from "./legacyParameters.js";
+import {buildShape} from "./shapes.js";
 
 const rad = Math.PI / 180, mix = THREE.MathUtils.lerp;
 export function roadLayout(p) {
@@ -22,6 +24,7 @@ export function roadLayout(p) {
 
 /** Road vehicles use the same metre, +Y up, +Z forward frame as the aircraft. */
 export function buildRoadVehicle(p) {
+    if (isStyledCar(p)) return buildShape(p.roadShape, p);
     const root = new THREE.Group(); root.name = "Procedural road vehicle";
     root.userData = {generator: "Sitrec Vehicle Designer", parameters: p, units: "metres", forward: "+Z", up: "+Y"};
     const propellers = [], layout = roadLayout(p), {r, axles, belt, roof, cabFront, cabRear, roofFront, roofRear} = layout;

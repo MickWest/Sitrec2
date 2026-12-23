@@ -3,6 +3,7 @@ import {
     PMREMGenerator, PointsMaterial, Quaternion, Sprite, SpriteMaterial, Vector3, WireframeGeometry,
 } from "three";
 import {RoomEnvironment} from "three/addons/environments/RoomEnvironment.js";
+import {prepareVehicle} from "../../tools/vehicles/generator.js";
 import {createVehiclePreview} from "../../tools/vehicles/preview.js";
 import {disposeVehicle} from "../../tools/vehicles/vehicle.js";
 import {withSRGBInputs} from "../../tools/vehicles/designColors.js";
@@ -190,6 +191,8 @@ export function createObjectPreview(mount, models) {
                 model.root.children[0].scale.setScalar((intensity/900)**.25);
                 preview.setObject(model,{night:true,keepView});
             } else if (source.kind === "procedural") {
+                await prepareVehicle(source.recipe);
+                if (signal.aborted) return;
                 resetMaterial();
                 preview.set(source.recipe,{keepView});
             }
