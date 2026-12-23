@@ -352,6 +352,48 @@ const TURN = {
     describe('hosted OpenAI', () => {
         const openai = (model = 'gpt-6-luna') => chat('openai', model, {env: {OPENAI_API: OPENAI_KEY}});
 
+        test('Luna stays within 128 tools across discovery and a browser continuation', async () => {
+            const {buildToolSet, enableSpecialistTools} = require('../src/CDirectLLMClient');
+            // More than 128 ordinary functions, even without menus or named specialists.
+            const sitrecDoc = Object.fromEntries(Array.from({length: 150}, (_, i) => [`tool${i}`, 'Test.']));
+            sitrecDoc.createWalker = 'Create a walker. Parameters: speed (number)';
+            const {tools, specialistTools} = buildToolSet(sitrecDoc, {});
+            const names = Object.keys(specialistTools);
+            const initial = tools.map(t => t.function.name);
+            const discover = batch => ({status: 200, json: toolCallReply('discoverSpecialistTools', {names: batch})});
+            const first = names.slice(1);
+            const second = ['createWalker', 'createWalker', 'unknown'];
+            replies['/hosted/openai'] = [
+                discover(first), // Even a model that ignores maxItems must not break the next round.
+                {status: 200, json: toolCallReply(first[0], {})},
+                discover(second),
+                {status: 200, json: TEXT_REPLY},
+            ];
+            const env = {OPENAI_API: OPENAI_KEY};
+            const {json} = await chat('openai', 'gpt-6-luna', {env, extraBody: {sitrecDoc}});
+            expect(json.apiCalls).toMatchObject([{fn: first[0]}]);
+            const resumed = await runChatbot({env, body: {
+                continueSession: true, continuationToken: json.continuationToken,
+                toolResults: [{fn: first[0], result: {success: true}}],
+            }});
+            expect(resumed.json.text).toBe('All set.');
+            const sent = seen.map(request => request.body.tools.map(t => t.function.name));
+            expect(sent[0]).toEqual(initial);
+            const batch = enableSpecialistTools({names: first}, specialistTools, tools);
+            expect(batch.deferred.length).toBeGreaterThan(0);
+            expect(sent[1]).toEqual(tools.map(t => t.function.name));
+            expect(sent[2]).toEqual(sent[1]);
+            const next = enableSpecialistTools({names: second}, specialistTools, tools);
+            expect(next).toMatchObject({enabled: ['createWalker'], unloaded: [first[0]], unknown: ['unknown']});
+            expect(sent[3]).toEqual(tools.map(t => t.function.name));
+            expect(sent[3]).toContain('createWalker');
+            for (const names of sent) {
+                expect(names.length).toBeLessThanOrEqual(128);
+                expect(new Set(names).size).toBe(names.length);
+                expect(names).toEqual(expect.arrayContaining(initial));
+            }
+        });
+
         test('a GPT-6 model: effort "none" with tools, no temperature, max_completion_tokens', async () => {
             const {json, log} = await openai();
             expect(json.text).toBe('All set.');

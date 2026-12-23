@@ -52,6 +52,10 @@ export function buildToolSet() {
     return {tools: [], specialistTools: {}};
 }
 
+export function enableSpecialistTools() {
+    return {success: false, enabled: [], unknown: [], available: []};
+}
+
 export function buildTools() {
     return [];
 }

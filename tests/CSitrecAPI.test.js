@@ -173,6 +173,7 @@ jest.mock('../src/CFeatureManager', () => {
 
 import {allowAnimation, allowOverlayImage, applyingAnimation} from "../src/timeline/AnimationControls";
 import {sitrecAPI} from '../src/CSitrecAPI.js';
+import {buildToolSet, enableSpecialistTools} from '../src/CDirectLLMClient';
 import {TimelineMarkers} from '../src/TimelineMarkers';
 import {FeatureManager} from '../src/CFeatureManager';
 
@@ -915,6 +916,26 @@ test("previewScriptedVideo waits for the first parse before reporting duration",
     };
     const result = await sitrecAPI.handleAPICall({fn:"previewScriptedVideo", args:{}}, "mcp");
     expect(result.result).toEqual({success:true, duration:12});
+});
+
+test('the full chat API fits the tool limit and keeps every allowed function reachable', () => {
+    const doc = sitrecAPI.getLLMDocumentation();
+    const {tools, specialistTools} = buildToolSet(doc, {});
+    const names = tools.map(tool => tool.function.name);
+    expect(names.length).toBeLessThanOrEqual(128);
+    expect(names).toEqual(expect.arrayContaining(['gotoLLA', 'findCapabilities', 'setMenuValue', 'discoverSpecialistTools']));
+    const discovery = tools.find(tool => tool.function.name === 'discoverSpecialistTools');
+    const {items, maxItems} = discovery.function.parameters.properties.names;
+    expect(items.enum).toEqual(Object.keys(specialistTools));
+    expect(maxItems).toBeGreaterThan(0);
+    expect(maxItems + names.length).toBeLessThanOrEqual(128);
+    expect([...names, ...Object.keys(specialistTools)].sort()).toEqual(
+        [...Object.keys(doc), 'getHelpDoc', 'discoverSpecialistTools'].sort());
+    for (const name of items.enum) {
+        expect(enableSpecialistTools({names: [name]}, specialistTools, tools).success).toBe(true);
+        expect(tools).toContain(specialistTools[name]);
+        expect(tools.length).toBeLessThanOrEqual(128);
+    }
 });
 
 describe('CSitrecAPI B1 llmCallable gating', () => {

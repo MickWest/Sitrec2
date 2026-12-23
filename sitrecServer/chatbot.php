@@ -615,7 +615,7 @@ function buildToolsFromDoc($sitrecDoc, $menuSummary) {
     // sending the full doc still can't expose these. Keep in sync with the CSitrecAPI entries
     // tagged llmCallable:false.
     $llmDenied = ['setScriptedVideoScript', 'previewScriptedVideo'];
-    $agentTypes = json_decode(file_get_contents(__DIR__ . '/agentToolTypes.json'), true, 512, JSON_THROW_ON_ERROR);
+    $agentTypes = chatToolTypes();
     // A separately upgraded PHP installation can still parse older client descriptions.
     $schemaPath = __DIR__ . '/../tools/SitrecBridge/analysisTypes.json';
     $analysis = is_file($schemaPath) ? json_decode(file_get_contents($schemaPath), true, 512, JSON_THROW_ON_ERROR) : [];
@@ -814,10 +814,19 @@ function buildToolsFromDoc($sitrecDoc, $menuSummary) {
         ]
     ];
 
+    // Reserve discovery and a batch of specialist schemas even as the API
+    // grows. Keep search and the curated controls. Mirrors buildToolSet().
+    $baseLimit = $agentTypes['toolLimit'] - $agentTypes['specialistSlots'];
+    for ($i = count($tools) - 1; $i >= 0 && count($tools) >= $baseLimit; $i--) {
+        $name = $tools[$i]['function']['name'];
+        if (in_array($name, $menuFunctions, true) || $name === 'getHelpDoc' || $name === 'findCapabilities') continue;
+        $specialistTools[$name] = array_splice($tools, $i, 1)[0];
+    }
+
     if (!empty($specialistTools)) {
         $summaryParts = [];
         foreach (array_keys($specialistTools) as $name) {
-            $summaryParts[] = "$name: " . $specialistSummaries[$name];
+            $summaryParts[] = isset($specialistSummaries[$name]) ? "$name: " . $specialistSummaries[$name] : $name;
         }
         $tools[] = [
             "type" => "function",
@@ -829,6 +838,7 @@ function buildToolsFromDoc($sitrecDoc, $menuSummary) {
                     "properties" => [
                         "names" => [
                             "type" => "array",
+                            "maxItems" => $agentTypes['toolLimit'] - count($tools) - 1,
                             "items" => ["type" => "string", "enum" => array_keys($specialistTools)],
                             "description" => "One or more specialist tool names to enable."
                         ]
@@ -840,6 +850,46 @@ function buildToolsFromDoc($sitrecDoc, $menuSummary) {
     }
 
     return ['tools' => $tools, 'specialistTools' => $specialistTools];
+}
+
+// Continuations resume the tool loop without running the initial builder.
+function chatToolTypes() {
+    static $types;
+    return $types ??= json_decode(file_get_contents(__DIR__ . '/agentToolTypes.json'), true, 512, JSON_THROW_ON_ERROR);
+}
+
+function enableSpecialistTools($args, $specialistTools, &$tools) {
+    $requested = $args['names'] ?? [];
+    $previous = array_intersect(array_column(array_column($tools, 'function'), 'name'), array_keys($specialistTools));
+    $commonCount = count($tools) - count($previous);
+    $slots = chatToolTypes()['toolLimit'] - $commonCount;
+    $enabled = [];
+    $unknown = [];
+    $deferred = [];
+    foreach (is_array($requested) ? $requested : [] as $name) {
+        if (!is_string($name) || !isset($specialistTools[$name])) {
+            $unknown[] = $name;
+        } elseif (!in_array($name, $enabled, true) && !in_array($name, $deferred, true)) {
+            if (count($enabled) >= $slots) $deferred[] = $name;
+            else $enabled[] = $name;
+        }
+    }
+
+    // Specialists follow the common tools. Replace the oldest only when
+    // needed, keeping their schemas in the catalog for rediscovery.
+    $older = array_diff($previous, $enabled);
+    $unloaded = array_splice($older, 0, max(0, count($older) + count($enabled) - $slots));
+    array_splice($tools, $commonCount);
+    foreach (array_merge($older, $enabled) as $name) $tools[] = $specialistTools[$name];
+    $result = [
+        'success' => empty($unknown) && empty($deferred) && !empty($enabled),
+        'enabled' => $enabled,
+        'unknown' => $unknown,
+        'available' => array_keys($specialistTools),
+    ];
+    if ($deferred) $result['deferred'] = $deferred;
+    if ($unloaded) $result['unloaded'] = $unloaded;
+    return $result;
 }
 
 // Convert OpenAI tools format to Anthropic format
@@ -1776,28 +1826,7 @@ function runToolLoop($provider, $apiKey, $systemPrompt, $history, $tools, $model
         
         foreach ($result['apiCalls'] as $call) {
             if ($call['fn'] === 'discoverSpecialistTools') {
-                $requested = $call['args']['names'] ?? [];
-                if (!is_array($requested)) $requested = [];
-                $enabled = [];
-                $unknown = [];
-                $activeNames = array_column(array_column($tools, 'function'), 'name');
-                foreach ($requested as $name) {
-                    if (!is_string($name) || !isset($specialistTools[$name])) {
-                        $unknown[] = $name;
-                        continue;
-                    }
-                    if (!in_array($name, $activeNames, true)) {
-                        $tools[] = $specialistTools[$name];
-                        $activeNames[] = $name;
-                    }
-                    $enabled[] = $name;
-                }
-                $simResult = ['handled' => true, 'result' => [
-                    'success' => empty($unknown) && !empty($enabled),
-                    'enabled' => $enabled,
-                    'unknown' => $unknown,
-                    'available' => array_keys($specialistTools),
-                ]];
+                $simResult = ['handled' => true, 'result' => enableSpecialistTools($call['args'], $specialistTools, $tools)];
             } else {
                 $simResult = simulateToolCall($call['fn'], $call['args'], $menuSummary, $availableModels, $availableDocs);
             }

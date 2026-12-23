@@ -39,6 +39,22 @@ describe('voice topic scope', () => {
     });
 });
 
+test('voice keeps the latest specialist tools within the limit across session updates', () => {
+    const sitrecDoc = Object.fromEntries(Array.from({length: 140}, (_, i) => [`tool${i}`, 'Test.']));
+    const session = new CVoiceSession({getContext: () => ({sitrecDoc, menuSummary: {}, availableDocs: {}})});
+    const sent = [];
+    session.dc = {readyState: 'open', send: message => sent.push(JSON.parse(message).session.tools)};
+    session.refreshTools();
+    const names = Object.keys(session.specialistTools);
+    const {deferred} = session._enableSpecialistTools({names});
+    session._enableSpecialistTools({names: [deferred[0]]});
+    session.refreshTools();
+    expect(sent).toHaveLength(4);
+    for (const tools of sent) expect(tools.length).toBeLessThanOrEqual(128);
+    expect(sent[2].map(t => t.name)).toContain(deferred[0]);
+    expect(sent[3]).toEqual(sent[2]);
+});
+
 describe('toRealtimeTools', () => {
     const chatTool = {
         type: 'function',

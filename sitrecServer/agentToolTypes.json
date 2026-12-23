@@ -1,4 +1,6 @@
 {
+  "toolLimit": 128,
+  "specialistSlots": 12,
   "specialists": {
     "createWalker": "Create an animated object that follows geographic waypoints.",
     "createSynthBuilding": "Create a procedural 3D building.",
@@ -14,6 +16,21 @@
     "fitPointsAdd": "Add a landmark pixel and world point.",
     "fitPointsMove": "Correct a landmark.",
     "fitPointsRemove": "Remove a landmark.",
+    "fitPointsSolve": "Solve the camera from landmarks.",
+    "matchTerrainRun": "Start a local terrain search.",
+    "matchTerrainStop": "Cancel a terrain search.",
+    "matchTerrainOpen": "Review terrain matches.",
+    "matchTerrainApply": "Apply a reviewed terrain match.",
+    "satelliteLookViewNamesOn": "Show satellite names in Look View.",
+    "satelliteLookViewNamesOff": "Hide satellite names in Look View.",
+    "satelliteLookViewNamesToggle": "Toggle satellite names in Look View.",
+    "satelliteMainViewNamesOn": "Show satellite names in Main View.",
+    "satelliteMainViewNamesOff": "Hide satellite names in Main View.",
+    "satelliteNamesMainViewToggle": "Toggle satellite names in Main View.",
+    "satelliteLabelsOn": "Show satellite labels.",
+    "satelliteLabelsOff": "Hide satellite labels.",
+    "satellitesFlareRegionOn": "Show the satellite flare region.",
+    "satellitesFlareRegionOff": "Hide the satellite flare region.",
     "createSynthBuildings": "Create a group of buildings.",
     "updateSynthElement": "Edit a synthetic element.",
     "deleteSynthElements": "Remove a group of synthetic elements."

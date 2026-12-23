@@ -411,7 +411,7 @@ function inferParamType(desc) {
 
 export function buildToolSet(sitrecDoc, menuSummary) {
     const tools = [];
-    const specialistTools = {};
+    const specialistTools = Object.create(null);
 
     // 1. Convert each non-menu API entry into an OpenAI function tool.
     for (const [fn, desc] of Object.entries(sitrecDoc || {})) {
@@ -577,9 +577,19 @@ export function buildToolSet(sitrecDoc, menuSummary) {
         },
     });
 
+    // Keep room for discovery itself and a batch of specialist schemas. If the
+    // API grows, offer the overflow by name too. Never displace search or the
+    // curated controls. Mirror buildToolsFromDoc in chatbot.php.
+    const baseLimit = agentTypes.toolLimit - agentTypes.specialistSlots;
+    for (let i = tools.length - 1; i >= 0 && tools.length >= baseLimit; i--) {
+        const name = tools[i].function.name;
+        if (MENU_FUNCTION_NAMES.has(name) || name === 'getHelpDoc' || name === 'findCapabilities') continue;
+        specialistTools[name] = tools.splice(i, 1)[0];
+    }
+
     if (Object.keys(specialistTools).length > 0) {
         const summaries = Object.keys(specialistTools)
-            .map(name => `${name}: ${SPECIALIST_TOOL_SUMMARIES[name]}`)
+            .map(name => SPECIALIST_TOOL_NAMES.has(name) ? `${name}: ${SPECIALIST_TOOL_SUMMARIES[name]}` : name)
             .join(' ');
         tools.push({
             type: 'function',
@@ -591,6 +601,7 @@ export function buildToolSet(sitrecDoc, menuSummary) {
                     properties: {
                         names: {
                             type: 'array',
+                            maxItems: agentTypes.toolLimit - tools.length - 1,
                             items: {type: 'string', enum: Object.keys(specialistTools)},
                             description: 'One or more specialist tool names to enable.',
                         },
@@ -926,28 +937,38 @@ function addOpenAIFormatUsage(total, raw) {
     if (Number.isFinite(Number(raw?.cost))) total.costUSD += Number(raw.cost);
 }
 
-function enableSpecialistTools(args, specialistTools, activeTools) {
+export function enableSpecialistTools(args, specialistTools, activeTools) {
     const requested = Array.isArray(args?.names) ? args.names : [];
+    const previous = activeTools.map(tool => tool.function.name).filter(name => Object.hasOwn(specialistTools, name));
+    const commonCount = activeTools.length - previous.length;
+    const slots = agentTypes.toolLimit - commonCount;
     const enabled = [];
     const unknown = [];
-    const activeNames = new Set(activeTools.map(tool => tool.function.name));
-    for (const name of requested) {
-        const tool = specialistTools?.[name];
-        if (!tool) {
+    const deferred = [];
+    for (const name of new Set(requested)) {
+        if (typeof name !== 'string' || !Object.hasOwn(specialistTools, name)) {
             unknown.push(name);
-            continue;
+        } else if (enabled.length >= slots) {
+            deferred.push(name);
+        } else {
+            enabled.push(name);
         }
-        if (!activeNames.has(name)) {
-            activeTools.push(tool);
-            activeNames.add(name);
-        }
-        enabled.push(name);
     }
+
+    // Keep earlier discoveries until a new batch needs the space. Only
+    // specialists can be displaced, and they remain available for rediscovery.
+    const older = previous.filter(name => !enabled.includes(name));
+    const unloaded = older.splice(0, Math.max(0, older.length + enabled.length - slots));
+    // Specialists are always appended after the common tools.
+    activeTools.length = commonCount;
+    for (const name of [...older, ...enabled]) activeTools.push(specialistTools[name]);
     return {
-        success: unknown.length === 0 && enabled.length > 0,
+        success: unknown.length === 0 && deferred.length === 0 && enabled.length > 0,
         enabled,
         unknown,
-        available: Object.keys(specialistTools || {}),
+        ...(deferred.length && {deferred}),
+        ...(unloaded.length && {unloaded}),
+        available: Object.keys(specialistTools),
     };
 }
 

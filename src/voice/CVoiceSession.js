@@ -19,7 +19,7 @@
 // path for exactly this reason.
 
 import {getKey as byokGetKey} from "../BYOKKeyStore";
-import {buildToolSet, buildSystemPrompt} from "../CDirectLLMClient";
+import {buildToolSet, buildSystemPrompt, enableSpecialistTools} from "../CDirectLLMClient";
 import {emptyUsage} from "../BYOKUsage";
 import {DEFAULT_VOICE_MODEL} from "../BYOKModelCatalog";
 
@@ -378,13 +378,11 @@ export class CVoiceSession {
         const {sitrecDoc, simDateTime, menuSummary, availableDocs, sitrecFocused} = this.options.getContext();
         const toolSet = buildToolSet(sitrecDoc, menuSummary);
         this.specialistTools = toolSet.specialistTools;
-        // Specialist tools already enabled in this session are kept: a rebuild would
-        // otherwise silently withdraw a tool the model had just been told it could use.
-        const enabledNames = new Set(this.activeTools.map(tool => tool.function.name));
-        this.activeTools = toolSet.tools.slice();
-        for (const [name, tool] of Object.entries(this.specialistTools)) {
-            if (enabledNames.has(name)) this.activeTools.push(tool);
-        }
+        // Restore enabled specialists in discovery order, within the rebuilt budget.
+        const names = this.activeTools.map(tool => tool.function.name)
+            .filter(name => Object.hasOwn(this.specialistTools, name));
+        this.activeTools = toolSet.tools;
+        enableSpecialistTools({names}, this.specialistTools, this.activeTools);
 
         const instructions = VOICE_PREAMBLE + buildSystemPrompt({
             simDateTime,
@@ -496,39 +494,16 @@ export class CVoiceSession {
         this._maybeContinue();
     }
 
-    // Mirrors enableSpecialistTools() in CDirectLLMClient: the model asks for the full
-    // schema of an uncommon constructor, and it is added to the live tool set. On the
-    // realtime transport "adding a tool" means resending the session configuration, which
-    // is why this cannot simply be delegated to the shared helper.
+    // Realtime needs the updated schemas before the model resumes.
     _enableSpecialistTools(args) {
-        const requested = Array.isArray(args?.names) ? args.names : [];
-        const enabled = [];
-        const unknown = [];
-        const activeNames = new Set(this.activeTools.map(tool => tool.function.name));
-        for (const name of requested) {
-            const tool = this.specialistTools[name];
-            if (!tool) {
-                unknown.push(name);
-                continue;
-            }
-            if (!activeNames.has(name)) {
-                this.activeTools.push(tool);
-                activeNames.add(name);
-            }
-            enabled.push(name);
-        }
-        if (enabled.length > 0) {
+        const result = enableSpecialistTools(args, this.specialistTools, this.activeTools);
+        if (result.enabled.length > 0) {
             this._send({
                 type: 'session.update',
                 session: {tools: toRealtimeTools(this.activeTools)},
             });
         }
-        return {
-            success: unknown.length === 0 && enabled.length > 0,
-            enabled,
-            unknown,
-            available: Object.keys(this.specialistTools),
-        };
+        return result;
     }
 
     _sendToolResult(callId, payload) {
