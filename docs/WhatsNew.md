@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.227.0 (2026-12-24)
+
+### New Features
+- **Gimbal Lab** (Physics → Scenarios → Gimbal Analysis → Open Gimbal Lab): In a custom sitch, compare simulated cloud motion with the Navy video as you vary flight paths, winds, camera pointing and refraction. Follow the same clouds from Look View into the World view, save a trial or export the comparison as a video (#12590 "Some Refinements to the Gimbal Sim").
+
 ## Version 2.226.0 (2026-12-23)
 
 ### New Features

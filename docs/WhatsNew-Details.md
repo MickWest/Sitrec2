@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.227.0 (2026-12-24)
+
+### New Features
+- In a custom sitch, Physics → Scenarios → Gimbal Analysis → Open Gimbal Lab loads the lab on demand. Each trial models possible flights and clouds so users can test how flight paths, winds, pointing and refraction affect apparent cloud motion in the Navy video. Look View and the World view show the same 3D clouds. Users can save a trial or render the comparison with the Render Video engine (#12590 "Some Refinements to the Gimbal Sim"; e4b8f38b; `src/gimbalLab/GimbalLab.js`, `src/gimbalLab/CloudLab.js`, `src/gimbalLab/World.js`, `src/gimbalLab/Movie.js`).
+
 ## Version 2.226.0 (2026-12-23)
 
 ### New Features
