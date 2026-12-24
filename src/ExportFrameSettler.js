@@ -14,7 +14,7 @@ import {yieldToBrowser} from "./YieldToBrowser";
  * Wait for a paint before checking again. A hidden tab can pause animation
  * frames indefinitely, even if it was visible at the start of this wait.
  */
-function nextAnimationFrame() {
+export function nextAnimationFrame() {
     const doc = globalThis.document;
     if (doc?.visibilityState === "hidden") return yieldToBrowser();
     return new Promise(resolve => {

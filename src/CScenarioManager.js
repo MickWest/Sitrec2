@@ -34,7 +34,7 @@
 // module exporting {setupX, activateX} — nothing else in the codebase knows
 // it exists.
 
-import {CustomManager, guiMenus} from "./Globals";
+import {CustomManager, guiMenus, Sit} from "./Globals";
 
 class CScenarioManagerClass {
     constructor() {
@@ -170,7 +170,11 @@ ScenarioManager.register({
     // Menu-only: the Gimbal pipeline runs from handleGimbalSetup() (index.js)
     // when Sit.gimbalSetup is present — its own activation mechanism, via the
     // generated sitch. This menu creates no nodes, so no activate/activeInMods.
-    populate: () => CustomManager.populateGimbalAnalysisMenu(),
+    populate: async () => {
+        const owner = Sit;
+        const menu = await import(/* webpackChunkName: "gimbal-menu" */ "./gimbalLab/GimbalMenu");
+        if (Sit === owner) menu.populateGimbalAnalysisMenu(CustomManager);
+    },
 });
 
 ScenarioManager.register({

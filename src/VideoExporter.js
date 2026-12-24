@@ -1078,7 +1078,9 @@ export class VideoExportManager {
         const { GlobalDateTimeNode, NodeMan, Sit } = await import("./Globals");
         const { par } = await import("./par");
         const {beginVideoCapture} = await import("./VideoCaptureFrame");
-        const {createViewportCapture, viewportCaptureLayout} = await import("./ViewportCapture");
+        // Scripted layouts can supply both the canvas size and the compositor.
+        const {createViewportCapture, viewportCaptureLayout} = injectedPlan?.layout && injectedPlan.createCapture
+            ? {} : await import("./ViewportCapture");
         const {updateSize} = await import("./JetStuff");
         const {ExportProgressWidget} = await import("./utils");
 

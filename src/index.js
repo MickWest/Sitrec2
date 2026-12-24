@@ -3578,6 +3578,7 @@ function disposeEverything() {
     console.log(" >>>>>>>>>>>>>>>>>>>>>>>> disposeEverything() <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<");
     console.log("");
 
+    Globals.gimbalLab?.stop();
     Globals.disposing = true;
     // Restore preview-owned views and controls before the timeline disconnects
     // or the old camera, frame slider and script editor are disposed.

@@ -122,6 +122,36 @@ test.each([null, "mainView"])("No wait capture %s follows the aircraft on every 
     expect(mockDispose).toHaveBeenCalledTimes(1);
 });
 
+test.each(["finish","abort","held"])("Gimbal Lab keeps the export pose until capture ends (%s)", async mode => {
+    const {exportLabVideo} = require("../src/gimbalLab/Movie");
+    const original = VideoExportManager.prototype.exportViewportVideo;
+    jest.spyOn(VideoExportManager.prototype, "exportViewportVideo").mockImplementation(function (options) {
+        return original.call(this, {...options, download: false});
+    });
+    let count = 0;
+    const held = mode === "held";
+    const canvas = document.createElement("canvas");
+    const output = exportLabVideo({
+        canvas, frames: 5, fps: 30, name: "test",
+        views: held ? [] : [view],
+        draw: i => {
+            expect(Globals.capturingVideo).toBe(true);
+            expect(par.frame).toBe(held ? 2.5 : i);
+        },
+        progress: i => {
+            count = i;
+            expect(par.frame).toBe(held ? 2.5 : i - 1);
+        },
+        cancelled: () => mode === "abort" && count === 2,
+    });
+    if (mode === "abort") await expect(output).rejects.toMatchObject({name:"AbortError"});
+    else await expect(output).resolves.toMatchObject({totalFrames:5});
+    expect(mockAddFrame.mock.calls.map(([,i]) => i)).toEqual(mode === "abort" ? [0,1] : [0,1,2,3,4]);
+    expect(par).toMatchObject({frame:2.5, time:2.5/30, paused:false});
+    expect(Globals.capturingVideo).toBe(false);
+    expect(mockDispose).toHaveBeenCalledTimes(1);
+});
+
 test.each([false, true])("viewport render includes frame skip indicators only on request (%s)", async include => {
     if (include) manager.includeFrameSkipIndicator = true;
     manager.backgroundLoadingMode = "off";
