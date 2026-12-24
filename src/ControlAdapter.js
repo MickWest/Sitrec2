@@ -33,7 +33,7 @@ export class ControlAdapter {
         };
     }
 
-    canEdit() { const state = this.read(); return !state.disabled && !state.hidden; }
+    canEdit() { const state = this.read(); return !this.source._displayOnly && !state.disabled && !state.hidden; }
 
     setValue(value) {
         if (!this.canEdit()) return false;

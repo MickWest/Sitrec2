@@ -52,12 +52,12 @@ export class CNodePositionLLA extends CNodeTrack {
             this.definedLLA = v.LLA.slice()
             // if there's a gui specified, the add GUI inputs
             if (v.gui) {
-                // The ids of the three value nodes come from the description, so two position
-                // nodes with one description would collide. guiIDPrefix gives them their own ids
-                // (one position for each object), and the description can then be empty: the
-                // controls are plain "Lat", "Lon" and "Alt".
-                 const id = v.guiIDPrefix ?? ((v.desc ?? "Camera") + (v.key ? " ["+v.key+"]":""));
-                const name = (v.desc ?? "Cam") + (v.key ? " ["+v.key+"]":"");
+                // Keep the stored ids independent of the picker labels. Numbered
+                // cameras and objects supply a unique prefix for their controls.
+                const shortcut = v.key ? " [" + v.key + "]" : "";
+                const id = v.guiIDPrefix ?? ((v.desc ?? "Camera") + shortcut);
+                const camera = v.gui === "cameraLocation" || v.gui === "footballCamLoc";
+                const name = (camera ? t("positionLLA.manualCamera") : (v.desc ?? "Cam")) + shortcut;
                this.guiLat = new CNodeGUIValue({
                    id: id + " Lat",
                    desc: (name + " Lat").trim(),
@@ -551,6 +551,7 @@ export class CNodePositionLLA extends CNodeTrack {
             }
             this.posKeyWasHeld = posHeld;
         }
+        this.positionReadout?.update();
     }
 
     setFromECEF(cursorPos, changeAlt=false) {

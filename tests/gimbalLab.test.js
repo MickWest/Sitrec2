@@ -3,12 +3,52 @@ import path from "path";
 import { gunzipSync } from "zlib";
 import { createHash } from "crypto";
 import { trajectoryModel, limits, targetSpeed } from "../src/gimbalLab/Flight";
+import { updateObserverInstruments } from "../src/gimbalLab/ObserverInstruments";
+import { KNOT_MPS } from "../src/AirData";
 import { cloudTone } from "../src/gimbalLab/CloudTone";
 import { flyCamera } from "../src/gimbalLab/Flyout";
 
 const asset = (file) => fs.readFileSync(path.join(__dirname, "../src/gimbalLab/data", file));
 const D = JSON.parse(gunzipSync(asset("Scene.bin")));
 const M = trajectoryModel(D);
+
+function instruments(params, frame) {
+    const p = { ...M.defaults, ...params };
+    const state = M.pose(frame, p, M.flight(p));
+    const hud = { airData: {}, readouts: {}, setAltitude: jest.fn() };
+    updateObserverInstruments(hud, state);
+    return { hud, state };
+}
+
+test.each([20000, 24990, 25000, 25010, 30000])("HUD altitude matches the aircraft at %i ft", (alt) => {
+    const { hud, state } = instruments({ alt, aim: "follow" }, 600);
+    const [x, y, z] = state.pos;
+    const height = Math.hypot(x, y, z + D.C) - D.R;
+    expect(height).toBeCloseTo(alt * 0.3048, 6);
+    expect(hud.readouts.altitudeMeters).toBeCloseTo(height, 6);
+    expect(hud.setAltitude).toHaveBeenCalledWith(alt * 0.3048, 10);
+    expect(hud.readouts.altitudeSource).toBe("modeled geometric altitude");
+});
+
+test("Observer adjustments propagate to the instruments independently of target speed and wind", () => {
+    const ref = instruments({}, 600);
+    const { hud, state } = instruments({ path: "Turn50", aim: "bumps", bank: 2, pitch: 1, speed: 30 }, 600);
+    expect(hud.readouts).toMatchObject({ frame: 600, az: state.az, el: -state.down, time: state.g.t });
+    expect(hud.readouts.az).not.toBeCloseTo(ref.hud.readouts.az, 3);
+    expect(hud.readouts.el).not.toBeCloseTo(ref.hud.readouts.el, 4);
+    expect(hud.bank).toBeCloseTo(ref.hud.bank + 2, 8);
+    expect(state.pitch).toBeCloseTo(ref.state.pitch + 1, 8);
+    expect(hud.airData.tasMPS / KNOT_MPS).toBeCloseTo(D.frame[600][1] + 30, 8);
+    expect(hud.airData.mach).toBeGreaterThan(ref.hud.airData.mach);
+    expect(hud.airData.casKnots).toBeGreaterThan(ref.hud.airData.casKnots);
+    expect(instruments({ jet: 0, path: "Near8", speed: 30 }, 600).hud.airData).toEqual(hud.airData);
+    const higher = instruments({ alt: 30000, speed: 30 }, 600).hud.airData;
+    expect(higher.tasMPS).toBe(hud.airData.tasMPS);
+    expect(higher.temperatureK).toBeLessThan(hud.airData.temperatureK);
+    expect(higher.pressurePa).toBeLessThan(hud.airData.pressurePa);
+    expect(higher.mach).toBeGreaterThan(hud.airData.mach);
+    expect(higher.casKnots).toBeLessThan(hud.airData.casKnots);
+});
 
 test("The packaged tracks, cloud IDs and volume cover the same trial", () => {
     expect(D.frame).toHaveLength(1031);
