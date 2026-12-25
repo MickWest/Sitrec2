@@ -9,6 +9,15 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.227.1 (2026-12-24)
+
+### New Features
+- **Current Lat**, **Current Lon** and **Current Alt (MSL)** show copyable coordinates for each frame in Camera → Location, Target, object locations and the football broadcast camera.
+- **Set Manual Camera here** and **Set Manual Target here** let you stop following a track and keep the position at the current frame. Undo restores the previous source and manual settings.
+
+### Improvements
+- **Gimbal Lab** now shows the observer’s bank, true airspeed and altitude separately from target data, and the heads-up display uses the same modeled altitude.
+
 ## Version 2.227.0 (2026-12-24)
 
 ### New Features

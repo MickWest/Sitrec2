@@ -31,7 +31,7 @@ In a new custom sitch, the first import changes two things, unless you set the c
 
 To see the event from a place on the ground:
 
-1. Set **Camera → Location → Position** to **Manual**, and enter the place in **Cam [C] Lat**, **Cam [C] Lon** and **Cam [C] Alt**.
+1. Set **Camera → Location → Position** to **Manual**, and enter the place in **Manual Cam [C] Lat**, **Lon** and **Alt**.
 2. Set **Target → Target Track** to the fireball.
 3. Set **Camera → Heading → Camera Heading** to **To Target**.
 

@@ -110,10 +110,11 @@ export function trajectoryModel(D) {
             vn = N;
             rate = omega;
             prev = t;
-            const radius = D.R + 0.3048 * p.alt,
+            const altitudeMeters = 0.3048 * p.alt,
+                radius = D.R + altitudeMeters,
                 tilt = [-n / radius, e / radius, 0];
             const pos = plus(rot([0, 0, radius], tilt), Z, -1);
-            return { t, pos, tilt, psi, heading: psi + beta, pitch, b, a, e, n };
+            return { t, pos, tilt, psi, heading: psi + beta, pitch, b, a, e, n, altitudeMeters, tasMPS: speed };
         });
     }
     // Hold the study's original roll on the baseline flight. Apply only

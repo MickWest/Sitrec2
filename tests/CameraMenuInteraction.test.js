@@ -6,6 +6,8 @@ import {CNodeViewUI} from "../src/nodes/CNodeViewUI";
 import {Globals, setNodeMan} from "../src/Globals";
 import {viewingWidgets} from "../src/ViewingWidgets";
 import {localizeElements} from "../src/NativeText";
+import GUI from "../src/js/lil-gui.esm";
+import "../src/lil-gui-extras";
 
 let node, observer, nodes, mounted;
 beforeEach(() => {
@@ -75,6 +77,32 @@ test("each observer widget has its own elements, and all show the same observer"
     expect(second.scope.el("lat").disabled).toBe(true);
     expect(second.scope.el("observerNote").textContent).toBe("Track-controlled observer");
     expect(first.scope.el("lat").disabled).toBe(false);
+});
+
+test("the compact observer mirrors current coordinates while tracking and keeps manual values separate", () => {
+    const gui = new GUI({autoPlace: false});
+    const values = {lat: "47.500000", lon: "-121.850000", alt: "330.0 ft"};
+    observer.positionReadout = {rows: Object.keys(values).map(key => gui.add(values, key).asDisplayRow())};
+    const {scope, lifecycle} = mount("observer");
+    const current = scope.el("currentLocation");
+    const inputs = Array.from(current.querySelectorAll("input"));
+    nodes.cameraTrackSwitch.choice = "track";
+    lifecycle.update();
+    expect(current.hidden).toBe(false);
+    expect(scope.el("locationControls").hidden).toBe(true);
+    expect(inputs.map(input => input.value)).toEqual(Object.values(values));
+    expect(inputs.every(input => input.readOnly)).toBe(true);
+    inputs[0].focus();
+    values.lat = "47.600000";
+    scope.group("currentLocation").updateListeners();
+    expect(inputs[0].value).toBe(values.lat);
+    nodes.cameraTrackSwitch.choice = "fixedCamera";
+    lifecycle.update();
+    expect(current.hidden).toBe(true);
+    expect(scope.el("locationControls").hidden).toBe(false);
+    expect(scope.el("lat").value).toBe("34.12346");
+    expect(observer.gotoLLA).not.toHaveBeenCalled();
+    gui.destroy();
 });
 
 test("moving an overlay retains its canvas and contents and resizes only on a host change", () => {

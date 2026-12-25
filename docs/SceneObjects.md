@@ -121,10 +121,11 @@ This enlarges all objects. Set it back to 1 to see them at their real size.
 
 #### Location: a manual position, or a track
 
-Open the object's folder in **Objects** and expand **Location**. For objects created with
+Open the object's folder in **Objects** and expand **Location**. **Current Lat**, **Current Lon**
+and **Current Alt (MSL)** show the selected position at this frame. For objects created with
 **Static 3D Object**, **Flying 3D Object**, **Grounded 3D Object** or the legacy **Moving Object** command, **Position** offers two choices.
 
-- Choose **Manual** to set **Lat**, **Lon** and **Alt** or drag the object with the move widget.
+- Choose **Manual** to set **Manual Lat**, **Manual Lon** and **Manual Alt** or drag the object with the move widget.
   **Above Ground Level** and **Allow Small Altitudes** work as in the camera's **Location**
   group. An object from **Add → Static 3D Object** starts here.
 - Choose a **track by name** to make the object follow it. The manual coordinates disappear.

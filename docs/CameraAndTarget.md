@@ -63,10 +63,10 @@ The manual controls under each selector (Lat/Lon/Alt, Pan/Tilt, VFOV and so on) 
 drive the camera when the source is **Manual**. **Flight Sim** and **Orbit** also use the
 Manual position, as their start point or their center.
 
-When another source drives that part, the manual controls are greyed out but stay visible.
-**Pan (Az)**, **Tilt (El)** and **Roll** follow the source on every frame. **Cam [C]
-Lat/Lon/Alt** do not: they show an imported track's position at the frame where you
-selected it, and they keep the Manual position during Flight Sim and Orbit.
+**Current Lat**, **Current Lon** and **Current Alt (MSL)** follow the selected position
+on every frame, after smoothing. The compact camera panel shows these values while tracking.
+The **Manual Cam [C]** fields appear only in **Manual**. **Pan (Az)**, **Tilt (El)**
+and **Roll** follow the source.
 
 Choose **Manual** again and the heading and field of view stay as the other source left
 them. The position does too after an imported track. After Flight Sim or Orbit, the camera
@@ -76,7 +76,7 @@ goes back to the Manual position.
 
 | Choice | What it does |
 |---|---|
-| **Manual** | The camera stays at the fixed point in **Cam [C] Lat / Lon / Alt**. This is the default in a new sitch. |
+| **Manual** | The camera stays at the fixed point in **Manual Cam [C] Lat / Lon / Alt**. This is the default in a new sitch. |
 | **Flight Sim** | The camera flies a simple simulated aircraft path. The path starts at the Manual position and is controlled from **Physics → Simple Flight Sim**. See [Flight Sim](#flight-sim). |
 | **Orbit** | The camera circles a chosen track or point at a set radius, altitude and period. The settings are in **Camera → Camera Tweaks**. See [Orbit](#orbit). |
 | *An imported track* | Each track you import is added to this list. In a new sitch, the first track you import is selected as the camera position. If that first import is one file with two or more tracks, and the file does not say which track is the camera, Sitrec asks first. See [Camera and Target from One File](Tracks.md#camera-and-target-from-one-file). After you set up the camera, time or position yourself, imported tracks do not change them, even after **Remove All Tracks**. |
@@ -147,13 +147,15 @@ and the other advanced folders.
 | Control | Default | What it does |
 |---|---|---|
 | **Position** | Manual | The position source. See [Position sources](#position-sources-camera--location--position). |
-| **Cam [C] Lat** | 31.980814 | Latitude of the Manual position, in degrees. You can paste a full "lat, lon" pair in any format (decimal, degrees-minutes-seconds, N/S/E/W, MGRS, or ECEF x,y,z in meters). It fills both boxes. |
-| **Cam [C] Lon** | -118.428486 | Longitude of the Manual position, in degrees. |
-| **Cam [C] Alt** | 10,000 m (32,808 ft) | Altitude of the Manual position, [above mean sea level (MSL)](GIS.md#three-kinds-of-height). The label shows the current unit. |
-| **Above Ground Level** | Off | When on, **Cam [C] Alt** is a height above the ground under the camera, not above sea level. Switching it does not move the camera: **Cam [C] Alt** changes to the same position measured the new way. If the ground under the camera has not loaded yet, the number stays as it is. |
-| **Allow Small Altitudes** | Off | The **Cam [C] Alt** slider zooms: when you drag past its left end, its range gets smaller. When this is off, the range stops at 100 ft (30 m), and the slider moves in steps of 1 ft. When it is on, the range can go down to 1 ft, in steps as small as 0.002 ft. A value that you type, or that a file or a lookup sets, is never rounded. |
-| **Lookup** | (empty) | Type a place name or coordinates and press Enter. The camera, the terrain and the main view move there. If the text gives no altitude (a place name, or a plain lat, lon), the altitude is set to the ground height there. A lat, lon, alt entry or ECEF x,y,z keeps its own altitude. The serverless build does not have this row: paste the coordinates into **Cam [C] Lat**, set **Cam [C] Alt**, then click **Go To the above position**. A pasted lat, lon does not change the altitude. |
-| **Geolocate from IP Address** | — | Sets the position to an approximate location that the ipapi.co web service finds from your IP address. It does not use the browser's location permission. It also turns on **Above Ground Level**, sets **Cam [C] Alt** to 3 m, and moves the terrain and the main view there. |
+| **Current Lat**, **Current Lon**, **Current Alt (MSL)** | — | Copyable coordinates in degrees and altitude above mean sea level at this frame. |
+| **Set Manual Camera here** | — | When following a track, flying or orbiting, copies this frame's position, turns off **Above Ground Level** and switches to **Manual**. Undo restores the previous source and manual settings. |
+| **Manual Cam [C] Lat** | 31.980814 | Latitude in degrees. Paste a pair into either box to fill both (decimal, degrees-minutes-seconds, N/S/E/W, MGRS or ECEF x,y,z in meters). |
+| **Manual Cam [C] Lon** | -118.428486 | Longitude in degrees. |
+| **Manual Cam [C] Alt** | 10,000 m (32,808 ft) | Manual altitude in the displayed unit, [above mean sea level (MSL)](GIS.md#three-kinds-of-height) by default. |
+| **Above Ground Level** | Off | Converts manual altitude to height above the ground or back without moving the camera. If terrain has yet to load, the number stays unchanged. |
+| **Allow Small Altitudes** | Off | Visible when manual altitude is editable. Drag past the slider's left end to shrink the range. Off limits it to 100 ft (30 m) with 1 ft steps. On allows 1 ft with steps down to 0.002 ft. Typed, imported and lookup values keep their precision. |
+| **Lookup** | (empty) | Enter a place or coordinates to move the camera, terrain and main view. Altitude defaults to ground height unless supplied (lat, lon, alt or ECEF). In the serverless build, paste coordinates into **Manual Cam [C] Lat**, set altitude and click **Go To the above position**. Pasting a pair keeps the altitude. |
+| **Geolocate from IP Address** | — | Uses ipapi.co to estimate your location without browser location permission. Sets **Above Ground Level** on, places the camera 3 m above ground and moves the terrain and main view there. |
 | **Go To the above position** | — | Moves the main view to look down at the entered position from about 100 km up, and terrain loads there. It does not move the look camera. It is always available, whatever the Position source. |
 | **Use Relative Altitude (N m)** | Hidden | Appears when you import a photo that records its height above takeoff (usually a drone photo). It puts the camera at the ground height under it plus that recorded height, instead of the absolute altitude in the photo. The absolute altitude in a drone photo can be less accurate than the relative height. |
 
@@ -163,7 +165,7 @@ The Lat, Lon, Alt, Above Ground Level, Allow Small Altitudes, Lookup and Geoloca
 #### Flight Sim
 
 Set **Camera → Location → Position** to **Flight Sim** to put the camera on a simulated
-aircraft. The aircraft starts at the Manual position (**Cam [C] Lat/Lon/Alt**) and flies at the settings in
+aircraft. The aircraft starts at the Manual position (**Manual Cam [C] Lat/Lon/Alt**) and flies at the settings in
 **Physics → Simple Flight Sim**: **TAS** (true airspeed, knots, default 500), **Jet
 Heading**, **Turn Rate**, **Turn Rate Source**, **Leg Length** (seconds of straight
 flight between 180° turns; 0 turns this off), **Transition Time**, **Climb Rate**
@@ -341,7 +343,7 @@ Less common adjustments.
 | **Near Plane (m)** | 0.1 | Near clipping distance of the look camera. Sometimes useful for very close objects, or to cut out near objects. |
 | **Camera Position Offset** (folder) | Manual offset, X/Y/Z = 0 | Choose a [cockpit or passenger seat](AircraftViews.md) or move the camera relative to its path. Positive X is right, Y is up, and Z is forward. Uses feet or meters according to your small-distance units. The offsets follow the path's heading and slope independently of Pan and Tilt, and are saved with the camera. On a ground-locked track without **Road Track** they stay level. The track and model stay in place. |
 | **Diffraction Glare** (folder) | — | Adds glare from an imported point spread function. See [Diffraction Glare](DiffractionGlare.md). |
-| **Orbit Target** | Manual Camera | What the Orbit position circles. **Manual Camera** is the Manual camera position (**Cam [C] Lat/Lon**). Imported tracks are added to the list, and so is a 3D object whose **Position** is **Manual**. |
+| **Orbit Target** | Manual Camera | What the Orbit position circles. **Manual Camera** uses **Manual Cam [C] Lat/Lon**. Imported tracks and 3D objects on **Manual** are also available. |
 | **Orbit Radius (m)** | 5000 | Radius of the circle, in meters. |
 | **Orbit Altitude (m)** | 1000 | Altitude of the camera while orbiting, in meters above the WGS84 ellipsoid (HAE). This is not sea level; the two differ by the local geoid offset, up to about 100 m. |
 | **Start Angle (°)** | 0 | Compass bearing from the center to the camera at frame 0. 0 is north, 90 is east. |
@@ -884,36 +886,39 @@ To drive this tool from a script, see [Match Skyline API](MatchSkylineAPI.md).
 
 ## C. The Target menu
 
-The target is the point or track that the camera aims at when
-**Camera → Heading → Camera Heading** is **To Target**. It is also used by the **Target Object** traverse method, and the target wind (**Physics → Wind**)
-is measured at it.
+**Target Track** selects the target for **Camera → Heading → Camera Heading → To Target**,
+the **Target Object** traverse and **Physics → Wind**. The three **Current** rows show
+its position at this frame after **Traverse → Target Smooth Window**. You can copy
+these values. **Manual** and **Manual + Wind** show the **Manual Target** coordinates
+and **Allow Small Altitudes**. Other tracks hide them and keep their saved values.
 
 | Control | Default | What it does |
 |---|---|---|
-| **Target [X] Lat** | 32.5 | Latitude of the fixed target, in degrees. Accepts a pasted "lat, lon" pair, like the camera's. |
-| **Target [X] Lon** | -118.428486 | Longitude of the fixed target, in degrees. |
-| **Target [X] Alt** | 5,000 m (16,404 ft) | Altitude of the fixed target, above mean sea level (MSL). The label shows the current unit. |
-| **Above Ground Level** | Off | When on, **Target [X] Alt** is a height above the ground. Switching it does not move the target: **Target [X] Alt** changes to the same position measured the new way. |
-| **Allow Small Altitudes** | Off | Works like the camera's **Allow Small Altitudes**, for the **Target [X] Alt** slider. |
-| **Lookup** | (empty) | Works like the camera's **Lookup**: the fixed target, the terrain and the main view move there. If the text gives no altitude, the altitude is set to the ground height there. |
-| **Geolocate from IP Address** | — | Works like the camera's **Geolocate from IP Address**, for the fixed target. It turns on **Above Ground Level** and sets **Target [X] Alt** to 3 m. |
-| **Go To the above position** | — | Moves the main view to look down at the target position, and terrain loads there. |
-| **Target Track** | Manual | What the target is. See the choices below. |
-| **Stop At** | 0 | Appears once **Camera Heading** is **To Target**. After this frame, the camera keeps aiming at where the target was at this frame, even if the target track continues. Use it to simulate losing lock on a moving target. 0 turns it off. |
+| **Target Track** | Manual | Selects a source from the choices below. |
+| **Current Lat** and **Current Lon** | — | Latitude and longitude in decimal degrees. |
+| **Current Alt (MSL)** | — | Altitude above mean sea level in the current units. |
+| **Set Manual Target here** | — | On another track, copies this frame's position, turns off **Above Ground Level** and switches to **Manual**. Undo restores the previous track and manual settings. |
+| **Manual Target [X] Lat** and **Lon** | 32.5, -118.428486 | Manual coordinates in degrees. Paste a "lat, lon" pair into either field. |
+| **Manual Target [X] Alt** | 5,000 m (16,404 ft) | Manual altitude in the displayed unit. |
+| **Above Ground Level** | Off | Converts manual altitude between sea level and ground level without moving the target. **Current Alt** stays in MSL. |
+| **Allow Small Altitudes** | Off | Extends the manual altitude slider like the camera's. |
+| **Lookup** | (empty) | Moves the manual target, terrain and main view to a place or coordinates. Altitude defaults to ground level. |
+| **Geolocate from IP Address** | — | Sets the manual position to the IP location, 3 m above ground, with **Above Ground Level** on. |
+| **Go To the above position** | — | Centers the main view and terrain on the manual position. |
+| **Stop At** | 0 | With **To Target**, the camera keeps aiming at the target's position at this frame to simulate losing lock. 0 turns it off. |
 
-**Target Track** choices:
+**Target Track** choices
 
 | Choice | What it does |
 |---|---|
-| **Manual** | The target stays at **Target [X] Lat/Lon/Alt** for the whole sitch. |
-| **Manual + Wind** | The target starts at **Target [X] Lat/Lon/Alt** and drifts with the target wind (**Physics → Wind**). The target wind is 0 knots by default, so set a wind first. |
-| *An imported track* | Each imported track is added here. Select one to make it the target. If the first import into a new sitch is one file with two or more tracks, and the file does not say which track is the camera, Sitrec asks whether to use them as camera and target. See [Camera and Target from One File](Tracks.md#camera-and-target-from-one-file). |
-| *A 3D object* | A 3D object whose **Position** is **Manual** is in this list under its name. Select it to make the object the target. See [Location](SceneObjects.md#location-a-manual-position-or-a-track). |
+| **Manual** | Holds the manual position. |
+| **Manual + Wind** | Starts there and drifts with the target wind (**Physics → Wind**), which defaults to 0 knots. |
+| *An imported track* | Select any loaded track. If the first file in a new sitch has several tracks and no camera assignment, Sitrec asks whether to use them as camera and target. See [Camera and Target from One File](Tracks.md#camera-and-target-from-one-file). |
+| *A 3D object* | Select an object whose **Position** is **Manual** by name. See [Location](SceneObjects.md#location-a-manual-position-or-a-track). |
 
-Holding **Alt+X** with the pointer over a 3D view moves the fixed target to the point under the
-pointer, and keeps its altitude. **Alt+Shift+X** puts it 7 ft above the ground. The Target
-Lat/Lon/Alt only have an effect when **Target Track** is **Manual** or **Manual +
-Wind**.
+Over a 3D view, **Alt+X** moves the manual position to the pointer and keeps its
+altitude. **Alt+Shift+X** puts it 7 ft above the ground. These coordinates affect
+**Manual** and **Manual + Wind** only.
 
 ---
 
@@ -950,7 +955,7 @@ Wind**.
 2. Type the address or coordinates into **Lookup** and press Enter. The camera moves
    there, at ground height, and the terrain follows. Or hold **Alt+Shift+C** with the pointer over the spot in the main
    view, to put the camera 7 ft above the ground there.
-3. For a fixed height above the ground, tick **Above Ground Level** and set **Cam [C] Alt**
+3. For a fixed height above the ground, tick **Above Ground Level** and set **Manual Cam [C] Alt**
    to that height, for example 5.6 ft (1.7 m) for a standing person. The label shows the
    unit.
 4. Aim the camera in one of two ways:

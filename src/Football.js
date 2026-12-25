@@ -29,6 +29,7 @@ import {CNode3DGroup} from "./nodes/CNode3DGroup";
 import {CNode3DObject} from "./nodes/CNode3DObject";
 import {CNodeDisplayTrack} from "./nodes/CNodeDisplayTrack";
 import {CNodePositionLLA} from "./nodes/CNodePositionLLA";
+import {addPositionReadout} from "./PositionReadout";
 import {CNodeCamera} from "./nodes/CNodeCamera";
 import {CNodeView3D} from "./nodes/CNodeView3D";
 import {CNodeGroundOverlay} from "./nodes/CNodeGroundOverlay";
@@ -1299,13 +1300,12 @@ export function activateFootball() {
             desc: "Position",
             gui: "footballCamLoc",
             tooltip: "Source of the broadcast camera position.\n"
-                + "Manual Position: the Lat, Lon and Alt values below.\n"
-                + "A track: the camera rides that track, and the manual values are grayed out.",
+                + "Manual Position uses the Manual Cam coordinates. Select a track to ride it.",
         });
-        sw.controller?.moveToFirst?.();
+        addPositionReadout(NodeMan.get("footballBroadcastCamPos"), sw, {manualChoice: "Manual Position"});
     }
 
-    // Grey out the manual Lat/Lon/Alt/AGL when a track drives the position
+    // Grey out AGL when a track drives the position
     // (mirrors the Camera menu's syncCameraControlGreyout). choiceChanged
     // fires on user changes AND modDeserialize, so a reloaded save lands in
     // the right state. EventManager.removeAll() runs on sitch dispose, so
@@ -1315,13 +1315,7 @@ export function activateFootball() {
         const sw = NodeMan.get("footballBroadcastCamSwitch", false);
         const bc = NodeMan.get("footballBroadcastCamPos", false);
         if (!sw || !bc) return;
-        const manual = sw.choice === "Manual Position";
-        const set = (c, on) => { if (c && c.enable && c.disable) { on ? c.enable() : c.disable(); } };
-        set(bc.guiLat?.guiEntry, manual);
-        set(bc.guiLon?.guiEntry, manual);
-        set(bc.guiAlt?.guiEntry, manual);
-        set(bc.aglController, manual);
-        set(bc.smallAltitudesController, manual);
+        bc.aglController?.enable(sw.choice === "Manual Position");
     };
     if (setupFootball._broadcastGreyoutHandler) {
         EventManager.removeEventListener("Switch.choiceChanged.footballBroadcastCamSwitch",

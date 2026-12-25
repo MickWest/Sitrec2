@@ -5210,7 +5210,21 @@ const en = {
         },
     },
 
+    targetMenu: {
+        trackTip: "Choose the track for the camera's To Target heading and the Target Object traverse.\nManual uses the Manual Target coordinates. Manual + Wind starts there and drifts with the target wind.\nSelecting another track keeps your manual coordinates for later.",
+    },
+
     positionLLA: {
+        setManualCameraHere: "Set Manual Camera here",
+        setManualTargetHere: "Set Manual Target here",
+        setManualHereTip: "Copy the current position and switch to manual control. The altitude is above mean sea level.",
+        manualCamera: "Manual Cam",
+        current: {
+            lat: "Current Lat",
+            lon: "Current Lon",
+            alt: "Current Alt (MSL)",
+            tooltip: "Position from the selected source at this frame, after any track smoothing. Latitude and longitude are in degrees. Altitude is above mean sea level.",
+        },
         aboveGroundLevel: {
             label: "Above Ground Level",
             tooltip: "Altitude is relative to ground level, not sea level. Switching it keeps " +
@@ -5795,6 +5809,9 @@ const en = {
         turnRateControl: "Turn Rate Control",
         cameraSmoothWindow: "Camera Smooth Window",
         targetSmoothWindow: "Target Smooth Window",
+        "Target [X] Lat": "Manual Target [X] Lat",
+        "Target [X] Lon": "Manual Target [X] Lon",
+        "Target [X] Alt (ft)": "Manual Target [X] Alt",
         cameraFOV: "Camera FOV",
         "Tgt Start Dist": "Tgt Start Distance",
         "Target Speed": "Target Speed",

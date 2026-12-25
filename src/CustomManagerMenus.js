@@ -31,6 +31,7 @@ import {ECEFToLLAVD_radii, LLAToECEF} from "./LLA-ECEF-ENU";
 import {par} from "./par";
 import {exitTrackEditMode, trackAndObjectMenuActions} from "./TrackEditMode";
 import {OBJECT_MANUAL_POSITION, syncManualObject} from "./TrackSelectors";
+import {addPositionReadout} from "./PositionReadout";
 import {DISPLAY_NAME_CHANGED} from "./DisplayName";
 import {GlobalScene} from "./LocalFrame";
 import {refreshLabelsAfterLoading} from "./nodes/CNodeLabels3D";
@@ -323,7 +324,7 @@ export const menuMethods = {
             LLA: LLA.slice(),
             agl: agl,
             gui: folder,
-            desc: "",
+            desc: t("nodes3dObject.location.manual"),
             guiIDPrefix: `${id}_position`,
             tipName: t("nodes3dObject.location.tipName"),
             locationTools: false,       // no Lookup, no Geolocate, no Go To
@@ -342,7 +343,7 @@ export const menuMethods = {
         });
         // A track that the user loads must not take the object: the user selects it.
         switchNode.noAutoSelect = true;
-        switchNode.controller?.moveToFirst?.();
+        addPositionReadout(positionNode, switchNode);
         objectNode.positionSwitchID = switchNode.id;
         // The tracks, and the other objects that are on a manual position.
         TrackManager.addTracksToSwitch(switchNode);

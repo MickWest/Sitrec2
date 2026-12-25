@@ -15,6 +15,7 @@ const style = `
 .native-control-fields { display: flex; align-items: center; gap: 4px; flex: 1 1 56%; min-width: 0; }
 .native-control input, .native-control select, .native-control button { box-sizing: border-box; min-width: 0; min-height: 20px; font: inherit; color: inherit; border: 1px solid var(--panel-border, #35465d); border-radius: 3px; background: var(--panel-field, #192433); }
 .native-control input:not([type=checkbox]):not([type=range]), .native-control select { width: 100%; padding: 1px 3px; }
+.native-control-string input[readonly] { background: transparent; border-color: transparent; text-overflow: ellipsis; }
 .native-control-number input[type=number] { width: 58px !important; flex: 1 1 58px; }
 .native-control input[type=range] { width: 56px; flex: 1 1 56px; min-height: 16px; height: 18px; padding: 0; accent-color: var(--panel-accent, #80bcea); touch-action: none; }
 .native-control-boolean .native-control-fields { flex: 0 0 auto; }
@@ -96,6 +97,11 @@ export function createNativeControlGroup(container, {beforeEdit, onChange} = {})
 export function mirrorControl(source, group, options = {}) {
     if (!source || !group || group.disposed) return null;
     const row = bindControl(new ControlAdapter(source, options), group, options);
+    if (source._displayOnly) {
+        row.$input.readOnly = true;
+        row.$input.tabIndex = -1;
+        return row;
+    }
     // The mirror edits the same animation and undo history as the original.
     row.domElement._sitrecController = source;
     listenForControllerEdit(row, source);
@@ -151,7 +157,7 @@ export function bindControl(adapter, group, options = {}) {
                 }
                 input.value = String(state.options.findIndex(option => option.value === state.value));
             } else {
-                if (force || doc.activeElement !== input) {
+                if (force || input.readOnly || doc.activeElement !== input) {
                     input.value = state.displayValue;
                 }
                 if (state.kind === "number") {

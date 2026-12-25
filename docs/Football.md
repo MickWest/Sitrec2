@@ -57,7 +57,7 @@ inputs.
    keeps the altitude, so in a new sitch the Target stays 5000 m up. The ball
    bounces on a flat plane at the height of the launch point, not on the terrain,
    so put this point on the ground: in the Target menu, turn on *Above Ground
-   Level* and set *Target [X] Alt* to 0. X then keeps the Target on the ground.
+   Level* and set *Manual Target [X] Alt* to 0. X then keeps the Target on the ground.
    *Launch From Track* defaults to **Target**; **Camera** is also an option. A track
    imported (KML/MISB drop) after you click Enable is added to this selector and to
    the broadcast *Position* selector, and in a new sitch it can also become the
@@ -152,10 +152,11 @@ inputs.
    frame. It follows Pitch Center / Heading edits automatically.
 10. **Broadcast view** — **Show Broadcast View** opens a fixed camera-1 style
     view aimed midway between the ball and the pitch center; position it via
-    *Broadcast Camera Position* (a *Position* selector rides an imported
-    track, as step 3 describes, or Manual Position with the Lat/Lon/Alt fields —
-    greyed while a track drives it) and *Broadcast FOV*. (Renders capped at
-    720p to keep three-view setups fast.)
+    *Broadcast Camera Position* and *Broadcast FOV*. Choose an imported track
+    or *Manual Position* to edit the *Manual Cam* fields. *Current Lat*,
+    *Current Lon* and *Current Alt (MSL)* follow the selected source at each frame.
+    **Set Manual Camera here** stops following the track at the displayed position.
+    Rendering is capped at 720p to keep three-view setups fast.
 11. **Video comparison** — drop a broadcast clip on the sitch; the sitch
     refits to the video timeline. The preset button converts its kick-relative
     times to frames at the current fps, once. Drop the clip first, and click the

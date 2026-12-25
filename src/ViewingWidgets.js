@@ -28,6 +28,10 @@ function mountObserver(c, s) {
     const message = text => { s.el("locationMessage").textContent = text; };
     s.group("altitudeControls", {beforeEdit: () => disableFreeLook(c.cameraIndex), onChange: () => { ticket++; }});
     s.mirror(c.observer.guiAlt?.guiEntry, "altitudeControls", {name: observerText("altitude"), unitLabel: true, displayDecimals: 3})?.noSlider();
+    // The compact observer has room for one set of coordinates. While tracking,
+    // mirror the live rows from Location instead of the last manual edit.
+    const readout = c.observer.positionReadout;
+    for (const row of readout?.rows ?? []) s.mirror(row, "currentLocation");
 
     const setLocation = id => {
         if (!c.observerIsManual) return;
@@ -95,6 +99,8 @@ function mountObserver(c, s) {
 
     return s.lifecycle({dispose: () => { ticket++; pending = 0; }, update: () => {
         const manual = c.observerIsManual;
+        s.el("currentLocation").hidden = manual || !readout;
+        s.el("locationControls").hidden = !manual && !!readout;
         ["lat", "lon"].forEach((id, i) => {
             syncValue(s.el(id), Number(c.observer._LLA[i].toFixed(5)));
             s.el(id).disabled = !manual;
@@ -119,7 +125,8 @@ export const viewingWidgets = {
     },
     observer: {
         titleKey: "panels.widgets.observer.title",
-        html: `<div data-id="locationControls">
+        html: `<div data-id="currentLocation" hidden></div>
+        <div data-id="locationControls">
             <form data-id="locationForm" class="sl-row"><input data-id="search" type="search" data-i18n-label="panels.widgets.observer.search.label" data-i18n-placeholder="panels.widgets.observer.search.placeholder" data-i18n-title="panels.widgets.observer.search.tooltip"><button type="submit" data-id="go" data-i18n="panels.widgets.observer.go"></button></form>
             <div class="sl-grid">
                 <label><span data-i18n="panels.widgets.observer.latitude.label"></span><input data-id="lat" type="number" min="-90" max="90" step="any" data-i18n-title="panels.widgets.observer.latitude.tooltip"></label>

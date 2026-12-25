@@ -32,6 +32,7 @@ import {CNodeEffect} from "./nodes/CNodeEffect";
 import {setupCameraMotionMenu} from "./CameraMotionFromVideo";
 import {setupHeadingEditor} from "./CameraHeadingEditor";
 import {setupCameraEditorMenu} from "./CameraEditorMenu";
+import {addPositionReadout} from "./PositionReadout";
 import {autoAnalyzeStarImage, makeStarTrackCameraController, setupStarTrackerMenu} from "./starTrack/StarTrackerUI";
 import {noteTemplateLocationChange} from "./TemplateOptions";
 import {setupTemplateOptionsMenu} from "./TemplateOptionsMenu";
@@ -2490,13 +2491,15 @@ export const setupMethods = {
 
         this.setupCameraOrbit();
 
-        // The target's own fixed positions show as "Manual", as the camera's does ("Manual" in
-        // Camera Track), not as their node ids. Display only: the stored choice keys stay the
-        // same, so saved sitches still select them. Labelled here rather than in SitCustom.js,
-        // because a saved custom sitch can override the definition there.
+        // Apply these display labels to saved custom sitches as well. Keep the stored choice keys.
         const targetTrackSwitch = NodeMan.get("targetTrackSwitch", false);
         targetTrackSwitch?.setOptionLabel?.("fixedTarget", "Manual");
         targetTrackSwitch?.setOptionLabel?.("fixedTarget + Wind", "Manual + Wind");
+        targetTrackSwitch?.controller?.tooltip(t("targetMenu.trackTip"));
+        addPositionReadout(NodeMan.get("fixedTargetPositionWind", false), targetTrackSwitch, {
+            track: NodeMan.get("targetTrackSwitchSmooth", false) ?? targetTrackSwitch,
+            manualChoice: "fixedTarget",
+        });
 
         // The tracks and objects that the sitch defines have names in the menus, where they
         // were titled with their node ids ("cameraDisplayTrack"). Display only: each folder is
@@ -2629,25 +2632,18 @@ export const setupMethods = {
 
         // ── Grey-out manual camera controls when a computed source drives them ──
         // Each Camera sub-folder (Location / Heading / FOV) leads with a Source
-        // selector; its manual sliders only do anything when the source is the
-        // "Manual" option. Disable (grey out) the rest rather than hide them, so the
-        // panel layout stays stable and the controls remain discoverable. (Genuinely
-        // absent options — Custom Az/El with no file, Rotation outside Satellite Mode —
-        // are hidden elsewhere; this is purely enable/disable.)
+        // selector. The position picker handles the visibility of its own
+        // coordinates and altitude slider options. Grey out the other controls.
         const syncCameraControlGreyout = () => {
             const set = (c, on) => { if (c && c.enable && c.disable) { on ? c.enable() : c.disable(); } };
 
-            // Location: Lat/Lon/Alt/AGL/Lookup/Geolocate are editable only for the
+            // Location: AGL/Lookup/Geolocate are editable only for the
             // Manual (fixed) position. "Go To" is a viewport action — always enabled.
             const posSwitch = cameraNode("cameraTrackSwitch", index);
             const pos = cameraNode("fixedCameraPosition", index);
             if (posSwitch && pos) {
                 const manual = posSwitch.choice === "fixedCamera";
-                set(pos.guiLat?.guiEntry, manual);
-                set(pos.guiLon?.guiEntry, manual);
-                set(pos.guiAlt?.guiEntry, manual);
                 set(pos.aglController, manual);
-                set(pos.smallAltitudesController, manual);
                 set(pos.lookupController, manual);
                 set(pos.geolocateController, manual);
                 set(pos.goToController, true);
@@ -2782,6 +2778,10 @@ export const setupMethods = {
         // first, since each store skips a write it already holds.
         const fixedCameraPosition = cameraNode("fixedCameraPosition", index);
         const cameraTrackSwitch = cameraNode("cameraTrackSwitch", index);
+        addPositionReadout(fixedCameraPosition, cameraTrackSwitch, {
+            track: cameraNode("cameraTrackSwitchSmooth", index) ?? cameraTrackSwitch,
+            manualChoice: "fixedCamera",
+        });
         if (lookCamera && fixedCameraPosition && cameraTrackSwitch) {
             // "flightSimCamera" and "orbitCamera" are not alternatives to the manual
             // position, they are BUILT ON it — the jet takes off from it and the orbit
@@ -2806,8 +2806,7 @@ export const setupMethods = {
 
                 let position = null;
                 if (!manualFamily(choice)) {
-                    // A track has taken the Location. Mirror what it says at this frame,
-                    // so the greyed-out Lat/Lon/Alt describe the camera you can see.
+                    // Seed the stored manual position from the incoming track.
                     // p(), not getValueFrame(): a track's per-frame value may be a row
                     // object rather than a bare Vector3, and p() is what unwraps it.
                     position = cameraTrackSwitch.p(par.frame);

@@ -80,6 +80,21 @@ A normal sitch save does not capture a lab trial.
 
 ## Sources and conventions
 
+The ATFLIR overlay uses camera azimuth relative to the modeled nose,
+elevation below or above local level, and aircraft bank for the bars.
+The lab also shows nose heading, pitch, bank, observer true airspeed
+and modeled height separately from target speed. The HUD uses that same
+geometric altitude rounded to 10 ft. The earlier 2.227.0 display added
+10 ft to approximate the pressure-altitude digits at the reference height.
+
+The flight uses smoothed bank and true airspeed estimated from the recording.
+The HUD converts that flight speed to calibrated knots and Mach with Sitrec's
+air-data functions. The weather reference at the 25,000 ft trial height
+is 375.845 hPa and 246.19 K. The recorded pressure altitude supplied the
+reference pressure. Changes in height use a 6.5 K/km lapse rate. Matching
+the original speed digits is therefore a consistency check. The elapsed
+clock offset, polarity, narrow field and zoom labels describe the recording.
+
 The [released Gimbal recording](https://www.dvidshub.net/video/956955/gimbal-uap)
 supplies the 428 × 428 crop at (104, 28), frames 0–1030 at 30000/1001 fps,
 without audio. The January 24 evening start, offshore location, motion models,

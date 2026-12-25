@@ -9,6 +9,15 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.227.1 (2026-12-24)
+
+### New Features
+- `addPositionReadout` shows the selected position at the current frame, after smoothing for the camera and target. It converts ellipsoid height to mean sea level with `meanSeaLevelOffset` and clears unavailable values. The compact camera panel also follows the selected track while manual inputs stay separate. (src/PositionReadout.js, src/CustomManagerSetup.js, src/ViewingWidgets.js)
+- `addManualPositionButton` captures the full-precision position, switches to manual control and turns off Above Ground Level so terrain height is not added twice. Camera capture also works during Flight Sim and Orbit. Undo restores the previous source, coordinates and altitude mode. (src/PositionReadout.js, src/Football.js)
+
+### Improvements
+- Gimbal Lab adds bank, true airspeed and modeled altitude to the observer readouts. `updateObserverInstruments` uses the flight model for the HUD’s calibrated airspeed and Mach and rounds geometric altitude to 10 ft without the former 10 ft offset. (src/gimbalLab/CloudLab.js, src/gimbalLab/ObserverInstruments.js)
+
 ## Version 2.227.0 (2026-12-24)
 
 ### New Features

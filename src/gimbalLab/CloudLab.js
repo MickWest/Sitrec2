@@ -1,5 +1,7 @@
 import { cloudTone, cloudToneGL } from "./CloudTone";
 import { trajectoryModel, limits, targetSpeed } from "./Flight";
+import { KNOT_MPS } from "../AirData";
+import { updateObserverInstruments } from "./ObserverInstruments";
 
 // The camera and the two displays share the same frame, geometry and density.
 // Keep all view overrides scoped to a single lab session.
@@ -625,25 +627,7 @@ export async function startLab({
         originalHUD = hud.updateTrackReadouts;
     const hudState = { visible: hud.visible, offset: hud.timeOffsetSeconds, clock: Globals.showTimeDisplay };
     function hudReadout(i) {
-        const s = M.pose(i, p, f),
-            pr = M.project(s, p);
-        const mach = ((D.frame[i][1] + p.speed) * (1852 / 3600)) / Math.sqrt(1.4 * 287.05 * 246.19153485);
-        const press = 375.845 * Math.pow(1 - (6.5e-3 * (p.alt - 25000) * 0.3048) / 246.19, 5.256);
-        const qc = press * ((1 + 0.2 * mach * mach) ** 3.5 - 1);
-        const casKnots = (340.294 * Math.sqrt(5 * ((1 + qc / 1013.25) ** (2 / 7) - 1)) * 3600) / 1852;
-        Object.assign(this.airData, { casKnots, mach, speedSource: "Gimbal model TAS" });
-        Object.assign(this.readouts, {
-            frame: i,
-            az: s.az,
-            el: -s.down,
-            time: i / S.fps,
-            rng: null,
-            Vc: null,
-            altitudeMeters: (p.alt + 10) * 0.3048,
-            altitudeSource: "nominal pressure altitude",
-        });
-        this.setAltitude(this.readouts.altitudeMeters, 10);
-        this.bank = s.bank;
+        updateObserverInstruments(this, M.pose(i, p, f));
         this.targetMarker = null;
         this.textElements.rng.text = "";
         this.textElements.Vc.text = "";
@@ -2180,7 +2164,13 @@ background:#101d29;color:#e6eef6;font:13px/1.36 -apple-system,system-ui,sans-ser
             fix(s.heading) +
             "° · pitch " +
             fix(s.pitch) +
-            "°</span><br>Target " +
+            "° · bank " +
+            fix(s.bank) +
+            "°</span><br>Observer " +
+            Math.round(s.g.tasMPS / KNOT_MPS) +
+            " KTAS · " +
+            Math.round(s.g.altitudeMeters / 0.3048) +
+            " ft MSL<br>Target " +
             Math.round(tas) +
             " KTAS · " +
             Math.round(gs) +
