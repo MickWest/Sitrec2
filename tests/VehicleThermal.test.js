@@ -101,7 +101,7 @@ const visibleGeometryHashes = {
 };
 // A recipe saved before a later preset correction keeps the values it was saved with. These
 // restore what each preset held when its hash above was recorded.
-const savedBeforeCorrection = {"road-sedan":{roadShape:"angular", cabFront:30, cabRear:82, beltLevel:54,
+const savedBeforeCorrection = {"heli-r44":{airframe:undefined},"drone-mavic3":{droneBody:"compact"},"road-sedan":{roadShape:"angular", cabFront:30, cabRear:82, beltLevel:54,
     windshieldRake:35, rearRake:32, roofWidth:87, glassColor:"#173346", wheelRadius:.34, tireWidth:.24, roughness:.38},"a340-600": {engineSpacing: 28, wingPanels:false, wingColor:"#b6bec6", wingLowerColor:"#b6bec6"}};
 test.each(Object.keys(visibleGeometryHashes))("old %s recipe gains defaults and round-trips the same visible geometry", id => {
     const old = recipe(id, savedBeforeCorrection[id]);
@@ -109,6 +109,9 @@ test.each(Object.keys(visibleGeometryHashes))("old %s recipe gains defaults and 
     // engineStep did not exist when these recipes were saved; its default keeps their engines in place.
     delete old.parameters.engineStep;
     delete old.parameters.wingPanels;
+    // The choice of a measured shape is newer than these recipes.
+    delete old.parameters.airframe;
+    old.generatorRevision = 1;
     const loaded = readVehicleRecipe(JSON.parse(JSON.stringify(old)));
     expect(loaded.version).toBe(1); expect(loaded.generatorRevision).toBe(1);
     expect(loaded.parameters).toMatchObject(vehicleThermalDefaults(old.parameters));

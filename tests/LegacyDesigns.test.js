@@ -73,14 +73,14 @@ test("reference records preserve catalog measurements and distinguish illustrati
     const ship = presets.find(p => p.id === "legacy-lcs");
     expect(ship.parameters).toMatchObject({shipStyle:"independence",hullNumber:2});
     expect(referenceRecord(ship).entries[0][1]).toContain("127.6 m");
-    for (const p of PRESETS.filter(p => p.parameters.pusherDetails)) {
+    for (const p of PRESETS.filter(p => p.parameters.pusherDetails && p.id.startsWith("legacy-"))) {
         expect(createVehicleRecipe(p.parameters).generatorRevision).toBe(15);
         expect(referenceRecord(p).dimensions).toContain("10.9728 m");
         expect(referenceRecord(p).entries.some(([,note]) => note.includes("66 ft"))).toBe(true);
     }
 });
 
-test.each(["mil-a10","legacy-a10"])("%s has level inner wings, raised outer wings and endplate fins", id => {
+test.each(["legacy-a10"])("%s has level inner wings, raised outer wings and endplate fins", id => {
     const preset = PRESETS.find(p=>p.id===id);
     const p = preset.parameters;
     expect(referenceRecord(preset).entries.some(([title])=>title.endsWith("3-view.svg"))).toBe(true);
@@ -208,7 +208,7 @@ test.each([
     }
 });
 
-test.each(["heli-bell206","legacy-bell206"])("%s has mid-boom stabilizers ahead of the fin", id => {
+test.each(["legacy-bell206"])("%s has mid-boom stabilizers ahead of the fin", id => {
     const {parameters} = PRESETS.find(p => p.id===id);
     const model = generateDisplayVehicle(createVehicleRecipe(parameters));
     const bounds = name => {

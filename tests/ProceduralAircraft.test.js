@@ -44,7 +44,8 @@ describe("Procedural aircraft", () => {
     });
 
     test("rotor arrangements, glazing and mission shapes distinguish military families", () => {
-        const model = id => buildAircraft(PRESETS.find(p => p.id === `mil-${id}`).parameters);
+        // The adjustable shapes of these types, which older saved designs use.
+        const model = id => buildAircraft({...PRESETS.find(p => p.id === `mil-${id}`).parameters, airframe: "adjustable"});
         const blackhawk = model("uh60"), chinook = model("ch47"), kamov = model("ka52"), osprey = model("v22");
         expect(blackhawk.root.getObjectByName("Wing 1")).toBeUndefined();
         expect(blackhawk.root.getObjectByName("Tail rotor")).toBeDefined();
@@ -53,7 +54,7 @@ describe("Procedural aircraft", () => {
         expect(chinook.root.getObjectByName("Tail rotor")).toBeUndefined();
         expect(kamov.root.getObjectByName("Upper coaxial rotor")).toBeDefined();
         expect(kamov.root.getObjectByName("Tail rotor")).toBeUndefined();
-        const aftKamov = buildAircraft({...PRESETS.find(p => p.id === "mil-ka52").parameters, rotorPosition: 65});
+        const aftKamov = buildAircraft({...PRESETS.find(p => p.id === "mil-ka52").parameters, airframe: "adjustable", rotorPosition: 65});
         for (const aircraft of [kamov, aftKamov]) expect(aircraft.root.getObjectByName("Main rotor").userData.spinDirection)
             .toBe(-aircraft.root.getObjectByName("Upper coaxial rotor").userData.spinDirection);
         expect(osprey.root.getObjectByName("Tilt nacelle 1")).toBeDefined();
@@ -83,7 +84,7 @@ describe("Procedural aircraft", () => {
         ["mil-j20", {length: 8, engineCount: 4, engineDiameter: 3, engineLength: 9, intakeStyle: "chin"}],
         ["mil-f22", {engineCount: 8, engineDiameter: 0.8, intakeStyle: "top"}],
     ])("%s keeps fin, intake and exhaust joints closed after edits %j", (id, changes) => {
-        const aircraft = buildAircraft({...PRESETS.find(p => p.id === id).parameters, ...changes});
+        const aircraft = buildAircraft({...PRESETS.find(p => p.id === id).parameters, airframe: "adjustable", ...changes});
         const hull = aircraft.root.getObjectByName("Fuselage"), ray = new Raycaster();
         const point = (mesh, index) => new Vector3().fromBufferAttribute(mesh.geometry.attributes.position, index);
         const embedded = vertex => {
@@ -216,7 +217,7 @@ describe("Procedural aircraft", () => {
     });
 
     test("old designs receive cockpit defaults and canopy controls change the raised surface", () => {
-        const legacy = {...PRESETS.find(preset => preset.id === "fighter").parameters};
+        const legacy = {...PRESETS.find(preset => preset.id === "fighter").parameters, airframe: "adjustable"};
         for (const key of Object.keys(legacy)) if (key.startsWith("cockpit") && key !== "cockpit") delete legacy[key];
         const restored = normalizeParameters(legacy);
         expect(restored.cockpitPosition).toBe(95);

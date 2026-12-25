@@ -13,6 +13,9 @@ const airframeNames = {adjustable:"Adjustable shape", ...AIRFRAME_NAMES};
 export const isMeasured = p => p.airframe !== undefined && Object.hasOwn(AIRFRAME_NAMES,p.airframe);
 // Cars built from design curves. The value names a table for styledCar.js.
 export const isStyledCar = p => (p.vehicleType === "car" || p.vehicleType === "truck") && Object.hasOwn(CAR_NAMES,p.roadShape);
+// Drone bodies from droneShell.js. The older ones are in multirotor.js, and saved designs keep them.
+const shapedDrones = ["folding","phantom","inspire","frame","cinewhoop","racer"];
+export const isShapedDrone = p => p.vehicleType === "drone" && shapedDrones.includes(p.droneBody);
 const details = [
     {type:"select",key:"airframe",label:"Shape",value:"adjustable",options:airframeNames},
     {...check("nationalMarkings","National markings"),measuredOnly:true},

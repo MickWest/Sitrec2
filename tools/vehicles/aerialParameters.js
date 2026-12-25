@@ -5,7 +5,8 @@ const color = (key, label, value) => ({key, label, value, type: "color"});
 
 export const DRONE_GROUPS = [
     {name: "Drone airframe", open: true, note: "Motor spacing expands as needed to keep propellers and guards clear.", fields: [
-        choice("droneBody", "Body profile", {compact:"Compact / folding", dome:"Smooth shell", spine:"Cinema spine", stack:"FPV deck & battery", cargo:"Freight frame", courier:"Parcel hexagon", hybrid:"Delivery wing"}, "compact"),
+        choice("droneBody", "Body profile", {folding:"Folding camera drone", phantom:"One-piece shell", inspire:"Raised-arm camera drone", frame:"Tube-arm work drone", cinewhoop:"Ducted body", racer:"Racing frame",
+            courier:"Parcel hexagon", hybrid:"Delivery wing", cargo:"Freight frame · older shape", compact:"Compact · older shape", dome:"Smooth shell · older shape", spine:"Cinema spine · older shape", stack:"FPV deck · older shape"}, "compact"),
         number("length", "Center body length · m", 0.01, 2, 0.005, 0.18),
         number("width", "Center body width · m", 0.01, 1.5, 0.005, 0.09),
         number("height", "Body height · m", 0.01, 0.8, 0.005, 0.065),

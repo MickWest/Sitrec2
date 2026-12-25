@@ -18,13 +18,13 @@ drone("air3s", "DJI Air 3S", "DJI Mini & Air", .205, .10, .075, .30, .24, .22, D
 drone("mavic3", "DJI Mavic 3 Classic", "DJI Mavic", .215, .10, .075, .32, .26, .24, DJI+"mavic-3-classic/specs");
 drone("mavic3pro", "DJI Mavic 3 Pro", "DJI Mavic", .23, .11, .08, .33, .27, .24, DJI+"mavic-3-pro/specs", {cameraLenses: 3});
 drone("phantom4", "DJI Phantom 4 Pro", "DJI Phantom & Inspire", .19, .16, .09, .247, .247, .24, DJI+"phantom-4-pro/info", {bodyColor: "#eceef0", accentColor: "#dee0e2", droneGear: "skids", gearHeight: .15, cameraSize: .08});
-drone("inspire2", "DJI Inspire 2", "DJI Phantom & Inspire", .32, .15, .11, .40, .45, .381, DJI+"inspire-2/info", {bodyColor: "#63696b", accentColor: "#222a30", droneGear: "skids", gearHeight: .22, armRise: .10, cameraSize: .11});
-drone("inspire3", "DJI Inspire 3", "DJI Phantom & Inspire", .36, .17, .12, .43, .55, .4064, DJI+"inspire-3/specs", {bodyColor: "#53595c", accentColor: "#252a30", droneGear: "skids", gearHeight: .24, armRise: .12, cameraSize: .13});
-drone("neo", "DJI Neo", "DJI FPV & compact", .10, .07, .035, .087, .075, .065, DJI+"neo/specs", {rotorGuards: true, guardHeight: .014, gearHeight: .012, cameraSize: .03});
-drone("avata2", "DJI Avata 2", "DJI FPV & compact", .13, .07, .04, .133, .106, .0762, DJI+"avata-2/specs", {rotorGuards: true, rotorBlades: 3, guardHeight: .023, bodyColor: "#72777c", gearHeight: .015, cameraSize: .035});
+drone("inspire2", "DJI Inspire 2", "DJI Phantom & Inspire", .32, .15, .11, .40, .45, .381, DJI+"inspire-2/info", {bodyColor: "#63696b", accentColor: "#222a30", droneGear: "skids", gearHeight: .15, armRise: .10, cameraSize: .11});
+drone("inspire3", "DJI Inspire 3", "DJI Phantom & Inspire", .36, .17, .12, .43, .55, .4064, DJI+"inspire-3/specs", {bodyColor: "#53595c", accentColor: "#252a30", droneGear: "skids", gearHeight: .17, armRise: .12, cameraSize: .13});
+drone("neo", "DJI Neo", "DJI FPV & compact", .10, .07, .035, .087, .075, .065, DJI+"neo/specs", {rotorGuards: true, guardHeight: .014, gearHeight: .012, cameraSize: .025, bodyColor: "#dcdfdf", accentColor: "#c3c8ca"});
+drone("avata2", "DJI Avata 2", "DJI FPV & compact", .13, .07, .04, .133, .106, .0762, DJI+"avata-2/specs", {rotorGuards: true, rotorBlades: 3, guardHeight: .023, bodyColor: "#5f6468", accentColor: "#4b5054", gearHeight: .015, cameraSize: .03});
 drone("fpv", "DJI FPV", "DJI FPV & compact", .17, .09, .10, .205, .175, .135, DJI+"dji-fpv/specs", {bodyColor: "#555e65", accentColor: "#393f43", rotorBlades: 3, cameraPitch: -15});
-drone("matrice30", "DJI Matrice 30", "DJI enterprise", .32, .20, .14, .52, .41, .30, "https://enterprise.dji.com/matrice-30/specs", {bodyColor: "#555c61", rtk: true, cameraLenses: 3, droneGear: "skids", gearHeight: .19});
-drone("matrice350", "DJI Matrice 350 RTK", "DJI enterprise", .40, .28, .19, .69, .69, .53, "https://enterprise.dji.com/matrice-350-rtk/specs", {bodyColor: "#40484f", rtk: true, droneGear: "skids", gearHeight: .31, cameraSize: .15});
+drone("matrice30", "DJI Matrice 30", "DJI enterprise", .32, .20, .14, .52, .41, .30, "https://enterprise.dji.com/matrice-30/specs", {bodyColor: "#555c61", rtk: true, cameraLenses: 3, gearHeight: .12});
+drone("matrice350", "DJI Matrice 350 RTK", "DJI enterprise", .40, .28, .19, .69, .69, .53, "https://enterprise.dji.com/matrice-350-rtk/specs", {bodyColor: "#40484f", accentColor: "#2a3034", rtk: true, droneGear: "skids", gearHeight: .31, cameraSize: .15});
 drone("matrice4", "DJI Matrice 4", "DJI enterprise", .28, .14, .11, .39, .34, .28, "https://enterprise.dji.com/matrice-4-series/specs", {bodyColor: "#646c70", rtk: true, lidar: true, cameraLenses: 3});
 drone("agras-t50", "DJI Agras T50", "DJI agricultural", .75, .56, .36, 1.56, 1.45, 1.37, "https://ag.dji.com/t50/specs", {bodyColor: "#e2e5e2", accentColor: "#282f32", coaxial: true, cargoTank: true, camera: false, droneGear: "skids", gearHeight: .65});
 drone("evo-nano", "Autel EVO Nano", "Autel", .145, .075, .05, .20, .145, .145, "https://www.autelrobotics.com/product/evo-nano-series/", {bodyColor: "#ed7c2d"});
@@ -34,22 +34,28 @@ drone("anafi", "Parrot ANAFI", "Parrot & Skydio", .22, .05, .04, .22, .24, .13, 
 drone("anafi-usa", "Parrot ANAFI USA", "Parrot & Skydio", .25, .07, .06, .25, .26, .14, "https://www.parrot.com/en/drones/anafi-usa/technical-specifications", {bodyColor: "#666d70", cameraLenses: 3});
 drone("skydio2", "Skydio 2", "Parrot & Skydio", .22, .08, .065, .25, .29, .17, "https://www.skydio.com/skydio-2-plus", {bodyColor: "#375d93", accentColor: "#26333f"});
 drone("skydio-x10", "Skydio X10", "Parrot & Skydio", .35, .15, .10, .38, .52, .27, "https://www.skydio.com/x10/technical-specs", {bodyColor: "#454c50", cameraLenses: 3, lidar: true});
-drone("typhoon-h", "Yuneec Typhoon H", "Yuneec & Freefly", .22, .22, .12, .48, .48, .254, "https://yuneec.com/typhoon-h-plus/", {rotorCount: 6, bodyColor: "#30373d", droneGear: "skids", gearHeight: .24});
+drone("typhoon-h", "Yuneec Typhoon H", "Yuneec & Freefly", .22, .22, .12, .48, .48, .254, "https://yuneec.com/typhoon-h-plus/", {rotorCount: 6, bodyColor: "#30373d", accentColor: "#23282c", droneGear: "skids", gearHeight: .24});
 drone("alta-x", "Freefly Alta X", "Yuneec & Freefly", .50, .50, .20, 1.10, 1.10, .84, "https://freeflysystems.com/alta-x/specs", {bodyColor: "#333c43", accentColor: "#262d32", cameraSize: .24, droneGear: "skids", gearHeight: .45});
 drone("fpv-racer", "5-inch FPV racer", "FPV & generic", .12, .045, .035, .16, .16, .127, "ReferenceReview.md", {bodyColor: "#202831", accentColor: "#db6335", rotorBlades: 3, cameraPitch: -25, gearHeight: .015});
-drone("tiny-whoop", "Tiny whoop", "FPV & generic", .05, .025, .022, .05, .05, .04, "ReferenceReview.md", {rotorGuards: true, rotorBlades: 3, bodyColor: "#f6cf3f", guardHeight: .012, armThickness: .004, gearHeight: .005, cameraSize: .017});
-drone("hexacopter", "Survey hexacopter", "FPV & generic", .28, .24, .12, .65, .65, .30, "ReferenceReview.md", {rotorCount: 6, rtk: true, droneGear: "skids", gearHeight: .25});
-drone("octocopter", "Heavy-lift octocopter", "FPV & generic", .5, .4, .2, 1.3, 1.3, .46, "ReferenceReview.md", {rotorCount: 8, droneGear: "skids", gearHeight: .45, cameraSize: .20});
+drone("tiny-whoop", "Tiny whoop", "FPV & generic", .05, .025, .022, .05, .05, .04, "ReferenceReview.md", {rotorGuards: true, rotorBlades: 3, bodyColor: "#f6cf3f", accentColor: "#343a3e", guardHeight: .012, armThickness: .004, gearHeight: .005, cameraSize: .017});
+drone("hexacopter", "Survey hexacopter", "FPV & generic", .28, .24, .12, .65, .65, .30, "ReferenceReview.md", {rotorCount: 6, accentColor: "#363d42", rtk: true, droneGear: "skids", gearHeight: .25});
+drone("octocopter", "Heavy-lift octocopter", "FPV & generic", .5, .4, .2, 1.3, 1.3, .46, "ReferenceReview.md", {rotorCount: 8, accentColor: "#363d42", droneGear: "skids", gearHeight: .45, cameraSize: .20});
 for(const preset of drones) {
-    if(["drone-phantom4","drone-fpv"].includes(preset.id))preset.parameters.droneBody="dome";
-    if(preset.id.startsWith("drone-inspire"))preset.parameters.droneBody="spine";
-    if(["drone-fpv-racer","drone-tiny-whoop","drone-avata2"].includes(preset.id))preset.parameters.droneBody="stack";
+    const id = preset.id.slice(6), of = (body,...ids) => {if (ids.includes(id)) Object.assign(preset.parameters,{droneBody:body});};
+    preset.parameters.droneBody = "folding";
+    of("phantom","phantom4"); of("inspire","inspire2","inspire3"); of("cinewhoop","neo","avata2","tiny-whoop"); of("racer","fpv-racer");
+    of("frame","matrice350","agras-t50","typhoon-h","alta-x","hexacopter","octocopter");
+    // The arms of a folding drone have the paint of its body.
+    const paints = {mini4:"#d3d6d6", mini3:"#c9cdcf", air2s:"#83898d", air3s:"#7d8386", mavic3:"#5d6265", mavic3pro:"#54595c"};
+    if (paints[id]) preset.parameters.bodyColor = paints[id];
+    if (preset.parameters.droneBody === "folding") preset.parameters.accentColor ??= preset.parameters.bodyColor;
+    if (preset.parameters.droneBody === "inspire") preset.parameters.droneGear = "feet";
 }
 // The envelope includes the unfolded propellers. The parcel and cable
 // dimensions are independent so a load can hang below the landing skids.
 function delivery(id,name,body,armSpan,armLength,rotor,span,length,source,description,options) {
     drone(id,name,"Delivery",...body,armSpan,armLength,rotor,source,{
-        droneBody:"cargo",droneGear:"skids",camera:false,armRise:0,deliveryLoad:"parcel",...options});
+        droneBody:"frame",droneGear:"skids",camera:false,armRise:0,deliveryLoad:"parcel",...options});
     const item = drones.at(-1);
     item.name = name;
     item.reference = source ? {quality:"Airframe reference",length,wingspan:span,spanLabel:"wide",lengthLabel:"long",

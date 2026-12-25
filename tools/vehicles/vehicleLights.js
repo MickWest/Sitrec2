@@ -98,8 +98,11 @@ export function addVehicleLights(model, p) {
             if(!helicopter && p.bodyStyle==="transport")lamp("Lower Red Beacon","#ff0800",a.lower,"point",true,null,0.5);
         }
         if(p.strobeLights) {
-            for(const [i,pos] of wingTips.entries())if(pos)lamp(i===0?"Left Strobe":"Right Strobe","#ffffff",
-                a.wingLamps[i===0?1:-1] ?? [pos[0],pos[1]+0.02,pos[2]-0.04],"point",true);
+            for(const [i,pos] of wingTips.entries())if(pos) {
+                const side = i===0?1:-1;
+                lamp(i===0?"Left Strobe":"Right Strobe","#ffffff",a.wingLamps[side] ?? [pos[0],pos[1]+0.02,pos[2]-0.04],"point",true);
+                if (root.getObjectByName(`Navigation lens ${side}`)?.userData.onSkin) lamps.at(-1).preview = .05;
+            }
             if(p.bodyStyle==="transport" || (p.noseProfile==="piston" && !["skyhawk","twoSeat","cirrus","diamond"].includes(p.cabinStyle)))lamp("Rear Strobe","#ffffff",[a.tail[0],a.tail[1]+0.06,a.tail[2]],"point",true);
         }
         const family = {archer:"wingtips",skyhawk:"leftWing",diamond:"leftWing",cirrus:"combo"}[p.cabinStyle];

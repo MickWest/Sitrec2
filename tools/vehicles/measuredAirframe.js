@@ -16,6 +16,9 @@
 // Blade rows   [share of radius, leading edge, trailing edge] with the edges forward of the blade axis
 // A propeller has the same rows as a rotor, and a spinner: [distance ahead of the blades, radius] rows
 // Window rows  corners as they read from the side [x, h], front [w, h] or top [x, w]
+// Lofts, rotors and outlets with tilts: true turn with a tiltrotor pod about spec.tilt.at. The table shows them in forward flight.
+// A duct is a fin with a rotor in a hole: see spec.ducts. Its turning blades are an item of spec.rotors.
+// Tubes bend through their points [x, w, h]. Those of gear show only with the gear.
 // A ring profile is an outline traced from the front view, in fractions of its box.
 import * as T from "three";
 import {airlineLettering} from "./airlineLiveries.js";
@@ -201,7 +204,8 @@ export function buildMeasuredAirframe(p, spec) {
             for (const {tint,k,seed,level,soft} of patches) {
                 // Three crossing waves make blobs with no visible repeat over one airframe.
                 const a = k*x, b = k*(y+h*.8), field = Math.sin(a*.83+b*.57+seed)+Math.sin(b*1.13-a*.41+seed*2.3)+Math.sin(a*.37-b*.9+seed*3.7+Math.sin(a*.6+seed));
-                shade(tint,T.MathUtils.smoothstep(field-level,-soft,soft));
+                const blur = soft*(hull ? 1 : 2); // a wing has fewer points than a hull
+                shade(tint,T.MathUtils.smoothstep(field-level,-blur,blur));
             }
             if (belly && (hull || spec.belly.wings !== false)) shade(belly.tint.map((n,k) => n*tone/rgb[k]),1-T.MathUtils.smoothstep(h-belly.height(x)[1],-belly.soft,belly.soft));
             tones.push(...rgb);
@@ -222,6 +226,22 @@ export function buildMeasuredAirframe(p, spec) {
         parent.add(node);
         return node;
     }
+    // The parts of a tiltrotor pod turn about spec.tilt.at. The table shows them in forward flight.
+    const pods = new Map();
+    const tiltPod = s => {
+        if (!pods.has(s)) {
+            const pod = new T.Group(), [x,w,h] = spec.tilt.at;
+            pod.name = `Tilt nacelle ${s}`; pod.position.set(...place(x,s*w,h)); pod.rotation.x = degToRad(p.rotorTilt-90);
+            root.add(pod); pods.set(s,pod);
+        }
+        return pods.get(s);
+    };
+    // Build something on the airframe, then move the new parts to the pod.
+    const onPod = (s,build) => {
+        const pod = tiltPod(s), before = new Set(root.children), made = build();
+        for (const node of [...root.children]) if (!before.has(node)) {pod.add(node); node.position.sub(pod.position);}
+        return made;
+    };
     const box = (name,x,w,h,size,material,tilt=0) => {
         const node = mesh(name,new T.BoxGeometry(size[0]*sx,size[1]*sz,size[2]*sz),material);
         node.position.set(...place(x,w,h));
@@ -276,8 +296,10 @@ export function buildMeasuredAirframe(p, spec) {
         return [s.w*bend(Math.cos(a),e),s.mid+(a < 0 ? s.mid-s.bottom : s.top-s.mid)*bend(Math.sin(a),e)];
     };
     const count = segments(p,48,12), low = count/4, crown = count/12, side = low-crown;
+    // Sections stand closer together on a small aircraft, so that a large one does not get many more triangles.
+    const grain = Math.max(1,spec.length/22);
     const splits = body.splits ?? [], bodyX = spread([...new Set([...body.rings.map(r => r[0]),
-        ...splits.map(s => s.at), ...canopies.flatMap(({start,end}) => [start,end])])].sort((a,b) => a-b),.12);
+        ...splits.map(s => s.at), ...canopies.flatMap(({start,end}) => [start,end])])].sort((a,b) => a-b),.12*grain);
     const bodyRings = bodyX.map(x => {
         const s = section(x), half = [];
         for (let j=0; j<=low; j++) half.push(Math.PI/2*(j/low-1));
@@ -347,15 +369,18 @@ export function buildMeasuredAirframe(p, spec) {
             const aft = ((item.rake ?? 0)*v+(item.sweep ?? 0)*(1-u)/2)*fade;
             return place(x+aft,s*((inner+outer)/2+(outer-inner)/2*u),(bottom+top)/2+(top-bottom)/2*v);
         };
-        const xs = spread(item.rings.map(r => r[0]),item.step ?? .2);
+        const xs = spread(item.rings.map(r => r[0]),item.step ?? .2*grain);
         const ring = (x,s) => Array.from({length:columns},(_,j) => point(x,j/columns*tau,s));
         lofts[item.name] = {point,item};
         for (const s of item.mirror ? [1,-1] : [1]) {
             const name = item.mirror ? `${item.name} ${s}` : item.name;
             const g = skin(xs.map(x => ring(x,s)),{caps:[!item.mouth,true]});
             if (item.shades) heat(g,item.shades,xs,columns);
-            mesh(name,g,materials[item.material ?? "body"]);
-            if (item.mouth) buildMouth(name,item,at,columns,point,s);
+            const build = () => {
+                mesh(name,g,materials[item.material ?? "body"]);
+                if (item.mouth) buildMouth(name,item,at,columns,point,s);
+            };
+            if (item.tilts) onPod(s,build); else build();
         }
         if (item.painted) {
             // Paint follows the ring as it is built, so read the answer from the ring.
@@ -411,10 +436,20 @@ export function buildMeasuredAirframe(p, spec) {
     for (const {name,from,to,radius,tip,material="strut",mirror=true} of spec.probes ?? []) for (const s of mirror ? [1,-1] : [1])
         rod(mirror ? `${name} ${s}` : name,[from[0],s*from[1],from[2]],[to[0],s*to[1],to[2]],radius,materials[material],tip ?? radius);
 
+    // Bent tubes: landing skids, tail skids and refueling probes. The points are [x, w, h].
+    function tubes(list) {
+        for (const {name,points,radius,mirror=true,material="strut"} of list ?? []) for (const s of mirror ? [1,-1] : [1]) {
+            const path = new T.CatmullRomCurve3(points.map(([x,w,h]) => vec(x,s*w,h)),false,"catmullrom",.25);
+            mesh(mirror ? `${name} ${s}` : name,new T.TubeGeometry(path,points.length*segments(p,8),radius*sz,segments(p,10)),materials[material]);
+        }
+    }
+    tubes(spec.tubes);
+
     // -- Wings, tails and fins ------------------------------------------------
     const panels = {};
     for (const item of spec.panels) {
-        const at = polyline(item.rows), upright = item.plane === "side", half = segments(p,item.columns ?? 14,2);
+        // Camouflage is in the vertex colors, so its edges need more points than flat paint.
+        const at = polyline(item.rows), upright = item.plane === "side", half = segments(p,item.columns ?? (patches.length ? 34 : 14),2);
         const camber = item.sharp ? c => 1-(2*c-1)**2 :
             c => (.2969*Math.sqrt(c)-.126*c-.3516*c*c+.2843*c**3-.1036*c**4)*10;
         const surface = (s,x,face,flank=1) => {
@@ -423,7 +458,7 @@ export function buildMeasuredAirframe(p, spec) {
             return upright ? place(x,flank*off,s) : place(x,flank*s,off);
         };
         panels[item.name] = {surface,at,item,upright};
-        const stations = spread(item.rows.map(r => r[0]),item.step ?? .5);
+        const stations = spread(item.rows.map(r => r[0]),item.step ?? (patches.length ? Math.max(.17,(spec.span ?? 0)/80) : .5));
         for (const s of item.mirror ? [1,-1] : [1]) {
             const rings = stations.map(station => Array.from({length:half*2},(_,j) => {
                 const [,front,rear] = at(station), c = (1+Math.cos(j/half*Math.PI))/2;
@@ -476,7 +511,7 @@ export function buildMeasuredAirframe(p, spec) {
             joined = true;
         }
     }
-    function trace(points,step=.07) {
+    function trace(points,step=.07*grain) {
         const out = [points[0]];
         for (let i=1; i<points.length; i++) {
             const [a,b] = points[i-1], [c,d] = points[i], n = Math.max(1,Math.ceil(Math.hypot(c-a,d-b)/step));
@@ -536,9 +571,10 @@ export function buildMeasuredAirframe(p, spec) {
             sink.index.push(...order.map(n => start+n));
         }
     }
-    for (const {on = "body",points,single,material = "window"} of spec.windows ?? []) for (const s of single ? [single] : [1,-1]) {
-        const {project,facing} = canvas(on,s), sink = strip(material === "window" ? "Cabin window glazing" : "Panel "+material,materials[material]);
-        patch(new T.Shape(points.map(v => new T.Vector2(...v))),sink,(u,v) => new T.Vector2(u,v),project,facing,.012*sz,.09);
+    for (const {on = "body",points,single,material = "window",lift = .012} of spec.windows ?? []) for (const s of single ? [single] : [1,-1]) {
+        const center = panels[on]?.upright && !panels[on].item.mirror;
+        const {project,facing} = center ? canvas(on,1,s) : canvas(on,s), sink = strip(material === "window" ? "Cabin window glazing" : "Panel "+material,materials[material]);
+        patch(new T.Shape(points.map(v => new T.Vector2(...v))),sink,(u,v) => new T.Vector2(u,v),project,facing,lift*sz,Math.max(.09,spec.length/(material === "window" ? 300 : 130)));
     }
     function decal(item) {
         const [x0,b0] = item.at, size = item.size ?? 1, flat = !["body"].includes(item.on) && !panels[item.on]?.upright;
@@ -679,7 +715,7 @@ export function buildMeasuredAirframe(p, spec) {
     (spec.nozzles ?? []).flatMap(item => item.mirror ? [item,{...item,w:-item.w}] : [item]).forEach((item,engineIndex) => {
         const {w = 0,h,rings,inner,petals = 16} = item, at = curve(rings), columns = petals*6;
         const start = rings[0][0], end = rings.at(-1)[0], tone = new T.Color(p.engineColor);
-        const xs = spread(rings.map(r => r[0]),.08), colors = [];
+        const xs = spread(rings.map(r => r[0]),.08*grain), colors = [];
         const outer = xs.map(x => Array.from({length:columns},(_,j) => {
             const gap = Math.abs(Math.cos(Math.PI*j/6))**10, t = (x-start)/(end-start), r = at(x)[1]-.02*gap*Math.min(1,t*4);
             const shade = (1-.62*gap)*lerp(1.15,.8,t), warm = 1+.12*(1-t);
@@ -688,7 +724,7 @@ export function buildMeasuredAirframe(p, spec) {
             return place(x,w+r*Math.cos(a),h+r*Math.sin(a));
         }));
         mesh("Integrated exhaust petals "+(engineIndex+1),skin(outer,{caps:[false,false],colors}),materials.petals);
-        const throat = curve([...inner].reverse()), bore = spread([...inner].reverse().map(r => r[0]),.12), tones = [];
+        const throat = curve([...inner].reverse()), bore = spread([...inner].reverse().map(r => r[0]),.12*grain), tones = [];
         const walls = [...bore].reverse().map(x => Array.from({length:columns},(_,j) => {
             const a = j/columns*tau, gap = Math.abs(Math.cos(Math.PI*j/6))**10, r = throat(x)[1]-.008*gap;
             const n = lerp(.002,.03,clamp((x-inner.at(-1)[0])/(end-inner.at(-1)[0]),0,1)**2)*(1-.5*gap);
@@ -716,14 +752,50 @@ export function buildMeasuredAirframe(p, spec) {
     });
 
     // Engine outlets that are not round jet nozzles, for the infrared view and heat haze.
-    for (const {at,axis,radius,mirror} of spec.outlets ?? []) for (const s of mirror ? [1,-1] : [1])
-        thermalAnchors.push(addThermalOutlet(root,{position:place(at[0],s*at[1],at[2]),axis:[s*axis[1],axis[2],-axis[0]],radius:radius*sz,engineIndex:thermalAnchors.length}));
+    for (const {at,axis,radius,mirror,tilts} of spec.outlets ?? []) for (const s of mirror ? [1,-1] : [1])
+        thermalAnchors.push(addThermalOutlet(tilts ? tiltPod(s) : root,{position:place(at[0],s*at[1],at[2]).map((v,k) => tilts ? v-tiltPod(s).position.getComponent(k) : v),
+            axis:[s*axis[1],axis[2],-axis[0]],radius:radius*sz,engineIndex:thermalAnchors.length}));
+
+    // -- Ducted tail rotors ---------------------------------------------------
+    // The fin is a plate with a real hole: outline = its corners from the side [x, h], hole = [x, h, radius], width = its thickness at the duct.
+    for (const {name,w=0,width,outline:corners,hole:[holeX,holeH,radius],round:bevel=.08,stators=8,hub=.28} of spec.ducts ?? []) {
+        // The plate is one ring around the hole, so it needs no triangulation of an outline with a hole. Every ray from the center meets the outline one time.
+        const edge = Math.min(bevel,width*.45)*sz, half = width/2*sz, bore = radius*sz, cross = (a,b) => a.x*b.y-a.y*b.x;
+        const rim = new T.CatmullRomCurve3(corners.map(([x,h]) => new T.Vector3((holeX-x)*sz,(h-holeH)*sz,0)),true,"catmullrom",.12).getPoints(corners.length*8).slice(0,-1)
+            .map(v => ({x:v.x,y:v.y,a:Math.atan2(v.y,v.x)})).sort((a,b) => a.a-b.a);
+        const sweep = segments(p,48), angles = [...rim.map(v => v.a),...Array.from({length:sweep},(_,i) => (i+.5)/sweep*tau-Math.PI)].sort((a,b) => a-b).filter((a,i,list) => !i || a-list[i-1] > 1e-3);
+        const reach = a => {
+            const next = rim.findIndex(v => v.a >= a), to = rim[next < 0 ? 0 : next], from = rim[(next < 0 ? 0 : next)-1] ?? rim.at(-1);
+            return a === to.a ? Math.hypot(to.x,to.y) : cross(from,to)/cross({x:Math.cos(a),y:Math.sin(a)},{x:to.x-from.x,y:to.y-from.y});
+        };
+        const quarter = Array.from({length:5},(_,i) => [Math.sin(i/8*Math.PI),Math.cos(i/8*Math.PI)]);
+        const rings = angles.map(a => {
+            const d = reach(a), side = [...quarter.map(([q,c]) => [bore+edge-edge*c,half-edge+edge*q]),...quarter.map(([q,c]) => [d-edge+edge*q,half-edge+edge*c])];
+            return [...side,...side.map(([r,t]) => [r,-t]).reverse()].map(([r,t]) => [w*sx+t,holeH*sz+Math.sin(a)*r,(middle-holeX)*sz+Math.cos(a)*r]);
+        });
+        const plate = new T.BufferGeometry(), wide = rings[0].length;
+        plate.setAttribute("position",new T.Float32BufferAttribute(rings.flat(2),3));
+        plate.setIndex(rings.flatMap((_,i) => Array.from({length:wide},(_,j) => {
+            const next = (i+1)%rings.length*wide, k = (j+1)%wide;
+            return [i*wide+j,next+j,i*wide+k,i*wide+k,next+j,next+k];
+        }).flat()));
+        outward(plate).computeVertexNormals();
+        mesh(name,plate,materials.body);
+        // The motor in the middle, and the arms that hold it.
+        const motor = mesh(`${name} motor`,new T.CylinderGeometry(radius*hub*sz,radius*hub*.8*sz,width*.5*sz,segments(p,24)),materials.body);
+        motor.rotation.z = Math.PI/2; motor.position.set((w-width*.18)*sx,holeH*sz,(middle-holeX)*sz);
+        for (let i=0; i<stators; i++) {
+            const arm = mesh(`${name} stator ${i+1}`,new T.BoxGeometry(width*.16*sx,radius*1.02*sz,.035*sz),materials.body), turn = (i+.5)/stators*tau;
+            arm.position.set((w-width*.24)*sx,holeH*sz+Math.cos(turn)*radius*.5*sz,(middle-holeX)*sz+Math.sin(turn)*radius*.5*sz); arm.rotation.x = turn;
+        }
+    }
 
     // -- Rotors and propellers ------------------------------------------------
     // The mount leans with the mast. Its child turns, so the motion code needs one axis only.
     const propellers = [], reach = spec.rotors ? p.rotorDiameter/spec.rotors[0].diameter : 1;
     // A propeller is a small rotor that faces forward.
-    const turning = [...(spec.rotors ?? []).map((item,i) => ({...item,scale:i === 0 || item.main ? reach : sz})),
+    const turning = [...(spec.rotors ?? []).flatMap((item,i) => (item.mirror ? [1,-1] : [1]).map(s =>
+        ({...item,scale:i === 0 || item.main ? reach : sz,at:[item.at[0],s*item.at[1],item.at[2]],direction:s*(item.direction ?? 1),pod:item.tilts && s}))),
         ...(spec.propellers ?? []).flatMap(item => (item.mirror ? [1,-1] : [1]).map(s =>
             ({pitch:28,twist:-45,thickness:.07,...item,scale:sz,axis:[-1,0,0],at:[item.at[0],s*item.at[1],item.at[2]]})))];
     for (const item of turning) {
@@ -734,7 +806,8 @@ export function buildMeasuredAirframe(p, spec) {
         mount.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),up);
         spinner.name = name;
         Object.assign(spinner.userData,{spinAxis:"y",spinDirection:direction});
-        root.add(mount); mount.add(spinner); propellers.push(spinner);
+        if (item.pod) {const pod = tiltPod(item.pod); pod.add(mount); mount.position.sub(pod.position);} else root.add(mount);
+        mount.add(spinner); propellers.push(spinner);
         const at2 = polyline(rows), stations = spread(rows.map(r => r[0]),.1);
         const blade = skin(stations.map(share => {
             const [,lead,trail] = at2(share), lean = degToRad(pitch+twist*(share-.75)), r = share*radius;
@@ -813,8 +886,9 @@ export function buildMeasuredAirframe(p, spec) {
                 mesh(name+" door",skin([[a,b,c,d],inner]),materials.body);
             }
         }
-        const [x,,h] = gear.legs.at(-1).knee;
-        lamps = [x-.09,0,h];
+        tubes(gear.tubes);
+        const front = gear.legs.at(-1);
+        if (front) lamps = [front.knee[0]-.09,0,front.knee[2]];
     }
 
     // -- Lamps, livery and sizes ----------------------------------------------

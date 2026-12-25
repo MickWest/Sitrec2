@@ -1,6 +1,7 @@
 import {Box3,Vector3} from "three";
 import {PRESETS,normalizeParameters,parameterGroups,parameterFile,readParameterFile,isMultirotor,isBalloon} from "../tools/vehicles/vehicleParameters.js";
 import {droneMotorLayout} from "../tools/vehicles/aerialParameters.js";
+import {isShapedDrone} from "../tools/vehicles/legacyParameters.js";
 import {buildVehicle,disposeVehicle} from "../tools/vehicles/vehicle.js";
 
 const aerial=PRESETS.filter(p=>isMultirotor(p.parameters)||isBalloon(p.parameters));
@@ -11,7 +12,7 @@ describe("Drones and balloons",()=>{
         expect(aerial.filter(p=>isBalloon(p.parameters))).toHaveLength(22);
         expect(PRESETS.find(p=>p.id==="mil-mq9").vehicleType).toBe("drone");
         expect(preset("mil-mq9").droneStyle).toBe("fixedwing");
-        expect(parameterGroups(preset("mil-mq9")).some(g=>g.name==="Wings")).toBe(true);
+        expect(parameterGroups(preset("legacy-mq9-clean")).some(g=>g.name==="Wings")).toBe(true);
     });
     test.each(aerial.map(p=>[p.id,p.parameters]))("%s exports finite geometry and round-trips parameters",(_,p)=>{
         const model=buildVehicle(p),file=parameterFile(p,"Aerial example");
@@ -24,6 +25,20 @@ describe("Drones and balloons",()=>{
         expect(model.root.userData.units).toBe("metres");
         if(isMultirotor(p))expect(model.propellers).toHaveLength(p.rotorCount*(p.coaxial?2:1));
         else {expect(model.propellers).toHaveLength(0);expect(model.lamps).toHaveLength(p.flame?1:0);}
+        disposeVehicle(model.root);
+    });
+    // The signed volume of a closed part is positive when its faces look outward. A part that is inside out looks hollow.
+    const volume=({geometry:{index,attributes:{position}},scale})=>{
+        const v=[new Vector3(),new Vector3(),new Vector3()];let sum=0;
+        for(let i=0;i<index.count;i+=3){for(const k of [0,1,2])v[k].fromBufferAttribute(position,index.getX(i+k));sum+=v[0].dot(v[1].cross(v[2]))/6;}
+        return sum*scale.x*scale.y*scale.z;
+    };
+    test.each(aerial.filter(p=>isShapedDrone(p.parameters)).map(p=>[p.id,p.parameters]))("%s stands on the ground and no part is inside out",(_,p)=>{
+        const model=buildVehicle({...p,lightsEnabled:false}),inverted=new Set();
+        // A suspended load hangs below the landing gear.
+        if(p.deliveryLoad!=="winch")expect(Math.abs(new Box3().setFromObject(model.root).min.y)).toBeLessThan(p.height*.06);
+        model.root.traverse(o=>{if(o.isMesh&&volume(o)<0)inverted.add(o.name);});
+        expect([...inverted]).toEqual([]);
         disposeVehicle(model.root);
     });
     test.each([4,6,8])("%i-arm frames keep spinning propeller discs and guards clear",count=>{

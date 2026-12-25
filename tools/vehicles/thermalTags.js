@@ -59,6 +59,8 @@ export function tagThermalMesh(mesh, p) {
     if (/glazing|window|windscreen|windshield|canopy|camera lens|sensor glazing/i.test(name) && !/surround|frame|mask|sill|seal/i.test(name)) zone = "glass";
     if (/^(Nacelle|Engine fairing|Rotor nacelle)/.test(name)) zone = p.engineType === "prop" ? "piston_cowl" : "nacelle_skin";
     if (/^(Integrated exhaust|Exhaust rim|Vectoring exhaust$|Nozzle shoulder)/.test(name)) zone = "jet_nozzle";
+    // A measured airframe names its engine parts after their place, such as "Inner fan cowl 1" or "Engine nacelle 2 -1".
+    if (p.airframe && p.engineType === "jet" && !name.startsWith("Intake") && / (cowl|nacelle)( -?\d+)*$/i.test(name)) zone = /core cowl/.test(name) ? "jet_nozzle" : "nacelle_skin";
     if (/^(Exhaust$|Exhaust opening|Vectoring exhaust opening)/.test(name)) zone = p.engineType === "jet" ? "jet_cavity" : "painted_skin";
     if (/Transmission housing|Rotor mast|Upper rotor mast/.test(name)) zone = "helicopter_gearbox";
     if (name === "Rotor hub" && p.vehicleType !== "drone") zone = "rotor_hub";

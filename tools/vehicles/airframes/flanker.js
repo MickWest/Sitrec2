@@ -6,8 +6,8 @@
 // Canard, IRST and taller-fin sizes are estimates from photographs.
 // The Su-34 has the same wing, engines and tail behind a wider hull with a side-by-side cockpit,
 // read from a small three-view line drawing. Its wheels and paint come from photographs.
-const star = [["#d8dcd8", "star", .5], ["#b0282c", "star", .43]];
-const chinese = [["#b0282c", "rect", -1, -.17, 1, .17], ["#c9a94a", "rect", -1, -.05, 1, .05], ["#b0282c", "star", .5], ["#c9a94a", "star", .4]];
+import {chinaStar as chinese, redStar as star} from "./markings.js";
+
 const dimStar = tone => [[tone, "star", .5]];
 const number = (value, hex) => [[hex, "text", value, .16, .72]];
 const box = (x0, x1, y0, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];

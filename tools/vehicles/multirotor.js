@@ -3,9 +3,12 @@ import {addDeliveryDetails} from "./delivery.js";
 import {tagThermalMesh} from "./thermalTags.js";
 import * as THREE from "three";
 import {droneMotorLayout} from "./aerialParameters.js";
+import {isShapedDrone} from "./legacyParameters.js";
+import {buildShapedMultirotor} from "./droneShell.js";
 
 /** Metres, +Y up and camera looking +Z. Motor spacing excludes propeller sweep. */
 export function buildMultirotor(p) {
+    if (isShapedDrone(p)) return buildShapedMultirotor(p);
     const root = new THREE.Group(); root.name = "Procedural multirotor";
     const propellers = [], statusLamps = [], L = p.length, W = p.width, H = p.height;
     const baseY = p.gearHeight + H * 0.55;

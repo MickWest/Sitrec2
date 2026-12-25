@@ -140,3 +140,18 @@ export const MH60R = {
         {on: "body", at: [7.2, .55], size: .2, shapes: [["#b4babc", "rect", -1, -.24, -.47, .24], ["#b4babc", "rect", .47, -.24, 1, .24], ["#b4babc", "circle", .5], [gray, "star", .47]]},
     ],
 };
+
+// The Z-20, estimated on the Black Hawk table from photographs: a five-blade rotor, a taller rotor pylon with a rounded rear, a straight tail fin
+// joint with a squared root, and its own antenna fairings. The published fuselage length sets the scale.
+export const Z20 = {
+    ...UH60M, name: "Z-20", seamColor: "#2a302a",
+    lofts: [
+        {name: "Transmission fairing", painted: true, sides: 44, rings: [
+            [2.1, -.3, .3, 1.2, 1.42, 1], [2.3, -.55, .55, 1.2, 1.6, .85], [2.8, -.76, .76, 1.2, 1.84, .7], [3.6, -.86, .86, 1.2, 2.02, .58], [4.6, -.84, .84, 1.2, 2.1, .52], [5.6, -.78, .78, 1.2, 2.08, .55], [6.6, -.68, .68, 1.2, 1.95, .62], [7.4, -.55, .55, 1.1, 1.66, .75], [8.2, -.32, .32, 1.0, 1.32, .9], [8.8, -.12, .12, 1.0, 1.14, 1]]},
+        ...UH60M.lofts.slice(1),
+        {name: "Satellite antenna", sides: 30, rings: [[8.55, -.2, .2, .95, 1.4, .8], [8.65, -.27, .27, .95, 1.52, .5], [9.05, -.27, .27, .92, 1.52, .5], [9.15, -.2, .2, .9, 1.4, .8]]},
+        {name: "Tail root fairing", painted: true, sides: 28, rings: [[10.6, -.2, .2, .5, .84, .8], [11.4, -.24, .24, .4, .9, .6], [12.3, -.2, .2, .4, .95, .7], [12.9, -.12, .12, .5, .9, .9]]},
+    ],
+    rotors: [{...UH60M.rotors[0], at: [4.5, 0, 2.62], blades: 5, turn: 16, hub: {radius: .32, height: .24, cuff: .17}}, UH60M.rotors[1]],
+    markings: [{on: "body", at: [6.6, .7], size: .42, shapes: [["#b0282c", "rect", -1, -.17, 1, .17], ["#c9a94a", "rect", -1, -.05, 1, .05], ["#b0282c", "star", .5], ["#c9a94a", "star", .4]]}, {on: "body", at: [9.3, .45], size: .32, shapes: text("LH962201", "#c9cbc2")}],
+};

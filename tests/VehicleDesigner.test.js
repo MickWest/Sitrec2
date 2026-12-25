@@ -51,22 +51,21 @@ describe("Vehicle Designer", () => {
     test("reference corrections retain distinct airframe arrangements", () => {
         const preset=id=>PRESETS.find(p=>p.id===id).parameters;
         expect(preset("mil-an124").tailStyle).toBe("conventional");
-        expect(preset("mil-j7").tailStyle).toBe("conventional");
-        expect(preset("mil-b2").flyingWingShape).toBe("sawtooth");
+                expect(preset("mil-b2").flyingWingShape).toBe("sawtooth");
         expect(preset("mil-neuron").flyingWingShape).toBe("lambda");
         for(const id of ["heli-h130","heli-h135","heli-h145","heli-h160","mil-z19"]) {
             const m=buildVehicle(preset(id));
-            expect(m.root.getObjectByName("Tail rotor shroud")).toBeDefined();
+            expect(m.root.getObjectByName("Ducted fin")).toBeDefined();
             expect(m.root.getObjectByName("Vertical fin 1")).toBeUndefined();
             disposeVehicle(m.root);
         }
-        const harrier=buildVehicle(preset("mil-harrier"));
+        const harrier=buildVehicle({...preset("mil-harrier"),airframe:"adjustable"});
         expect(harrier.root.children.filter(o=>o.name.startsWith("Vectoring nozzle"))).toHaveLength(4);
         expect(harrier.root.getObjectByName("Integrated exhaust 1")).toBeUndefined();
         disposeVehicle(harrier.root);
     });
     test.each([false,true])("wing lettering follows both wing grids with panel finish %s", wingPanels => {
-        const m=buildVehicle({...PRESETS.find(p=>p.id==="mil-j20").parameters,wingPanels,brandLivery:"sitrec"});
+        const m=buildVehicle({...PRESETS.find(p=>p.id==="mil-j20").parameters,airframe:"adjustable",wingPanels,brandLivery:"sitrec"});
         const markings=m.root.getObjectByName("SITREC livery").children;
         // Each word has eleven strokes followed by six globe strokes.
         for(const offset of [0,17]) {

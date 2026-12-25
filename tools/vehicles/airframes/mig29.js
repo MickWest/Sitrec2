@@ -1,11 +1,10 @@
 // The MiG-29, read from a detailed three-view line drawing at 17.32 m of length, with the nose probe. ../measuredAirframe.js explains the row layouts.
 // The length and the span of the drawing give the same scale to .2%. The wheels are those of the drawing too.
 // One wide loft makes the root extensions and the lifting body between the engines. Paint comes from photographs.
-import {iranFlag, iranRoundel} from "./markings.js";
+import {iranFlag, iranRoundel, redStar as star} from "./markings.js";
 
 const box = (x0, x1, y0, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
 const text = (value, hex, weight = .16, squeeze = .72) => [[hex, "text", value, weight, squeeze]];
-const star = [["#d8dcd8", "star", .5], ["#b0282c", "star", .43]];
 // The lifting body from the front: thin at the edges, thickest at the centerline.
 const lens = [[1, .48], [.975, .57], [.9, .68], [.8, .78], [.65, .93], [.5, 1], [.35, .93], [.2, .78], [.1, .68], [.025, .57], [0, .48], [.025, .33], [.1, .2], [.2, .09], [.35, .01], [.5, 0], [.65, .01], [.8, .09], [.9, .2], [.975, .33]];
 // The lip of an intake from the front: a box that leans, with its outer top corner highest.

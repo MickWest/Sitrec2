@@ -381,10 +381,10 @@ operational performance is simulated.
 
 ### Measured shapes
 
-These presets have a measured shape instead of the adjustable one: JF-17, F-35A, F-35B, F-35C, F-16C,
-F-15C, F-15E, F-15EX, F-5E, the Iranian F-5E, T-38C, T-6A, Saeqeh, Kowsar, MiG-29, the Iranian MiG-29, F/A-18C, F/A-18E, EA-18G, C-130H, C-130J-30, the Iranian C-130H, UH-60M, MH-60R, AH-64E, CH-47F,
-the Iranian CH-47C, Mi-24V, Mi-8/Mi-17, Su-27, Su-30SM, Su-33, Su-34, Su-35S, J-11B, J-15
-and J-16. Their sections, intakes, rotors, windows, panel lines and markings come from line drawings and photographs. **Shape** shows which one is in use.
+All military presets have a measured shape instead of the adjustable one. So do the 15 civil helicopter families, the
+business, regional and propeller transports (Gulfstream, CRJ, Falcon, ATR, King Air, DC-3) and the three generic
+fighters, which use the shapes of the F-16C, F/A-18E and Rafale in plain paint. Their sections, intakes, rotors, windows, panel lines and markings come from line drawings and photographs:
+the reference record of each preset names them, and says which parts are estimates. **Shape** shows which one is in use.
 Length and span, or length and rotor diameter, stretch it. The other outline controls are hidden because
 they have no effect. **Adjustable shape** brings them back.
 
@@ -392,7 +392,7 @@ they have no effect. **Adjustable shape** brings them back.
 file explains the rows. To add an aircraft:
 
 1. Write its table in `airframes/`, in meters from the nose tip, as read from a drawing at the published
-   length. A variant can share a table: `flanker.js` makes eight aircraft and `f15.js` makes three. End each nozzle's `inner` rows just behind the engine section, or its flat end shows in the exhaust. A test checks this.
+   length. A variant can share a table: `flanker.js` makes eight aircraft and `f15.js` makes three. `engines.js` has the turbofans, pylons and cabin windows, and `civil.js` the skids, rotors and stripes, for every family. End each nozzle's `inner` rows just behind the engine section, or its flat end shows in the exhaust. A test checks this.
 2. Add it to `airframes/index.js`, its name to `airframes/names.js` and its key to the file list in `shapes.js`. Add a
    new file to the import map in `index.html`. Sitrec loads the names at startup. It loads the file of a shape only
    when a model needs that shape, and all of them only with the designer or an aircraft seat view. Code that builds a
@@ -442,6 +442,10 @@ layouts. Rotor diameter and fuselage length are separate: neither is the full
 turning-rotor envelope. Fuselage/glazing proportions remain family approximations.
 
 ## Drones, balloons and sky lanterns
+
+`droneShell.js` builds the shaped bodies of the multirotors: folding camera drone, one-piece shell, raised-arm camera drone,
+tube-arm work drone, ducted body and racing frame. **Body profile** selects one. The profiles with "older shape" in their name
+are in `multirotor.js`. Saved designs keep them. Both use the same controls and the same motor layout.
 
 **Delivery drones** includes the [DJI FlyCart 30](https://www.dji.com/flycart-30/specs),
 [FlyCart 100](https://www.dji.com/flycart-100/specs), [Wingcopter 198](https://wingcopter.com/wingcopter-198)

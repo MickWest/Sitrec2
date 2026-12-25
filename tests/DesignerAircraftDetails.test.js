@@ -23,7 +23,7 @@ test.each(["piper","cessna","piper-warrior","cessna-152","da40-ng"])("%s has rea
     }
 });
 
-test.each(["737-max-8","mil-mq9","piper","a340-600","biplane"])("%s has independently painted upper and lower surfaces on both wings", id => {
+test.each(["737-max-8","legacy-mq9-clean","piper","a340-600","biplane"])("%s has independently painted upper and lower surfaces on both wings", id => {
     const recipe = createVehicleRecipe({...preset(id),wingColor:"#e04132",wingLowerColor:"#136ada"});
     const restored = readVehicleRecipe(JSON.parse(JSON.stringify(recipe)));
     expect(restored.parameters.wingLowerColor).toBe("#136ada");
@@ -128,7 +128,7 @@ test.each(["piper","sr22","cessna","skylane","737-800"])("%s lights use the inte
 });
 
 test("the civil pusher layout follows the nose gear and lets the designer override the light defaults", () => {
-    const p=preset("mil-mq9");
+    const p={...preset("legacy-mq9-clean"),gear:false};
     expect(p).toMatchObject({beaconLights:false, landingLayout:"gear"});
     const clean=buildVehicle(p);
     expect(clean.lamps.some(({light})=>light.isSpotLight || light.name.includes("Beacon"))).toBe(false);

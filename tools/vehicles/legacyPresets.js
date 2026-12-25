@@ -5,7 +5,9 @@ import {airlinePaint} from "./airlineLiveries.js";
 
 // Start with Object Designer's editable families. Dimensions below describe the
 // whole aircraft, so allow for winglets and rotor overhang in the controls.
-const families = new Map([...aircraft,...HELICOPTER_PRESETS,...SHIP_PRESETS].map(p => [p.id,p.parameters]));
+// These designs keep the adjustable shape, so a measured shape of their family does not come with its values.
+const adjustable = ({airframe,nationalMarkings,tipMissiles,...values}) => values;
+const families = new Map([...aircraft,...HELICOPTER_PRESETS,...SHIP_PRESETS].map(p => [p.id,adjustable(p.parameters)]));
 const gray = (bodyColor, wingColor = bodyColor) => ({bodyColor,wingColor,wingLowerColor:wingColor,engineColor:bodyColor});
 const pusher = {droneStyle:"fixedwing", gear:true, wingShoes:3};
 const variants = {
@@ -21,7 +23,7 @@ const variants = {
         gearTrack:5.72, gearWheelbase:15.6, windows:true, windowCount:46, windowStart:15, windowEnd:84,
         windowWidth:.27, windowHeight:.42, windowLevel:.43, doors:true, gear:false}],
     "a340-600-legacy":["a340-600",{demoBands:true,accentColor:"#292463", span:61.405, bodyColor:"#f3f6fa"}],
-    "legacy-a10":["mil-a10",{...gray("#abb4ba","#bbc2c6"),paintContrast:.12,accentColor:"#56646e"}],
+    "legacy-a10":["mil-a10",{airframe:"adjustable",nationalMarkings:false,...gray("#abb4ba","#bbc2c6"),paintContrast:.12,accentColor:"#56646e"}],
     "legacy-ac690":["kingair",{commanderCabin:true, commanderAirframe:true, asymmetricPanes:true,
         wingHeight:.67, wingPosition:44.5, dihedral:4.02, sweep:0, taper:.37, rootChord:2.39, twist:0, thickness:15.7,
         winglet:0, diameter:1.42, bodyHeight:1.2, noseLength:23.4, tailLength:48, tailRadius:5,
@@ -31,7 +33,7 @@ const variants = {
         finHeight:2.6066, finChord:1.88, finSweep:24.8, finTaper:.438,
         engineSpacing:33.1, engineDiameter:.8, engineDrop:.864, engineLength:3.59, engineOffset:-.6, propDiameter:2.36, propBlades:3,
         gearWheelbase:5.36, gearTrack:4.699, gearHeight:1.478, tireScale:160, engineColor:"#204987",accentColor:"#1c3c6b"}],
-    "legacy-bell206":["heli-bell206",{rangerCabin:true, length:9.6, rotorDiameter:10.16, rotorPosition:26.77,
+    "legacy-bell206":["heli-bell206",{rangerCabin:true, engineColor:"#f1f4f8", length:9.6, rotorDiameter:10.16, rotorPosition:26.77,
         cockpitPosition:64,cockpitLength:31,noseLength:18,tailPosition:88,finTaper:.61,finChord:.72,finHeight:1.03,finSweep:24,
         windowCount:2, windowStart:20,windowEnd:39,windowLevel:.22,windowWidth:.78,windowHeight:.63,
         diameter:1.45, rotorHeight:.68, gearHeight:.405, tailRotorRatio:16.7, livery:"solid",accentColor:"#4b5460", bodyColor:"#f3f4ef", wingColor:"#efefed"}],
@@ -59,8 +61,8 @@ const variants = {
         wingGlove:6.7, wingHeight:.11, wingPosition:44, sweep:40, rootChord:5.85, taper:.28,
         wingPanels:true, tailPosition:76.68, tailSpan:7.52, tailSweep:44, tailChord:2.72, finSpacing:41,
         finCant:7, finTaper:.47, engineDiameter:1.26}],
-    "legacy-mq9-loaded":["mil-mq9",{...pusher,podPairs:3}],
-    "legacy-mq9-clean":["mil-mq9",{...pusher,podPairs:0}],
+    "legacy-mq9-loaded":["mil-mq9",{airframe:"adjustable",nationalMarkings:false,...pusher,podPairs:3}],
+    "legacy-mq9-clean":["mil-mq9",{airframe:"adjustable",nationalMarkings:false,...pusher,podPairs:0}],
     "legacy-pa28":["piper",{livery:"belly",accentColor:"#0b523e",wheelFairings:true,tipStripe:6,finCap:47,pinstripes:true}],
     "legacy-lcs":["ship-independence",{}],
     "legacy-sr71":[null,{craftStyle:"chine",height:4.2,bodyColor:"#191e26",accentColor:"#a7332a"}],

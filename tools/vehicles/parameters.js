@@ -19,7 +19,8 @@ const twin = {...beech,noseProfile:"twin",engineMount:"inline",engineCount:2,eng
     wingPosition:43,rootChord:2.295,taper:.51,noseLength:32,windowStart:30,windowEnd:62,windowCount:4};
 function general(id,name,base,length,wingspan,height,source,description,options) {
     const item = preset(id,name,options.category ?? "Light aircraft",{...base,...options,length,
-        span:wingspan-(options.winglet ? options.rootChord*options.taper*.06 : 0)});
+        // An adjustable winglet adds its thickness to the span. A measured shape has the published span.
+        span:wingspan-(options.winglet && !options.airframe ? options.rootChord*options.taper*.06 : 0)});
     return {...item,reference:{source,description,length,wingspan,height,quality:"Published dimensions"}};
 }
 const business = {bodyStyle: "jet", length: 28, diameter: 2.5, noseLength: 19, span: 28.5, rootChord: 4.4,
@@ -37,13 +38,13 @@ export const PRESETS = [
     ...AIRLINER_PRESETS.map(item => ({...item, parameters: normalizeParameters(item.parameters)})),
     // Keep the lamp switches of a preset. They belong to the vehicle schema, not to this one.
     ...MILITARY_PRESETS.map(item => ({...item, parameters: {...item.parameters, ...normalizeParameters(item.parameters)}})),
-    preset("regional", "CRJ-style · regional jet", "Regional & business", {...business, length: 32.5, diameter: 2.7, span: 26, rootChord: 4.8, sweep: 27, windowCount: 24, livery: "belly"}),
-    preset("business", "Gulfstream-style · business jet", "Regional & business", business),
-    preset("trijet", "Falcon-style · business trijet", "Regional & business", {...business, length: 23.5, span: 26, engineCount: 3, tailStyle: "conventional", windowCount: 10, accentColor: "#bd924b"}),
-    preset("atr", "ATR-style · regional turboprop", "Propeller aircraft", {length: 27.2, diameter: 2.8, span: 27, rootChord: 3, taper: 0.5, sweep: 3, dihedral: 2, wingPosition: 42, wingHeight: 0.8, winglet: 0, tailStyle: "t", tailSpan: 8, tailChord: 2.5, finHeight: 4.8, finChord: 4.6, engineType: "turboprop", engineDiameter: 1.1, engineLength: 3.1, propDiameter: 3.8, propBlades: 6, windowCount: 22, accentColor: "#d28632"}),
+    preset("regional", "CRJ-style · regional jet", "Regional & business", {...business, airframe: "crj700", length: 32.33, diameter: 2.7, span: 23.25, rootChord: 4.8, sweep: 27, windowCount: 24, livery: "belly"}),
+    preset("business", "Gulfstream-style · business jet", "Regional & business", {...business, airframe: "gulfstream", length: 29.42, span: 28.5}),
+    preset("trijet", "Falcon-style · business trijet", "Regional & business", {...business, airframe: "falcon900", length: 20.21, span: 19.33, engineCount: 3, tailStyle: "conventional", windowCount: 10, accentColor: "#bd924b"}),
+    preset("atr", "ATR-style · regional turboprop", "Propeller aircraft", {airframe: "atr72", length: 27.17, diameter: 2.8, span: 27.05, rootChord: 3, taper: 0.5, sweep: 3, dihedral: 2, wingPosition: 42, wingHeight: 0.8, winglet: 0, tailStyle: "t", tailSpan: 8, tailChord: 2.5, finHeight: 4.8, finChord: 4.6, engineType: "turboprop", engineDiameter: 1.1, engineLength: 3.1, propDiameter: 3.8, propBlades: 6, windowCount: 22, accentColor: "#d28632"}),
     general("kingair","Beechcraft King Air 360",twin,14.2,17.65,4.4,"https://beechcraft.txtav.com/en/king-air-360",
         "T-tail, four-blade turboprops, round cabin windows and upright winglets. Dimensions include the propeller envelope and gear.",
-        {category:"Propeller aircraft",diameter:1.65,bodyHeight:1.1,wingHeight:-.5,rootChord:2.245,taper:.46,sweep:3,dihedral:5,
+        {category:"Propeller aircraft",airframe:"kingair",diameter:1.65,bodyHeight:1.1,wingHeight:-.5,rootChord:2.245,taper:.46,sweep:3,dihedral:5,
             winglet:.81,wingletCant:0,tailStyle:"t",tailPosition:79,tailSpan:5.5,tailChord:1.85,tailSweep:13,finHeight:2.2,finChord:2.6,finSweep:29,
             gearHeight:.58,gearTrack:5.23,engineType:"turboprop",engineSpacing:29.6,engineDiameter:.89,engineLength:3.7,engineOffset:.4,
             propBlades:4,propDiameter:2.67,noseLength:27,windowStart:25.6,windowEnd:69,windowShape:"round",windowCount:7,
@@ -113,7 +114,7 @@ export const PRESETS = [
             wingPosition:43,winglet:.18,wingletCant:0,gearHeight:.5,gearTrack:3.29,gearWheelbase:2.21,wheelFairings:true,tailPosition:84,
             noseLength:34,cockpitPosition:75,cockpitSetback:3,windowCount:2,windowStart:30,windowEnd:56,windowWidth:.96,windowHeight:.54,windowShape:"rounded",
             windowLevel:.41,finHeight:1.11,finChord:1.57,finSweep:28,tailChord:1.1,propDiameter:1.98,accentColor:"#364654"}),
-    preset("dc3", "DC-3-style · classic twin", "Propeller aircraft", {...light, length: 19.7, diameter: 2.3, span: 29, rootChord: 4.3, taper: 0.4, sweep: 13, wingHeight: -0.55, dihedral: 5, struts: false, tailSpan: 8, tailChord: 2.6, finHeight: 3.5, finChord: 3.6, engineMount: "wing", engineCount: 2, engineDiameter: 1.4, engineLength: 1.8, propDiameter: 3.5, propBlades: 3, windowCount: 12, gearStyle: "taildragger", gearHeight: 1.2}),
+    preset("dc3", "DC-3-style · classic twin", "Propeller aircraft", {...light, airframe: "dc3", length: 19.66, diameter: 2.3, span: 28.96, rootChord: 4.3, taper: 0.4, sweep: 13, wingHeight: -0.55, dihedral: 5, struts: false, tailSpan: 8, tailChord: 2.6, finHeight: 3.5, finChord: 3.6, engineMount: "wing", engineCount: 2, engineDiameter: 1.4, engineLength: 1.8, propDiameter: 3.5, propBlades: 3, windowCount: 12, gearStyle: "taildragger", gearHeight: 1.2}),
     general("biplane","Aviat Pitts S-2C",piston,5.41,6.096,1.956,"https://aviataircraft.com/aviat-pitts-aircraft/",
         "Short-coupled two-seat aerobatic biplane with a tandem canopy, staggered wings and tailwheel.",
         {diameter:.76,bodyHeight:1.05,wingHeight:-.52,wingPosition:41,rootChord:.972,taper:1,sweep:4,dihedral:0,
@@ -128,9 +129,10 @@ export const PRESETS = [
             tailPosition:83,tailChord:.54,tailSweep:5,finHeight:1,finChord:.81,finSweep:22,engineType:"none",windows:false,
             windowCount:0,gear:false,cockpitPosition:95,cockpitLength:92,cockpitWidth:80,canopyHeight:.48,
             livery:"solid",bodyColor:"#f7f7f7",accentColor:"#e76130",lightsEnabled:false}),
-    preset("fighter", "F-16-style · swept-wing jet", "Special configurations", fighter),
-    preset("twinfin", "Twin-fin jet", "Special configurations", {...fighter, length: 18, span: 13.5, rootChord: 6, tailStyle: "twin", engineCount: 2, engineDiameter: 1.25, engineSpacing: 17}),
-    preset("delta", "Delta-wing canard jet", "Special configurations", {...fighter, length: 15.3, span: 10.9, rootChord: 8, taper: 0.07, sweep: 56, wingPosition: 46, tailStyle: "none", canards: true, canardSpan: 5.5, finHeight: 2.8}),
+    // These use the shape of a named type, in plain paint. Their other values set the older adjustable shape.
+    preset("fighter", "F-16-style · swept-wing jet", "Special configurations", {...fighter, airframe: "f16c", nationalMarkings: false, length: 15.03, span: 9.45}),
+    preset("twinfin", "Twin-fin jet", "Special configurations", {...fighter, airframe: "f18e", nationalMarkings: false, length: 18.31, span: 13.05, rootChord: 6, tailStyle: "twin", engineCount: 2, engineDiameter: 1.25, engineSpacing: 17}),
+    preset("delta", "Delta-wing canard jet", "Special configurations", {...fighter, airframe: "rafalec", nationalMarkings: false, length: 15.27, span: 10.8, rootChord: 8, taper: 0.07, sweep: 56, wingPosition: 46, tailStyle: "none", canards: true, canardSpan: 5.5, finHeight: 2.8}),
     // Production dimensions. Stations and contours estimated from the three-view
     // in the French accident investigation report F-BTSC, Appendix 1.
     general("concorde", "Concorde · supersonic delta", {}, 62.10, 25.56, 11.4,
