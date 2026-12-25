@@ -9,6 +9,18 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.228.0 (2026-12-25)
+
+### Improvements
+- **Military aircraft** (Object Designer… → Designs): 99 more military fighters, bombers, transports, tankers, helicopters and drones have realistic models, so all 136 military aircraft now have one. The shapes and paint come from drawings and photographs, and each model lists its sources.
+- **Civil aircraft and helicopters** (Object Designer… → Designs): 15 civil helicopters from Robinson, Bell, Airbus, Leonardo and Sikorsky have new models. So do the Gulfstream, CRJ, Falcon, ATR, King Air and DC-3, and the three generic fighters.
+- **Camera, racing, work and cargo drones** (Object Designer… → Designs): 32 drones have new models. Objects in saved sitches keep their shapes. For the earlier shapes, set **Shape** to **Adjustable shape** for an aircraft, or choose a **Body profile** with "older shape" in its name for a drone.
+
+### Bug Fixes
+- Fixed **Adjustable shape** in the Object Designer, which had lost some outline settings of the military aircraft that 2.227.0 rebuilt.
+- Fixed the size of the H160 helicopter's rotor in the Object Designer. It was 12 m and is now 13.4 m.
+- Fixed side strobes that were too bright on the hull of some helicopters in the Object Designer preview.
+
 ## Version 2.227.1 (2026-12-24)
 
 ### New Features

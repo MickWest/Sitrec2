@@ -9,6 +9,18 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.228.0 (2026-12-25)
+
+### Improvements
+- The last 99 military presets of the Object Designer now use measured airframes, which completes the set of 136. Their sections, intakes, rotors, windows, panel lines and markings come from line drawings and photographs, and the reference record of each preset names its sources and says which parts are estimates. Each family has a table in `airframes/`, which loads only when a model needs it, and `engines.js` holds the engine parts that many families share. `measuredAirframe.js` can now also make tilting nacelles and a ducted fan in a fin. (871387eb; tools/vehicles/airframes/, tools/vehicles/measuredAirframe.js, tools/vehicles/militaryPresets.js)
+- The 15 civil helicopter families, the Gulfstream, CRJ, Falcon, ATR, King Air and DC-3, and the three generic fighters also use measured airframes. The generic fighters use the shapes of the F-16C, F/A-18E and Rafale in plain paint. `civil.js` holds the shared skids, rotors and stripes. Engine cowls of the new jets have the warm casing zone in the thermal view. (871387eb; tools/vehicles/airframes/civil.js, tools/vehicles/airframes/index.js)
+- `droneShell.js` builds new bodies for 32 camera, racing, work and cargo drones, and **Body profile** selects one. The first bodies stay in `multirotor.js`, with "older shape" in their names, and saved designs keep them. Of 190 designs saved by 2.227.0, 171 build the same geometry. The other 19 have different triangles with surfaces within 5 mm, and some seam lines on the C-130 moved by 76 to 110 mm. (871387eb; tools/vehicles/droneShell.js, tools/vehicles/multirotor.js, tools/vehicles/aerialParameters.js, tools/vehicles/aerialPresets.js)
+
+### Bug Fixes
+- **Adjustable shape** had lost some outline settings of the military aircraft that 2.227.0 rebuilt. The presets carry those settings again, so the adjustable outline of these aircraft is complete. (871387eb; tools/vehicles/militaryPresets.js)
+- The H160 preset had a rotor diameter of 12 m. It now has the 13.4 m of the real aircraft. (871387eb; tools/vehicles/helicopterPresets.js)
+- The side strobes of some helicopters lit the hull too brightly in the Object Designer preview. This is corrected. (871387eb; tools/vehicles/)
+
 ## Version 2.227.1 (2026-12-24)
 
 ### New Features
