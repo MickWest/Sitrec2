@@ -157,6 +157,16 @@ function updateBirdControls() {
     }
 }
 
+// The controls of a person or an animal that have no effect on the present choices.
+function inactiveLiving(p) {
+    if (p.groundKind === "person") {
+        const own = ["dress","coveralls"].includes(p.top), phone = !p.holdingPhone;
+        return {tieColor: !["suit","coat"].includes(p.top), shirtColor: !["suit","coat","vest"].includes(p.top), bottoms: own, trouserColor: own, hatColor: p.hat === "none",
+            orientation: phone, reach: phone, phoneTilt: phone, phoneRoll: phone, phoneColor: phone, armPose: !phone, gaze: !phone, headTurn: !phone};
+    }
+    return {stridePhase: p.pose !== undefined && p.pose !== "walk", eyeShineColor: p.eyeShine === 0, markColor: ["solid","pale"].includes(p.pattern)};
+}
+
 function updateCockpitControls() {
     if (params.vehicleType === "ship" || params.craftStyle) return;
     if(isBird(params))return updateBirdControls();
@@ -167,7 +177,7 @@ function updateCockpitControls() {
             chimney: params.roofRise <= .35, armLevels: fixedHead || (tower && !["us","british"].includes(style)), pins: fixedHead,
             bays: tubular, shaftDiameter: !tubular, baseWidth: tubular && !["woodH","wintrack"].includes(style),
             steelColor: style === "woodH", concreteColor: params.poleStyle !== "vaulted",
-            woodColor: tower ? style !== "woodH" : params.poleStyle === "vaulted"};
+            woodColor: tower ? style !== "woodH" : params.poleStyle === "vaulted", ...inactiveLiving(params)};
         for (const [key,disabled] of Object.entries(inactive)) for (const input of fieldControls.get(key) ?? []) {
             input.disabled = disabled; input.closest(".field").classList.toggle("inactive", disabled);
         }

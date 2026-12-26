@@ -51,6 +51,7 @@ test.each(["portrait", "landscape"])("the %s phone lens, feet and camera agree w
     prepareEvents(s.events,"main",at);
     const actors = new ScriptPeople(s.events);
     expect(actors.warnings).toEqual([]);
+    await actors.ready;
     const a = actors.actors[0];
     const start = look.quaternion.clone();
     try {

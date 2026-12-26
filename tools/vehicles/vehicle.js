@@ -9,11 +9,18 @@ import {buildBird} from "./bird.js";
 import {buildShip} from "./ship.js";
 import {isShip} from "./shipParameters.js";
 import {buildGroundObject} from "./groundObject.js";
+import {buildPerson} from "./person.js";
+import {buildAnimal} from "./animal.js";
+import {buildBigfoot} from "./bigfoot.js";
+import {isAnimal} from "./animalParameters.js";
 import {withSRGBInputs} from "./designColors.js";
 import {addVehicleLights} from "./vehicleLights.js";
 import {addVehicleLivery} from "./vehicleLivery.js";
 import {visibleVehicleBounds, tagThermalMesh} from "./thermalTags.js";
 import {Box3, Group, Vector3} from "three";
+// People and animals are here and not in groundObject.js, which is part of the startup bundle.
+const buildGround = p => p.groundKind === "person" ? buildPerson(p) : p.groundKind === "bigfoot" ? buildBigfoot(p) : isAnimal(p.groundKind) ? buildAnimal(p) : buildGroundObject(p);
+
 export function buildVehicle(input) {
     return withSRGBInputs(() => buildModel(input));
 }
@@ -21,7 +28,7 @@ export function buildVehicle(input) {
 function buildModel(input) {
     const p = normalizeParameters(input), ground = isGroundObject(p), plain = !!p.craftStyle || ground || isShip(p) || isKite(p) || isBird(p);
     const styled = p.brandLivery === "sitrec" && !plain ? {...p,bodyColor:"#f1f5f7",wingColor:"#e3eaed",wingLowerColor:"#d8dfe2",cargoColor:"#f1f5f7",trimColor:p.brandColor,accentColor:p.brandColor,engineColor:p.brandColor,livery:"tail",sideStripe:false,...(isBalloon(p)?{balloonPattern:"solid"}:{})} : p;
-    const model = p.craftStyle ? buildLegacyVehicle(p) : isShip(p) ? buildShip(p) : ground ? buildGroundObject(p) : isKite(p)?buildKite(p):isBird(p)?buildBird(p):isMultirotor(p)?buildMultirotor(styled):isBalloon(p)?buildBalloon(styled):isRoad(p) ? buildRoadVehicle(styled) : buildAircraft(styled);
+    const model = p.craftStyle ? buildLegacyVehicle(p) : isShip(p) ? buildShip(p) : ground ? buildGround(p) : isKite(p)?buildKite(p):isBird(p)?buildBird(p):isMultirotor(p)?buildMultirotor(styled):isBalloon(p)?buildBalloon(styled):isRoad(p) ? buildRoadVehicle(styled) : buildAircraft(styled);
     model.root.userData.parameters = p;
     model.root.userData.generator = "Sitrec Vehicle Designer";
     model.root.userData.units = "metres";

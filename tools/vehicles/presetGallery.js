@@ -1,7 +1,7 @@
 import {groupVehiclePresets} from "./catalog.js";
 
 // A fingerprint of the thumbnail files, written by scripts/stampVehicleThumbnails.mjs.
-const THUMBNAIL_VERSION = "087783649e";
+const THUMBNAIL_VERSION = "6e8b674114";
 
 export function modelThumbnail(id, base) {
     return new URL(`thumbnails/${id}.jpg?v=${THUMBNAIL_VERSION}`, base).href;

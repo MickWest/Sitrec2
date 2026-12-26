@@ -7,6 +7,7 @@ import {LLAToECEF} from "../src/LLA-ECEF-ENU";
 import {getLocalUpVector, getLocalNorthVector, getLocalEastVector} from "../src/SphericalMath";
 import {Sit} from "../src/Globals";
 import scene from "../data/custom/WorldTradeCenter.json";
+import "../tools/vehicles/allShapes.js";
 import {generateDisplayVehicle} from "../tools/vehicles/generator.js";
 import {disposeVehicle} from "../tools/vehicles/vehicle.js";
 

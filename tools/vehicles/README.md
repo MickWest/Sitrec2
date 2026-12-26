@@ -192,6 +192,14 @@ doors, their height, style and glazing, and the side entry. Additional
 stories sit above the parking bays. In a scene use **Add → Building Type →
 Garages** to fit a garage to its own footprint.
 
+**People and animals.** The body of a person comes from `personBodyData.js`: the base mesh and shape targets of
+MakeHuman (CC0 1.0), reduced by `scripts/generatePersonBody.mjs`. `personBody.js` mixes them for a height, weight,
+muscle, age and sex, and solves the mix that has the body mass index of the given weight. `personTailor.js` drapes
+cloth on that body, and `personOutfits.js` is the table of garments. `personRig.js` poses the result. The proportions of
+the animals are in `animalShapes.js`, as fractions of the height at the shoulder, measured from side and front views.
+`implicitSurface.js` makes one closed skin around them. Their surface temperatures are a heat balance in
+`tools/thermal/signatures.js`.
+
 For a ground object, right-click its intended location, choose **Add 3D Object**,
 then **Object Designer… → Designs → Ground objects**. The transmission pylon has
 adjustable height, foot spacing, crossarm span, crossarm levels and lattice sections.

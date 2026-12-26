@@ -10,7 +10,6 @@ import {segments} from "./detail.js";
 import {house} from "./houses.js";
 import {archedHangar, officeBlock, warehouse} from "./buildings.js";
 import {ribbedTower, plaza} from "./CivicBuildings.js";
-import {buildPerson} from "./person.js";
 
 const tau = Math.PI * 2;
 const point = (x, y, z) => new Vector3(x, y, z);
@@ -324,7 +323,6 @@ function triangles(vertices) {
 }
 
 export function buildGroundObject(p, {simple = false} = {}) {
-    if (p.groundKind === "person") return buildPerson(p);
     const parts = groundParts(simple,p), random = randomSequence(p.seed);
     const builders = {pylon: buildTransmissionTower, pole: telegraphPole, radioTower, chimney, cooling: coolingTower, tree, boulder,
         brickWall, chainLink, woodFence, railing, archedHangar, officeBlock, ribbedTower, plaza, house, garage:house, warehouse};

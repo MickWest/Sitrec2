@@ -8,8 +8,10 @@ import {BRAND_GROUP} from "./vehicleLivery.js";
 import {DRONE_GROUPS, BALLOON_GROUPS, isMultirotor, isBalloon} from "./aerialParameters.js";
 import {KITE_GROUPS, isKite} from "./kiteParameters.js";
 import {BIRD_GROUPS, isBird} from "./birdParameters.js";
-import {groundKind, groundShapeGroup, isGroundObject} from "./groundParameters.js";
+import {groundKind, groundShapeGroups, isGroundObject} from "./groundParameters.js";
 import {hasMeshQuality} from "./detail.js";
+import {completePerson, PERSON_THERMAL} from "./personParameters.js";
+import {ANIMAL_THERMAL, isAnimal} from "./animalParameters.js";
 import {craftTypes, detailGroups, isMeasured, isStyledCar, legacyGroups} from "./legacyParameters.js";
 import {isShip, SHIP_GROUP} from "./shipParameters.js";
 export {isShip} from "./shipParameters.js";
@@ -133,8 +135,8 @@ export function parameterGroups(p) {
         const hull = extra.length ? {...SHIP_GROUP,fields:[...SHIP_GROUP.fields,...extra]} : SHIP_GROUP;
         return [scaleOnly,hull,shipThermal];
     }
-    if (isGroundObject(p)) return [hasMeshQuality(p) ? SCALE_GROUP : scaleOnly, groundShapeGroup(p),
-        ["officeBlock","ribbedTower","house","garage","chimney"].includes(p.groundKind) ? heatedGround : groundThermal];
+    if (isGroundObject(p)) return [hasMeshQuality(p) ? SCALE_GROUP : scaleOnly, ...groundShapeGroups(p),
+        p.groundKind === "person" ? PERSON_THERMAL : isAnimal(p.groundKind) ? ANIMAL_THERMAL : ["officeBlock","ribbedTower","house","garage","chimney"].includes(p.groundKind) ? heatedGround : groundThermal];
     if (isMeasured(p)) return [SCALE_GROUP, ...measuredGroups(p), BRAND_GROUP, LIGHT_GROUP, VEHICLE_THERMAL_GROUP];
     // Kites have their own LED controls; neither kites nor birds carry lettering.
     if(isKite(p))return [SCALE_GROUP,...KITE_GROUPS,VEHICLE_THERMAL_GROUP];
@@ -187,6 +189,7 @@ export function normalizeParameters(input = {}) {
         vehicleType: "ship", thermalProfile: "unpowered", thermalPower: 0, thermalMach: 0,
     });
     if (isGroundObject(input)) {
+        if (input.groundKind === "person") input = completePerson(input);
         const p = normalizeFields(input,parameterGroups(input),{
             vehicleType:"ground",groundKind:groundKind(input),thermalProfile:"unpowered",thermalPower:0,thermalMach:0,
         });

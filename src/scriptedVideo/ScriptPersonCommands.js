@@ -25,11 +25,14 @@ const appearance = {};
 for (const f of personFields) {
     // The camera drives the pose. Phone tilt and roll in the object picker
     // describe an independent standing figure, not a camera override.
-    if (["phoneTilt","phoneRoll","holdingPhone"].includes(f.key)) continue;
+    if (["phoneTilt","phoneRoll","holdingPhone","armPose","gaze","headTurn","stride"].includes(f.key)) continue;
     if (f.type === "number") appearance[f.key] = n => Number.isFinite(n) && n >= f.min && n <= f.max;
     if (f.type === "color") appearance[f.key] = x => typeof x === "string" && /^#[0-9a-f]{6}$/i.test(x);
     if (f.type === "select") appearance[f.key] = x => Object.hasOwn(f.options,x);
+    if (f.type === "checkbox") appearance[f.key] = x => typeof x === "boolean";
 }
+// Scripts from before the weight option give the build of the body.
+appearance.build = n => Number.isFinite(n) && n >= .84 && n <= 1.24;
 const video = x => typeof x === "string" && !!x.trim();
 
 export const personCommands = {

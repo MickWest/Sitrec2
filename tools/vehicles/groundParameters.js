@@ -1,5 +1,6 @@
 import {ukTransmission} from "./ukTransmission.js";
-import {personFields} from "./personParameters.js";
+import {ANIMAL_FORMS, ANIMAL_PRESETS} from "./animalParameters.js";
+import {PERSON_GROUPS, PERSON_PRESETS} from "./personParameters.js";
 
 const number = (key, label, min, max, step, value) => ({key, label, min, max, step, value, type: "number"});
 const color = (key, label, value) => ({key, label, value, type: "color"});
@@ -60,7 +61,7 @@ const transmissionPresets = [
 export const tubularTower = style => ["woodH","linePost","davit","threePole","tPylon","wintrack"].includes(style);
 
 const forms = {
-    person: {name:"Person", fields:personFields},
+    person: {groups: PERSON_GROUPS}, ...ANIMAL_FORMS,
     brickWall: {name: "Brick wall", fields: [
         runLength, height(.3, 4, 1.6), number("thickness", "Thickness · m", .09, .6, .01, .22),
         color("brickColor", "Brick", "#ab5541"), color("mortarColor", "Mortar", "#c3b6a3"),
@@ -228,6 +229,7 @@ const forms = {
 export const isGroundObject = p => p.vehicleType === "ground";
 export const groundKind = p => Object.hasOwn(forms, p.groundKind) ? p.groundKind : "pylon";
 export const groundShapeGroup = p => ({...forms[groundKind(p)], open: true});
+export const groundShapeGroups = p => forms[groundKind(p)].groups ?? [groundShapeGroup(p)];
 
 function preset(id, name, kind, group, parameters = {}, region = kind === "pylon" ? "US" : "General") {
     return {id: "ground-" + id, name, category: "Ground objects · " + group,
@@ -242,7 +244,8 @@ function garage(id,name,width,length,garageBays,roofRise,options) {
 }
 
 export const GROUND_PRESETS = [
-    preset("person", "Person", "person", "People"),
+    ...PERSON_PRESETS,
+    ...ANIMAL_PRESETS,
     preset("pylon", "US high-voltage transmission pylon", "pylon", "Utilities"),
     preset("telegraph-pole", "Wooden telegraph pole", "pole", "Utilities"),
     preset("horizontal-pylon", "US single-circuit horizontal pylon", "pylon", "Utilities",

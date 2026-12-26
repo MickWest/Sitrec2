@@ -1,7 +1,8 @@
-// The measured aircraft and the styled road vehicles. Each family has its own file of measurements, which loads when
+// The measured aircraft, the styled road vehicles and the body of the Person. Each family has its own file of measurements, which loads when
 // a model first needs it: a sitch with one aircraft does not load the others. The builders are synchronous, so call
 // loadShape() before one. The designer, the seat view and the tests import allShapes.js, which has every shape.
 import {isMeasured, isStyledCar} from "./legacyParameters.js";
+import {hasPersonBody, setPersonBodyData} from "./personBody.js";
 
 // The file of each shape. In an aircraft file, the name of a table is its key in capitals.
 export const AIRFRAME_FILES = {
@@ -112,5 +113,7 @@ export async function loadShape(p) {
         const [{buildStyledCar}, tables] = await Promise.all([import("./styledCar.js"),
             import(/* webpackExclude: /(index|names|parts)\.js$/ */ `./cars/${fileOf(CAR_FILES, p.roadShape)}.js`)]);
         addShapes(buildStyledCar, {[p.roadShape]: tables[p.roadShape]});
+    } else if (["person", "bigfoot"].includes(p.groundKind) && !hasPersonBody()) {
+        setPersonBodyData((await import("./personBodyData.js")).personBodyData);
     }
 }

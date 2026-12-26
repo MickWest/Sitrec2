@@ -353,7 +353,8 @@ still, put `world("f0");` before each camera move in the introduction.
 
 Use `"look"` or the ID of another witness camera. Set `orientation` to `"portrait"`
 or `"landscape"` and use `video` for a different source on the display. The body
-options include `height`, `stance` and `reach` in metres, `build` and colors such as
+options include `height`, `stance` and `reach` in meters, `weight` in kilograms, `sex`, `age`,
+clothes such as `top:"tee"`, `bottoms:"shorts"` or `hat:"cap"`, and colors such as
 `jacketColor:"#bd5629"`. For `phoneCamera`, offsets `right`, `back` and `up` are in
 metres relative to the lens and the person's heading. `aim` shifts the target vertically.
 End with `{enter:true}` to approach the display and match the lens position, aim,

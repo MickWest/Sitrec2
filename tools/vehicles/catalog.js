@@ -32,7 +32,7 @@ const families = [
 const groundFamilies = {pylon:"Pylons",pole:"Utility poles",tree:"Trees",woodFence:"Wood fences",
     railing:"Railings",archedHangar:"Arched hangars",officeBlock:"Multi-storey buildings",warehouse:"Warehouses & hangars",
     ribbedTower:"Multi-storey buildings",plaza:"Plazas",
-    house:"Houses & sheds",garage:"Garages",person:"People"};
+    house:"Houses & sheds",garage:"Garages",person:"People",dog:"Dogs",cat:"Cats",cow:"Cows",horse:"Horses",coyote:"Coyotes",deer:"Deer"};
 
 export function vehicleFamily(preset) {
     const {id, category = "", vehicleType, parameters} = preset;

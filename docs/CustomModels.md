@@ -97,11 +97,23 @@ Set a ship track to mean sea level to place the waterline at the track altitude.
 
 #### Ground objects
 
-Choose **People → Person** to place a standing figure. In **Customize…**, set the
-height (default 1.83 m), build, foot spacing and colors. Turn **Holding a phone**
-on for a two-handed grip. Set the distance to the phone, its elevation and roll,
-and choose portrait or landscape. To follow a witness camera or fly into the
-display, use [the scripted person and phone camera](ScriptedVideo.md#from-a-person-to-the-phone-camera).
+Open **People** to choose a man or a woman in one of many outfits, with or without a phone. Open **Animals** for dogs, cats, cows, horses, deer, coyotes, a black bear, a raccoon, a mountain lion and Bigfoot.
+
+![People in different outfits, some with a phone](docimages/custom-models-people.jpg)
+
+In **Customize…**, the controls of a person are in three groups:
+
+- **Body.** Set the height, the weight in kilograms, the muscle and the age. The shape comes from measured human bodies. More weight at the same height gives a heavier body, with the fat where a man or a woman of that age carries it. A tall person has longer legs for their height, and is not only a larger copy. The height is from the ground to the top of the head, in shoes, without the hair or a hat. **Face variation** gives other faces.
+- **Clothes.** Choose the top, the bottoms, the shoes, the hat and their colors. The clothes are fitted to the body, so they also fit after you change the weight.
+- **Pose and phone.** Turn **Holding a phone** on for a two-handed grip. Set the distance to the phone, its elevation and roll, and choose portrait or landscape. With the phone off, choose arms at the sides, pointing or shading the eyes, and set how far the person looks up. **Walking stride** above zero shows a step.
+
+To follow a witness camera or fly into the display, use [the scripted person and phone camera](ScriptedVideo.md#from-a-person-to-the-phone-camera).
+
+![Animals: dog, cat, coyote, horse, cow, deer, bear, raccoon, mountain lion and Bigfoot](docimages/custom-models-animals.jpg)
+
+For an animal, set the height at the shoulder, the build, the leg and muzzle length, the coat and its markings. **Pose** can be standing or walking, and dogs, cats, coyotes and mountain lions can also sit. Lower **Head up or down** to make a horse or a cow graze. **Eye shine** makes the eyes return light, as they do toward a lamp or a flash at night.
+
+In an infrared view, the bare skin of people and animals is near body temperature. Clothes and fur are nearer to the temperature of the air. The **Thermal** group has the air temperature, the wind, the insulation and the emissivity. The temperatures are estimates from the heat that flows from the body to the air. They change with the garment: a puffer jacket is colder on the outside than a T-shirt.
 
 Open **Houses & sheds** to choose a shed, cottage, ranch house, townhouse, mansion or another residential plan. For homes and multi-story blocks, **Stories** multiplied by **Story height** sets the wall height. **Roof rise** adds height above the eaves.
 

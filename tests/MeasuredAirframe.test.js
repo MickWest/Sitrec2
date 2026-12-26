@@ -1,10 +1,12 @@
 import {Box3, BufferGeometry, Mesh, Raycaster, Vector3} from "three";
 import "../tools/vehicles/allShapes.js";
 import {buildAircraft, disposeAircraft} from "../tools/vehicles/aircraft.js";
+import {ANIMAL_PRESETS} from "../tools/vehicles/animalParameters.js";
 import {AIRFRAMES} from "../tools/vehicles/airframes/index.js";
 import {AIRFRAME_NAMES, AIRFRAME_TRAITS} from "../tools/vehicles/airframes/names.js";
 import {curve} from "../tools/vehicles/curves.js";
 import {isMeasured, isShapedDrone, isStyledCar} from "../tools/vehicles/legacyParameters.js";
+import {PERSON_PRESETS} from "../tools/vehicles/personParameters.js";
 import {MEASURED_AIRFRAME_REVISION} from "../tools/vehicles/recipeFormat.js";
 import {createVehicleRecipe, readVehicleRecipe} from "../tools/vehicles/recipe.js";
 import {parameterGroups, normalizeParameters} from "../tools/vehicles/vehicleSchema.js";
@@ -230,7 +232,9 @@ describe.each(["mil-jf17", "mil-uh60"])("controls of %s", id => {
 });
 
 test("only the measured aircraft, the styled cars and the shaped drones ask for the measured generator", () => {
-    for (const item of PRESETS.filter(item => item.parameters.craftStyle === undefined && !isMeasured(item.parameters) && !isStyledCar(item.parameters) && !isShapedDrone(item.parameters)))
+    // People and animals have a later generator of their own.
+    const living = new Set([...PERSON_PRESETS, ...ANIMAL_PRESETS].map(item => item.id));
+    for (const item of PRESETS.filter(item => item.parameters.craftStyle === undefined && !living.has(item.id) && !isMeasured(item.parameters) && !isStyledCar(item.parameters) && !isShapedDrone(item.parameters)))
         expect(createVehicleRecipe(item.parameters, "Test", item.id).generatorRevision).toBeLessThan(MEASURED_AIRFRAME_REVISION);
     expect(isMeasured({vehicleType: "bird"})).toBe(false);
     // The startup bundle has the names only.

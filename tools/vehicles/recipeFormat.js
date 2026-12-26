@@ -12,12 +12,15 @@ export const EXHAUST_REVISION = 17;
 export const FIXTURE_REVISION = 18;
 export const HIGH_RISE_REVISION = 20;
 export const MEASURED_AIRFRAME_REVISION = 21;
-export const VEHICLE_GENERATOR_REVISION = MEASURED_AIRFRAME_REVISION;
+// People with a measured body, and animals.
+const LIVING_REVISION = 22;
+const isLiving = p => /^(person|dog|cat|cow|horse|coyote|deer|bear|raccoon|cougar|bigfoot)$/.test(p.groundKind);
+export const VEHICLE_GENERATOR_REVISION = LIVING_REVISION;
 export const needsHighRiseRevision = p => ["ribbedTower","plaza"].includes(p.groundKind) ||
     (p.groundKind === "officeBlock" && (p.storeys > 60 || p.height > 300 || p.clearance > 0 || p.ribbonCount > 0 ||
         ["dome","truncated","stepped"].includes(p.roofStyle)));
 export const shipRevision = p => p.shipStyle === "freedom" || p.trimaranDetails ? LITTORAL_SHIP_REVISION : SHIP_GENERATOR_REVISION;
-export const legacyRevision = p => isMeasured(p) || isStyledCar(p) || isShapedDrone(p) ? MEASURED_AIRFRAME_REVISION : p.cougarCabin || p.trent500 ? 19 : p.craftStyle === "light" && p.lightType ? FIXTURE_REVISION : p.commanderAirframe ? COMMANDER_REVISION :
+export const legacyRevision = p => isLiving(p) ? LIVING_REVISION : isMeasured(p) || isStyledCar(p) || isShapedDrone(p) ? MEASURED_AIRFRAME_REVISION : p.cougarCabin || p.trent500 ? 19 : p.craftStyle === "light" && p.lightType ? FIXTURE_REVISION : p.commanderAirframe ? COMMANDER_REVISION :
     p.thunderboltDetails || p.pusherDetails || p.commanderCabin || p.hornetDetails || p.displayTanks ? AIRFRAME_REVISION :
     (p.craftStyle || hasAirframeDetails(p)) ? LEGACY_GENERATOR_REVISION : undefined;
 export function vehicleFileStem(name, maxLength = 80) {

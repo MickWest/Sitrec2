@@ -1,4 +1,5 @@
 import {BackSide, Box3, BufferGeometry, CircleGeometry, CylinderGeometry, DoubleSide, Mesh, MeshStandardMaterial, PlaneGeometry, RingGeometry, Vector3} from "three";
+import {isAnimal} from "./animalParameters.js";
 
 // Cheap generator metadata only. The radiometric implementation is loaded by the preview.
 export const VEHICLE_THERMAL_GROUP = {name: "Thermal", note: "Estimated equilibrium surface temperatures. Power is a family load coordinate, not a calibrated throttle. Camera settings belong to IR preview.", fields: [
@@ -52,6 +53,16 @@ function groundSurface(name,kind) {
     return "painted_skin";
 }
 
+// Skin and clothes have very different temperatures. The names are those of the parts in person.js.
+function personSurface(mesh) {
+    if (mesh.parent?.name === "Phone" || mesh.parent?.name === "Camera housing") return "person_phone";
+    return {Skin: "person_skin", Eyes: "person_skin", Hands: "person_hands", Hair: "person_hair", "Brows and lashes": "person_hair",
+        Top: "person_top", Bottoms: "person_bottoms", Socks: "person_bottoms", Hat: "person_hat", Shoes: "person_footwear", Soles: "person_footwear",
+        Buckles: "weathered_metal", Glasses: "composite"}[mesh.name] ?? "person_top";
+}
+
+const animalSurface = name => ({Coat: "animal_coat", Fur: "animal_coat", Ears: "animal_ears", "Mane and tail": "animal_hair", Eyes: "animal_skin", Nose: "animal_skin", "Bare skin": "animal_skin", Horns: "animal_hair"})[name] ?? "animal_coat";
+
 export function tagThermalMesh(mesh, p) {
     if (mesh.userData.thermal) return mesh;
     const name = mesh.name;
@@ -84,7 +95,7 @@ export function tagThermalMesh(mesh, p) {
     if (/lens$|headlamp|tail lamp|indicator/i.test(name) && name !== "Camera lens") zone = "lamp_lens";
     if (p.vehicleType === "bird") zone = name === "Bill, eyes and feet" ? "bird_exposed_skin" : "bird_feathers";
     if (p.vehicleType === "kite" && zone !== "lamp_lens") zone = /spar|rod|frame/i.test(name) ? "composite" : "fabric";
-    if (p.vehicleType === "ground") zone = groundSurface(name,p.groundKind);
+    if (p.vehicleType === "ground") zone = p.groundKind === "person" ? personSurface(mesh) : isAnimal(p.groundKind) ? animalSurface(name) : groundSurface(name,p.groundKind);
     mesh.userData.thermal = {zone};
     return mesh;
 }

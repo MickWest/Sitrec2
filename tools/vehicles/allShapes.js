@@ -3,8 +3,11 @@
 import {AIRFRAMES} from "./airframes/index.js";
 import {CARS} from "./cars/index.js";
 import {buildMeasuredAirframe} from "./measuredAirframe.js";
+import {setPersonBodyData} from "./personBody.js";
+import {personBodyData} from "./personBodyData.js";
 import {addShapes} from "./shapes.js";
 import {buildStyledCar} from "./styledCar.js";
 
 addShapes(buildMeasuredAirframe, AIRFRAMES);
 addShapes(buildStyledCar, CARS);
+setPersonBodyData(personBodyData);

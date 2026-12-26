@@ -40,7 +40,78 @@ const surfaces = [
     ["composite",                 .84,    .52,   .96,    .45,    0],
 ];
 
+// People. Heat flows from a core at 310 K through living tissue, then through the clothes, then into the air.
+// Everything here is an estimate except the two coefficients of the air, which are published for a standing person.
+// conductance: tissue under the surface, W/m2K. Little blood reaches a hand compared with a face.
+// insulation: cloth with the air trapped in it, m2K/W (0.155 is one clo), where it covers the body.
+const PERSON_CORE_K = 310;
+const personZones = [
+    // id               emissivity   low   high   conductance  solar
+    ["person_skin",           .97,   .94,  .99,       37,       .12],
+    ["person_hands",          .97,   .94,  .99,       14,       .12],
+    ["person_hair",           .95,   .88,  .98,       30,       .60],
+    ["person_top",            .88,   .75,  .95,       20,       .42],
+    ["person_bottoms",        .88,   .75,  .95,       14,       .42],
+    ["person_hat",            .88,   .75,  .95,       30,       .50],
+    ["person_footwear",       .90,   .78,  .96,       10,       .45],
+    ["person_phone",          .88,   .70,  .95,        0,       .45],
+];
+const PERSON_INSULATION = {
+    top: {tee:.09, shirt:.10, checked:.12, hoodie:.18, jacket:.20, puffer:.42, suit:.24, coat:.34, vest:.17, coveralls:.15, uniform:.17, dress:.08, fitted:.06},
+    bottoms: {jeans:.10, trousers:.10, cargo:.11, shorts:.09, leggings:.05, skirt:.10},
+    hat: {cap:.10, beanie:.17, sunhat:.12, hardhat:.20},
+    shoes: {sneakers:.22, boots:.28, leather:.20},
+    hair: .11,
+};
+/** Convection and radiation from a standing person, W/m2K, at an air speed in m/s. */
+export function personHeatLoss(wind) {
+    return Math.max(3.4, 10.3 * Math.max(0, wind) ** .6) + 4.5;
+}
+function personSurfaces(p, airK, sun) {
+    const loss = personHeatLoss(finite(p.thermalWind, 1, 0, 40, "wind")), warmth = finite(p.clothingWarmth, 1, 0, 10, "clothing insulation");
+    const insulation = {person_skin: 0, person_hands: 0, person_hair: PERSON_INSULATION.hair,
+        person_top: PERSON_INSULATION.top[p.top] * warmth, person_bottoms: PERSON_INSULATION.bottoms[p.bottoms] * warmth,
+        person_hat: PERSON_INSULATION.hat[p.hat] * warmth, person_footwear: PERSON_INSULATION.shoes[p.shoes] * warmth};
+    return Object.fromEntries(personZones.map(([id, normal, , , conductance, solar]) => {
+        const skin = id === "person_skin" || id === "person_hands", cloth = /top|bottoms|hat|footwear/.test(id);
+        // A phone that records gives off about 2.5 W from 0.027 square meters. The rest is warmed by the body.
+        const flow = id === "person_phone" ? (p.holdingPhone === false ? 0 : 2.5 / .027) :
+            (PERSON_CORE_K - airK) / (1 / conductance + (insulation[id] || 0) + 1 / loss);
+        return [id, {temperatureK: airK + flow / loss + sun * solar + (skin ? finite(p.skinDeltaK, 0, -30, 15, "skin temperature change") : 0),
+            emissivity: finite(skin ? p.skinEmissivity : cloth ? p.clothingEmissivity : undefined, normal, 0, 1, "emissivity"),
+            status: "estimated", source: "Heat balance of a standing person", fallback: false}];
+    }));
+}
+
+// Animals. The same balance, with a core near 311.7 K. The insulation of the coat, in m2K/W, is an estimate for each kind.
+const ANIMAL_CORE_K = 311.7;
+const animalZones = [
+    // id               emissivity   low   high   conductance  solar
+    ["animal_coat",           .95,   .85,  .99,       22,       .60],
+    ["animal_ears",           .95,   .85,  .99,       12,       .60],
+    ["animal_hair",           .94,   .82,  .98,        4,       .60],
+    ["animal_skin",           .97,   .94,  .99,       35,       .12],
+];
+const COAT_INSULATION = {dog: [.05, .30], cat: [.06, .30], cow: [.05, .30], horse: [.04, .30], coyote: [.06, .32], deer: [.05, .32], bear: [.08, .35], raccoon: [.08, .32], cougar: [.06, .30], bigfoot: [.08, .35]};
+function animalSurfaces(p, airK, sun) {
+    const loss = personHeatLoss(finite(p.thermalWind, 1, 0, 40, "wind")), [least, more] = COAT_INSULATION[p.groundKind];
+    const coat = (least + more * finite(p.coatLength, 0, 0, 1, "coat length")) * finite(p.coatWarmth, 1, 0, 10, "coat insulation");
+    const insulation = {animal_coat: coat, animal_ears: coat * .25, animal_hair: coat, animal_skin: 0};
+    return Object.fromEntries(animalZones.map(([id, normal, , , conductance, solar]) => {
+        const flow = (ANIMAL_CORE_K - airK) / (1 / conductance + insulation[id] + 1 / loss), skin = id === "animal_skin";
+        return [id, {temperatureK: airK + flow / loss + sun * solar + (skin ? finite(p.skinDeltaK, 0, -30, 15, "skin temperature change") : 0),
+            emissivity: finite(skin ? undefined : p.coatEmissivity, normal, 0, 1, "emissivity"), status: "estimated", source: "Heat balance of a resting animal", fallback: false}];
+    }));
+}
+
 export const ZONE_TABLE = [
+    ...[...personZones, ...animalZones].map(([id, emissivity, min, max]) => ({
+        id, vehicle_class: id.split("_")[0], radiator_kind: "surface",
+        temperature_K: {default: 300, min: 230, max: 320, status: "estimated"},
+        emissivity_3_5: {default: emissivity, min, max, status: "estimated"},
+        scaling: "Steady heat flow from the body core through tissue and clothing to moving air",
+        source_ids: ["PRIOR"], notes: "Skin is near body temperature. Clothing and fur are nearer to the temperature of the air.",
+    })),
     ...surfaces.map(([id,emissivity,min,max,solar,load]) => ({
         id, vehicle_class:"material", radiator_kind:"surface",
         temperature_K:{default:293, min:150, max:430, status:"estimated"},
@@ -1353,6 +1424,8 @@ export function resolveSignatures(recipe = {}, ambientK = 293, mach, power) {
             const powered = id !== "lamp_lens" || parameters.lightsEnabled !== false;
             zones[id] = material(id, skinK + sun*solar + (powered ? load*powerFraction : 0), "Estimated surface finish and heating");
         }
+        if (ground && parameters.groundKind === "person") Object.assign(zones, personSurfaces(parameters, skinK, sun));
+        if (ground && Object.hasOwn(COAT_INSULATION, parameters.groundKind)) Object.assign(zones, animalSurfaces(parameters, skinK, sun));
         if (ground) zones.glass = material("glass",skinK+sun*.16+powerFraction*2,"Estimated exterior glazing");
         if (electricRoad) zones.road_hood = {...zones.electric_motor,
             temperatureK: skinK + .20*(zones.electric_motor.temperatureK-skinK), source:"Estimated electric drive cover"};

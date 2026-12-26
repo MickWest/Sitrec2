@@ -396,6 +396,14 @@ The tutorial code has been substantially modified for use as a FLIR
 
 const DATA_FILES = [
     {
+        name: "MakeHuman body shapes",
+        version: "commit a8bc2d54",
+        license: "CC0-1.0",
+        copyright: "MakeHuman Community (released to the public domain)",
+        repository: "https://github.com/makehumancommunity/makehuman",
+        notes: "Base mesh, skeleton weights and shape targets, reduced by scripts/generatePersonBody.mjs to tools/vehicles/personBodyData.js. No MakeHuman program code is included.",
+    },
+    {
         name: "d3-celestial constellation and deep-sky data",
         version: "n/a",
         license: "BSD-3-Clause",

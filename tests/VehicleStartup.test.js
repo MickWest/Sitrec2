@@ -25,7 +25,7 @@ function staticImports(entries) {
     }
     return [...found];
 }
-const isShape = file => /^tools\/vehicles\/((airframes|cars)\/(?!names\.js)|measuredAirframe|styledCar|truckBody|allShapes)/.test(file);
+const isShape = file => /^tools\/vehicles\/((airframes|cars)\/(?!names\.js)|measuredAirframe|styledCar|truckBody|allShapes|personBodyData)/.test(file);
 
 test("the app starts without the generator, the presets or any shape", () => {
     // Webpack puts every node file in the startup bundle.
@@ -33,7 +33,7 @@ test("the app starts without the generator, the presets or any shape", () => {
     const startup = staticImports(["src/index.js", ...nodes]);
     expect(startup.length).toBeGreaterThan(300);
     expect(startup).toContain("tools/vehicles/airframes/names.js");
-    expect(startup.filter(file => isShape(file) || /vehicles\/(generator|vehicle|aircraft|roadVehicle|designer|shapes|vehicleParameters|\w+Presets)\.js$/.test(file))).toEqual([]);
+    expect(startup.filter(file => isShape(file) || /vehicles\/(generator|vehicle|aircraft|roadVehicle|designer|shapes|person|personBody|animal|bigfoot|vehicleParameters|\w+Presets)\.js$/.test(file))).toEqual([]);
 });
 
 test("the generator and the gallery start without any shape", () => {
@@ -49,7 +49,7 @@ test.each([["airframes", AIRFRAME_FILES, AIRFRAMES, key => key.toUpperCase()], [
     expect(keys.sort()).toEqual(Object.keys(all).sort());
 });
 
-test.each(["mil-f16c", "road-box-light"])("%s builds after its shape has loaded, and not before", async id => {
+test.each(["mil-f16c", "road-box-light", "ground-person"])("%s builds after its shape has loaded, and not before", async id => {
     const {parameters, name} = PRESETS.find(item => item.id === id), recipe = createVehicleRecipe({...parameters, meshQuality: 1}, name, id);
     expect(() => generateDisplayVehicle(recipe)).toThrow(/is not loaded/);
     await prepareVehicle(recipe);

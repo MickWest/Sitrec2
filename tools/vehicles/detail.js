@@ -7,5 +7,5 @@ export function segments(p, base, multiple = 4) {
 
 export function hasMeshQuality(p) {
     return p.vehicleType !== "ground" || ["tree", "pylon", "radioTower", "pole", "cooling", "chimney", "boulder",
-        "archedHangar", "chainLink", "railing"].includes(p.groundKind);
+        "archedHangar", "chainLink", "railing", "person", "dog", "cat", "cow", "horse", "coyote", "deer", "bear", "raccoon", "cougar"].includes(p.groundKind);
 }

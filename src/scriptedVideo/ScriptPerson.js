@@ -5,10 +5,9 @@ import {
 } from "three";
 import {GlobalScene} from "../LocalFrame";
 import {MASK_HELPERS} from "../LayerMasks";
-import {NodeMan} from "../Globals";
+import {NodeMan, setRenderOne} from "../Globals";
 import {getVisiblePointBelow} from "../threeExt";
 import {getLocalNorthVector} from "../SphericalMath";
-import {buildPerson} from "../../tools/vehicles/person.js";
 import {adultHeight, footOffset, posePerson} from "../../tools/vehicles/personRig.js";
 import {phoneFrame, phoneNode} from "./ScriptPhoneFrame";
 import {decodedImage, findVideo} from "./ScriptMedia";
@@ -17,6 +16,11 @@ import {smooth} from "./ScriptMath";
 
 const active = (e,t) => t>=e.start-1e-9 && t<e.start+e.dur-1e-9;
 const Y = new Vector3(0,1,0);
+let buildPerson = null, loading = null;
+const loadPerson = () => loading ??= import(/* webpackChunkName: "person-generator" */ "../procedural/PersonGenerator").then(module => {
+    buildPerson = module.buildPerson;
+    setRenderOne?.(true);
+});
 
 // During small pans, pivot above stationary feet. For a larger turn,
 // replant the two shoes in succession about the lens. Purely angle based
@@ -28,7 +32,8 @@ export function plantedFeet(frame,p) {
     const step = Math.PI/9;
     const centre = Math.floor(angle/step)*step;
     const fraction = (angle-centre)/step;
-    const offset = new Vector3(.055*p.height/adultHeight,0,p.reach);
+    // The eyes are in front of the point between the feet.
+    const s = p.height/adultHeight, offset = new Vector3(.021*s,0,p.reach+.125*s);
     const origin = lens.clone().sub(offset.clone().applyQuaternion(body));
     const ground = getVisiblePointBelow(origin);
     const height = origin.clone().sub(ground).dot(up);
@@ -167,7 +172,11 @@ class Operator {
         const show=active(this.event,t);
         if (this.root) this.root.visible=show;
         if (!show) return;
-        if (!this.root) this.build();
+        if (!this.root) {
+            // The first frames of a preview can come before the model. An export waits in prepareFrame().
+            if (!buildPerson) return;
+            this.build();
+        }
         const frame=phoneFrame(this.camera,this.event.options,t-this.event.start);
         this.light(frame);
         const pose=plantedFeet(frame,this.rig.params);
@@ -245,6 +254,7 @@ export class ScriptPeople {
                 this.actors.push(new Operator(e,camera,source));
             }
         }
+        this.ready=this.actors.length ? loadPerson() : Promise.resolve();
     }
 
     // Prevent the scene's camera locator sphere from hiding the hands.
@@ -261,6 +271,7 @@ export class ScriptPeople {
     }
 
     async prepareFrame(t,sf) {
+        await this.ready;
         for (const a of this.actors) {
             if (!a.source || !active(a.event,t) || a.lastFrame===Math.floor(sf)) continue;
             if (await a.source.waitForFrame?.(Math.floor(sf))===false) throw Error("Phone video frame unavailable: "+sf);

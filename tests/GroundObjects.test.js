@@ -1,4 +1,5 @@
 import {ColorManagement, Line3, Vector3} from "three";
+import "../tools/vehicles/allShapes.js";
 import {PRESETS, parameterFile, readParameterFile} from "../tools/vehicles/vehicleParameters.js";
 import {createVehicleRecipe, readVehicleRecipe} from "../tools/vehicles/recipe.js";
 import {generateVehicle} from "../tools/vehicles/generator.js";
@@ -221,7 +222,9 @@ test.each(ground.map(p => [p.id,p]))("%s restores its design in metres at ground
         // A building's height is the wall height to the eaves; its roof rises roofRise above that.
         const building = ["archedHangar", "officeBlock", "ribbedTower", "plaza", "house", "garage", "warehouse"].includes(recipe.parameters.groundKind);
         const top = recipe.parameters.height + (building ? recipe.parameters.roofRise : 0);
-        expect(Math.abs(model.stats.size.y - top)).toBeLessThan(.05);
+        // The height of an animal is that of its shoulder, and a raised arm or a stride changes the size of a person.
+        const upright = !/Animals/.test(preset.category) && !["point","shade"].includes(recipe.parameters.armPose) && !recipe.parameters.stride;
+        if (upright) expect(Math.abs(model.stats.size.y - top)).toBeLessThan(.05);
         expect(model.stats.size.toArray().every(v => Number.isFinite(v) && v > 0)).toBe(true);
         expect(model.root.children.filter(part => part.isMesh).length).toBeLessThan(10);
         expect(model.lamps).toHaveLength(recipe.parameters.groundKind === "radioTower" ? 4 : 0);
