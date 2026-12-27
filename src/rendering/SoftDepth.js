@@ -85,6 +85,10 @@ function captureDepth(renderer, scope) {
         gl.blitFramebuffer(0, 0, source.width, source.height, 0, 0, source.width, source.height,
             gl.DEPTH_BUFFER_BIT, gl.NEAREST);
     } finally {
+        // setRenderTarget binds FRAMEBUFFER, which changes both bindings in
+        // WebGL but leaves Three's separate READ_FRAMEBUFFER cache untouched.
+        // Release the cached read source so the next draw actually rebinds it.
+        renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
         renderer.setRenderTarget(source, face, mip);
     }
     scope.captured = true;

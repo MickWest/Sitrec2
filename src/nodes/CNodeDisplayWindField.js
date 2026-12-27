@@ -18,6 +18,7 @@ import {LineSegmentsGeometry} from "three/addons/lines/LineSegmentsGeometry.js";
 import {LineSegments2} from "three/addons/lines/LineSegments2.js";
 import {SceneLineMaterial} from "../SceneLineMaterial";
 import {updateLineJoins} from "../SceneLineGeometry";
+import {createLineStorage, registerSoftwareLine} from "../rendering/SoftwareLineBatches";
 import {meanSeaLevelOffset} from "../EGM96Geoid";
 import {escapeXML} from "../utils";
 import {par} from "../par";
@@ -1801,6 +1802,7 @@ export class CNodeDisplayWindField extends CNode3DGroup {
     }
 
     rebuildStreamlines() {
+        if (this._windDisposed) return;
         if (this.linesMesh) {
             this.group.remove(this.linesMesh);
             this.linesMesh.geometry.dispose();
@@ -1892,10 +1894,14 @@ export class CNodeDisplayWindField extends CNode3DGroup {
 
         if (out.pos.length === 0) return;
 
-        const geom = new LineSegmentsGeometry().setPositions(out.pos);
+        // The same backing store serves both Three's instanced attributes
+        // and the software renderer's texture, including the join data.
+        const storage = createLineStorage(out.pos.length / 6, "wind");
+        storage.positions.set(out.pos);
+        const geom = new LineSegmentsGeometry().setPositions(storage.positions);
         // Two packed attributes per segment retain GPU-only dash animation and
         // per-endpoint speed/coverage without duplicating ribbon vertices.
-        const wind = new Float32Array(out.prog.length * 4);
+        const wind = storage.extra;
         for (let i = 0; i < out.prog.length; i++) {
             wind[i * 4] = out.prog[i];
             wind[i * 4 + 1] = out.spd[i];
@@ -1905,8 +1911,9 @@ export class CNodeDisplayWindField extends CNode3DGroup {
         const windBuffer = new InstancedInterleavedBuffer(wind, 8, 1);
         geom.setAttribute("instanceWindStart", new InterleavedBufferAttribute(windBuffer, 4, 0));
         geom.setAttribute("instanceWindEnd", new InterleavedBufferAttribute(windBuffer, 4, 4));
-        updateLineJoins(geom);
+        updateLineJoins(geom, storage.joins);
         this.linesMesh = new LineSegments2(geom, this.material);
+        registerSoftwareLine(this.linesMesh, "wind", storage);
         this.linesMesh.position.set(center.x, center.y, center.z);
         this.linesMesh.layers.mask = this.group.layers.mask;
         this.linesMesh.raycast = () => {};   // skip raycasting on millions of segments
@@ -2141,6 +2148,7 @@ export class CNodeDisplayWindField extends CNode3DGroup {
     // After filling, target/local winds are propagated from the source
     // sampled at their respective altitudes (not the display altitude).
     async fetchWindForAltitude(altFt) {
+        if (this._windDisposed) return;
         altFt = altFt ?? this.windAltFt;
         if (this._displaySource !== this.source) this._clearDisplayedWind();
 
@@ -2177,6 +2185,7 @@ export class CNodeDisplayWindField extends CNode3DGroup {
                 throw new Error(`Unknown wind source: ${this.source}`);
             }
 
+            if (this._windDisposed) return;
             if (this.source === ranSource) {
                 // Draw streamlines at the actual wind altitude (meters MSL).
                 // A small floor (10 m) keeps surface wind visible without
@@ -3536,6 +3545,7 @@ export class CNodeDisplayWindField extends CNode3DGroup {
     }
 
     dispose() {
+        this._windDisposed = true;
         if (this.linesMesh) {
             this.linesMesh.geometry.dispose();
         }

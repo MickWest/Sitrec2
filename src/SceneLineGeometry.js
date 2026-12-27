@@ -1,5 +1,6 @@
 import {InstancedInterleavedBuffer, InterleavedBufferAttribute} from "three";
 import {LineGeometry as ThreeLineGeometry} from "three/addons/lines/LineGeometry.js";
+import {LineSegmentsGeometry} from "three/addons/lines/LineSegmentsGeometry.js";
 
 // Dynamic independent segments (frusta, footprints) keep their GPU buffer while
 // the segment count is unchanged. Compare float32 values so rounding alone does
@@ -29,7 +30,7 @@ export function updateLineSegmentPositions(geometry, positions) {
 
 // Adjacent capsules share a round join. Give each fragment to the closest
 // segment so alpha coverage is applied once, even on densely sampled tracks.
-export function updateLineJoins(geometry) {
+export function updateLineJoins(geometry, storage) {
     const start = geometry.attributes.instanceStart;
     const end = geometry.attributes.instanceEnd;
     const count = Math.min(geometry.instanceCount, start.count);
@@ -48,7 +49,7 @@ export function updateLineJoins(geometry) {
     let data = geometry.attributes.instanceLinePrevious?.data;
     if (!data || data.count < count) {
         geometry.dispose();
-        data = new InstancedInterleavedBuffer(new Float32Array(start.count * 8), 8, 1);
+        data = new InstancedInterleavedBuffer(storage ?? new Float32Array(start.count * 8), 8, 1);
         data.setUsage(start.data.usage);
         geometry.setAttribute("instanceLinePrevious", new InterleavedBufferAttribute(data, 4, 0));
         geometry.setAttribute("instanceLineNext", new InterleavedBufferAttribute(data, 4, 4));
@@ -72,6 +73,23 @@ export function updateLineJoins(geometry) {
 }
 
 export class LineGeometry extends ThreeLineGeometry {
+    // Expand a connected track into Three's endpoint pairs directly in the
+    // shared storage. Feeding these pairs back to LineGeometry would expand
+    // them a second time, so use its segment setters here.
+    setTrack(positions, colors, storage) {
+        if (this.attributes.instanceStart) this.dispose();
+        for (let i = 0; i < positions.length - 3; i += 3) {
+            for (let j = 0; j < 6; j++) {
+                storage.positions[2 * i + j] = positions[i + j];
+                storage.extra[2 * i + j] = colors[i + j];
+            }
+        }
+        LineSegmentsGeometry.prototype.setPositions.call(this, storage.positions);
+        LineSegmentsGeometry.prototype.setColors.call(this, storage.extra);
+        updateLineJoins(this, storage.joins);
+        return this;
+    }
+
     setPositions(positions) {
         if (this.attributes.instanceStart) this.dispose();
         super.setPositions(positions);

@@ -1,5 +1,6 @@
 import {ColorManagement, Vector2, Vector4} from "three";
 import {LineMaterial} from "three/addons/lines/LineMaterial.js";
+import {selectLineBatch} from "./rendering/SoftwareLineBatches";
 
 const viewHeights = new WeakMap();
 const viewport = new Vector4();
@@ -203,7 +204,8 @@ export class SceneLineMaterial extends LineMaterial {
         `);
     }
 
-    onBeforeRender(renderer) {
+    onBeforeRender(renderer, scene, camera, geometry) {
+        selectLineBatch(this, renderer, geometry);
         // Material callbacks run after LineSegments2's logical-viewport update.
         // Read the actual bound viewport, including offscreen/XR sub-viewports.
         renderer.getCurrentViewport(viewport);

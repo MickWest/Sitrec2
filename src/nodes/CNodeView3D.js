@@ -8,6 +8,7 @@ import {clearThermalStatus, disposeThermalView, ensureThermalView, releaseTherma
 import {migrateViewColorSettings, splitViewEffects, viewColorPolicy} from "../rendering/ViewColorPipeline";
 import {effectiveRenderMode, frameEffectPasses, frameRenderModeFor} from "../rendering/ViewRenderMode";
 import {SoftDepthPass} from "../rendering/SoftDepth";
+import {configureLineBatching, renderWithLineBatches} from "../rendering/SoftwareLineBatches";
 import {captureRidgeline, refractRidgeline, renderRidgeline} from "../rendering/RidgelinePass";
 import {setLineViewHeight} from "../SceneLineMaterial";
 import {sortTransparent} from "../rendering/TransparentSort";
@@ -1329,10 +1330,10 @@ export class CNodeView3D extends CNodeViewCanvas {
                 if (NodeMan.get("terrainUI", false)?.showSunArrows && !reflectionPlane) {
                     this.sunGlintArrow ??= new SunGlintArrow(this.id);
                     return this.sunGlintArrow.render(this, camera, scene, GlobalDateTimeNode?.dateNow,
-                        () => this.renderer.render(scene, camera));
+                        () => renderWithLineBatches(this.renderer, scene, camera));
                 }
                 this.sunGlintArrow?.dispose();
-                return this.renderer.render(scene, camera);
+                return renderWithLineBatches(this.renderer, scene, camera);
             });
         }));
         if (!this.effectiveAerialPerspective) {
@@ -1888,6 +1889,7 @@ export class CNodeView3D extends CNodeViewCanvas {
         // On a software renderer, lower the render settings for this page before this view
         // reads them below (pixel ratio, render targets). Terrain detail does not change.
         const gpu = logRendererGPU(this.renderer, this.id);
+        configureLineBatching(this.renderer, gpu.softwareRendererDetected);
         if (gpu.softwareRendererDetected) lowerForSoftwareRenderer(this);
         updateSoftwareRenderingWarning(this.renderer, gpu, SITREC_SHARE_APP + "tools/benchmark.html");
 
@@ -2064,6 +2066,7 @@ export class CNodeView3D extends CNodeViewCanvas {
             // A context can come back on a software renderer. This view applies the settings
             // below (applyPerformanceSettings), so the downgrade skips it.
             const gpu = logRendererGPU(this.renderer, this.id, "restored");
+            configureLineBatching(this.renderer, gpu.softwareRendererDetected);
             if (gpu.softwareRendererDetected) lowerForSoftwareRenderer(this);
             updateSoftwareRenderingWarning(this.renderer, gpu, SITREC_SHARE_APP + "tools/benchmark.html");
             this.contextLost = false;

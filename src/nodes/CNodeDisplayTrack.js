@@ -7,6 +7,7 @@ import {dispose, patchMaterialForLinearOutput} from "../threeExt";
 import {LineGeometry} from "../SceneLineGeometry";
 import {displayPixelScale, SceneLineMaterial} from "../SceneLineMaterial";
 import {installTrackWallLines} from "../rendering/TrackWallLines";
+import {createLineStorage, registerSoftwareLine} from "../rendering/SoftwareLineBatches";
 import {LineSegments2} from "three/addons/lines/LineSegments2.js";
 import {LineSegmentsGeometry} from "three/addons/lines/LineSegmentsGeometry.js";
 
@@ -939,8 +940,15 @@ export class CNodeDisplayTrack extends CNode3DGroup {
         }
 
 
-        this.trackGeometry.setPositions(line_points);
-        this.trackGeometry.setColors(line_colors);
+        const segments = line_points.length / 3 - 1;
+        let storage;
+        if (segments >= 32 && line_points.length === line_colors.length) {
+            storage = createLineStorage(segments, "track");
+            this.trackGeometry.setTrack(line_points, line_colors, storage);
+        } else {
+            this.trackGeometry.setPositions(line_points);
+            this.trackGeometry.setColors(line_colors);
+        }
 
 //        var material1 = this.in.color.v(0)
 
@@ -952,6 +960,7 @@ export class CNodeDisplayTrack extends CNode3DGroup {
         });
 
         this.trackLine = new Line2(this.trackGeometry, matLineTrack);
+        if (storage) registerSoftwareLine(this.trackLine, "track", storage);
 
         // TrackManager restores the short names used in display IDs. Keep the
         // same tie-breaker each time a raw or interpolated line is rebuilt.

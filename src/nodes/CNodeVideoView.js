@@ -62,6 +62,7 @@ import {isPairedFrameHold} from "../MISBVideoTiming";
 import {clampSitFrameRange, setSitFpsFromVideo, updateSitFrames} from "../UpdateSitFrames";
 import {applyImportedImageMetadata, extractJPEGImportMetadata, stripImageRotationMetadata} from "../EXIFUtils";
 import {EXIFInfoPanel} from "../EXIFInfoPanel";
+import {savedImageSource} from "../VideoSlots";
 import {isResolvableSitrecReference, resolveURLForFetch} from "../SitrecObjectResolver";
 import {t} from "../i18n";
 import {setFilenameOverlaySource} from "../AttributionOverlay";
@@ -119,11 +120,10 @@ function isDecodedImage(img) {
 }
 
 // Decode raw image bytes into a loaded HTMLImageElement, resolving only once the
-// browser has actually decoded it (onload). Mirrors the safe decode the
-// loadVideoFromEntry restore path already uses, so callers that only have bytes
-// (or a stale/undecoded FileManager entry) can still get a guaranteed-ready image.
+// browser has actually decoded it (onload). Used when a FileManager entry
+// has the original bytes but no drawable image yet.
 function decodeImageFromBytes(bytes, fileName) {
-    const ext = (fileName.split('.').pop() || '').toLowerCase();
+    const ext = getFileExtension(fileName);
     // HEIC/HEIF can't be decoded by new Image() outside Safari — route through libheif.
     if (ext === 'heic' || ext === 'heif') {
         return import("../HEICUtils").then(({decodeHEICToImage}) => decodeHEICToImage(bytes));
@@ -589,7 +589,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
      *   so it is never streamed against the current Sit.frames. Sit.frames itself keeps its value
      *   until the loader replaces it (updateSitFrames), as a dropped file does.
      * @param {string|undefined} [storedRef=undefined] - Stable original ref for serialization/restoration.
-     * @returns {void}
+     * @returns {void|Promise<void>}
      */
     // restoreIndex: when this load is part of a multi-video restore, the source
     // slot index it fills. Carried through to the created videoData (_restoreIndex)
@@ -667,53 +667,13 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         const videoDataId = this.id + "_data_" + videoIndex;
         console.log(`[VideoNew] Creating video[${videoIndex}]: "${fileName}", id="${videoDataId}"`);
 
-        // Check if it's an image file — load as single-frame pseudo-video
-        const fileExt = getFileExtension(fileName);
-        if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'heic', 'heif'].includes(fileExt)) {
-            console.log(`[VideoNew] Detected image file for video[${videoIndex}]`);
-            const { FileManager } = require("../Globals");
-            FileManager.loadAsset(fileName).then(async (result) => {
-                const fileEntry = FileManager.list[fileName];
-                let importMetadata = fileEntry?.original
-                    ? await extractJPEGImportMetadata(fileEntry.original, fileName).catch(err => {
-                        console.warn(`[EXIF] Failed to parse metadata for ${fileName}:`, err);
-                        return null;
-                    })
-                    : null;
-                // HEIC pixels are decoded upright by libheif (irot applied), so drop the
-                // EXIF rotation to avoid double-rotating on this restore-from-save path.
-                if (fileExt === 'heic' || fileExt === 'heif') {
-                    importMetadata = stripImageRotationMetadata(importMetadata);
-                }
-                // result.parsed is normally the decoded image (the FileManager entry's
-                // .data), but under load contention loadAsset can resolve from a list
-                // entry whose .data isn't populated yet, handing us an undefined image —
-                // which trips CVideoImageData's `img is undefined` assert (the
-                // intermittent Atremis Starlink load failure). Guard it: if we didn't get
-                // a usable, already-decoded image, decode one from the original bytes
-                // (same as the loadVideoFromEntry restore path) before continuing, and
-                // fail gracefully rather than asserting if even that yields nothing.
-                let img = result?.parsed;
-                if (!isDecodedImage(img) && fileEntry?.original) {
-                    img = await decodeImageFromBytes(fileEntry.original, fileName).catch(err => {
-                        console.error(`[VideoNew] Fallback image decode failed for ${fileName}:`, err);
-                        return null;
-                    });
-                }
-                if (!isDecodedImage(img)) {
-                    console.error(`[VideoNew] Image asset "${fileName}" produced no decoded image; skipping`);
-                    Globals.pendingActions--;
-                    this.videoLoadPending = false;
-                    return;
-                }
-                this.makeImageVideo(fileName, img, false, undefined, importMetadata, true, restoreIndex);
-                this.staticURL = fileName;
-            }).catch(err => {
-                console.error(`[VideoNew] Error loading image as video: ${fileName}`, err);
-                Globals.pendingActions--;
-                this.videoLoadPending = false;
-            });
-            return;
+        // A temporary download URL can end in .php for every media type.
+        // Keep the saved type, filename and asset reference through decoding.
+        const entry = this.pendingVideoRestore?.videos[restoreIndex];
+        const source = storedRef || fileName;
+        const fileExt = getFileExtension(source);
+        if (entry?.isImage || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'heic', 'heif'].includes(fileExt)) {
+            return this.loadImageVideo(entry?.fileName || source, source, restoreIndex);
         }
 
         // Check if it's an audio-only file based on extension
@@ -790,6 +750,64 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
     }
 
+    async loadImageVideo(fileName, source, restoreIndex) {
+        const restore = this.pendingVideoRestore;
+        const slot = restore?.videos[restoreIndex];
+        const id = slot?.imageFileID || fileName;
+        const generation = Globals.loadGeneration;
+        try {
+            // Share the file loader's in-flight request and decoded image. In
+            // particular, use the same key as the parallel loadedFiles pass.
+            let file = FileManager.list[id];
+            // A display name can also be the key of a different photo.
+            if (!file && !Sit.loadedFiles?.[id]) file = FileManager.list[fileName];
+            let img = file?.data;
+            if (!isDecodedImage(img) && !file?.original) {
+                // FileManager treats relative paths as bundled or local assets.
+                const path = source.startsWith("/") ? location.origin + source : source;
+                const result = await FileManager.loadAsset(path, id);
+                file = FileManager.list[id];
+                img = result?.parsed ?? file?.data;
+            }
+            if (!isDecodedImage(img) && file?.original) {
+                img = await decodeImageFromBytes(file.original, fileName);
+            }
+            if (!isDecodedImage(img)) throw new Error("No decoded image");
+
+            let metadata = file?.original
+                ? await extractJPEGImportMetadata(file.original, fileName).catch(err => {
+                    console.warn("[EXIF] Failed to parse image metadata", err);
+                    return null;
+                })
+                : null;
+            // libheif already applies the rotation.
+            if (['heic', 'heif'].includes(getFileExtension(fileName))) {
+                metadata = stripImageRotationMetadata(metadata);
+            }
+            if (generation !== Globals.loadGeneration || restore !== this.pendingVideoRestore) return;
+            this.makeImageVideo(fileName, img, false, slot ? id : undefined, metadata, true, restoreIndex);
+            this.staticURL = source;
+            // selectVideo and the next save both read from the slot. Repair
+            // stale links there too, without turning local files into URLs.
+            if (slot?.isImage) {
+                const saved = this.videos[restoreIndex];
+                if (isResolvableSitrecReference(source) || /^https?:\/\//i.test(source)) {
+                    saved.staticURL = source;
+                } else if (FileManager.isLikelyImportedLocalAssetPath?.(source)) {
+                    saved.staticURL = undefined;
+                }
+            }
+        } catch (err) {
+            console.error("[VideoNew] Failed to load image", err);
+            if (restore === this.pendingVideoRestore && generation === Globals.loadGeneration) {
+                this.videoLoadPending = false;
+                if (restore) this.skipCurrentVideoRestore();
+            }
+        } finally {
+            Globals.pendingActions--;
+        }
+    }
+
     showOverlay() {
         if (this.overlay?.canvas) {
             this.overlay.canvas.style.display = '';
@@ -859,8 +877,8 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
             VideoLoadingManager.completeLoading(videoData._loadingId);
             Globals.pendingActions--;
             console.log(`[VideoLoaded] pendingActions decremented to: ${Globals.pendingActions}`);
-        } else if (this.videoLoadPending || this.pendingVideoRestore) {
-            // Fallback for videos without _loadingId (legacy path)
+        } else if (this.videoLoadPending && !videoData.isStill) {
+            // The image loader balances its own action, including on failure.
             Globals.pendingActions--;
             console.log(`[VideoLoaded] pendingActions decremented (legacy) to: ${Globals.pendingActions}`);
         }
@@ -1276,54 +1294,21 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
             restoreIndex = this.pendingVideoRestore.loadingIndex ?? 0;
         }
         const nextIdx = restoreIndex ?? this.videos.length;
-        const storedRef = entry.staticURL || Sit.loadedFiles?.[entry.fileName] || entry.fileName;
-        console.log(`[VideoLoad] loadVideoFromEntry[${nextIdx}]: "${entry.fileName}", isImage=${entry.isImage}, source=${storedRef?.substring(0, 80)}...`);
+        const storedRef = entry.isImage ? savedImageSource(entry, Sit)
+            : entry.staticURL || Sit.loadedFiles?.[entry.fileName] || entry.fileName;
+        console.log(`[VideoLoad] loadVideoFromEntry[${nextIdx}]: "${entry.fileName}", isImage=${entry.isImage}`);
         const { FileManager } = require("../Globals");
 
         if (entry.isImage) {
-            const imageFileID = entry.imageFileID || entry.fileName;
-            const fileEntry = FileManager.list[imageFileID] || FileManager.list[entry.fileName];
-
-            // Use .original which contains the ArrayBuffer (not .data which may be the parsed Image object)
-            if (fileEntry && fileEntry.original) {
-                console.log(`[VideoLoad] Loading image[${nextIdx}] from FileManager (id=${imageFileID})`);
-                Globals.pendingActions++;
-                const ext = entry.fileName.split('.').pop().toLowerCase();
-                const mimeType = ext === 'png' ? 'image/png' :
-                                ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' :
-                                ext === 'gif' ? 'image/gif' :
-                                ext === 'webp' ? 'image/webp' : 'image/png';
-                const blob = new Blob([fileEntry.original], { type: mimeType });
-                const blobURL = URL.createObjectURL(blob);
-                const img = new Image();
-                img.onload = () => {
-                    console.log(`[VideoLoad] Image[${nextIdx}] loaded: ${img.width}x${img.height}`);
-                    this.makeImageVideo(entry.fileName, img, false, imageFileID, undefined, false, restoreIndex);
-                    this.imageFileID = imageFileID;
-                    // NOTE: Don't call loadedCallback here - CVideoImageData constructor
-                    // already queues it via queueMicrotask. Calling it twice would
-                    // corrupt the video array by adding duplicate entries.
-                };
-                img.onerror = (err) => {
-                    console.error(`[VideoLoad] Failed to load image[${nextIdx}] "${entry.fileName}":`, err);
-                    Globals.pendingActions--;
-                    this.skipCurrentVideoRestore();
-                };
-                img.src = blobURL;
+            const id = entry.imageFileID || entry.fileName;
+            if (!FileManager.list[id] && !FileManager.list[entry.fileName]
+                && !FileManager.isLikelyImportedLocalAssetPath?.(storedRef)
+                && !isResolvableSitrecReference(storedRef) && !this.isValidVideoURL(storedRef)) {
+                console.warn(`[VideoLoad] Cannot restore image[${nextIdx}] - source unavailable`);
+                this.skipCurrentVideoRestore();
                 return;
             }
-
-            const url = await resolveURLForFetch(storedRef).catch(error => {
-                console.error(`[VideoLoad] Failed to resolve image[${nextIdx}] "${entry.fileName}":`, error);
-                return null;
-            });
-            if (this.isValidVideoURL(url)) {
-                console.log(`[VideoLoad] Loading image[${nextIdx}] from URL fallback: ${url.substring(0, 80)}...`);
-                this.newVideo(url, false, storedRef, restoreIndex);
-            } else {
-                console.warn(`[VideoLoad] Cannot restore image[${nextIdx}] "${entry.fileName}" - source unavailable`);
-                this.skipCurrentVideoRestore();
-            }
+            return this.newVideo(entry.fileName, false, storedRef, restoreIndex);
         } else {
             const isImportedLocalPath = FileManager?.isLikelyImportedLocalAssetPath?.(storedRef);
             if (isImportedLocalPath) {
@@ -2320,9 +2305,9 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
         }
         
         this.positioned = false;
-        if (this.ownsTimeline) {
+        if (this.ownsTimeline && restoreIndex === undefined) {
             par.frame = 0;
-            par.paused = pauseTimelineOnLoad ? true : false;
+            par.paused = pauseTimelineOnLoad;
         }
         EventManager.dispatchEvent("videoLoaded", {
             width: img.width, height: img.height,
