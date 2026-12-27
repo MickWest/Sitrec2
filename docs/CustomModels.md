@@ -14,8 +14,10 @@ An object in Sitrec can be a simple geometric shape such as a sphere or a box, a
 
 In **Objects**, open the folder for the object you want to change and click **Object Designer…**. You can also right-click an object in the view and use **Object Designer…** in its editor. The name below the preview tells you which design you are editing. The object's name in the sitch stays the same when you change its design.
 
+The designer opens on **Designs** with the object type **Common**. This page has one or more of the usual objects of each type, such as an airliner, a helicopter, a drone, a car, a balloon and a person, and a sphere and a box. To see the other designs, choose a different object type or type in the search box, which looks through all the types.
+
 1. Choose **Geometry** for a shape, **Model** for a built-in or imported 3D model, or **Designs** for an editable preset. **All** searches across the three sections.
-2. Select a tile and drag the preview to look around the object. Scroll to zoom. Use the tabs under the preview to edit the object.
+2. Select a tile and drag the preview to look around the object. Scroll to zoom. Use the tabs under the preview to edit the object. Double-click a design to open its **Customize** page.
 3. Click **Use this object** to apply all changes in one undo step. **Current object** restores the starting design in the preview. **Cancel** closes the designer and leaves the scene unchanged.
 
 Older sitches open with their geometry, models and custom designs converted automatically. The saved file changes only when you save the sitch again.

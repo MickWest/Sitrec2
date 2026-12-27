@@ -160,7 +160,7 @@ Each object in a sitch has a folder in the **Objects** menu (see
 [Objects and 3D Models](https://github.com/MickWest/Sitrec2/blob/main/docs/CustomModels.md)).
 Open **Object Designer…**. **Geometry** offers simple shapes, **Model** has the
 stock models and files imported into this sitch, and **Designs** has the editable
-presets. The object's folder mirrors the main shape dimensions or model length.
+presets. It opens on the **Common** designs, listed in `COMMON_OBJECTS` in `catalog.js`. The object's folder mirrors the main shape dimensions or model length.
 Use **Size & rotation**, **Material** and **Thermal** in the designer to edit
 the instance. The picker offers search, type and region filters, Favorites,
 Recently used and **My models**. Open a family such as **Boeing 737** or **Pylons** to see its variants and

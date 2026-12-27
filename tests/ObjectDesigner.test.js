@@ -6,6 +6,7 @@ import {geometryNames, materialNames, readObjectDesign} from "../src/ObjectDesig
 import {importDesign, objectCatalog, portableDesign} from "../src/procedural/ObjectCatalog";
 import {createObjectPreview} from "../src/procedural/ObjectPreview";
 import {openVehicleBrowserDialog} from "../src/procedural/VehicleBrowser";
+import {mountEmbeddedVehicleEditor} from "../src/procedural/VehicleEditor";
 import {listMyVehicles, saveMyVehicle} from "../src/procedural/VehicleLibrary";
 import {createVehicleRecipe} from "../tools/vehicles/recipe.js";
 import {PRESETS} from "../tools/vehicles/vehicleParameters.js";
@@ -16,6 +17,7 @@ jest.mock("../src/Globals", () => ({FileManager:{list:{}}, setRenderOne:jest.fn(
 jest.mock("../src/ModelLoader", () => ({modelFilenameLengthM: () => 0}));
 jest.mock("../src/i18n", () => ({t:(key, options) => options?.defaultValue ?? key}));
 jest.mock("../src/procedural/ObjectPreview", () => ({createObjectPreview:jest.fn()}));
+jest.mock("../src/procedural/VehicleEditor", () => ({mountEmbeddedVehicleEditor:jest.fn(() => ({dispose() {}}))}));
 jest.mock("../src/procedural/VehicleLibrary", () => ({
     listMyVehicles:jest.fn(), saveMyVehicle:jest.fn(), saveVehiclePreferences:jest.fn(),
     readVehiclePreferences:() => ({favorites:[],recent:[]}),
@@ -81,6 +83,7 @@ afterEach(() => {
 test("shape, surface, transform and thermal edits are detached until one Apply", async () => {
     const before = JSON.stringify(original);
     await open();
+    $('[data-section="geometry"]').click();
     expect(root.querySelectorAll("#tiles .tile")).toHaveLength(16);
     $('[data-key="geometry:sphere"]').click();
     await settle();
@@ -103,6 +106,18 @@ test("shape, surface, transform and thermal edits are detached until one Apply",
     });
     expect(preview.dispose).toHaveBeenCalledTimes(1);
     expect(document.querySelector("dialog")).toBeNull();
+});
+
+test("the designer opens on the common designs, and a search looks through every type", async () => {
+    await open();
+    expect($('[data-section="procedural"]').getAttribute("aria-pressed")).toBe("true");
+    expect($("#kind").value).toBe("common");
+    expect($("#name").textContent).toBe("Box");
+    expect([...root.querySelectorAll("#tiles .tile")].map(tile => tile.dataset.key)).toEqual(["geometry:sphere", "geometry:box"]);
+    $("#search").value = "ferry";
+    $("#search").dispatchEvent(new Event("input", {bubbles:true}));
+    expect($("#kind").value).toBe("");
+    expect($('[data-key="ship-ferry"]')).not.toBeNull();
 });
 
 test("Current object discards the draft and Cancel cannot apply an edit", async () => {
@@ -217,7 +232,7 @@ test("A/B keeps the original and edited draft separate until Apply", async () =>
     });
 });
 
-test("a late model cannot replace a newer shape or apply a cancelled double-click", async () => {
+test("a late model cannot replace a newer shape or open the editor for a cancelled double-click", async () => {
     await open();
     let finish;
     preview.select.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
@@ -233,6 +248,7 @@ test("a late model cannot replace a newer shape or apply a cancelled double-clic
     finish({size});
     await settle();
     expect(onApply).not.toHaveBeenCalled();
+    expect(mountEmbeddedVehicleEditor).not.toHaveBeenCalled();
     $("#apply").click();
     expect(onApply.mock.calls[0][0].source.shape).toBe("cone");
 });
@@ -259,6 +275,7 @@ test("a previous My models recipe and a new saved object both open in the same p
 test("clicking the active shape keeps its dimensions and mesh detail", async () => {
     original = readObjectDesign({geometry:"sphere", radius:12, widthSegments:28});
     await open();
+    $('[data-section="geometry"]').click();
     $('[data-key="geometry:sphere"]').click();
     await settle();
     expect($("#dimensions").textContent).toBe("24 m diameter");
@@ -266,7 +283,7 @@ test("clicking the active shape keeps its dimensions and mesh detail", async () 
     expect(onApply.mock.calls[0][0]).toEqual(original);
 });
 
-test("a failed preview can be retried and a double click applies only after it is ready", async () => {
+test("a failed preview can be retried, and Use this object waits for it", async () => {
     await open();
     preview.select.mockRejectedValueOnce(new Error("File unavailable"));
     $('[data-section="model"]').click();
@@ -276,11 +293,23 @@ test("a failed preview can be retried and a double click applies only after it i
     expect($("#previewState").textContent).toContain("File unavailable");
     expect($("#apply").disabled).toBe(true);
     tile.click();
-    tile.dispatchEvent(new MouseEvent("dblclick"));
-    expect(onApply).not.toHaveBeenCalled();
     await settle();
+    $("#apply").click();
     expect(onApply).toHaveBeenCalledTimes(1);
     expect(onApply.mock.calls[0][0].source).toEqual({kind:"model",name:"PA-28-181"});
+});
+
+test("a double click opens the Customize page once the preview is ready, and applies nothing", async () => {
+    await open();
+    showDesigns();
+    const tile = $('[data-key="ship-ferry"]');
+    tile.click();
+    tile.dispatchEvent(new MouseEvent("dblclick"));
+    expect(mountEmbeddedVehicleEditor).not.toHaveBeenCalled();
+    await settle(); await settle();
+    expect(mountEmbeddedVehicleEditor).toHaveBeenCalledTimes(1);
+    expect(mountEmbeddedVehicleEditor.mock.calls[0][1].recipe.presetId).toBe("ship-ferry");
+    expect(onApply).not.toHaveBeenCalled();
 });
 
 const file = objectDesign => JSON.parse(JSON.stringify({format:"sitrec-object-design", objectDesign}));

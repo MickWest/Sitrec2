@@ -367,7 +367,7 @@ function refreshChooser() {
     chooserSelection = activePreset;
     const filter=createVehicleFilter({query:$("chooserSearch").value,kind:$("chooserKind").value,region:$("chooserRegion").value});
     const matches=PRESETS.filter(filter).map(p=>({...p,key:p.id,thumbnail:modelThumbnail(p.id,options.presetBase ?? document.baseURI)}));
-    $("chooserCount").textContent=gallery.render(matches,{reset:true});
+    $("chooserCount").textContent=gallery.render(matches,{reset:true,common:$("chooserKind").value==="common"});
 }
 function chooseModel(item) {
     for (const key of chooserFields) $("preset"+key).value=$("chooser"+key).value;

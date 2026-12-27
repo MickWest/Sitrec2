@@ -7,7 +7,7 @@
 [hidden] {display:none!important}
 .shell {height:100dvh; display:flex; flex-direction:column; background:#101923}
 header,.heading,.catalog-meta,.selection {display:flex; align-items:center; gap:12px; justify-content:space-between}
-header {padding:12px 20px;border-bottom:1px solid var(--line);flex-shrink:0}
+header {padding:6px 16px;border-bottom:1px solid var(--line);flex-shrink:0}
 .heading {min-width:0}
 #target {border-left:1px solid #435564; color:var(--muted); text-overflow:ellipsis; overflow:hidden; white-space:nowrap; padding:3px 0 3px 12px}
 h1 {font-size:21px; letter-spacing:-.4px; white-space:nowrap; margin:0}
@@ -20,15 +20,16 @@ button:disabled {opacity:.5; cursor:default}
 button.primary {background:var(--accent); color:#102e36; font-weight:700; border-color:var(--accent)}
 button.primary:hover {background:#90e7e0}
 #browser {display:grid; grid-template-columns:minmax(340px,1.3fr) minmax(380px,1fr); min-height:0; flex:1}
-.catalog {display:flex; flex-direction:column; min-width:0; min-height:0; padding:16px; border-right:1px solid var(--line)}
+.catalog {display:flex; flex-direction:column; min-width:0; min-height:0; padding:9px 16px 6px; border-right:1px solid var(--line)}
 .tabs {display:flex;gap:3px;padding:3px;border-radius:8px;background:#0b141e}
 .tabs button {flex:1;background:none;color:var(--muted);border-color:transparent;font-weight:550;white-space:nowrap;padding:8px 7px}
 .tabs button:hover {background:#1c303f;color:#fff}
 .tabs button[aria-pressed=true] {background:#22404a;border-color:#43767a;color:#9be9df}
-.filters {display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:8px;margin-top:12px}
+.filters {display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:8px;margin-top:8px}
+@media (min-width:1500px) {.filters {grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr))} .filters>* {padding-block:7px}}
 .filters input,.filters select {min-width:0}
-.catalog-meta {padding:12px 1px;color:var(--muted);font-size:12px;flex-wrap:wrap}
-.catalog-meta button,#favorite,#close {padding:6px 10px;white-space:nowrap}
+.catalog-meta {padding:7px 1px;color:var(--muted);font-size:12px;flex-wrap:wrap}
+.catalog-meta button,#favorite,#close {padding:4px 10px;white-space:nowrap}
 #count {font-variant-numeric:tabular-nums}
 aside {display:flex;flex-direction:column;min-width:0;min-height:0;background:#13202d}
 #preview {height:38%;min-height:130px;position:relative;overflow:hidden;background:#dfe9f0}
@@ -39,7 +40,7 @@ aside {display:flex;flex-direction:column;min-width:0;min-height:0;background:#1
 #compare button[aria-pressed=true] {background:var(--accent);color:#102e36;border-color:var(--accent)}
 .gesture {position:absolute;pointer-events:none;z-index:1;bottom:12px;left:14px;color:#375167;line-height:1.5;font-size:11px;background:#f2f6f9da;padding:3px 7px;border-radius:5px}
 #previewState {display:grid;place-items:center;position:absolute;inset:0;z-index:2;background:#dfe9f0;color:#243c53;padding:20px;line-height:1.5;text-align:center}
-.selection {padding:14px 18px 12px;flex-wrap:wrap;row-gap:5px}
+.selection {padding:9px 18px 8px;flex-wrap:wrap;row-gap:5px}
 .selection>div:first-child {min-width:0;flex:1}
 #dimensions {flex-basis:100%; font-variant-numeric:tabular-nums; color:var(--muted); font-size:12px}
 .eyebrow {color:var(--accent);font-size:10px;text-transform:uppercase;letter-spacing:1.6px}
@@ -71,7 +72,7 @@ a {color:var(--accent)}
 #specs>div {display:grid;gap:4px}
 #specs strong {color:#e5eef5;font-size:12px;font-weight:550;font-variant-numeric:tabular-nums}
 #specs small {font-size:11px;line-height:1.4;align-self:center}
-.footer {border-top:1px solid var(--line);padding:12px 16px;margin-top:auto}
+.footer {border-top:1px solid var(--line);padding:8px 16px;margin-top:auto}
 .actions {display:flex;flex-wrap:wrap;gap:8px}
 .actions button {flex:1}
 .secondary {margin-top:8px}

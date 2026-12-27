@@ -1,6 +1,6 @@
 import {PRESETS} from "../tools/vehicles/vehicleParameters.js";
 import {createVehicleRecipe, readVehicleRecipe} from "../tools/vehicles/recipe.js";
-import {groupVehiclePresets, createVehicleFilter} from "../tools/vehicles/catalog.js";
+import {COMMON_OBJECTS, VEHICLE_TYPES, groupVehiclePresets, createVehicleFilter} from "../tools/vehicles/catalog.js";
 import {generateVehicle} from "../tools/vehicles/generator.js";
 import {disposeVehicle} from "../tools/vehicles/vehicle.js";
 
@@ -24,6 +24,12 @@ test("expandable model families keep variants in catalog order and search inside
     expect(search("pylons").map(g => g.family)).toEqual(["Pylons"]);
     const copy = {...preset("737"),savedId:"copy"};
     expect(groupVehiclePresets([copy, ...classic[0].members])[0]).toEqual({members:[copy]});
+});
+
+test("the common designs exist once each and cover every type", () => {
+    const common = PRESETS.filter(createVehicleFilter({kind:"common"}));
+    expect(common.map(p => p.id).sort()).toEqual(COMMON_OBJECTS.filter(key => !key.startsWith("geometry:")).sort());
+    expect(new Set(common.map(p => p.vehicleType))).toEqual(new Set(Object.keys(VEHICLE_TYPES)));
 });
 
 test("path metadata separates SI velocity ranges and altitudes from indicated speeds and Mach", () => {

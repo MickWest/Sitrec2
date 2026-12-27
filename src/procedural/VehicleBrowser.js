@@ -112,10 +112,11 @@ export async function openVehicleBrowserDialog({initialDesign,models,object,edit
     const $ = id => shadow.getElementById(id);
     $("target").textContent = object.displayName ?? object.id;
     populateVehicleFilters($("kind"),$("region"));
+    $("kind").value = "common";
     $("airline").add(new Option("Original paint",""));
     for (const [id,name] of Object.entries(airlineOptions)) $("airline").add(new Option(name,id));
     let disposed = false, selected, design, preview, inspector, editor, request, editorRequest = 0, myModels = [];
-    let section = initialDesign.source.kind, previewFrame, resizeShape = false, ready = false, queuedApply = false;
+    let section = "procedural", previewFrame, resizeShape = false, ready = false, queued;
     const preferences = readVehiclePreferences();
     const presetBase = new URL(appEntryURL("tools/vehicles/"), document.baseURI);
     const catalog = objectCatalog(models, FileManager.list, PRESETS, presetBase);
@@ -142,21 +143,22 @@ export async function openVehicleBrowserDialog({initialDesign,models,object,edit
     const alive = () => !disposed && isAlive();
     function notice(message) {if (disposed) return; $("notice").textContent = message; $("notice").hidden = !message;}
     function savePreferences() {try {saveVehiclePreferences(preferences);} catch {notice("Browser preferences could not be saved. You can still use and export designs.");}}
-    const gallery = createPresetGallery($("tiles"), {selection:()=>selected?.key, onSelect:select, onApply:apply});
+    const gallery = createPresetGallery($("tiles"), {selection:()=>selected?.key, onSelect:select, onOpen:customize});
     function renderTiles(reset=false) {
         const collection = $("collection").value;
         for (const button of $("sections").children) button.setAttribute("aria-pressed", String(button.dataset.section === section));
         const showTypes = section === "all" || section === "procedural";
         $("kind").hidden = $("region").hidden = !showTypes;
+        const common = $("kind").value === "common";
         const match = createVehicleFilter({query:$("search").value,kind:$("kind").value,region:$("region").value});
         const entries = [...catalog,...myModels.map(savedEntry)];
-        const matches = entries.filter(p => (section === "all" || p.section === section) && match(p) &&
+        const matches = entries.filter(p => (section === "all" || common || p.section === section) && match(p) &&
             (collection === "mine" ? p.savedId : collection === "favorites" ? preferences.favorites.includes(p.key) :
                 collection === "recent" ? preferences.recent.includes(p.key) : !p.savedId));
         if (collection === "recent") matches.sort((a,b) => preferences.recent.indexOf(a.key) - preferences.recent.indexOf(b.key));
         const emptyText = collection === "mine" && !myModels.length
             ? "Your saved designs will appear here. Select an object, then save it to My models." : undefined;
-        const count = gallery.render(matches,{reset, group:collection==="all", emptyText});
+        const count = gallery.render(matches,{reset, group:collection==="all", common, emptyText});
         $("count").textContent = count.replace(/models?/, matches.length === 1 ? "object" : "objects");
         $("clear").hidden = !$("search").value && !$("kind").value && !$("region").value && collection === "all";
     }
@@ -251,7 +253,7 @@ export async function openVehicleBrowserDialog({initialDesign,models,object,edit
         const sameTile = item === selected || (item.source && item.key === selected?.key);
         if (sameTile && !draft && (ready || request)) return;
         request?.abort();
-        queuedApply = false;
+        queued = undefined;
         const current = request = new AbortController();
         cancelAnimationFrame(previewFrame); previewFrame = undefined; resizeShape = false;
         inspector?.dispose(); inspector = undefined;
@@ -272,7 +274,7 @@ export async function openVehicleBrowserDialog({initialDesign,models,object,edit
             dimensions(result);
             inspector = createObjectInspector($, object, design, preview, change);
             pending("");
-            if (queuedApply) apply();
+            const next = queued; queued = undefined; next?.();
         } catch (error) {
             if (!alive() || current.signal.aborted) return;
             pending(error.message + " Select another object or click this one to retry.");
@@ -301,7 +303,7 @@ export async function openVehicleBrowserDialog({initialDesign,models,object,edit
 
     function apply(recipe) {
         if (!alive()) return;
-        if (!ready) {queuedApply = !!request; return;}
+        if (!ready) {queued = request && apply; return;}
         try {
             const draft = recipe ? editedDesign(recipe) : design;
             onApply(copyDesign(draft));
@@ -320,12 +322,15 @@ export async function openVehicleBrowserDialog({initialDesign,models,object,edit
         return record;
     }
     async function customize() {
-        if (!ready || !design.source.recipe) return;
-        const request = ++editorRequest, recipe = design.source.recipe;
+        // The second click of a double-click can come before the preview is ready.
+        if (!ready) {queued = request && customize; return;}
+        // A shape or a 3D model has all its controls on this page.
+        if (!design.source.recipe) return;
+        const turn = ++editorRequest, recipe = design.source.recipe;
         $("edit").disabled = true; notice("Loading editor…");
         try {
             const {mountEmbeddedVehicleEditor} = await import(/* webpackChunkName: "vehicle-editor" */ "./VehicleEditor");
-            if (!alive() || request !== editorRequest || recipe !== design.source.recipe) return;
+            if (!alive() || turn !== editorRequest || recipe !== design.source.recipe) return;
             inspector?.dispose(); inspector = undefined;
             preview?.dispose(); preview = undefined;
             $("browser").hidden = true; $("editor").hidden = false;
@@ -359,6 +364,8 @@ export async function openVehicleBrowserDialog({initialDesign,models,object,edit
     }
     for (const id of filters) $(id).addEventListener(id === "search" ? "input" : "change",() => {
         if (id === "collection" && $("collection").value !== "all") section = "all";
+        // A search or a collection covers all the types, not only the common objects.
+        if ((id === "search" || id === "collection") && $("kind").value === "common") $("kind").value = "";
         renderTiles(true);
     });
     for (const button of $("sections").children) button.onclick = () => {

@@ -1,5 +1,8 @@
 .preset-grid,.preset-grid #variants {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(148px,100%),1fr));align-content:start;gap:11px}
 .preset-grid {flex:1;min-height:0;grid-auto-rows:max-content;overflow:auto;scrollbar-gutter:stable;padding:3px 7px 12px 3px}
+@media (min-width:1700px) {.preset-grid.common {grid-template-columns:repeat(8,minmax(0,1fr));gap:8px;padding-bottom:4px}}
+.preset-grid.common .tile strong {padding:6px 8px 3px;line-height:1.25}
+.preset-grid.common .tile span {padding:0 8px 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .preset-grid #variants {grid-column:1/-1;padding:10px 12px 14px;border-radius:9px;background:#203543;border:1px solid #46717b}
 .preset-grid #variants h3 {grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;margin:0;color:var(--accent);font-size:14px}
 .preset-grid #variants h3 button {padding:4px 9px;font-size:11px}

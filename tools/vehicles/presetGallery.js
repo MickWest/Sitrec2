@@ -1,4 +1,4 @@
-import {groupVehiclePresets} from "./catalog.js";
+import {COMMON_OBJECTS, groupVehiclePresets} from "./catalog.js";
 
 // A fingerprint of the thumbnail files, written by scripts/stampVehicleThumbnails.mjs.
 const THUMBNAIL_VERSION = "6e8b674114";
@@ -9,7 +9,7 @@ export function modelThumbnail(id, base) {
 
 // The standalone preset chooser and Sitrec's object browser share a single
 // expanded row. Its location follows the number of columns after resizing.
-export function createPresetGallery(tiles, {selection, onSelect, onExpand = onSelect, onApply}) {
+export function createPresetGallery(tiles, {selection, onSelect, onExpand = onSelect, onOpen}) {
     tiles.classList.add("preset-grid");
     let openFamily;
     const families = new Map();
@@ -88,16 +88,18 @@ export function createPresetGallery(tiles, {selection, onSelect, onExpand = onSe
             tile.setAttribute("aria-pressed",String(selection() === item.key));
             category.textContent = item.category;
             tile.onclick = () => onSelect(item);
-            if (onApply) tile.ondblclick = () => {if (selection() === item.key) onApply();};
+            if (onOpen) tile.ondblclick = () => {if (selection() === item.key) onOpen();};
         }
         return tile;
     }
-    function render(matches, {reset=false, group=true, emptyText="No objects match these filters."} = {}) {
+    function render(matches, {reset=false, group=true, common=false, emptyText="No objects match these filters."} = {}) {
+        tiles.classList.toggle("common",common);
+        if (common) matches = [...matches].sort((a,b) => COMMON_OBJECTS.indexOf(a.key) - COMMON_OBJECTS.indexOf(b.key));
         if (reset) {
             openFamily = undefined;
             tiles.scrollTop = 0;
         }
-        const groups = group ? groupVehiclePresets(matches) : matches.map(item => ({members:[item]}));
+        const groups = group && !common ? groupVehiclePresets(matches) : matches.map(item => ({members:[item]}));
         families.clear();
         tiles.replaceChildren(...groups.map(({family,members}) => makeTile(members[0],family,members)));
         if (!matches.length) {
