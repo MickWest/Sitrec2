@@ -34,6 +34,11 @@ The rule you are applying. A request to a listed destination is expected. It is 
 4. writes user data to a new persistent place: a server log, a file on the server, storage that is later synchronised;
 5. puts user data into a URL, an exported file or a shared link where the user would not expect it.
 
+Apply these standing rules from `scripts/egress-accepted-patterns.md` to the code under review.
+
+- `user-exported-diagnostics` covers ordinary details such as names, control values and rough locations in a log the user chooses to download or copy locally. Trace the final output. Flag raw latitude or longitude in the default export, a bypass of the user's choice, credentials or unfiltered parser input in an error. Review server logging, uploads and reports separately.
+- `same-site-static-assets` covers ordinary requests for fixed built-in assets on the application origin, even when access logs identify a model family or individual model. Check where the URL comes from and what else the request carries. Arbitrary paths, third parties, extra user data and tracking are outside this rule.
+
 Established context. Do not re-derive it. Map and elevation tile requests inherently send the tile coordinates of the viewed area to the tile provider; that is coarse-area and is designed behaviour. The usage statistics endpoints receive control names and counts only. The optional AI features send the user's message and a summary of the menu state only when the user invokes them. The file-sharing features upload only when the user chooses to.
 
 Report format. The first line of your reply must be exactly one of these two lines and nothing else:
@@ -43,7 +48,7 @@ Verdict: ATTENTION
 
 For each finding write one line starting with `Finding: ` followed by a JSON object. Use this shape.
 
-    Finding: {"rule":5,"data":"precise-position (lat/lon)","destination":"exported debug log","trigger":"open track","limit":"no coordinates in debug log","location":"src/Example.js:42","fix":"Log the track count only."}
+    Finding: {"rule":5,"data":"precise-position (raw latitude in error text)","destination":"exported debug log","trigger":"Export Debug Log with stripping on","limit":"user-exported-diagnostics requires stripping latitude by default","location":"src/Example.js:42","fix":"Apply the coordinate filter to the error text before download."}
 
 Use a rule number from 1 to 5. Give the exact recipient or storage location, data class and precision, actual trigger, contract limit crossed, file and line, and a fix that sends less. Use the acceptance ID in the limit when one applies. Use the same short names for the same behavior at every location. Give each location its own line. Keep distinct recipients, triggers, payloads and limits separate. Use plain text in the fields. Keep findings under 120 words each. Do not copy the example.
 

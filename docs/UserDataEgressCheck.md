@@ -50,6 +50,7 @@ In the default full-server configuration, opening Sitrec, loading a sitch, and l
 | Request | Goes to | Carries |
 |---|---|---|
 | Server paths | Sitrec's own server (`config_paths.php`) | nothing beyond the request |
+| Built-in models, textures and JavaScript, loaded as needed | the site serving Sitrec | the fixed asset path, which can identify a model family or a particular model |
 | List of built-in sitches | Sitrec's own server (`getsitches.php`) | nothing beyond the request |
 | Login check | Sitrec's own server (`rehost.php?getuser=1`) | the browser's cookies for that server; on a site with accounts this identifies the account |
 | Saved settings | Sitrec's own server (`settings.php`) | the same cookies; the user's preferences come back in the response (server-side settings are on by default) |
@@ -58,7 +59,15 @@ In the default full-server configuration, opening Sitrec, loading a sitch, and l
 | Map tiles | the default map provider | the tile coordinates of the viewed area |
 | Elevation tiles | the default elevation provider | the tile coordinates of the viewed area |
 
-The default map provider is ESRI World Imagery and the default elevation provider is AWS Terrarium, both keyless, in the example configuration and on the public site alike. Tile coordinates reveal the area being looked at, at the resolution of the zoom level; at the highest zoom that is tens of metres: about 38 m at the equator at zoom 20, the ESRI maximum in the example configuration. The serverless builds make none of the server requests, since they have no server. Every build on this page makes the price-list request, which carries no key and no session data. The [secure build](dev/Secure-Build.md), the output of `npm run build-secure`, does not make it.
+Opening a saved sitch, previewing an object or running a script can fetch a built-in
+asset before the object appears. The site's access log can reveal, for example,
+the Sikorsky family or the exact MQ-9 model. The `same-site-static-assets` rule
+allows those ordinary requests. It excludes third-party destinations, arbitrary
+paths from a file, additional user data and separate tracking requests.
+
+The default map provider is ESRI World Imagery and the default elevation provider is AWS Terrarium, both keyless, in the example configuration and on the public site alike. Tile coordinates reveal the area being looked at. At zoom 20, the ESRI maximum in the example configuration, a tile covers about 38 m at the equator.
+
+Serverless builds skip the PHP requests but still fetch assets from the static host. Every build on this page makes the price-list request, which carries no key and no session data. The [secure build](dev/Secure-Build.md), the output of `npm run build-secure`, does not make it.
 
 Everything else happens only when an operator setting is on, or when the user does something. Those two groups follow.
 
@@ -116,6 +125,14 @@ opens a collector connection nor verifies that downstream configuration. See
 
 None of these happens until the user turns the feature on or takes the action. Each names its destination and what leaves.
 
+- **Help → Export Debug Log.** Sitrec keeps a copy of console messages in memory
+  in production builds. **Remove coordinates and download** is the default. It
+  filters recognized latitude and longitude formats from the entire download,
+  including earlier messages. **Include coordinates this time** keeps the original
+  values for one download. Neither choice changes the browser console or uploads
+  the log. The `user-exported-diagnostics` rule allows file and track names, control
+  values, error messages and rough locations in this local file. Unusual coordinate
+  formats may escape the filter. Review the file before sharing it.
 - **Choosing a map or elevation layer.** Tile coordinates of the viewed area go to the chosen provider, with the operator's key if it needs one. Mapbox and MapTiler need a key. The other ESRI layers, Open Streetmap, EOX, USGS, and the NRL and NASA imagery servers need none, and they are in the example configuration.
 - **3D buildings.** Google photorealistic tiles receive tile coordinates and the key in use: the user's own key if one is set under **API Keys…**, otherwise the operator's. Cesium Ion receives the asset id and token once, chosen the same way, then tile coordinates; that request is made by the bundled 3D-tiles library rather than by code in this repository.
 - **Satellites.** Current element sets come from Celestrak through the server proxy, keyed by catalogue group; historical sets come from Space-Track through the server, with the operator's account, keyed by date. Neither carries a position. An explicit **Compare satellites** operation in Analysis tools or an agent call can also request the LEO catalog without a visible satellite layer. Only the UTC day of the first valid sample and fixed catalog options go to the proxy. The sight lines stay in the browser.

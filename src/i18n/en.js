@@ -1057,7 +1057,11 @@ const en = {
             },
             exportDebugLog: {
                 label: "Export Debug Log",
-                tooltip: "Download the console messages (log, warning and error) of this session as a text file, to send with a bug report.\nKeeps the last 10,000 messages. A development build does not record them.",
+                tooltip: "Download the last 10,000 console messages as a text file. Sitrec removes detected coordinates by default. Development builds do not record messages.",
+                message: "Sitrec removes detected latitude and longitude values by default. Place names and other details can remain. Check the file before sharing it.",
+                strip: "Remove coordinates and download",
+                include: "Include coordinates this time",
+                cancel: "Cancel",
             },
         },
         debug: {

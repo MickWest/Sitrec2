@@ -16,6 +16,41 @@ entry here: an id, what the code does, where the data goes, the release, and its
 
 ## Entries
 
+Apply `user-exported-diagnostics` and `same-site-static-assets` first. Within their
+limits they supersede narrower examples below. Check other uses of the same data
+separately.
+
+### `user-exported-diagnostics` — standing rule after 2.229.0
+- **Trigger and destination** — The user chooses to download or copy a diagnostic
+  log locally. For example, `src/DebugLog.js` collects console messages in memory
+  during normal use. Only **Help → Export Debug Log** writes the file.
+- **Data** — Ordinary diagnostics can include file, track and model names, panel
+  titles, control values, settings, error messages and approximate locations such
+  as place names or map tiles. This replaces the 2.183.12 refusal of control values
+  and panel titles in `src/DropdownWatch.js` for this use.
+- **Coordinates** — Strip raw latitude or longitude by default, even a single
+  value. Include them only if the user opts in for that export. Check the
+  actual output in the version under review, including earlier messages, nested
+  fields, URLs and error text. A coordinate that bypasses stripping is a finding.
+- **Limits** — No credentials, tokens, file dumps or unfiltered parser input
+  such as raw metadata bytes in an error. This rule does not cover uploads,
+  server logs, telemetry, shared saves or reports with their own privacy controls.
+
+### `same-site-static-assets` — standing rule after 2.229.0
+- **Trigger and destination** — Sitrec loads built-in models, textures, JavaScript
+  or other fixed assets from its own origin as needed, including at startup, on
+  saved sitch loads, for Object Designer previews and during scripted playback.
+  A script or a sitch can select an asset from a fixed catalog.
+- **Data** — Ordinary access logs can reveal the asset path, even before an
+  object appears. The path can identify a family such as Sikorsky
+  (`tools/vehicles/shapes.js`) or an exact model such as the MQ-9
+  (`data/models/MQ9.glb` in `src/nodes/CNode3DObject.js`).
+- **Limits** — Only the normal request for the selected built-in asset. Exclude
+  third-party destinations or redirects, arbitrary paths or URLs from users or
+  files, and separate tracking requests. The application adds no credentials or
+  other user data such as positions, session IDs, sitch or object names, settings,
+  script text or user file contents.
+
 ### `person-body-assets` — accepted 2.229.0
 - **Code** — Loading a person or Bigfoot model from a saved sitch through
   `src/procedural/VehicleLoader.js` or previewing one in the Object Designer
@@ -124,9 +159,8 @@ entry here: an id, what the code does, where the data goes, the release, and its
 ### `debug-log-file-names` — accepted 2.183.12
 - **Code:** `src/CFileManagerParse.js` and other loaders write console lines that name the file
   being loaded. The console goes into Help > Export Debug Log.
-- **Data:** file names, in a log that leaves the machine only when the user exports it.
-- **Limits:** file names only, in the console. Control values, panel contents, positions or file
-  contents in the log are findings (see "Refused").
+- **Data** — File names in the console and local download.
+- **Limits** — Apply `user-exported-diagnostics` to the downloaded log.
 
 ### `configured-source-authorization` — accepted 2.184.0 (security requirement SR-17)
 - **Code:** `sitrecServer/proxy.php`, `curlGetRequest.php` (`curlConfiguredSourceHeaders`),
@@ -527,10 +561,9 @@ entry here: an id, what the code does, where the data goes, the release, and its
   (for example the latitude and longitude of `gotoLLA`), a menu value, or skyline pixel
   coordinates. The line goes to the browser console, and the console goes into Help > Export
   Debug Log. That export is a local file download that the user starts; nothing sends the log.
-- **Limits:** this one dispatcher line only, to the console and the debug log only. Another
-  console line that logs control values, positions or file contents (see "Refused"), a log that
-  is sent without the user's export, or the same parameters in a request to any host is a
-  finding.
+- **Limits** — This dispatcher line in the console. Apply `user-exported-diagnostics`
+  to the exported copy, including `gotoLLA` parameters. Sending the log or these
+  parameters to any host is outside this entry.
 
 ### `software-renderer-settings-log` — accepted 2.215.0
 - **Code:** `src/PerformancePresets.js` (`lowerForSoftwareRenderer`). When the page finds a
@@ -544,10 +577,9 @@ entry here: an id, what the code does, where the data goes, the release, and its
   application, not content of the sitch. The console line goes into Help > Export Debug Log, a
   local file download that the user starts. The Diagnose report leaves the page only when the
   user copies it.
-- **Limits:** the performance settings that the software downgrade changes, in this console line
-  and this report line only. Another control value in the debug log (see "Refused"), a position,
-  a file name or file content in either line, a log or report that is sent without the user's
-  action, or the same values in a request to any host is a finding.
+- **Limits** — Only the changed performance settings in this report line. A position,
+  file name or file content in the report, automatic transmission or sending the
+  settings to any host is a finding. Apply `user-exported-diagnostics` to the debug log.
 
 ### `diagnose-system-issues-requests` — accepted 2.215.0, widened 2.215.1 (contracts widened)
 - **Code:** `src/diagnostics/SystemDiagnostics.js`. When the user runs Help > Diagnose System
@@ -806,8 +838,6 @@ entry here: an id, what the code does, where the data goes, the release, and its
   `tools/shf/stats/viewer.js` `?data=`). Fixed to same-origin only.
 - **Links built from an imported file's URL to any host** (2.176.1, `src/FireballUI.js`
   `source.url`). Fixed: only the listed hosts are linked; anything else is plain text.
-- **Control values or panel titles in the debug log** (2.183.12, `src/DropdownWatch.js`). Fixed:
-  only the control name is logged.
 - **Stream descriptor text in a shared timing file or a report with names hidden.**
   Removing `name` and `pmtName` alone is insufficient. In `src/TSParser.js` a private
   stream (type `0x06`) can have four file-supplied registration bytes in `codec_name`.

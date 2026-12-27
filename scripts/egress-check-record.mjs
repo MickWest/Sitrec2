@@ -109,13 +109,19 @@ function parseReview(reviewMd, reviewExit) {
     }
     const warning = stated.includes('ATTENTION') || findings.length || rest.some(s => s.startsWith('Finding:'));
     const verdict = !stated.length ? null : warning ? 'ATTENTION' : 'CLEAR';
+    // A reviewer can exit successfully and supply a verdict even while explicitly
+    // reporting that it never examined the assignment. Keep its original output.
+    const noInput = rest.some(line =>
+        /^(?:The review could not be completed:\s*)?none of the required inputs or assigned diff was examined\b/i.test(line.trim()) ||
+        /^No (?:review )?inputs (?:were )?examined\.?$/i.test(line.trim()));
     if (exitCode === null) {
         review = {status: 'incomplete', verdict: null,
             note: `the review did not record an exit status${reviewMd ? '; its output is partial' : ' and produced no output'}`};
     } else if (exitCode !== 0) {
         review = {status: 'incomplete', verdict: null,
             note: `the review ended with exit code ${exitCode}${reviewMd ? ' after partial output' : ' and no output'}`};
-    } else if (verdict) review = {status: 'done', verdict, note: ''};
+    } else if (noInput) review = {status: 'incomplete', verdict: null, note: 'no review inputs were examined'};
+    else if (verdict) review = {status: 'done', verdict, note: ''};
     else if (reviewMd) review = {status: 'incomplete', verdict: null, note: 'the review printed no verdict line'};
     else review = {status: 'incomplete', verdict: null, note: 'the review exited 0 but produced no output'};
     return {...review, findings, rest, accepted};
@@ -133,19 +139,22 @@ function combine(parts) {
             failures.push(label + ' — ' + r.note);
             if (stderr) errors.push(label + ' — ' + stderr);
             if (md) other.push(label + ' (partial)\n' + md);
-            return;
+        } else {
+            r.accepted.forEach(id => accepted.add(id));
+            if (r.verdict === 'ATTENTION') attention = true;
         }
-        r.accepted.forEach(id => accepted.add(id));
-        if (r.verdict === 'ATTENTION') attention = true;
+        // Keep structured findings even if the same response also reports a coverage gap.
         for (const f of r.findings) {
             const {rule, data, destination, trigger, limit, location, fix} = f;
             const key = JSON.stringify([rule, data, destination, trigger, limit]);
             if (!groups.has(key)) groups.set(key, {rule, data, destination, trigger, limit, evidence: []});
             groups.get(key).evidence.push({part: i + 1, location, fix});
         }
+        if (r.status !== 'done') return;
         if (r.verdict === 'ATTENTION' && !r.findings.length) {
             other.push(label + ' — check original warning\n' + md);
         } else if (r.rest.length) other.push(label + ' — ' + r.rest.join('\n'));
+        else if (r.verdict === 'CLEAR') other.push(label + ' — Verdict: CLEAR');
     });
     const decisions = [...groups.values()];
     const verdict = failures.length ? 'INCOMPLETE' : attention ? 'ATTENTION' : 'CLEAR';

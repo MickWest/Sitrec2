@@ -6,7 +6,7 @@ const path = require('node:path');
 const os = require('node:os');
 
 const root = path.resolve(__dirname, '..');
-let cwd, base, head;
+let cwd, base, single, head;
 const read = name => fs.readFileSync(path.join(cwd, '.egress', name), 'utf8');
 const write = (name, text) => fs.writeFileSync(path.join(cwd, name), text);
 function run(command, args) {
@@ -30,16 +30,18 @@ beforeAll(() => {
     base = git('write-tree');
     fs.mkdirSync(path.join(cwd, 'src'));
     for (const name of ['one', 'two']) write('src/' + name + '.js', '// ' + 'é'.repeat(110000) + '\n');
+    git('add', '--', 'src/one.js');
+    single = git('write-tree');
     git('add', '--', 'src');
     head = git('write-tree');
 });
 afterAll(() => fs.rmSync(cwd, {recursive: true, force: true}));
 
-function review(responses) {
+function review(responses, to = head) {
     fs.rmSync(path.join(cwd, '.egress'), {recursive: true, force: true});
-    const range = base + '..' + head;
+    const range = base + '..' + to;
     node('scripts/security-scan-egress.mjs', '--range', range, '--out-dir', '.egress');
-    node('scripts/egress-review.mjs', 'prepare', base, head);
+    node('scripts/egress-review.mjs', 'prepare', base, to);
     if (!responses) return;
     write('responses.json', JSON.stringify(responses));
     moduleRun('import fs from "node:fs";\n' +
@@ -52,8 +54,8 @@ function review(responses) {
         '});');
 }
 
-function record() {
-    node('scripts/egress-check-record.mjs', '--require-parts', '--model', 'test', '--range', base + '..' + head);
+function record(to = head) {
+    node('scripts/egress-check-record.mjs', '--require-parts', '--model', 'test', '--range', base + '..' + to);
     return read('verdict.txt').trim();
 }
 
@@ -63,6 +65,8 @@ function finding(location, extra) {
         trigger:'load track', limit:'no position', location, fix:'Omit position', ...extra});
 }
 const alert = {text:'Verdict: ATTENTION\n' + finding('src/one.js:1')};
+const noInput = {text:'Verdict: ATTENTION\n\nThe review could not be completed: ' +
+    'none of the required inputs or assigned diff was examined. No findings have been established.'};
 test('all bytes are covered once, including files larger than the cap and long UTF-8 lines', () => {
     const result = moduleRun(String.raw`
         const header = 'diff --git a/src/X.js b/src/X.js\n--- a/src/X.js\n+++ b/src/X.js\n@@ -0,0 +1 @@\n+';
@@ -87,7 +91,47 @@ test('two clean reviews combine with one mention per accepted pattern', () => {
     expect(record()).toBe('CLEAR');
     expect(read('review.md').match(/Accepted pattern:/g)).toHaveLength(1);
     expect(read('comment.md')).toContain('2/2 parts complete');
+    expect(read('review.md')).toContain('Part 1 — Verdict: CLEAR\nPart 2 — Verdict: CLEAR');
     expect(read('parts/1/push.diff') + read('parts/2/push.diff')).toBe(read('push.diff'));
+});
+test('a response with no examined inputs stays visible and does not count as coverage', () => {
+    review([clear,noInput]);
+    expect(record()).toBe('INCOMPLETE');
+    const comment = read('comment.md');
+    expect(comment).toContain('review: incomplete · 1/2 parts complete');
+    expect(comment).toContain('Review: Part 2 — no review inputs were examined.');
+    expect(comment).toContain('Part 2 (partial)\n' + noInput.text);
+    expect(JSON.parse(read('decisions.json')).failures).toEqual(['Part 2 — no review inputs were examined']);
+});
+test('findings from either part survive a coverage failure', () => {
+    review([alert,{text:noInput.text + '\n' + finding('src/two.js:7')}]);
+    expect(record()).toBe('INCOMPLETE');
+    const comment = read('comment.md');
+    expect(comment).toContain('1/2 parts complete · 1 grouped decision');
+    expect(comment).toContain('ATTENTION in completed parts.');
+    expect(comment).toContain('src/one.js:1, src/two.js:7');
+    expect(JSON.parse(read('decisions.json')).decisions[0].evidence.map(e => e.part)).toEqual([1,2]);
+});
+test('single-part coverage reflects the actual response even when the stated verdict is clear', () => {
+    review([{text:'Verdict: CLEAR\nNo inputs were examined.'}],single);
+    expect(record(single)).toBe('INCOMPLETE');
+    expect(read('comment.md')).toContain('0/1 parts complete');
+    review([{text:'Verdict: CLEAR'}],single);
+    expect(record(single)).toBe('CLEAR');
+    expect(read('comment.md')).toContain('1/1 parts complete');
+    expect(read('review.md')).toContain('Part 1 — Verdict: CLEAR');
+});
+test('legacy records distinguish a real coverage gap from a quoted example', () => {
+    fs.rmSync(path.join(cwd, '.egress'), {recursive: true, force: true});
+    node('scripts/security-scan-egress.mjs', '--range', base + '..' + single, '--out-dir', '.egress');
+    write('.egress/review.exit','0');
+    write('.egress/review.md',noInput.text);
+    node('scripts/egress-check-record.mjs');
+    expect(read('verdict.txt').trim()).toBe('INCOMPLETE');
+    expect(read('comment.md')).toContain(noInput.text);
+    write('.egress/review.md','~~~\n' + noInput.text + '\n~~~\nVerdict: CLEAR');
+    node('scripts/egress-check-record.mjs');
+    expect(read('verdict.txt').trim()).toBe('CLEAR');
 });
 test('related warnings make one decision with all evidence, including when only the last part flags a change', () => {
     const second = {text:['Verdict: ATTENTION',finding('src/two.js:3'),finding('src/two.js:6',{trigger:'on save'}),

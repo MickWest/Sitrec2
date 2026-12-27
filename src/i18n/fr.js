@@ -121,7 +121,11 @@ const fr = {
             },
             exportDebugLog: {
                 label: "Exporter le journal de débogage",
-                tooltip: "Télécharger toute la sortie console (log, warn, error) sous forme de fichier texte pour le débogage",
+                tooltip: "Télécharger les 10 000 derniers messages de la console. Les coordonnées détectées sont supprimées par défaut.",
+                message: "Par défaut, Sitrec supprime les latitudes et longitudes détectées. Des noms de lieux et d’autres informations peuvent rester. Vérifiez le fichier avant de le partager.",
+                strip: "Supprimer les coordonnées et télécharger",
+                include: "Inclure les coordonnées cette fois",
+                cancel: "Annuler",
             },
         },
         debug: {

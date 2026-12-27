@@ -121,7 +121,11 @@ const nl = {
             },
             exportDebugLog: {
                 label: "Debug-logboek exporteren",
-                tooltip: "Alle console-uitvoer (log, waarschuwing, fout) als tekstbestand downloaden voor debugging",
+                tooltip: "Download de laatste 10.000 consoleberichten. Herkende coördinaten worden standaard verwijderd.",
+                message: "Sitrec verwijdert standaard de herkende breedte- en lengtegraden. Plaatsnamen en andere gegevens kunnen achterblijven. Controleer het bestand voordat je het deelt.",
+                strip: "Coördinaten verwijderen en downloaden",
+                include: "Deze keer coördinaten opnemen",
+                cancel: "Annuleren",
             },
         },
         debug: {

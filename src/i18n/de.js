@@ -121,7 +121,11 @@ const de = {
             },
             exportDebugLog: {
                 label: "Debug-Protokoll exportieren",
-                tooltip: "Alle Konsolenausgaben (Log, Warnung, Fehler) als Textdatei zum Debuggen herunterladen",
+                tooltip: "Die letzten 10.000 Konsolenmeldungen als Textdatei herunterladen. Erkannte Koordinaten werden standardmäßig entfernt.",
+                message: "Sitrec entfernt standardmäßig erkannte Breiten- und Längengrade. Ortsnamen und andere Angaben können erhalten bleiben. Prüfe die Datei vor der Weitergabe.",
+                strip: "Koordinaten entfernen und herunterladen",
+                include: "Diesmal Koordinaten einschließen",
+                cancel: "Abbrechen",
             },
         },
         debug: {

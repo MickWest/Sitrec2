@@ -121,7 +121,11 @@ const pt = {
             },
             exportDebugLog: {
                 label: "Exportar Log de Depuração",
-                tooltip: "Baixar toda a saída do console (log, warn, error) como arquivo de texto para depuração",
+                tooltip: "Baixe as últimas 10.000 mensagens do console. As coordenadas detectadas são removidas por padrão.",
+                message: "Por padrão, o Sitrec remove os valores de latitude e longitude detectados. Nomes de lugares e outros dados podem permanecer. Confira o arquivo antes de compartilhá-lo.",
+                strip: "Remover coordenadas e baixar",
+                include: "Incluir coordenadas desta vez",
+                cancel: "Cancelar",
             },
         },
         debug: {

@@ -182,6 +182,7 @@ import {undoManager} from "./UndoManager";
 import {arModeManager} from "./ARMode";
 import {TileUsageTracker} from "./TileUsageTracker";
 import {debugLog} from "./DebugLog";
+import {exportDebugLog} from "./ExportDebugLog";
 import {getEnv, getEnvBool} from "./envUtils";
 import {FeatureManager} from "./CFeatureManager";
 import {TimelineMarkers} from "./TimelineMarkers";
@@ -2359,7 +2360,7 @@ async function initializeOnce() {
         .perm();
 
     // Export debug log button
-    guiMenus.help.add({ exportDebugLog: () => debugLog.export() }, 'exportDebugLog')
+    guiMenus.help.add({exportDebugLog}, 'exportDebugLog')
         .name(t("menus.help.exportDebugLog.label"))
         .tooltip(t("menus.help.exportDebugLog.tooltip"))
         .perm();

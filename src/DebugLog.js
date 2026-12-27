@@ -2,6 +2,8 @@
 // Hooks into console.log, console.error, and console.warn to capture all output
 // Provides export functionality to download logs as a text file
 
+import {stripLogCoordinates} from "./DebugLogCoordinates";
+
 const debugLog = {
     buffer: [],
     maxEntries: 10000,  // Prevent memory issues on long sessions
@@ -73,7 +75,7 @@ const debugLog = {
         }
     },
 
-    export() {
+    export({stripCoordinates = true} = {}) {
         if (this.buffer.length === 0) {
             const isProduction = process.env.NODE_ENV === 'production';
             if (!isProduction) {
@@ -84,7 +86,10 @@ const debugLog = {
             return;
         }
 
-        const content = this.buffer.join('\n');
+        // Apply this download's choice even to messages captured before the Help menu opened.
+        // Leave the original console output and in-memory buffer alone.
+        const entries = stripCoordinates === false ? this.buffer : this.buffer.map(stripLogCoordinates);
+        const content = entries.join('\n');
         const blob = new Blob([content], { type: 'text/plain' });
         const url = URL.createObjectURL(blob);
 
