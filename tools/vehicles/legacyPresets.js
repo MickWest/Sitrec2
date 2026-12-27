@@ -123,6 +123,8 @@ const catalog = [
         null,"USS Independence (LCS-2). Class dimensions with estimated deck and mast heights.","US","ship"],
 ];
 
+// The state of flight for the infrared preview, where it is far from that of an airliner.
+const flight = {"legacy-sr71":{thermalMach:3.2,thermalAmbientK:221},"legacy-shahed":{thermalMach:.15,thermalAmbientK:288}};
 export const LEGACY_PRESETS = catalog.map(([id, modelName, category, length, wingspan, source, description,
     region = "civil", vehicleType = "aircraft"]) => {
     const [family, options] = variants[id];
@@ -130,7 +132,7 @@ export const LEGACY_PRESETS = catalog.map(([id, modelName, category, length, win
     const size = vehicleType === "ship" ? {length,beam:wingspan} : {length,span:wingspan};
     return {
         id, modelName, name:(id === "legacy-lcs" ? "USS Independence (LCS-2)" : modelName) + " · Legacy", category, region, vehicleType, military:region !== "civil",
-        parameters:{...base,vehicleType,...size,...options},
+        parameters:{...base,vehicleType,...size,...options,...flight[id]},
         reference:{length, wingspan, height:parkedHeights[id], source, description,
             quality:source || vehicleType === "ship" ? "Reference dimensions" : "Illustrative",
             spanLabel:({ship:"beam", helicopter:"rotor diameter", fictional:"wide", light:"marker width"})[vehicleType]},

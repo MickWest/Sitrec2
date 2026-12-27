@@ -22,10 +22,11 @@ function turbofanZone(id, temperatureK, rangeK, emissivity, emissivityRange, not
 // Estimated 3–5 µm material priors. The solar term is the fraction of the
 // designer's specified roof warming. The last column is an illustrative
 // temperature rise in K at full load. Neither is a weather or HVAC model.
+// "running" is a rise that does not depend on the load, for a part that a thermostat holds or a lamp that is on.
 // For the spread among real finishes see FLIR, Emissivity tables, table 14.1.
 // https://support.flir.com/docdownload/assets/dl/t559495-en-us%24aa.pdf#page=81
 const surfaces = [
-    // id                  emissivity     low   high    solar  load
+    // id                  emissivity     low   high    solar  load  running
     ["siding",                    .89,    .65,   .97,    .54,    1],
     ["masonry",                   .95,    .80,   .99,    .58,    0],
     ["timber",                    .91,    .75,   .98,    .45,    0],
@@ -35,7 +36,21 @@ const surfaces = [
     ["lit_glass",                 .88,    .65,   .97,    .16,    6],
     ["flue",                      .91,    .70,   .99,    .53,   40],
     ["rubber",                    .94,    .75,   .99,    .65,    0],
-    ["lamp_lens",                 .87,    .55,   .97,    .25,    4],
+    ["lamp_lens",                 .87,    .55,   .97,    .25,    0,   10],
+    ["lamp_source",               .90,    .75,   .97,    .25,    0,   22],
+    ["lamp_housing",              .90,    .70,   .97,    .45,    0,   26],
+    ["bare_metal",                .20,    .05,   .50,    .35,    0],
+    ["intake_cavity",             .95,    .85,   .99,      0,    0],
+    ["gearbox_fairing",           .85,    .70,   .97,    .50,   20,    6],
+    ["hvac_unit",                 .85,    .60,   .96,    .50,    0,   10],
+    ["drone_shell",               .90,    .75,   .97,    .55,   10,    2],
+    ["road_radiator",             .93,    .75,   .98,    .40,   10,   35],
+    ["road_underbody",            .92,    .75,   .98,      0,   25,    6],
+    ["road_tailpipe",             .85,    .50,   .95,      0,  120,   60],
+    ["ship_deck",                 .94,    .85,   .98,      1,    0],
+    ["ship_funnel",               .90,    .75,   .97,    .50,   30,    8],
+    ["ship_vent",                 .94,    .80,   .98,    .40,   15,    5],
+    ["ship_uptake",               .95,    .80,   .99,      0,  220,   30],
     ["fabric",                    .91,    .65,   .98,    .42,    0],
     ["composite",                 .84,    .52,   .96,    .45,    0],
 ];
@@ -90,13 +105,18 @@ const animalZones = [
     ["animal_coat",           .95,   .85,  .99,       22,       .60],
     ["animal_ears",           .95,   .85,  .99,       12,       .60],
     ["animal_hair",           .94,   .82,  .98,        4,       .60],
+    ["animal_face",           .96,   .88,  .99,       30,       .50],
+    ["animal_legs",           .95,   .85,  .99,        9,       .50],
+    ["animal_thin_coat",      .95,   .85,  .99,       18,       .55],
     ["animal_skin",           .97,   .94,  .99,       35,       .12],
 ];
 const COAT_INSULATION = {dog: [.05, .30], cat: [.06, .30], cow: [.05, .30], horse: [.04, .30], coyote: [.06, .32], deer: [.05, .32], bear: [.08, .35], raccoon: [.08, .32], cougar: [.06, .30], bigfoot: [.08, .35]};
 function animalSurfaces(p, airK, sun) {
     const loss = personHeatLoss(finite(p.thermalWind, 1, 0, 40, "wind")), [least, more] = COAT_INSULATION[p.groundKind];
     const coat = (least + more * finite(p.coatLength, 0, 0, 1, "coat length")) * finite(p.coatWarmth, 1, 0, 10, "coat insulation");
-    const insulation = {animal_coat: coat, animal_ears: coat * .25, animal_hair: coat, animal_skin: 0};
+    const insulation = {animal_coat: coat, animal_ears: coat * .25, animal_hair: coat, animal_skin: 0,
+        // The hair is short on the face and the lower legs. Little blood reaches a lower leg.
+        animal_face: coat * .25, animal_legs: coat * .45, animal_thin_coat: coat * .65};
     return Object.fromEntries(animalZones.map(([id, normal, , , conductance, solar]) => {
         const flow = (ANIMAL_CORE_K - airK) / (1 / conductance + insulation[id] + 1 / loss), skin = id === "animal_skin";
         return [id, {temperatureK: airK + flow / loss + sun * solar + (skin ? finite(p.skinDeltaK, 0, -30, 15, "skin temperature change") : 0),
@@ -112,11 +132,18 @@ export const ZONE_TABLE = [
         scaling: "Steady heat flow from the body core through tissue and clothing to moving air",
         source_ids: ["PRIOR"], notes: "Skin is near body temperature. Clothing and fur are nearer to the temperature of the air.",
     })),
-    ...surfaces.map(([id,emissivity,min,max,solar,load]) => ({
+    ...["bird_body", "bird_inner_wing"].map(id => ({
+        id, vehicle_class: "reference", radiator_kind: "surface",
+        temperature_K: {default: 297, min: 230, max: 315, status: "estimated"},
+        emissivity_3_5: {default: .95, min: .8, max: .98, status: "estimated"},
+        scaling: "Share of the difference between the body core and the air, in flight",
+        source_ids: ["BIRD", "PRIOR"], notes: "The inner wing has the thin feathers and the blood supply; the trunk is insulated.",
+    })),
+    ...surfaces.map(([id,emissivity,min,max,solar,load,running=0]) => ({
         id, vehicle_class:"material", radiator_kind:"surface",
         temperature_K:{default:293, min:150, max:430, status:"estimated"},
         emissivity_3_5:{default:emissivity,min,max,status:"estimated"},
-        scaling:"Local surface temperature plus solar and load terms", solar, load,
+        scaling:"Local surface temperature plus solar, load and running terms", solar, load, running,
         source_ids:["PRIOR"], notes:"Estimated material and surface finish",
     })),
     // Separate-flow zones use disjoint visible regions, including plug/nozzle occlusion.
@@ -1202,6 +1229,12 @@ export const PRESET_OVERRIDES = {
         "status": "estimated",
         "source": "Separate-flow surface estimates; the published A340-600 aircraft planning document establishes separate fan/core exhausts, not metal temperatures"
     },
+    "business": {
+        "profile": "high_bypass_turbofan"
+    },
+    "trijet": {
+        "profile": "high_bypass_turbofan"
+    },
     "mil-fa18c": {
         "profile": "fighter",
         "engine_count": 2,
@@ -1253,6 +1286,23 @@ export const PRESET_OVERRIDES = {
         "profile": "turboprop",
         "engine_count": 1
     },
+    // These have the outline of a turboprop drone and a small piston engine.
+    "mil-mohajer6": {
+        "profile": "piston",
+        "engine_count": 1
+    },
+    "mil-shahed129": {
+        "profile": "piston",
+        "engine_count": 1
+    },
+    "mil-ch4": {
+        "profile": "piston",
+        "engine_count": 1
+    },
+    "mil-orion": {
+        "profile": "piston",
+        "engine_count": 1
+    },
     "drone-mavic3": {
         "profile": "electric",
         "engine_count": 4
@@ -1272,6 +1322,7 @@ export const PRESET_OVERRIDES = {
 };
 
 const zonesById = Object.fromEntries(ZONE_TABLE.map(zone => [zone.id, zone]));
+const ROTOR_ZONES = ["helicopter_gearbox", "rotor_hub", "exhaust_heated_boom"];
 const PROFILE_ZONES = {
     // Generic jet_* zones remain available for outlets without a separate-flow
     // mesh; the podded turbofan surfaces use the six turbofan_* identifiers.
@@ -1280,7 +1331,7 @@ const PROFILE_ZONES = {
     fighter: ["jet_nozzle", "jet_cavity", "nacelle_skin", "afterburner_liner"],
     piston: ["piston_cowl", "piston_cylinder", "piston_stack", "oil_cooler"],
     turboprop: ["nacelle_skin", "jet_nozzle", "jet_cavity", "oil_cooler"],
-    turboshaft: ["helicopter_engine_bay", "helicopter_gearbox", "rotor_hub", "exhaust_heated_boom", "jet_nozzle", "jet_cavity"],
+    turboshaft: ["helicopter_engine_bay", ...ROTOR_ZONES, "jet_nozzle", "jet_cavity"],
     electric: ["electric_motor", "speed_controller", "battery"],
     unpowered: [], latex: ["latex_envelope"], foil: ["metallized_envelope"],
     lantern: ["lantern_envelope", "lantern_flame"], hotair: ["hotair_envelope"],
@@ -1305,6 +1356,19 @@ function finite(value, fallback, min, max, name) {
 export function recoveryTemperature(ambientK, mach) {
     return finite(ambientK, 293, 0, 3000, "ambientK") *
         (1 + Math.cbrt(0.71) * 0.2 * finite(mach, 0, 0, 5, "mach") ** 2);
+}
+
+/** The skin of a vehicle in flight. Below Mach 1 it is the recovery temperature. A faster skin is hot enough to
+ * radiate a large part of the heat of friction, so the balance of the two sets it. The heat transfer of 50 W/m2K is an
+ * estimate for high-altitude cruise. At Mach 2.02 it gives 361 K; 363 to 378 K is published for Concorde, with a hotter nose.
+ */
+export function skinTemperature(ambientK, mach) {
+    const recovery = recoveryTemperature(ambientK, mach), share = Math.min(1, Math.max(0, mach - 1));
+    if (!share) return recovery;
+    const loss = share * .85 * 5.670374e-8 / 50;
+    let skin = recovery;
+    for (let i = 0; i < 12; i++) skin -= (skin + loss * (skin ** 4 - ambientK ** 4) - recovery) / (1 + 4 * loss * skin ** 3);
+    return skin;
 }
 
 function inferProfile(recipe) {
@@ -1343,7 +1407,7 @@ export function resolveSignatures(recipe = {}, ambientK = 293, mach, power) {
     const fallback = !profile && !hasPlainData;
     if (fallback) diagnostics.push("No thermal data: ambient temperature and emissivity 1.");
     if (profileName && !profile) diagnostics.push(`Unknown profile ${profileName}; use the generic surface.`);
-    const skinK = profile ? recoveryTemperature(ambient, speed) : ambient;
+    const skinK = profile ? skinTemperature(ambient, speed) : ambient;
     const emissivity = finite(thermal.emissivity ?? thermal.skinEmissivityMWIR, profile?.skin_emissivity ?? 1, 0, 1, "emissivity");
     // Plain thin-layer attributes (a resolved zone copied onto a mesh) keep their transmittance.
     const transmittance = profile ? 0 : thermal.volume === true ? 1 - emissivity :
@@ -1373,16 +1437,16 @@ export function resolveSignatures(recipe = {}, ambientK = 293, mach, power) {
     // drives a gearbox. Keep these independent of the engine family.
     const electricRoad = profileName === "electric" && ["car","truck"].includes(parameters?.vehicleType);
     if (electricRoad) profileZones.push("road_tire","road_brake");
-    if (profileName === "piston" && parameters?.rotorLayout && parameters.rotorLayout !== "none")
-        profileZones.push("helicopter_gearbox","rotor_hub","exhaust_heated_boom");
+    if (profile && profileName !== "turboshaft" && parameters?.rotorLayout && parameters.rotorLayout !== "none")
+        profileZones.push(...ROTOR_ZONES);
     for (const id of profileZones) {
         const zone = zonesById[id];
         const referenceK = zone.temperature_K.default;
-        // A shared jet casing uses the same reference as the airliner casing.
-        // Subtracting the dry jet's hotter reference skin from that material's
-        // default inverted the sign of the heating as power increased.
-        const reference = id === "nacelle_skin" && profileName === "fighter"
-            ? PROFILE_DEFAULTS.high_bypass_turbofan : profile;
+        // Every engine family uses the airliner's reference for the shared casing, because the
+        // default temperature of that casing belongs to it. With the warmer reference air of a dry
+        // jet the heating changed sign, and a turboprop's casing was only 4 K above its skin.
+        // The same is true of the rotor's drive, whose defaults belong to the turbine helicopter.
+        const reference = id === "nacelle_skin" ? PROFILE_DEFAULTS.high_bypass_turbofan : ROTOR_ZONES.includes(id) ? PROFILE_DEFAULTS.turboshaft : profile;
         const separateFlow = id.startsWith("turbofan_");
         const referencePower = separateFlow ? TURBOFAN_CLIMB_REFERENCE.powerFraction : reference.power_fraction;
         const zoneRecovery = separateFlow ? recoveryTemperature(TURBOFAN_CLIMB_REFERENCE.ambientK, TURBOFAN_CLIMB_REFERENCE.mach)
@@ -1411,8 +1475,8 @@ export function resolveSignatures(recipe = {}, ambientK = 293, mach, power) {
             status: "estimated", source: zone.source ?? "Family zone prior and equilibrium power interpolation", fallback: false};
     }
     if (parameters && profile) {
-        const ground = parameters.vehicleType === "ground";
-        const sun = ground ? finite(parameters.thermalSolarK,0,0,40,"solar warming") : 0;
+        const ground = parameters.vehicleType === "ground", ship = parameters.vehicleType === "ship";
+        const sun = ground || ship ? finite(parameters.thermalSolarK,0,0,40,"solar warming") : 0;
         // A ground object's emissivity slider offsets all its finishes equally
         // relative to the 0.85 default. Preserve differences between materials.
         const offset = ground ? emissivity - .85 : 0;
@@ -1420,21 +1484,32 @@ export function resolveSignatures(recipe = {}, ambientK = 293, mach, power) {
             temperatureK, emissivity:Math.max(0,Math.min(1,zonesById[id].emissivity_3_5.default+offset)),
             status:"estimated",source,fallback:false,
         });
-        for (const [id,,,,solar,load] of surfaces) {
-            const powered = id !== "lamp_lens" || parameters.lightsEnabled !== false;
-            zones[id] = material(id, skinK + sun*solar + (powered ? load*powerFraction : 0), "Estimated surface finish and heating");
+        const lampsOn = parameters.lightsEnabled !== false && parameters.intensity !== 0;
+        for (const [id,,,,solar,load,running=0] of surfaces) {
+            // A lamp does not depend on the engine. Fast air cools it: the factor 10 is an estimate.
+            const heat = id.startsWith("lamp_") ? (lampsOn ? running/(1+10*speed) : 0) : powerFraction > 0 ? load*powerFraction+running : 0;
+            zones[id] = material(id, skinK + sun*solar + heat, "Estimated surface finish and heating");
         }
+        // Smooth surfaces mirror the sky or the ground; a rough one reflects the average of the two.
+        for (const id of ["glass","lamp_lens","bare_metal"]) zones[id].skyGroundReflection = 1;
+        zones.weathered_metal.skyGroundReflection = .3;
+        // Painted parts of an object on the ground or at sea warm in the sun like its other materials.
+        if (sun) zones.painted_skin.temperatureK += .5*sun;
         if (ground && parameters.groundKind === "person") Object.assign(zones, personSurfaces(parameters, skinK, sun));
         if (ground && Object.hasOwn(COAT_INSULATION, parameters.groundKind)) Object.assign(zones, animalSurfaces(parameters, skinK, sun));
-        if (ground) zones.glass = material("glass",skinK+sun*.16+powerFraction*2,"Estimated exterior glazing");
+        if (ground) zones.glass = {...material("glass",skinK+sun*.16+powerFraction*2,"Estimated exterior glazing"), skyGroundReflection:1};
         if (electricRoad) zones.road_hood = {...zones.electric_motor,
             temperatureK: skinK + .20*(zones.electric_motor.temperatureK-skinK), source:"Estimated electric drive cover"};
+        // The coolant of an electric car is far cooler than that of an engine, and it has no exhaust.
+        if (electricRoad) for (const id of ["road_radiator","road_underbody"])
+            zones[id].temperatureK = skinK + (powerFraction > 0 ? .2*(zones[id].temperatureK-skinK) : 0);
         if (parameters.vehicleType === "bird") {
-            // Insulation reduces the surface excess. Keep the warmer exposed
-            // regions separate without painting the silhouette at core temperature.
-            const warm = Math.max(0,313-skinK);
-            zones.bird_feathers = material("bird_feathers",skinK+.45*warm,"Estimated insulated surface");
-            zones.bird_exposed_skin = material("bird_exposed_skin",skinK+.8*warm,"Estimated exposed surface");
+            // Shares of the difference between the core and the air, for a bird in flight. Small birds in a wind
+            // tunnel had a trunk .17, a head .22 and legs .2 of it above the air. The flight muscles lose most of
+            // their heat through the thin feathers of the inner wing, and the flight feathers have no blood supply.
+            const warm = Math.max(0,313-skinK), part = (id,share) => {
+                zones[id] = material(id,skinK+share*warm,"Share of the core excess of a flying bird");};
+            part("bird_body",.18); part("bird_inner_wing",.35); part("bird_feathers",.06); part("bird_exposed_skin",.40);
         }
     }
     for (const [id, values] of Object.entries(thermal.zones ?? {})) {

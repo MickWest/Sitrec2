@@ -170,6 +170,7 @@ function ferry(p, parts) {
     wheelhouse(parts, p, .211, 2.615, .73, .083, .55);
     parts.house("Funnel casing", 0, -.104, .30, .078, 2.615, .79, .83, "#9a4f41");
     parts.house("Funnel crown", 0, -.104, .254, .066, 3.405, .18, .90, "#414749");
+    parts.outlets(0, -.104, .18, .048, 3.585);
     signalMast(parts, p, .168, 2.615, 1.04);
     for (const side of [-1, 1]) {
         for (const z of [-.18, -.06]) {

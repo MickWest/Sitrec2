@@ -3,7 +3,9 @@ import {ThermalPipeline} from "../thermal/ThermalPipeline.js";
 import {THERMAL_PARAMETERS, normalizeSettings, settingsForPreset} from "../thermal/thermalSchema.js";
 import {PRESET_OVERRIDES, resolveSignatures} from "../thermal/signatures.js";
 
-const STORAGE_KEY = "sitrec-vehicle-ir-preview-v1";
+// v2: new starting values. Plateau equalization, because a percentile window clips a small hot part and all that is near it.
+// Sky and ground as the reflected environment, so that paint and glass reflect the same surroundings.
+const STORAGE_KEY = "sitrec-vehicle-ir-preview-v2";
 // Far: the sensor at range and aspect around the vehicle. Near: the visible preview's own camera.
 export const IR_VIEWS = {near: "Near · visible-preview camera", far: "Far · sensor at range"};
 export const SENSOR_VIEW_PARAMETERS = [
@@ -125,7 +127,9 @@ export function detectorPixelAt(x, y, rect, settings) {
 
 export function resolveVehicleThermal(recipe, {airTemperatureK, mach, power, canopyPower} = {}) {
     const p = recipe.parameters, override = PRESET_OVERRIDES[recipe.presetId];
-    let profile = p.thermalProfile === "auto" ? override?.profile : p.thermalProfile;
+    // The craft that are not built from the aircraft outline have no engine type.
+    const craft = {chine: "fighter", orbiter: "unpowered", delta: "piston"}[p.craftStyle];
+    let profile = p.thermalProfile === "auto" ? override?.profile ?? craft : p.thermalProfile;
     if (!profile) {
         if (p.vehicleType === "balloon") profile = ["foil", "star", "heart"].includes(p.balloonShape) ? "foil" :
             ["lantern", "boxlantern", "pagoda"].includes(p.balloonShape) ? "lantern" :
@@ -150,6 +154,16 @@ export function resolveVehicleThermal(recipe, {airTemperatureK, mach, power, can
         canopyPowerFraction: canopyPower ?? null, skinEmissivityMWIR: p.thermalEmissivity}}, airK);
 }
 
+// The builders tag the engine parts for the engine that the outline has. The profile can be a different one, from a
+// preset or from the Propulsion profile control, so each family names the same part in its own terms.
+const PROFILE_SURFACES = {
+    piston: {jet_nozzle: "piston_stack", jet_cavity: "piston_stack", hot_outlet: "piston_stack", helicopter_engine_bay: "piston_cowl", nacelle_skin: "piston_cowl"},
+    turboshaft: {nacelle_skin: "helicopter_engine_bay", piston_cowl: "helicopter_engine_bay", hot_outlet: "jet_nozzle", piston_stack: "jet_nozzle", oil_cooler: "gearbox_fairing"},
+    turboprop: {piston_cowl: "nacelle_skin", helicopter_engine_bay: "nacelle_skin", hot_outlet: "jet_nozzle", piston_stack: "jet_nozzle"},
+    fighter: {piston_cowl: "nacelle_skin", hot_outlet: "jet_nozzle", piston_stack: "jet_nozzle", oil_cooler: "nacelle_skin"},
+    high_bypass_turbofan: {piston_cowl: "nacelle_skin", piston_stack: "jet_nozzle", oil_cooler: "nacelle_skin"},
+};
+
 // Changes are scoped to one draw; a failed pipeline cannot leave the visible editor altered.
 export function withThermalVehicle(model, draw, values = {}) {
     const signature = resolveVehicleThermal(model.recipe, values), changed = [];
@@ -166,7 +180,7 @@ export function withThermalVehicle(model, draw, values = {}) {
             // Markings replace substrate color, not the thermal surface underneath.
             if (/marking|wordmark|ribbon|outline/i.test(mesh.name)) mesh.visible = false;
             if (["electric", "unpowered"].includes(signature.profile) && mesh.userData.thermalOnly &&
-                (mesh.userData.thermalEngineIndex !== undefined || /nozzle|cavity/i.test(mesh.name))) mesh.visible = false;
+                (mesh.userData.thermalEngineIndex !== undefined || /nozzle|cavity/i.test(mesh.name)) && zone !== "ship_uptake") mesh.visible = false;
             // Mix with the air at this frame, including any scene override.
             if (mesh.userData.exhaust && mesh.userData.thermal?.volume) {
                 const air = values.airTemperatureK ?? parameters.thermalAmbientK;
@@ -177,11 +191,7 @@ export function withThermalVehicle(model, draw, values = {}) {
                 }
                 return;
             }
-            if (signature.profile === "piston" && ["jet_nozzle", "jet_cavity"].includes(zone)) zone = "piston_stack";
-            if (signature.profile === "piston" && zone === "helicopter_engine_bay") zone = "piston_cowl";
-            if (signature.profile === "turboshaft" && zone === "nacelle_skin") zone = "helicopter_engine_bay";
-            if (["turboshaft", "turboprop"].includes(signature.profile) && zone === "hot_outlet") zone = "jet_nozzle";
-            if (signature.profile === "fighter" && zone === "hot_outlet") zone = "jet_nozzle";
+            zone = PROFILE_SURFACES[signature.profile]?.[zone] ?? zone;
             mesh.userData.thermal = {...(zone === "lantern_flame" ? burner : signature).resolveZone(zone), zone: mesh.userData.thermal?.zone};
         });
         return draw(signature);
@@ -340,7 +350,7 @@ export function createThermalControls(mount, getSettings, set, {translate = null
 
 // viewCamera and orbit are the visible preview's camera and OrbitControls; the near view renders through them.
 export function createVehicleThermalPreview({renderer, panel, readout, onChange, onError, viewCamera, orbit}) {
-    let settings = normalizeSettings({...settingsForPreset("MX15"), gainMode: "automatic", polarity: "blackHot"});
+    let settings = normalizeSettings({...settingsForPreset("MX15"), gainMode: "plateau", environmentSource: "skyGround", polarity: "blackHot"});
     // counts and stats are read from the GPU on demand (readCounts), not after every draw; drawn says whether the
     // pipeline holds a frame of the current settings to read.
     let view = normalizeSensorView(), counts, drawn = false, lastSettings, stats, pointer = null, model = null, nearRange = null;
@@ -425,7 +435,7 @@ export function createVehicleThermalPreview({renderer, panel, readout, onChange,
             view = normalizeSensorView({...view, irView: value});
         } else if (key === "nearDistanceM") setNearDistance(value);
         else if (hostFields.has(key)) view = normalizeSensorView({...view, [key]: value});
-        else if (key === "sensorPreset") settings = settingsForPreset(value);
+        else if (key === "sensorPreset") settings = normalizeSettings({...settingsForPreset(value), gainMode: settings.gainMode, environmentSource: settings.environmentSource});
         else {
             if (!THERMAL_PARAMETERS.some(parameter => parameter.key === key)) throw new Error(`Unknown thermal setting: ${key}`);
             const fieldMode = key === "focalLengthM" ? "focalLength" : key === "verticalFovDeg" ? "fieldOfView" : settings.fieldMode;

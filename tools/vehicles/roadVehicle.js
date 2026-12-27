@@ -106,7 +106,7 @@ export function buildRoadVehicle(p) {
         }
     }
     const thermalAnchors = p.thermalProfile === "electric" ? [] : [addThermalOutlet(root, {
-        position: [W*.32,bottom*.8,-L/2], radius:Math.min(.06,W*.025),engineIndex:0,zone:"road_exhaust",cavityZone:"road_exhaust"})];
+        position: [W*.32,bottom*.8,-L/2], radius:Math.min(.06,W*.025),engineIndex:0,zone:"road_tailpipe",cavityZone:"road_tailpipe"})];
     // Chassis and axles keep the running gear visibly connected to the body.
     for (const side of [-1,1]) box(`Chassis rail ${side}`, [0.10,0.12,L*0.88], [side*W*0.24,Math.max(bottom+0.03,r*0.82),0], trim);
     function wheel(side, z, axle, inner = false) {

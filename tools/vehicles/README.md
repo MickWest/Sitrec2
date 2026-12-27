@@ -754,7 +754,7 @@ and an inner and an outer part of each wing.
 The sizes are typical values for each species. The shapes and the colors are
 estimates from photographs, and they are not measurements of a bird. Birds have
 no lights and no SITREC livery. The IR preview estimates separate temperatures
-for insulating feathers and exposed skin. The tail and the legs do not move,
+for the body, the inner wing with the flight muscles, the flight feathers and exposed skin. The tail and the legs do not move,
 and the bird does not bank or steer: in Sitrec its path and its speed come from
 the track of its object.
 
@@ -840,7 +840,9 @@ The picture comes from surface photon radiance, atmospheric transfer, diffractio
 and scatter, native detector sampling, exposure, noise and 14-bit conversion,
 then gain/level and 8-bit display processing. Choose manual, automatic, plateau
 equalization or fixed radiometric gain, black/white hot polarity, and radiance
-or detector-count diagnostics. Automatic gain is the initial preview setting.
+or detector-count diagnostics. Plateau equalization is the initial preview setting:
+a percentile window clips a small hot part together with all that is near it. Paint, glass and
+metal reflect the same modeled sky and ground (**Reflected environment source**).
 The readout shows the detector count under the pointer and the full detector
 frame's minimum, maximum and median. Pointer coordinates include digital zoom;
 statistics include pixels outside the displayed crop. With detector noise on,
@@ -848,6 +850,13 @@ the preview draws a new noise frame at the sensor frame rate, and the readout
 updates after an edit or a camera move and when the pointer moves. With noise
 off, the preview draws only after a change. **Snapshot** saves the
 selected mode. Library thumbnails and the preset picker use the normal view.
+
+Each part of a design gets a surface from its name (`thermalTags.js`), and `signatures.js` has the
+temperature, emissivity, transmittance and mirror share of each surface. `heatAirframe()` warms the skin over
+an engine that is inside the airframe, and the tail boom behind a helicopter's exhaust, from the positions of the
+outlets. A surface can have a rise that follows the load (a tailpipe) and one that is constant while the engine runs
+(a radiator, which a thermostat holds). A part with no rule is plain paint, so add a rule when you add a hot part,
+glass or bare metal. `tests/DesignInfrared.test.js` checks the main heat sources of each type.
 
 Vehicle surface temperatures, emissivities and their equilibrium power response
 are family estimates. The hot aperture at the rear of the A340 engine is about

@@ -73,9 +73,11 @@ const groundThermal = {name: "Thermal", note: "Estimated surface properties. Sol
     number("thermalSolarK","Solar warming · K",0,40,.5,3),
 ]};
 const heatedGround = {...groundThermal,fields:[...groundThermal.fields,number("thermalPower","Interior / flue heating",0,1,.01,.3)]};
-const shipThermal = {name: "Thermal", fields: VEHICLE_THERMAL_GROUP.fields
+const craftThermal = {name: "Thermal", fields: VEHICLE_THERMAL_GROUP.fields
     .filter(field => ["thermalAmbientK", "thermalEmissivity"].includes(field.key))
     .map(field => field.key === "thermalAmbientK" ? {...field, value: 293} : field)};
+const shipThermal = {...craftThermal, note: "Estimated surface temperatures. The engine load heats the funnels, the exhaust outlets and the machinery vents. Solar warming is the rise of a deck in the sun.",
+    fields: [...craftThermal.fields, number("thermalPower","Engine load · fraction",0,1,.01,.6), number("thermalSolarK","Solar warming · K",0,40,.5,3)]};
 // Most aircraft sliders reshape the adjustable model. A measured shape gets only those that act on it.
 function measuredGroups(p) {
     const fields = [...AIRCRAFT_GROUPS, ...detailGroups(p)].flatMap(group => group.fields);
@@ -125,7 +127,7 @@ export function parameterGroups(p) {
     if (p.craftStyle) {
         const groups = legacyGroups(p);
         if (p.vehicleType==="light") return groups;
-        return [scaleOnly,...groups,p.vehicleType === "fictional" ? shipThermal : VEHICLE_THERMAL_GROUP];
+        return [scaleOnly,...groups,p.vehicleType === "fictional" ? craftThermal : VEHICLE_THERMAL_GROUP];
     }
     if (isShip(p)) {
         const extra = [];
@@ -185,9 +187,13 @@ export function normalizeParameters(input = {}) {
         }
         return normalizeFields(input,parameterGroups(p),p);
     }
-    if (isShip(input)) return normalizeFields(input, parameterGroups(input), {
-        vehicleType: "ship", thermalProfile: "unpowered", thermalPower: 0, thermalMach: 0,
-    });
+    if (isShip(input)) {
+        // Ships saved before they had engine heat hold a power of 0 that nobody chose.
+        const {thermalPower, ...rest} = input;
+        return normalizeFields(input.thermalSolarK === undefined ? rest : input, parameterGroups(input), {
+            vehicleType: "ship", thermalProfile: "unpowered", thermalPower: 0, thermalMach: 0,
+        });
+    }
     if (isGroundObject(input)) {
         if (input.groundKind === "person") input = completePerson(input);
         const p = normalizeFields(input,parameterGroups(input),{

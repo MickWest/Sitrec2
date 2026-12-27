@@ -7,6 +7,7 @@ import {buildLittoralShip} from "./littoralShip.js";
 import {buildNavalShip} from "./navalShip.js";
 import {buildCivilShip} from "./civilShip.js";
 import {makeShipHull} from "./shipHull.js";
+import {addThermalOutlet} from "./thermalTags.js";
 
 export function buildShip(p) {
     const {length, beam, draft, freeboard} = p;
@@ -106,6 +107,20 @@ export function buildShip(p) {
     function stack(x, z, width, depth, base, height) {
         house("Funnel", x,z,width,depth,base,height,.78);
         house("Funnel cap", x,z,width*.80,depth*.80,base+height,.12,.97,"#42494b");
+        // The destroyer has its outlets as visible parts.
+        if (p.shipStyle !== "burke") outlets(x, z, width*.62, depth*.62, base+height+.12);
+    }
+    // The ends of the exhaust pipes in the top of a funnel, for the infrared view only. The pipes are in a row along the
+    // longer side of the opening. Their number and size are estimates.
+    let engineIndex = 0;
+    function outlets(x, z, width, depth, base) {
+        const w = width*beam, d = depth*length, across = w > d, long = Math.max(w,d), short = Math.min(w,d);
+        const count = Math.max(1,Math.min(4,Math.round(long/short/1.1))), radius = Math.min(short*.32,long/count*.32);
+        for (let i=0; i<count; i++) {
+            const along = ((i+.5)/count-.5)*long;
+            addThermalOutlet(root,{position:[x*beam+(across ? along : 0),level(base)+.02,z*length+(across ? 0 : along)],axis:[0,1,0],radius,
+                engineIndex:engineIndex++,zone:"ship_uptake",cavityZone:"ship_uptake"});
+        }
     }
     function mast(x, z, base, height) {
         const foot = level(base), rise = structureHeight * height;
@@ -124,7 +139,7 @@ export function buildShip(p) {
         ring.rotateX(-Math.PI / 2);
         part("Landing circle", ring, "#c2c4b5", 0, height, z*length);
     }
-    const helpers = {hull, loft, house, box, part, detail, rod, rail, mast, dome, stack, landingMark, level};
+    const helpers = {hull, loft, house, box, part, detail, rod, rail, mast, dome, stack, landingMark, level, outlets};
     if (p.shipStyle === "freedom" || (p.shipStyle === "independence" && p.trimaranDetails)) {
         buildLittoralShip(p,helpers);
     } else if (["burke","independence","nimitz"].includes(p.shipStyle)) {

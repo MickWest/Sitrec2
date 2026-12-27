@@ -4,6 +4,7 @@ import {ANIMALS} from "./animalShapes.js";
 import {chain, implicitSurface} from "./implicitSurface.js";
 import {join, normalsOf} from "./personMesh.js";
 import {noise} from "./personTailor.js";
+import {tagThermalMesh, thermalSplit} from "./thermalTags.js";
 
 const {clamp, lerp, smoothstep, degToRad} = MathUtils, TAU = Math.PI*2, V = (x,y,z) => new Vector3(x,y,z);
 
@@ -188,7 +189,16 @@ export function buildAnimal(p) {
         const run=way.projectOnPlane(n).normalize().addScaledVector(n,.20+.10*noise(i,1,8)).normalize();
         hair.push({root:V(P[v],P[v+1],P[v+2]).addScaledVector(n,-S*.002),way:run,out:n.clone(),length:long,width:Math.max(S*.012,long*.34),tone:[c.r*(1+.14*noise(i*2.1,6,2)),c.g*(1+.14*noise(i*2.1,6,2)),c.b*(1+.14*noise(i*2.1,6,2))],fall:.25});
     }
-    still(root,"Coat",skin,painted(.82));
+    const hide=still(root,"Coat",skin,painted(.82));
+    // For the infrared view, the face and the lower legs are surfaces of their own.
+    thermalSplit(tagThermalMesh(hide,p),(_,vertex)=>{
+        const part=names[skin.part[vertex]], t=skin.along[vertex];
+        const leg=/^(front|hind)/.test(part);
+        if (part==="udder") return "animal_skin";
+        if (part==="jaw" || (part==="head" && t>.45)) return "animal_face";
+        if (leg && t>.62) return "animal_legs";
+        return (leg && t>.38) || (part==="head" && t>.2) ? "animal_thin_coat" : "animal_coat";
+    });
     if (hair.length) {
         const fur=strands(hair); for (let i=1;i<fur.position.length;i+=3) fur.position[i]=Math.max(0,fur.position[i]);
         still(root,"Fur",fur,painted(.88));

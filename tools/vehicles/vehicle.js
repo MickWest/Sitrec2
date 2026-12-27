@@ -16,7 +16,7 @@ import {isAnimal} from "./animalParameters.js";
 import {withSRGBInputs} from "./designColors.js";
 import {addVehicleLights} from "./vehicleLights.js";
 import {addVehicleLivery} from "./vehicleLivery.js";
-import {visibleVehicleBounds, tagThermalMesh} from "./thermalTags.js";
+import {visibleVehicleBounds, heatAirframe, tagThermalMesh} from "./thermalTags.js";
 import {Box3, Group, Vector3} from "three";
 // People and animals are here and not in groundObject.js, which is part of the startup bundle.
 const buildGround = p => p.groundKind === "person" ? buildPerson(p) : p.groundKind === "bigfoot" ? buildBigfoot(p) : isAnimal(p.groundKind) ? buildAnimal(p) : buildGroundObject(p);
@@ -37,6 +37,7 @@ function buildModel(input) {
     if (!plain) addVehicleLivery(model,p);
     if (!p.craftStyle && ((!ground && !isShip(p)) || model.obstructionLamps)) addVehicleLights(model, p);
     model.root.traverse(object => {if (object.isMesh) tagThermalMesh(object, p);});
+    heatAirframe(model, p);
     const scale = p.overallScale;
     if (scale !== 1) {
         // The scale is on a group inside the root, not on the root: Sitrec measures a model with the

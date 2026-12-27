@@ -18,7 +18,7 @@ import * as T from "three";
 import {curve, spread} from "./curves.js";
 import {segments} from "./detail.js";
 import {addTruckBody, chassisAxles, fillet} from "./truckBody.js";
-import {addThermalOutlet, tagThermalMesh, visibleVehicleBounds} from "./thermalTags.js";
+import {addThermalOutlet, tagThermalMesh, thermalOnly, thermalPartition, visibleVehicleBounds} from "./thermalTags.js";
 
 const {clamp, lerp, smoothstep} = T.MathUtils, tau = 2*Math.PI;
 
@@ -240,7 +240,8 @@ export function buildStyledCar(p, table) {
     const [from,to] = table.cabin;
     collect("Cabin lining",materials.lining,skin.filter(t => t.every(v => v[0] > from && v[0] < to && v[2] > .42)));
     // The hood is a part of its own: it is warm over an engine.
-    const hood = t => t.every(v => v[0] < from+.05 && v[2] > .6) && t[0][5]+t[1][5]+t[2][5] > 1.8;
+    // On a long-hood truck the engine stands high between the front wheels, so the sides of the hood are warm too.
+    const hood = t => t.every(v => v[0] < from+.05 && v[2] > (p.roadShape === "longHood" ? 1.05 : .6)) && (p.roadShape === "longHood" || t[0][5]+t[1][5]+t[2][5] > 1.8);
     collect("Hood",materials.paint,skin.filter(hood)); collect("Body with wheel arches",materials.paint,skin.filter(t => !hood(t)));
     for (const [name,{material,triangles}] of parts) {
         const position = [], normal = [];
@@ -260,6 +261,20 @@ export function buildStyledCar(p, table) {
         }
         if (material === materials.glass) node.renderOrder = 2;
         if (name === "Hood" && p.thermalProfile !== "electric" && !table.rearEngine) node.userData.thermal = {zone:"road_hood"};
+        // The engine of a bus is behind the last seats, below the rear window. That of a mid-engine car is under the rear deck.
+        if (name === "Body with wheel arches" && p.thermalProfile !== "electric") {
+            const L = p.length, H = p.height;
+            if (["cityBus","coach"].includes(p.roadShape)) {
+                // The covers of the engine bay, for the infrared view: one across the rear and one on each side.
+                const cover = (width,height,x,y,z,turn) => {
+                    const part = thermalOnly(new T.Mesh(new T.PlaneGeometry(width,height),materials.paint),"road_hood");
+                    part.name = "Engine bay cover"; part.position.set(x,y,z); part.rotation.y = turn; root.add(part);
+                };
+                const box = new T.Box3().setFromObject(node), half = box.max.x, back = box.min.z;
+                cover(half*1.5,.27*H,0,.27*H,back-.012,Math.PI);
+                for (const s of [1,-1]) cover(.09*L,.25*H,s*(half+.012),.27*H,back+.065*L,s*Math.PI/2);
+            } else if (table.rearEngine) thermalPartition(node,c => c.z < -.14*L && c.y > .56*H,"road_hood");
+        }
     }
 
     const axleCount = axles.length, dual = axle => chassis ? p.dualRear && axle >= (axleCount > 3 ? 2 : 1) : Boolean(table.wheel.dual && axle);
@@ -407,7 +422,7 @@ export function buildStyledCar(p, table) {
         for (const s of [1,-1]) add("Bed wheel housing",soft([.24,.26,radius*2.5],.5),liner,wheels[1],s*(half-.1),floor+.12);
     }
     const truck = chassis && addTruckBody({p,table,root,mesh,materials,surface,axles:axles.map(x => x*sz),cabEnd:end*sz,cabTop:lines.top(center)[1]*sy,rise:sy,r,dual});
-    const thermalAnchors = p.thermalProfile === "electric" ? [] : [addThermalOutlet(root,{position:place(total,(table.exhausts?.[0][1] ?? .5)*(table.exhaustSide ?? 1),.27),radius:.035,engineIndex:0,zone:"road_exhaust",cavityZone:"road_exhaust"})];
+    const thermalAnchors = p.thermalProfile === "electric" ? [] : [addThermalOutlet(root,{position:place(total,(table.exhausts?.[0][1] ?? .5)*(table.exhaustSide ?? 1),.27),radius:.035,engineIndex:0,zone:"road_tailpipe",cavityZone:"road_tailpipe"})];
 
     root.updateMatrixWorld(true);
     const bounds = visibleVehicleBounds(root), size = bounds.getSize(new T.Vector3());

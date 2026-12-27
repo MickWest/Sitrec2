@@ -33,7 +33,9 @@ const fighter = {bodyStyle: "jet", length: 15, diameter: 1.5, noseLength: 29, ta
     engineMount: "integrated", intakeStyle: "chin", canopyFrame: "none", engineCount: 1, engineDiameter: 1.2, engineLength: 3.2, windowCount: 0,
     livery: "solid", bodyColor: "#8996a0", wingColor: "#8996a0", accentColor: "#536577", engineColor: "#6f7c87"};
 
-const preset = (id, name, category, parameters) => ({id, name, category, parameters: normalizeParameters(parameters)});
+// The thermal values of a preset belong to the vehicle schema, not to this one.
+const thermalOf = parameters => Object.fromEntries(Object.entries(parameters).filter(([key]) => key.startsWith("thermal")));
+const preset = (id, name, category, parameters) => ({id, name, category, parameters: {...thermalOf(parameters), ...normalizeParameters(parameters)}});
 export const PRESETS = [
     ...AIRLINER_PRESETS.map(item => ({...item, parameters: normalizeParameters(item.parameters)})),
     // Keep the lamp switches of a preset. They belong to the vehicle schema, not to this one.
@@ -139,7 +141,7 @@ export const PRESETS = [
         "https://www.heritageconcorde.com/airframe-dimensions",
         "Production Concorde with an ogival delta, four Olympus engines, a drooping nose and paired main bogies.",
         {category:"Special configurations",bodyStyle:"jet",diameter:2.87,bodyHeight:3.32/2.87,noseLength:27,
-            noseProfile:"concorde",tailLength:26,cockpitStyle:"airliner4",cockpitPosition:54,cockpitLength:11,
+            thermalMach:2.02,thermalAmbientK:217,noseProfile:"concorde",tailLength:26,cockpitStyle:"airliner4",cockpitPosition:54,cockpitLength:11,
             cockpitHeight:1.17,cockpitWidth:92,cockpitPillar:6,wingPlanform:"ogival",rootChord:27.66,taper:.06,
             wingPosition:45.1,wingHeight:-.43,sweep:63,thickness:3.4,dihedral:-1.5,twist:-1.8,winglet:0,
             tailStyle:"none",tailPosition:79.2,finHeight:5.2,finChord:10.59,finSweep:50,engineType:"jet",
