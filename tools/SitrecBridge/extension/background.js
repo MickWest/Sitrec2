@@ -4,10 +4,12 @@
  * Connects to one or more MCP servers (each on its own port in 9780-9799) and
  * relays commands to/from Sitrec tabs. Each MCP server advertises a
  * `pairedOrigin` (e.g., "http://localhost:8081") on connect; the extension
- * routes that server's commands to the matching tab. Servers without a paired
+ * matches that origin plus the exact HTTPS app path for a Docker worktree.
+ * Servers without a paired
  * origin (host fallback) handle any tab not claimed by another server.
  */
 
+import {worktreePreview, matchesPair, visibleTo} from "./worktree-routing.js";
 import {DEV_MODE} from "./dev-mode.js";
 import {createDevBrowser} from "./dev-browser.js";
 import {installSitMapRelay} from "./sitmap.js";
@@ -391,7 +393,7 @@ async function refreshKnownTabs() {
 
 /**
  * Find the best tab for an incoming MCP request.
- *  - Sandbox MCP (pairedOrigin set) → only tabs at that origin
+ *  - Sandbox MCP → its direct origin and any matching worktree preview
  *  - Host fallback MCP (pairedOrigin null) → tabs whose origin isn't claimed
  *    by any sandbox connection
  *  - Optional explicit `tabTarget` (numeric ID or URL substring) takes priority
@@ -404,7 +406,7 @@ async function findTabForRequest(port, tabTarget, cwd) {
     // Refresh URLs so origin matching is accurate
     await refreshKnownTabs();
 
-    // Explicit target takes priority
+    // An explicit target may not cross between paired worktrees.
     if (tabTarget != null) {
         // A tab ID can arrive as a number or as a numeric string (JSON-RPC clients
         // are free to send either, and the schema accepts both). Try the ID reading
@@ -417,7 +419,7 @@ async function findTabForRequest(port, tabTarget, cwd) {
         if (asId !== null) {
             try {
                 const tab = await chrome.tabs.get(asId);
-                if (isSitrecUrl(tab.url)) {
+                if (isSitrecUrl(tab.url) && visibleTo(conn, tab.url)) {
                     rememberTab(tab.id, tab.url);
                     return tab.id;
                 }
@@ -427,36 +429,30 @@ async function findTabForRequest(port, tabTarget, cwd) {
             // "?custom=99999999/..."), so fall through to substring matching for
             // those. A real number was unambiguously an ID: give up so the caller
             // gets the closed-tab error instead of a silent match elsewhere.
-            if (typeof tabTarget === "number") return null;
+            if (typeof tabTarget === "number" || worktreePreview(conn)) return null;
         }
         const needle = String(tabTarget).toLowerCase();
         for (const [tabId, info] of knownSitrecTabs) {
-            if (info.url && info.url.toLowerCase().includes(needle)) return tabId;
+            if (info.url && visibleTo(conn, info.url) && info.url.toLowerCase().includes(needle)) return tabId;
         }
         return null;
     }
 
-    // Origin-paired routing
-    const claimedOrigins = new Set();
-    for (const c of connections.values()) {
-        if (c.pairedOrigin) claimedOrigins.add(c.pairedOrigin);
-    }
-
-    let candidates = [];
-    if (pairedOrigin) {
-        for (const [tabId, info] of knownSitrecTabs) {
-            if (info.origin === pairedOrigin) candidates.push(tabId);
-        }
-    } else {
-        // Fallback: any tab whose origin isn't claimed by another (sandbox) MCP
-        for (const [tabId, info] of knownSitrecTabs) {
-            if (!claimedOrigins.has(info.origin)) candidates.push(tabId);
-        }
+    const pairs = [...connections.values()].filter(c => c.pairedOrigin);
+    const candidates = [];
+    for (const [tabId, info] of knownSitrecTabs) {
+        if (pairedOrigin ? matchesPair(conn, info.url) : !pairs.some(c => matchesPair(c, info.url)))
+            candidates.push(tabId);
     }
 
     if (candidates.length === 0) return null;
     if (candidates.length === 1) return candidates[0];
 
+    // Both direct and HTTPS tabs can be open. An explicit ID always wins above.
+    if (worktreePreview(conn)) {
+        const https = candidates.filter(id => knownSitrecTabs.get(id).origin === "https://local.metabunk.org");
+        if (https.length === 1) return https[0];
+    }
     // cwd hint: prefer a tab whose buildDir matches
     if (cwd) {
         for (const tabId of candidates) {
@@ -467,10 +463,11 @@ async function findTabForRequest(port, tabTarget, cwd) {
     return candidates[0];
 }
 
-async function findAllSitrecTabs() {
+async function findAllSitrecTabs(conn) {
     await refreshKnownTabs();
     const results = [];
     for (const [tabId, info] of knownSitrecTabs) {
+        if (!visibleTo(conn, info.url)) continue;
         results.push({ id: tabId, url: info.url || "", origin: info.origin, buildDir: info.buildDir || null });
     }
     return results;
@@ -554,7 +551,7 @@ async function handleServerMessage(port, msg) {
 
     if (action === "sitrec_list_tabs") {
         trackCommandStart(action, params, _cwd, null, port);
-        const tabs = await findAllSitrecTabs();
+        const tabs = await findAllSitrecTabs(conn);
         sendToServer(port, { id, result: tabs });
         trackCommandEnd(true);
         return;
@@ -574,6 +571,7 @@ async function handleServerMessage(port, msg) {
                     port: c.port,
                     serverPid: c.serverPid,
                     pairedOrigin: c.pairedOrigin,
+                    pairedPreview: worktreePreview(c),
                     cwd: c.cwd,
                     active: c.port === preferredFallbackPort,
                     readyState: c.ws?.readyState ?? null,
@@ -704,6 +702,9 @@ async function handleServerMessage(port, msg) {
 async function noTabError(port, target) {
     const conn = connections.get(port);
     const paired = conn?.pairedOrigin;
+    if (worktreePreview(conn)) {
+        return "No matching tab in this worktree. Check sitrec_list_tabs for " + worktreePreview(conn) + " or " + paired;
+    }
     if (target !== undefined && target !== null && target !== "") {
         // A numeric target that no longer resolves is almost always a tab that was
         // closed: Chrome tab IDs are per-session and a caller holding one from
@@ -940,7 +941,8 @@ function buildPopupState() {
     const installedVersion = chrome.runtime.getManifest().version;
     const tabList = [];
     for (const [tabId, info] of knownSitrecTabs) {
-        tabList.push({ id: tabId, url: info.url || "", origin: info.origin, buildDir: info.buildDir || null });
+        const owner = [...connections.values()].find(c => matchesPair(c, info.url));
+        tabList.push({ id: tabId, pairedPort: owner?.port, url: info.url || "", origin: info.origin, buildDir: info.buildDir || null });
     }
     const connList = [];
     pruneFallbackConnections();

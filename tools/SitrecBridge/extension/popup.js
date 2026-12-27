@@ -142,7 +142,7 @@ function renderTabs(tabs, conns) {
     tabListEl.innerHTML = knownTabs.map(t => {
         let path = "";
         try { path = new URL(t.url).pathname.split("/").filter(Boolean)[0] || ""; } catch {}
-        const port = originToPort.get(t.origin);
+        const port = t.pairedPort ?? originToPort.get(t.origin);
         const pairLabel = port
             ? `<span style="color:#6366f1">→ :${port}</span>`
             : `<span style="color:#888">→ fallback</span>`;

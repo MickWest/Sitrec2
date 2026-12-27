@@ -16,6 +16,31 @@ entry here: an id, what the code does, where the data goes, the release, and its
 
 ## Entries
 
+### `person-body-assets` — accepted 2.229.0
+- **Code** — Loading a person or Bigfoot model from a saved sitch through
+  `src/procedural/VehicleLoader.js` or previewing one in the Object Designer
+  through `src/procedural/ObjectPreview.js` calls `prepareVehicle()`. When the
+  body data is absent, `tools/vehicles/shapes.js` imports `personBodyData.js`.
+- **Data** — The application server can log the requested static asset path.
+  Both models use the same file. Its path can identify the model family but
+  does not distinguish a person from Bigfoot.
+- **Limits** — Only this fixed, same-site asset for saved sitch loads and
+  Object Designer previews. The request adds no sitch or object name, position,
+  recipe parameters, appearance settings or user file contents. This excludes
+  third parties, paths from saved files and separate tracking requests.
+
+### `script-person-assets` — accepted 2.229.0
+- **Code** — `src/CScriptedVideo.js` prepares `ScriptPeople` for person events.
+  When at least one actor has a valid camera, `src/scriptedVideo/ScriptPerson.js`
+  imports `src/procedural/PersonGenerator.js` and its model data on demand.
+  This can happen before the actor appears, even if the video source is missing.
+- **Data** — The application server can log the static asset paths. A request
+  can reveal that a script uses a person.
+- **Limits** — Only the application's own fixed JavaScript and model data
+  assets for this use. The request adds no script text, names, positions,
+  appearance settings or user file contents. This excludes third parties,
+  paths supplied by a script and separate tracking requests.
+
 ### `vehicle-shape-assets` — accepted 2.226.0
 - **Code** — `src/procedural/VehicleLoader.js` and `src/procedural/ObjectPreview.js`
   call `prepareVehicle()` when a saved sitch loads a procedural vehicle or a

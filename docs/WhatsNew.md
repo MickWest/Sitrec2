@@ -9,6 +9,36 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.229.0 (2026-12-26)
+
+### New Features
+- **Infrared film** lets you set how much infrared radiation passes through one wall of a latex or foil balloon and how warm the film is relative to the air. Opaque foil also lets you adjust sky and ground reflections.
+- **Animal presets** in the Object Designer let you adjust proportions, coats and poses, including a grazing cow or a seated dog.
+- **Engine load · fraction** adjusts the heat from ship funnels, exhaust outlets and machinery vents.
+
+### Improvements
+- **Reflectance** now adjusts emissivity while keeping transmission fixed, so the three fractions always add up to one.
+- **People** in the Object Designer and scripted videos now use measured body shapes, with clothing that fits the person’s height, weight and pose.
+- **Infrared view** now shows how skin, clothing and fur differ in temperature as air temperature and wind change.
+- **Object Designer** now opens with 32 common designs on one page, and search still covers every type.
+- **Customize** now opens when you double-click a design. Choose **Use this object** to apply it.
+- **Infrared view** now shows warm radiators, tailpipes, brakes and engine covers on cars and trucks, plus distinct heat sources on buses, drones, helicopters and lamps. Glass and bare metal reflect the sky and ground.
+- **Face (animal)** and **Lower legs (animal)** now show different temperatures from the coat in infrared.
+- **Object Designer** now starts its infrared preview with small objects visible and consistent sky and ground reflections across surfaces.
+- **Sitrec Bridge** now pairs each Docker worktree with its own HTTPS preview and local tabs. The extension popup shows the paired port.
+
+### Bug Fixes
+- Fixed infrared views retaining the previous sensor band’s brightness after a band change.
+- Fixed the B-2’s engines appearing cold in infrared.
+- Fixed cold exhaust nozzles on business jets, transports and turboprops in infrared.
+- Fixed turboprop engine casings appearing nearly as cold as the aircraft skin in infrared.
+- Fixed tree leaves appearing as painted metal in infrared.
+- Fixed birds appearing too warm in infrared.
+- Fixed missing engine data for the SR-71, X-37 and Shahed in infrared.
+- Fixed four piston-powered drones showing turboprop heat in infrared.
+- Fixed incorrect starting speeds for Concorde and the SR-71 in the infrared model.
+- Fixed the infrared model omitting radiative cooling of aircraft skin at supersonic speeds.
+
 ## Version 2.228.0 (2026-12-25)
 
 ### Improvements

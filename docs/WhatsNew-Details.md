@@ -9,6 +9,36 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.229.0 (2026-12-26)
+
+### New Features
+- Balloon film temperature follows ambient air with an adjustable offset. Direct transmission through two identical walls is the square of the per-wall fraction. For opaque foil, `skyGroundReflection` overrides the object setting. (8bb45708; tools/vehicles/vehicleSchema.js, tools/thermal/signatures.js)
+- Animal presets combine adjustable proportions and coats with pose controls. The controls in `animalParameters.js` support poses such as lowering the head to graze or sitting down. (62121467; tools/vehicles/animal.js, tools/vehicles/animalParameters.js)
+- Ship funnels, exhaust outlets and machinery vents now heat up according to engine load (`thermalPower`). Older ship designs get a default load. At zero load, the model adds no engine heat regardless of ship speed. (a1d3a902; tools/vehicles/vehicleSchema.js, tools/vehicles/ship.js, tools/thermal/signatures.js)
+
+### Improvements
+- Uniform surfaces and balloon walls now link emissivity, transmittance and reflectance. Raising transmission can reduce emissivity, while editing `reflectance` leaves transmission unchanged. (8bb45708; tools/vehicles/designer.js, src/rendering/ThermalLoader.js)
+- Person models now fit clothes to measured body shapes and support more poses and outfits. Sitrec loads `personBodyData.js` on demand. Older designs keep their size, colors and pose. (62121467; tools/vehicles/personBody.js, tools/vehicles/personTailor.js, src/scriptedVideo/ScriptPerson.js)
+- The thermal model treats exposed skin, clothing and animal coats as separate surfaces. In `signatures.js`, clothing and fur stay closer to air temperature than skin, and wind increases heat loss. (62121467; tools/thermal/signatures.js)
+- The opening gallery fits 32 common objects on one page with less space above them. Search in `VehicleBrowser.js` still includes every type, from aircraft to simple shapes. (916639d2; src/procedural/VehicleBrowser.js, tools/vehicles/catalog.js)
+- Double-clicking a design opens `Customize` once the preview is ready and leaves the current object unchanged. Use this object waits for the preview, and you can retry a failed preview. (916639d2; src/procedural/VehicleBrowser.js, tests/ObjectDesigner.test.js)
+- Cars and trucks now show warm radiators, tailpipes, brakes and engine covers, while buses, drones, helicopters and lamps have their own heat sources. Glass and bare metal reflect the sky and ground. Each part gets a material and temperature based on its name in `thermalTags.js`, with plain paint as the fallback. Infrared-only parts show heat sources without changing visible geometry. Temperatures are estimates where measurements are unavailable. (a1d3a902; tools/vehicles/thermalTags.js, tools/thermal/signatures.js)
+- The animal model distinguishes the face, lower legs and areas of thin fur from the main coat. `signatures.js` models more warmth where fur is thin. (a1d3a902; tools/vehicles/animal.js, tools/thermal/signatures.js)
+- The initial gain in `thermalPreview.js` keeps small objects visible. All preview surfaces share the same sky and ground, and the look view keeps its own settings. (a1d3a902; tools/vehicles/thermalPreview.js)
+- For recognized Docker worktrees, `matchesPair` checks the exact HTTPS preview path as well as the direct local origin. `visibleTo` restricts tab lists and explicit targets to that worktree. Without an explicit target, the bridge prefers a single matching HTTPS preview and the popup shows the paired port. (tools/SitrecBridge/extension/worktree-routing.js, tools/SitrecBridge/extension/background.js, tools/SitrecBridge/extension/popup.js)
+
+### Bug Fixes
+- Fixed stale radiance when the sensor band changes at constant temperatures. The surface cache key now includes the band limits so `ThermalPipeline` recomputes both walls and the background. (8bb45708; tools/thermal/ThermalPipeline.js)
+- Fixed the missing heat over the B-2’s buried engines. `heatAirframe()` uses outlet positions to warm the skin above them. (a1d3a902; tools/vehicles/thermalTags.js, tools/thermal/signatures.js)
+- Fixed missing exhaust heat on business jets, transports and turboprops. The infrared model now distinguishes heated nozzles from surrounding surfaces in `thermalTags.js`. (a1d3a902; tools/vehicles/thermalTags.js, tools/thermal/signatures.js)
+- Fixed low casing temperatures on turboprops. The thermal model now gives casings a distinct rise above surrounding skin temperatures. See `thermalTags.js` and `signatures.js`. (a1d3a902; tools/vehicles/thermalTags.js, tools/thermal/signatures.js)
+- Fixed the infrared material assigned to foliage. Leaves now have a separate surface treatment from the default paint in `thermalTags.js`. (a1d3a902; tools/vehicles/thermalTags.js, tools/thermal/signatures.js)
+- Fixed excessive bird temperatures using measurements taken in flight. `signatures.js` distinguishes the flight feathers, body and inner wing. (a1d3a902; tools/thermal/signatures.js)
+- Fixed missing engine definitions for the SR-71, X-37 and Shahed. The infrared model now has engine data for each preset. See `legacyPresets.js` and `signatures.js`. (a1d3a902; tools/vehicles/legacyPresets.js, tools/thermal/signatures.js)
+- Fixed a mismatch between drone propulsion and modeled engine heat. Four piston-powered designs now use piston engine heat. See `thermalTags.js` and `signatures.js`. (a1d3a902; tools/vehicles/thermalTags.js, tools/thermal/signatures.js)
+- Fixed the initial flight conditions for Concorde and the SR-71. Both now start at cruise speed for the skin temperature calculation. See `parameters.js` and `signatures.js`. (a1d3a902; tools/vehicles/parameters.js, tools/thermal/signatures.js)
+- Fixed missing heat loss from supersonic skin. The temperature calculation in `signatures.js` now accounts for energy radiated away. (a1d3a902; tools/thermal/signatures.js)
+
 ## Version 2.228.0 (2026-12-25)
 
 ### Improvements
