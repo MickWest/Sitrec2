@@ -4,6 +4,18 @@
 
 import {stripLogCoordinates} from "./DebugLogCoordinates";
 
+// Saved media URLs can appear in names, serialized objects and error stacks.
+// Signed URLs use provider-specific keys. Omit queries and fragments in both
+// download modes, keeping the host and path for troubleshooting.
+function stripLogUrlCredentials(text) {
+    return text.replace(/\/\/([^\s/?#"<>\\]+)/g, (_, authority) => {
+        const host = authority.slice(authority.lastIndexOf("@") + 1);
+        // A length-limited log message can end in the password, before the @.
+        if (!host.startsWith("[") && host.includes(":") && !/:\d{1,5}$/.test(host)) return "//[redacted]";
+        return "//" + host;
+    }).replace(/(?<=\S)[?#][^\s"<>\\]+/g, "[URL parameters removed]");
+}
+
 const debugLog = {
     buffer: [],
     maxEntries: 10000,  // Prevent memory issues on long sessions
@@ -88,7 +100,10 @@ const debugLog = {
 
         // Apply this download's choice even to messages captured before the Help menu opened.
         // Leave the original console output and in-memory buffer alone.
-        const entries = stripCoordinates === false ? this.buffer : this.buffer.map(stripLogCoordinates);
+        const entries = this.buffer.map(entry => {
+            const safe = stripLogUrlCredentials(entry);
+            return stripCoordinates === false ? safe : stripLogCoordinates(safe);
+        });
         const content = entries.join('\n');
         const blob = new Blob([content], { type: 'text/plain' });
         const url = URL.createObjectURL(blob);

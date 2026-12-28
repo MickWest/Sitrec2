@@ -57,7 +57,8 @@ export function parseSTANAGPositionString(s, context = "") {
     if (trimmed === "") return null;
     const c = trimmed.split(/\s+/).map(Number);
     if (c.length < 3 || !Number.isFinite(c[0]) || !Number.isFinite(c[1]) || !Number.isFinite(c[2])) {
-        console.warn("STANAG: invalid position format " + (context ? context + " " : "") + '"' + trimmed + '"');
+        // A malformed triple can still contain a precise location. Only log the field and point index.
+        console.warn("STANAG: invalid position format" + (context ? " " + context : ""));
         return null;
     }
     return [c[0], c[1], c[2]];

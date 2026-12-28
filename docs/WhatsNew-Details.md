@@ -9,6 +9,71 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.230.0 (2026-12-28)
+
+### New Features
+- **View → Photorealistic Materials** adds light-responsive finishes to eligible surfaces in Main and Look. `ScriptPhotoSingle` keeps the original geometry and draws each view in one pass, loading built-in textures only when the detail is visible. Map tiles, streamed buildings and source video keep their original appearance. **Video → Render Video → Script → Render Options → Photorealistic** independently controls script previews and exports, which wait for requested textures before encoding. Both settings default to on unless Sitrec detects software rendering. (627154df; src/scriptedVideo/ScriptPhotoSingle.js, src/scriptedVideo/ScriptPhotoTextures.js, src/VideoExporter.js)
+- **Show beam cones** now uses `allowAnimation` for timeline keyframes. Restored keys affect cone visibility independently of the light. (8a369ed9; src/nodes/CNodeSpotlight.js)
+
+### Improvements
+- Software renderers batch eligible track and wind segments to reduce per-instance work. Short tracks, dashed lines and hardware rendering keep the original geometry. (9b726665; src/rendering/SoftwareLineBatches.js, src/nodes/CNodeDisplayTrack.js)
+- Consecutive depth copies for soft particles now reset the read framebuffer. This keeps the scene as the depth source across draws. (9b726665; src/rendering/SoftDepth.js)
+- Wind updates that arrive after disposal are ignored. A late grid can no longer register another streamline mesh. (9b726665; src/nodes/CNodeDisplayWindField.js)
+- Sitrec Bridge accepts the HTTPS app root at www.sitrec.org, including sitch links. The extension restricts access on this host to that root path. (8a369ed9; tools/SitrecBridge/extension/worktree-routing.js, tools/SitrecBridge/extension/content-script.js)
+
+### Bug Fixes
+- Fixed photo restoration by preferring the saved file record over a stale slot URL. `savedImageSource` and the image loader keep the slot identity and original filename even when a download link ends in `.php`. Local photos can wait for folder access. (9b726665; src/VideoSlots.js, src/nodes/CNodeVideoView.js)
+- Fixed building controls in Terrain and Startup staying out of date after sign-in or an account change. The login listener refreshes the available providers without switching on buildings in the open scene. (8a369ed9; src/CustomSupport.js, src/nodes/CNodeTerrainUI.js)
+- Fixed Mapbox tiles staying blank after a cached access denial. A retry bypasses the cached 403 response once before giving up on the tile. (8a369ed9; src/tileFetchOptions.js, src/js/map33/material/QuadTextureMaterial.js)
+- Fixed missing selection boxes on the DDI display. The selected N-UP button shows a green outline until deselected. (8a369ed9; src/nodes/CNodeDDI.js, src/nodes/CNodeViewUI.js)
+- Fixed aircraft, stationary and wind fits counting unobserved bearings. Only measured directions contribute to the score, so hidden frames provide no extra evidence. (fb64f6a0; src/AnalyzeTraverse.js, src/TraverseAnalysis.js)
+- Fixed Wind Tracer accepting positions behind the camera. The fit rejects those positions even when the angular match looks good. (fb64f6a0; src/WindTracerFit.js)
+- Fixed Constant Acceleration giving a result when the measurements cannot determine acceleration. Fit Diagnostics reports NO FIT with fewer than five measured frames or rank below nine. Display placeholders provide no range estimate. (fb64f6a0; src/LOSFitting.js, src/nodes/CNodeLOSFitCA.js)
+- Fixed wind estimates appearing complete when the data cannot resolve both horizontal components. The calculation reports when the observations leave horizontal wind underdetermined. (fb64f6a0; src/WindFromConstantAirspeed.js)
+- Fixed constant speed paths choosing unreachable positions in crosswinds. The calculation checks forward intersections and flags a miss when the requested speed cannot reach the sightline. (fb64f6a0; src/RaySphere.js, src/nodes/CNodeLOSTraverseConstantSpeed.js)
+- Fixed Constant Altitude jumping from the far crossing to the near one. Start Distance mode follows the forward intersection closest to the previous point. An explicit altitude selects the nearest forward hit. (fb64f6a0; src/nodes/CNodeLOSTraverseConstantAltitude.js)
+- Fixed Perspective paths ignoring part of the camera motion and the vertical position of tracking marks. The constant-velocity solution uses the first three sightlines in world space and the times between marks. Start Distance still sets the initial range. (fb64f6a0; src/nodes/CNodeLOSTraversePerspective.js, src/nodes/CNodeTrackingOverlay.js)
+- Fixed point tracking using the wrong lens for the video. Pixel directions now follow the video lens when converting tracking marks to rays. (fb64f6a0; src/VideoTrackingLens.js, src/VideoPixelRay.js)
+- Fixed locked camera settings changing during a fit. The fitter respects the selected locks when refining camera pose. (fb64f6a0; src/CameraPointFit.js)
+- Fixed camera roll being lost in vertical views and camera exports. The roll calculation preserves orientation when the camera points straight up or down. (fb64f6a0; src/CameraRoll.js, src/ExportCameraKML.js)
+- Fixed incorrect lens mapping near image corners and sampling at image edges. Custom lens inversion stays on the increasing branch. Edge samples use corrected image coordinates. (fb64f6a0; src/CameraLens.js, src/nodes/CNodeImageAnalysis.js)
+- Fixed track interpolation and closest approach missing valid times between fixes. Closest approach assumes straight, constant-velocity motion between valid fixes in Earth-centered coordinates. Long gaps and turns can still affect the estimate. (fb64f6a0; src/nodes/CNodeTrackFromMISB.js, docs/Tracks.md)
+- Fixed track errors around missing values, height filters and ground offsets. Imported track processing distinguishes missing samples from a valid zero altitude. (fb64f6a0; src/nodes/CNodeMISBData.js, src/nodes/CNodeTrackFromMISB.js)
+- Fixed incorrect track positions across the date line. Interpolation accounts for the longitude crossing. (fb64f6a0; src/nodes/CNodeArray.js, src/nodes/CNodeTrackFromMISB.js)
+- Fixed delayed track columns, angles and video offsets falling out of sync. The timing calculations align the values with scene time. (fb64f6a0; src/nodes/CNodeArrayFromMISBColumn.js, src/MISBVideoTiming.js)
+- Fixed incorrect eastward camera motion and timing of motion measured from video. The corrections cover motion direction and optical flow timing. (fb64f6a0; src/nodes/CNodeCameraMotionTrack.js, src/nodes/CNodeImageAnalysis.js)
+- Fixed smoothing errors at track ends. The correction applies at the boundaries of the available track. (fb64f6a0; src/nodes/CNodeSmoothedPositionTrack.js)
+- Fixed exported track positions and camera angles differing from playback. Export uses evaluated positions and camera orientation. (fb64f6a0; src/ExportCameraKML.js, src/ExportObjectKMZ.js)
+- Fixed exported paths connecting across points flagged as invalid. Invalid samples now break the exported path. (fb64f6a0; src/ExportObjectKMZ.js, src/nodes/CNodeTrack.js)
+- Fixed object poses, speed, turns and tilt drifting out of time. These calculations use elapsed scene time for motion. (fb64f6a0; src/nodes/CNodeJetTrack.js, src/nodes/CNodeControllerObjectTilt.js)
+- Fixed clouds and contrails moving out of sync with the scene. Cloud displacement and contrail motion now follow elapsed time. (fb64f6a0; src/nodes/CNodeCloudLayers.js, src/nodes/CNodeContrail.js)
+- Fixed terrain height errors near tile edges. Elevation sampling uses pixel centers and clamps area samples at the edges. (fb64f6a0; src/ElevationSampling.js, src/ElevationInterpolationWorker.js)
+- Fixed incorrect ground intersections and polygon heights relative to terrain. For heights relative to ground, `CNodeTrackFromLLAArray` skips the duplicate closing corner when computing the polygon center and preserves the sign of the terrain elevation there. (fb64f6a0; src/QuadTreeMapElevation.js, src/QuadTreeTile.js, src/nodes/CNodeTrack.js)
+- Fixed missing elevation data preventing a flat tile from appearing. The terrain renderer restores the flat fallback when elevation is unavailable. (fb64f6a0; src/QuadTreeTile.js, src/QuadTreeTileMaterial.js)
+- Fixed incorrect surface heating estimates. `meanInternalFlux` averages internal heat flux over the area of each surface triangle. (fb64f6a0; src/rendering/SolarSurfacePatches.js)
+- Fixed satellite records from different objects getting mixed together. Catalogue numbers distinguish unnamed epochs and identify the same object across OMM and Alpha-5 records. (fb64f6a0; src/TLEUtils.ts)
+- Fixed errors in satellite visibility and eclipse reports. `CNodeViewEphemeris` counts a satellite as lit for any positive fraction of illumination and excludes hidden or invalid entries. (fb64f6a0; src/nodes/CNodeViewEphemeris.js)
+- Fixed errors in computed planet times. `refinePlanetTime` refines each sampled minimum in angular separation to estimate when a planet aligns with the sightline. Other times may also fit. (fb64f6a0; src/AnalyzeTraverse.js)
+- Fixed sky label visibility near the polar limb. Stars, constellations and catalog objects use the active globe to check visibility. Satellite names and mouse selection use a sphere with the smaller polar radius so low satellites remain available for inspection in both globe modes. Physical calculations still use the active globe. (fb64f6a0, ebb1b165; src/GlobeOcclusion.js, src/nodes/CNodeDisplaySkyOverlay.js, src/nodes/CNodeView3DMouse.js)
+- Fixed Doppler searches comparing sound with the wrong point on a track. The search accounts for travel time from emission to reception. (fb64f6a0; src/doppler/DopplerArchiveSearch.js, src/doppler/DopplerModel.js)
+- Fixed a failed sound speed trial discarding valid Doppler results. The nominal fit and other successful trials remain available. (fb64f6a0; src/doppler/DopplerArchiveSearch.js)
+- Fixed frequency estimates affected by timing drift or signals near half the sample rate. The estimator checks sample spacing and handles peaks near the Nyquist limit. (fb64f6a0; src/pointFrequency/PointFrequencyStatistics.js)
+- Fixed constant speed paths and wind fits losing elapsed time during gaps in tracking. Hidden frames add time without supplying a bearing. Constant Air Speed accumulates wind across the gap, and constant speed paths join solved positions with a straight segment. (6206d6b6; src/nodes/CNodeLOSTraverseConstantSpeed.js, src/WindTracerFit.js)
+- Fixed terrain checks missing crossings between observations or at the last observation. The check spans the full interval from the first measured bearing through the last. (6206d6b6; src/TraverseAnalysis.js, src/TraverseHypotheses.js)
+- Fixed paths appearing in exports with no measured bearings. Constant speed, Use Range and Constant Distance paths have no valid export points without observations. (6206d6b6; src/LOSUnobserved.js, src/nodes/CNodeLOSTraverseConstantSpeed.js)
+- Fixed recorded zoom differing between playback and per-frame CSV exports. Recorded MISB field of view interpolates at the adjusted time. Both outputs hold the nearest recorded zoom outside the interval. (6206d6b6; src/FOVUtils.js, src/nodes/CNodeTrackFromMISB.js)
+- Fixed inconsistent track positions with duplicate or out-of-order times. Playback and export use time-ordered valid fixes. The last valid row at a repeated time supplies position and recorded ground speed without rearranging the source. (6206d6b6; src/TrackFixes.js, src/nodes/CNodeTrackFromMISB.js)
+- Fixed Perspective speed and size estimates placing the target behind a moving camera. The solver requires positive ranges at all three marks. A later size measurement changes Start Distance only when it gives one valid solution. (6206d6b6; src/PerspectiveTraverse.js, src/nodes/CNodeTrackingOverlay.js)
+- Fixed tracking retaining measurements from the previous reference video. Relinking refreshes the cached size and tracks with the replacement lens even when the image dimensions match. (6206d6b6; src/LookViews.js, src/nodes/CNodeTrackingOverlay.js)
+- Fixed camera motion changing direction after reopening a saved sitch. Restored controls preserve the legacy eastward motion convention through scale changes and rebuilds. (6206d6b6; src/CameraMotionFromVideo.js, src/nodes/CNodeCameraMotionTrack.js)
+- Fixed elevation colors disappearing when terrain scale is zero. The mesh and height queries flatten while the elevation colors remain visible. (6206d6b6; src/QuadTreeTileMaterial.js, src/QuadTreeMapElevation.js)
+- Fixed Constant Altitude missing grazing intersections near the horizon. In Start Distance mode the ellipsoid axes scale together so the starting point lies on the surface. Near-tangent results remain sensitive to small changes. (6206d6b6; src/nodes/CNodeLOSTraverseConstantAltitude.js)
+
+### Security
+- **Help → Export Debug Log** applies `stripLogCoordinates` to buffered entries at download time, including older messages and error stacks. The console and original buffer stay unchanged. **Include coordinates this time** applies to one file only. Names, rough locations and other details may remain in either file. (46fe8ecf; src/DebugLog.js, src/DebugLogCoordinates.js, src/ExportDebugLog.js)
+- Saved media links can contain credentials or signed access parameters. `stripLogUrlCredentials` removes detected user information, query strings and fragments from buffered messages and error stacks before the optional coordinate filter runs. Both download modes keep the host and path where possible. (src/DebugLog.js, tests/DebugLog.test.js)
+- A malformed STANAG position can still contain a precise latitude or longitude. `parseSTANAGPositionString` now logs only the field and track point index with the warning. The rejected text stays out of both debug log download options. (src/TrackFiles/CTrackFileSTANAGBase.js, tests/DebugLog.test.js)
+
 ## Version 2.229.0 (2026-12-26)
 
 ### New Features

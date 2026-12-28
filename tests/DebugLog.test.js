@@ -1,5 +1,6 @@
 import {debugLog} from "../src/DebugLog";
 import {stripLogCoordinates} from "../src/DebugLogCoordinates";
+import {parseSTANAGPositionString} from "../src/TrackFiles/CTrackFileSTANAGBase";
 
 test.each([
     "Sit.lat=34.125, Sit.lon=-118.75",
@@ -64,7 +65,21 @@ test("default and explicit downloads filter previously captured entries, includi
         debugLog.capture("ERROR", [error]);
         debugLog.capture("LOG", ["Handling API call:", {fn:"gotoLLA", args:{lat:34.125, lon:-118.75, name:"California", alt:1200}}]);
         debugLog.capture("WARN", ["Target set to:", 34.125, -118.75]);
+        const warn = jest.spyOn(console, "warn").mockImplementation((...args) => debugLog.capture("WARN", args));
+        expect(parseSTANAGPositionString("36.418347 BAD_LON 460", "posHigh at track point 7")).toBeNull();
+        warn.mockRestore();
+        // Exercise both the restored file name and the resolved URL, even in old messages.
+        const video = "https://viewer:ProbePassword@example.org/clip.mp4?access_token=ProbeQuery#ProbeFragment";
+        debugLog.capture("LOG", ['[VideoLoad] loadVideoFromEntry[0]: "' + video + '", isImage=false']);
+        debugLog.capture("LOG", ["[VideoLoad] Loading video[0] from URL: " + video.substring(0, 80) + "..."]);
+        debugLog.capture("WARN", [{fileName: "/recording.mov?X-Amz-Signature=ProbeSigned"}]);
+        debugLog.capture("LOG", ["[VideoLoad] Loading video[1] from URL: https://viewer:ProbeTruncated..."]);
+        debugLog.capture("LOG", ["https://example.org:8080/asset.mp4"]);
+        const failure = new Error("Could not load " + video);
+        failure.stack = "at restore (https://example.org/frame#access_token=ProbeStack)";
+        debugLog.capture("ERROR", [failure]);
         const raw = debugLog.buffer.join("\n");
+        expect(raw).toContain("ProbeQuery");
 
         debugLog.export();
         debugLog.export({stripCoordinates:false});
@@ -75,10 +90,19 @@ test("default and explicit downloads filter previously captured entries, includi
         expect(filtered).toContain("California");
         expect(filtered).toContain('"alt":1200');
         expect(filtered).toContain("WARN: Target set to:");
+        expect(filtered).toContain("posHigh at track point 7");
+        expect(filtered).not.toMatch(/36\.418347|BAD_LON/);
+        expect(full).not.toMatch(/36\.418347|BAD_LON/);
         expect(filtered).toEqual(explicit);
         expect(again).toEqual(filtered);
-        expect(full).toEqual(raw);
+        for (const download of [filtered, full]) {
+            expect(download).not.toMatch(/Probe|viewer:/);
+            expect(download).toContain("example.org/clip.mp4");
+            expect(download).toContain("recording.mov");
+            expect(download).toContain("https://example.org:8080/asset.mp4");
+        }
         expect(full).toContain("34.125");
+        expect(full).toContain("-118.75");
         expect(debugLog.buffer.join("\n")).toEqual(raw);
         expect(link.click).toHaveBeenCalledTimes(4);
         expect(revoke).toHaveBeenCalledTimes(4);

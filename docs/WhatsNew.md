@@ -9,6 +9,69 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.230.0 (2026-12-28)
+
+### New Features
+- **Photorealistic Materials** (View → Photorealistic Materials) adds surface detail and lighting to people, vehicles, aircraft, modeled buildings and concrete in Main and Look. Set script previews and exports separately under **Video → Render Video → Script → Render Options → Photorealistic**. Both settings start on unless Sitrec detects software rendering.
+- **Show beam cones** now supports timeline keyframes so you can hide or reveal spotlight cones without changing the light.
+
+### Improvements
+- **Software rendering** now draws long tracks and wind lines in groups to reduce drawing time.
+- **Sitrec Bridge** now works at https://www.sitrec.org/ and with sitch links at that address.
+
+### Bug Fixes
+- Fixed saved sitches reopening with the wrong photo or a missing image in a video slot.
+- Fixed building controls in Terrain and Startup staying out of date after sign-in or an account change.
+- Fixed Mapbox tiles staying blank after a cached access denial.
+- Fixed missing selection boxes on the DDI display.
+- Fixed aircraft, stationary and wind fits counting unobserved bearings.
+- Fixed Wind Tracer accepting positions behind the camera.
+- Fixed Constant Acceleration giving a result when the measurements cannot determine acceleration.
+- Fixed wind estimates appearing complete when the data cannot resolve both horizontal components.
+- Fixed constant speed paths choosing unreachable positions in crosswinds.
+- Fixed Constant Altitude jumping from the far crossing to the near one.
+- Fixed Perspective paths ignoring part of the camera motion and the vertical position of tracking marks.
+- Fixed point tracking using the wrong lens for the video.
+- Fixed locked camera settings changing during a fit.
+- Fixed camera roll being lost in vertical views and camera exports.
+- Fixed incorrect lens mapping near image corners and sampling at image edges.
+- Fixed track interpolation and closest approach missing valid times between fixes.
+- Fixed track errors around missing values, height filters and ground offsets.
+- Fixed incorrect track positions across the date line.
+- Fixed delayed track columns, angles and video offsets falling out of sync.
+- Fixed incorrect eastward camera motion and timing of motion measured from video.
+- Fixed smoothing errors at track ends.
+- Fixed exported track positions and camera angles differing from playback.
+- Fixed exported paths connecting across points flagged as invalid.
+- Fixed object poses, speed, turns and tilt drifting out of time.
+- Fixed clouds and contrails moving out of sync with the scene.
+- Fixed terrain height errors near tile edges.
+- Fixed incorrect ground intersections and polygon heights relative to terrain.
+- Fixed missing elevation data preventing a flat tile from appearing.
+- Fixed incorrect surface heating estimates.
+- Fixed satellite records from different objects getting mixed together.
+- Fixed errors in satellite visibility and eclipse reports.
+- Fixed errors in computed planet times.
+- Fixed sky label visibility near the poles while keeping low satellites labeled and selectable near the horizon in both globe modes.
+- Fixed Doppler searches comparing sound with the wrong point on a track.
+- Fixed a failed sound speed trial discarding valid Doppler results.
+- Fixed frequency estimates affected by timing drift or signals near half the sample rate.
+- Fixed constant speed paths and wind fits losing elapsed time during gaps in tracking.
+- Fixed terrain checks missing crossings between observations or at the last observation.
+- Fixed paths appearing in exports with no measured bearings.
+- Fixed recorded zoom differing between playback and per-frame CSV exports.
+- Fixed inconsistent track positions with duplicate or out-of-order times.
+- Fixed Perspective speed and size estimates placing the target behind a moving camera.
+- Fixed tracking retaining measurements from the previous reference video.
+- Fixed camera motion changing direction after reopening a saved sitch.
+- Fixed elevation colors disappearing when terrain scale is zero.
+- Fixed Constant Altitude missing grazing intersections near the horizon.
+
+### Security
+- **Help → Export Debug Log** now removes detected latitude and longitude values by default. Choose **Include coordinates this time** for one download. Check the file before sharing because place names and other details can remain.
+- Downloaded debug logs now remove detected login details, query strings and fragments from links even when you choose **Include coordinates this time**.
+- STANAG import warnings now identify the field and track point without copying malformed position data into the browser console or debug log.
+
 ## Version 2.229.0 (2026-12-26)
 
 ### New Features
