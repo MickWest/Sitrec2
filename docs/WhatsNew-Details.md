@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.230.3 (2026-12-28)
+
+### Bug Fixes
+- Fixed a failure that could leave the script timeline empty and report that the sandbox was unavailable after an update removed a worker file. `StaleBuildRecovery.js` now checks for an update when a worker fails to load and shows one save and reload dialog for simultaneous failures. If you select **Try to continue**, repeat the action to start the worker with the updated files. (06e50902; src/StaleBuildRecovery.js, src/i18n/en.js)
+
 ## Version 2.230.2 (2026-12-28)
 
 ### Security

@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.230.3 (2026-12-28)
+
+### Bug Fixes
+- Fixed a problem that could leave the script timeline empty after a Sitrec update by offering to save and reload when a background task cannot start.
+
 ## Version 2.230.2 (2026-12-28)
 
 ### Security
