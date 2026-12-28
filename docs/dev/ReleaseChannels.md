@@ -37,10 +37,12 @@ not return it and the bootstrap ignores it, so a Beta preference and an explicit
 Beta labels show the version with the suffix `b` and a UTC build time. Each build
 also has a unique internal build ID, which is in its `build-info.json`. A build also
 writes `app-chunks.json`: the file name of each of its lazy-loaded chunks, by chunk ID,
-and the name of the global that its chunks register on. A page that still runs an
-older build reads these two files, with no cache, when one of its own chunks is no
-longer on the server (`src/StaleBuildRecovery.js`; for the user's side see
-[When Sitrec is updated while a sitch is open](../SavingAndLoading.md#when-sitrec-is-updated-while-a-sitch-is-open)).
+and the name of the global that its chunks register on. When a chunk or a worker
+fails to load, the page checks the build ID without using the cache. **Try to continue**
+reads the new file names and uses them for subsequent worker starts. A failed worker
+job may have transferred its inputs, so Sitrec leaves the retry to the caller.
+See `src/StaleBuildRecovery.js` and
+[When Sitrec is updated while a sitch is open](../SavingAndLoading.md#when-sitrec-is-updated-while-a-sitch-is-open).
 The page asks for both with `cache: "no-store"`, so they need no cache header. Saved files
 retain the creating build's metadata, including this ID, separately from their
 numeric migration version. A Shipped reader opening a beta save can open the

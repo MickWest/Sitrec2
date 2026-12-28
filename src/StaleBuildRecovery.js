@@ -6,8 +6,8 @@
 // build has new names, and an in-place deploy removes the old files. A page that was opened
 // before the deploy still asks for the old names, so its next lazy load fails.
 //
-// installStaleBuildRecovery() puts one hook on the function that loads every chunk. When a
-// load fails, the hook reads build-info.json again, with no cache. If the server has another
+// installStaleBuildRecovery() watches both the chunk loader and workers starting up. When a
+// load fails, we read build-info.json again, with no cache. If the server has another
 // build (or does not have this one), the user gets a dialog with three ways out:
 //
 //   Save and reload                 the normal save, then a reload with the new build
@@ -30,15 +30,14 @@ import {CustomManager, FileManager, Globals, NodeMan, Sit} from "./Globals";
 import {showChoice, showError} from "./showError";
 import {t} from "./i18n";
 import {saveChannelHandoff} from "./release/channelHandoff";
-import {readBuildFile} from "./release/assetURL";
+import {buildAssetURL, readBuildFile} from "./release/assetURL";
 import {buildLabel, cleanBuild} from "./release/channelModel";
 import {classifyServerBuild, ownChunkGlobal, readChunkManifest, unsavedLocalFiles} from "./StaleBuildModel";
 import {recordChunkFailure} from "./diagnostics/DiagnosticEvents";
 
 const running = cleanBuild(process.env.SITREC_BUILD_INFO);
 
-// One dialog answers all the chunk loads that fail together (one import() can ask for
-// several chunks).
+// One dialog answers all the loads that fail together, including an entire worker pool.
 let decision = null;
 // The names of the build whose chunks this page now loads, after Try to continue.
 let adopted = null;
@@ -183,28 +182,58 @@ async function decide() {
     }
 }
 
-async function recover(error, retry) {
+function checkForUpdate() {
     if (!decision) {
-        decision = decide();
-        const clear = () => { decision = null; };
-        decision.then(clear, clear);
+        decision = decide().catch(failure => {
+            console.warn("Stale build recovery failed:", failure);
+            return "fail";
+        }).finally(() => { decision = null; });
     }
-    let choice;
-    try {
-        choice = await decision;
-    } catch (failure) {
-        console.warn("Stale build recovery failed:", failure);
-        throw error;
-    }
+    return decision;
+}
+
+async function recover(error, retry) {
+    const choice = await checkForUpdate();
     if (choice === "continue") return retry();
     if (choice === "reloading") return new Promise(() => {});      // nothing more happens on this page
     throw error;
+}
+
+// Webpack names worker files but the browser loads them directly, outside the chunk
+// loader. Observe the native workers here so new Worker(new URL(..., import.meta.url))
+// stays visible to webpack at every call site. Loose files under src/workers count too.
+function watchWorkerLoads() {
+    if (typeof window.Worker !== "function") return;
+    const base = new URL(buildAssetURL("./"), window.location.href).href;
+    window.Worker = new Proxy(window.Worker, {
+        construct(target, args, newTarget) {
+            const worker = Reflect.construct(target, args, newTarget);
+            const source = args[0];
+            if (typeof source !== "string" && !(source instanceof URL)) return worker;
+            const url = new URL(source, document.baseURI);
+            if (!url.href.startsWith(base)) return worker; // inline blobs and unrelated scripts
+
+            // Load errors can include a message without a source line. Ignore code
+            // exceptions, except when a cached entry cannot import a dependency.
+            const failed = event => {
+                if ((event.lineno || event.error) && !/importScripts|ChunkLoadError/.test(event.message)) return;
+                void checkForUpdate();
+            };
+            worker.addEventListener("error", failed, {once: true});
+            worker.addEventListener("message", () => worker.removeEventListener("error", failed), {once: true});
+
+            // Keep the caller's handlers and error path. A job may already have
+            // transferred its buffers. Try to continue fixes URLs for the next start.
+            return worker;
+        },
+    });
 }
 
 // Call once, at startup, from the main bundle.
 export function installStaleBuildRecovery() {
     // Only a webpack bundle in a browser has the chunk loader (not Jest, not the console build).
     if (typeof window === "undefined" || typeof __webpack_chunk_load__ !== "function") return;
+    watchWorkerLoads();
     const load = __webpack_chunk_load__;
     __webpack_chunk_load__ = (...args) => load(...args).catch(error => {
         recordChunkFailure(args[0], error);

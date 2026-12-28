@@ -323,8 +323,9 @@ For example, `NotFoundError` usually means the selected folder/file was moved, d
 
 ## When Sitrec is updated while a sitch is open
 
-Sitrec loads some of its parts only when you first use them, for example the Custom Object
-Designer. When a new version of Sitrec goes on the server, a page that was opened before that
+Sitrec loads some parts only when you first use them. These include the Custom Object
+Designer and the background workers that run scripts and analyze video.
+When a new version of Sitrec goes on the server, a page that was opened before that
 still runs the old version, and the old version's files for those parts can be gone. The first
 time that you ask for such a part, Sitrec shows the **Sitrec was updated** dialog. It gives the
 version that the page runs and the version on the server, and it says if the sitch has changes
@@ -336,7 +337,7 @@ that are not saved.
 |---|---|
 | **Save and reload** | Saves the sitch as **Ctrl/Cmd+S** does (see [Keyboard Shortcuts](#keyboard-shortcuts)), then reloads the page with the new version. After a save to the server, the page opens the saved sitch. |
 | **Reload with a temporary save** | Keeps the sitch in the storage of this browser, reloads the page, and opens the sitch again. Nothing goes to the server, and the page address stays the same. The sitch still has its unsaved changes after the reload, so save it when you are ready. |
-| **Try to continue** | Loads the part from the new version into the page that you have. Use it when you cannot reload now. It can fail, or the part can work incorrectly, if the two versions are too different. Save and reload when you can. |
+| **Try to continue** | Uses files from the new version in the current page. If a background task failed to start, try the action again. The two versions may be incompatible, so save and reload when you can. |
 | **Cancel** | Does nothing. The part that you asked for stays unavailable, with the error message that it gave before. |
 
 A temporary save holds what a sitch file holds. It cannot hold a file that is only in the memory
@@ -351,8 +352,8 @@ A sitch that cannot be saved (one of the built-in sitches that does not allow ch
 plain **Reload** in place of the two save choices. **Try to continue** is offered only when the
 new version replaced the old one in the same place on the server.
 
-When a part does not load and this dialog does not show, the error message ends with
-*Help > Diagnose System Issues… says why*. See
+If a part fails to load without this dialog, open **Help > Diagnose System Issues…** to
+check the files on the server and whether your browser can start workers. See
 [Diagnose System Issues](UserInterface.md#diagnose-system-issues).
 
 ## Caveats

@@ -5435,8 +5435,8 @@ const en = {
         },
         continue: {
             label: "Try to continue",
-            description: "Load the part from the new version into this page. "
-                + "It can fail, or work incorrectly, if the two versions are too different. Save and reload when you can.",
+            description: "Use files from the new version in this page. If a background task failed to start, try it again. "
+                + "The two versions may be incompatible, so save and reload when you can.",
         },
         cancel: {
             label: "Cancel",
