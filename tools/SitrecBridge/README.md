@@ -152,7 +152,8 @@ The server checks the `Origin` header of every WebSocket upgrade, because any we
 
 **"No Sitrec tab found":**
 - Open Sitrec in Chrome (not Firefox/Safari)
-- The tab must be at `https://www.metabunk.org/sitrec…`, or at any path on `local.metabunk.org`, `localhost` or `127.0.0.1`
+- The tab must be at `https://www.metabunk.org/sitrec…`, the root of `https://www.sitrec.org/` (including scene queries), or any path on `local.metabunk.org`, `localhost` or `127.0.0.1`.
+- For www.sitrec.org use extension 1.0.70 or later. Reload the unpacked extension and allow site access if Chrome asks. The www login, API and uploaded files are excluded from tab discovery.
 - If targeting a specific tab with `tab: "build2"`, make sure that tab is open
 
 **"Sitrec is not ready yet":**

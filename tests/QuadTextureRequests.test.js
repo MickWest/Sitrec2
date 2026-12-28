@@ -54,6 +54,38 @@ test.each([
     });
 });
 
+const satellite = 'https://api.mapbox.com/v4/mapbox.satellite/5/5/12@2x.jpg80?access_token=example';
+
+test('a cached Mapbox denial gets one fresh retry before the tile is abandoned', async () => {
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const controller = new AbortController();
+    fetch.mockImplementation(async (_url, options) => options.cache === 'reload'
+        ? {ok: true, blob: async () => ({size: 50})}
+        : {ok: false, status: 403});
+    await expect(loadTextureWithRetries(satellite, 1, 0, 0, 0, controller.signal))
+        .resolves.toHaveProperty('isTexture', true);
+    const initial = {referrerPolicy: 'strict-origin', signal: controller.signal};
+    expect(fetch.mock.calls).toEqual([[satellite, initial], [satellite, {...initial, cache: 'reload'}]]);
+    expect(badTextureUrls.has(satellite)).toBe(false);
+    expect(JSON.stringify(log.mock.calls)).not.toContain('access_token');
+});
+
+test.each([
+    [satellite, 403, 'reload'],
+    [satellite, 404, undefined],
+    ['https://tile.openstreetmap.org/7/22/51.png', 403, undefined],
+    ['https://api.mapbox.com.example.net/test', 403, undefined],
+])('limits tile retries and preserves the cache policy for %s with HTTP %i', async (url, status, cache) => {
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    fetch.mockResolvedValue({ok: false, status});
+    await expect(loadTextureWithRetries(url, 1, 0)).rejects.toThrow(`HTTP ${status}`);
+    await expect(loadTextureWithRetries(url, 1, 0)).rejects.toThrow('KnownBadUrl');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[0][1].cache).toBeUndefined();
+    expect(fetch.mock.calls[1][1].cache).toBe(cache);
+    expect(JSON.stringify(log.mock.calls)).not.toContain('access_token');
+});
+
 test('rejects a known HTTP 200 OSM block image without retrying or decoding it', async () => {
     const url = 'https://tile.openstreetmap.org/7/22/51.png';
     fetch.mockResolvedValue({ok: true, blob: async () => ({size: 6987, arrayBuffer: async () => new ArrayBuffer(6987)})});

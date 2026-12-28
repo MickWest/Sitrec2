@@ -170,6 +170,15 @@ export class CCustomManager {
             this.handleGUIOrderChange(event.detail.gui);
         });
 
+        // The manager lives for the lifetime of the app. Resolve the current
+        // scene here so a login never updates an earlier scene's menus.
+        window.addEventListener("sitrec-login-change", () => {
+            if (Globals.disposing) return;
+            const access = buildingSourceAvailability();
+            NodeMan?.get("terrainUI", false)?.refreshBuildingControls(access);
+            if (this._settingsMenuAdded) this.refreshStartupBuildings(access);
+        });
+
         // Settings will be initialized in setup() after login check
         this.settingsInitialized = false;
     }
@@ -1087,12 +1096,19 @@ export class CCustomManager {
             .onFinishChange(saveNumberNow)
             .listen();
 
-        // Only offered to users whose Terrain menu would show the buildings toggle
-        // at all — i.e. with the permission and a usable provider key. For anyone
-        // else this would be a switch wired to nothing.
-        const buildings = buildingSourceAvailability();
-        if (buildings.hasCesium || buildings.hasGoogle) {
-            startupFolder.add(Globals.settings, "startupBuildings")
+        this._startupFolder = startupFolder;
+        this._startupBuildings = null;
+        this.refreshStartupBuildings(buildingSourceAvailability());
+    }
+
+    // Keep the startup preference in sync with Terrain, without changing the
+    // saved preference or applying it to an already open scene on sign-in.
+    refreshStartupBuildings({hasCesium, hasGoogle}) {
+        if (!hasCesium && !hasGoogle) {
+            this._startupBuildings?.destroy();
+            this._startupBuildings = null;
+        } else if (!this._startupBuildings) {
+            this._startupBuildings = this._startupFolder.add(Globals.settings, "startupBuildings")
                 .name(t("custom.settings.startupBuildings.label"))
                 .tooltip(t("custom.settings.startupBuildings.tooltip"))
                 .onChange((value) => {

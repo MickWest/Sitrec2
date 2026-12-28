@@ -11,6 +11,7 @@ import {getVisiblePointBelow} from "../threeExt";
 import {DEFAULT_FLOWER_CODE, DEFAULT_FLOWER_PAN, defaultSpotlightBeam, isFlowerCode, MAX_PROJECTOR_BEAMS, MAX_SPOTLIGHT_LUMENS,
     PLANAR_PATTERNS, readSpotlightLumens, SPOTLIGHT_PATTERNS, SPOTLIGHT_PRESETS, spotlightCandela, spotlightDirection, spotlightPreset} from "../SpotlightMotion";
 import {createSpotlightConeMaterial} from "../SpotlightCone";
+import {allowAnimation} from "../timeline/AnimationControls";
 import {DEFAULT_CONCERT} from "../SpotlightConcert";
 import {readQLCSpotlightEffects} from "../SpotlightQLC";
 import {showChoice, showError} from "../showError";
@@ -77,7 +78,8 @@ export class CNodeSpotlight extends CNode3DGroup {
             this.show(value);
             this.changed();
         });
-        this.guiFolder.add(this, "showCones").name(t("spotlight.showCones")).onChange(() => this.changed());
+        allowAnimation(this.guiFolder.add(this, "showCones"))
+            .name(t("spotlight.showCones")).onChange(() => this.changed());
         this.guiFolder.add(this, "lumens", 0, MAX_SPOTLIGHT_LUMENS, 100).listen().name(t("spotlight.lumens"))
             .tooltip(t("spotlight.lumensHelp")).onChange(() => this.changed());
         this.guiFolder.add(this, "spread", 0.1, 3, 0.01).name(t("spotlight.spread"))

@@ -877,92 +877,10 @@ export class CNodeTerrainUI extends CNode {
         this.oceanSurfaceGroup = null;
         this.buildSeaLevelGUI();
 
-        // Determine available building sources based on API keys and user permission.
-        const {canUse3DBuildings, hasCesium, hasGoogle} = buildingSourceAvailability();
-        this.canUse3DBuildings = canUse3DBuildings;
-
-        // Only enable showBuildings if user has permission and at least one API key;
-        // otherwise force it off so we don't serialize an unusable state.
-        this.showBuildings = (hasCesium || hasGoogle) ? (v.showBuildings ?? false) : false;
-
-        if (hasCesium || hasGoogle) {
-            const buildingsSourcesKV = {};
-            if (hasCesium) buildingsSourcesKV["Cesium OSM Buildings"] = "cesium-osm";
-            if (hasGoogle) buildingsSourcesKV["Google Photorealistic"] = "google-photorealistic";
-
-            this.gui.add(this, "showBuildings").name(t("terrainUI.showBuildings.label")).onChange(v => {
-                this.toggleBuildings(v);
-            }).tooltip(t("terrainUI.showBuildings.tooltip"));
-
-            this.showBuildingEdges = v.showBuildingEdges ?? true;
-            this.terrainTweaks.add(this, "showBuildingEdges").name(t("terrainUI.buildingEdges.label")).onChange(v => {
-                if (this.buildingsNode) {
-                    this.buildingsNode.setShowEdges(v);
-                }
-            }).tooltip(t("terrainUI.buildingEdges.tooltip"));
-
-            // Magenta border around each terrain/imagery tile. Useful for
-            // debugging tile boundaries / coverage / per-zoom subdivision.
-            // Drawn by DayNightStandardMaterial via a UV-edge shader chunk
-            // (mirrors the building-edges barycentric trick, but per-tile).
-            this.showTileEdges = v.showTileEdges ?? false;
-            sharedUniforms.showTileEdges.value = this.showTileEdges;
-            this.terrainTweaks.add(this, "showTileEdges").name("Tile Edges").onChange(v => {
-                sharedUniforms.showTileEdges.value = v;
-                setRenderOne(true);
-            }).tooltip("Outline each terrain tile with a 1px magenta border");
-
-            // ADMIN ONLY: 3D-building tile LOD detail = the renderer's global screen-space-error
-            // target (px). LOWER = sharper. A low global target multiplies the number of BILLED
-            // Google tile fetches across the whole frustum, so it's gated to admins, clamped
-            // conservatively (min 8), and not saved with the sitch.
-            if (isAdmin()) {
-                this.terrainTweaks.add(this, "buildingErrorTarget", 8, 40, 1).name("Building Detail (SSE)")
-                    .tooltip("Admin only. Screen-space error (SSE) target for the 3D building tiles, in pixels. A lower value is sharper, but loads more billed tiles. Default 20. Not saved with the sitch.")
-                    .onChange(v => { if (this.buildingsNode) this.buildingsNode.setErrorTarget(v); });
-            }
-
-            if (Object.keys(buildingsSourcesKV).length > 1) {
-                this.gui.add(this, "buildingsSource", buildingsSourcesKV).name(t("terrainUI.buildingsSource.label")).onChange(v => {
-                    if (this.buildingsNode) {
-                        this.buildingsNode.setSource(v);
-                        this.updateTerrainAndOceanVisibility();
-                        this.updateAttribution();
-                    }
-                }).tooltip(t("terrainUI.buildingsSource.tooltip"));
-            }
-
-            // V5 material modes dropdown. Photo is the default (no override).
-            // Flat strips the texture; Half-photo dims it for cleaner shadows.
-            const materialModesKV = {};
-            materialModesKV[t("terrainUI.buildingMaterial.modes.photo")] = "photo";
-            materialModesKV[t("terrainUI.buildingMaterial.modes.flat")] = "flat";
-            materialModesKV[t("terrainUI.buildingMaterial.modes.halfPhoto")] = "halfPhoto";
-            this.terrainTweaks.add(this, "buildingsMaterialMode", materialModesKV)
-                .name(t("terrainUI.buildingMaterial.label"))
-                .tooltip(t("terrainUI.buildingMaterial.tooltip"))
-                .listen()
-                .onChange(mode => {
-                    if (this.buildingsNode) {
-                        this.buildingsNode.setMaterialMode(mode, this.buildingsFlatColor);
-                    }
-                });
-            this.terrainTweaks.addColor(this, "buildingsFlatColor")
-                .name(t("terrainUI.buildingFlatColor.label"))
-                .tooltip(t("terrainUI.buildingFlatColor.tooltip"))
-                .listen()
-                .onChange(c => {
-                    if (this.buildingsNode) {
-                        this.buildingsNode.setMaterialMode(this.buildingsMaterialMode, c);
-                    }
-                });
-
-            // "Tree Removal" — flatten/remove tree geometry from Google
-            // Photorealistic tiles (meaningless for OSM, so Google-only).
-            if (hasGoogle) {
-                this.buildTreeRemovalGUI();
-            }
-        }
+        this.showBuildings = v.showBuildings ?? false;
+        this.showBuildingEdges = v.showBuildingEdges ?? true;
+        this.showTileEdges = v.showTileEdges ?? false;
+        this.refreshBuildingControls();
 
         // "Paint On Ground" — the texture-space sibling of "Remove Geometry".
         // Deliberately OUTSIDE the 3D-buildings block: it paints the basemap tiles
@@ -1064,6 +982,115 @@ export class CNodeTerrainUI extends CNode {
             this._serviceCallbacks.push([svcName, mapFallback]);
         }
 
+    }
+
+    // A popup login can finish long after this terrain was constructed. Repeated
+    // focus checks for the same account must leave an active tile session alone.
+    refreshBuildingControls({canUse3DBuildings, hasCesium, hasGoogle} = buildingSourceAvailability()) {
+        const userID = Globals.userID;
+        const admin = isAdmin();
+        const previous = this._buildingAccess;
+        this.canUse3DBuildings = canUse3DBuildings;
+        if (previous && previous.userID === userID && previous.admin === admin &&
+            previous.hasCesium === hasCesium && previous.hasGoogle === hasGoogle &&
+            previous.canUse3DBuildings === canUse3DBuildings) return;
+
+        // Renderers retain both credentials. Do not carry them across accounts,
+        // or start a new billed session just because the user signed in.
+        if (previous) {
+            this.showBuildings = false;
+            if (this.buildingsNode) this.toggleBuildings(false);
+            if (this._paidLockRestore) delete this._paidLockRestore.buildings;
+            for (const control of this._buildingControls) control.destroy();
+            if (!admin || previous.userID !== userID) this.buildingErrorTarget = 20;
+        }
+        this._buildingAccess = {userID, admin, hasCesium, hasGoogle, canUse3DBuildings};
+        const controls = this._buildingControls = [];
+        sharedUniforms.showTileEdges.value = (hasGoogle || hasCesium) && this.showTileEdges;
+        if (!hasGoogle && !hasCesium) {
+            this.showBuildings = false;
+            return;
+        }
+        if (!hasGoogle) this.buildingsSource = "cesium-osm";
+        if (!hasCesium) this.buildingsSource = "google-photorealistic";
+
+        const track = controller => {
+            controls.push(controller);
+            return controller;
+        };
+        const buildingsSourcesKV = {};
+        if (hasCesium) buildingsSourcesKV["Cesium OSM Buildings"] = "cesium-osm";
+        if (hasGoogle) buildingsSourcesKV["Google Photorealistic"] = "google-photorealistic";
+
+        track(this.gui.add(this, "showBuildings")).name(t("terrainUI.showBuildings.label")).onChange(v => {
+            this.toggleBuildings(v);
+        }).tooltip(t("terrainUI.showBuildings.tooltip"));
+
+        track(this.terrainTweaks.add(this, "showBuildingEdges")).name(t("terrainUI.buildingEdges.label")).onChange(v => {
+            if (this.buildingsNode) {
+                this.buildingsNode.setShowEdges(v);
+            }
+        }).tooltip(t("terrainUI.buildingEdges.tooltip"));
+
+        // Magenta border around each terrain/imagery tile. Useful for
+        // debugging tile boundaries / coverage / per-zoom subdivision.
+        // Drawn by DayNightStandardMaterial via a UV-edge shader chunk
+        // (mirrors the building-edges barycentric trick, but per-tile).
+        track(this.terrainTweaks.add(this, "showTileEdges")).name("Tile Edges").onChange(v => {
+            sharedUniforms.showTileEdges.value = v;
+            setRenderOne(true);
+        }).tooltip("Outline each terrain tile with a 1px magenta border");
+
+        // ADMIN ONLY: 3D-building tile LOD detail = the renderer's global screen-space-error
+        // target (px). LOWER = sharper. A low global target multiplies the number of BILLED
+        // Google tile fetches across the whole frustum, so it's gated to admins, clamped
+        // conservatively (min 8), and not saved with the sitch.
+        if (admin) {
+            track(this.terrainTweaks.add(this, "buildingErrorTarget", 8, 40, 1)).name("Building Detail (SSE)")
+                .tooltip("Admin only. Screen-space error (SSE) target for the 3D building tiles, in pixels. A lower value is sharper, but loads more billed tiles. Default 20. Not saved with the sitch.")
+                .onChange(v => { if (this.buildingsNode) this.buildingsNode.setErrorTarget(v); });
+        }
+
+        if (Object.keys(buildingsSourcesKV).length > 1) {
+            track(this.gui.add(this, "buildingsSource", buildingsSourcesKV)).name(t("terrainUI.buildingsSource.label")).onChange(v => {
+                if (this.buildingsNode) {
+                    this.buildingsNode.setSource(v);
+                    this.updateTerrainAndOceanVisibility();
+                    this.updateAttribution();
+                }
+            }).tooltip(t("terrainUI.buildingsSource.tooltip"));
+        }
+
+        // V5 material modes dropdown. Photo is the default (no override).
+        // Flat strips the texture; Half-photo dims it for cleaner shadows.
+        const materialModesKV = {};
+        materialModesKV[t("terrainUI.buildingMaterial.modes.photo")] = "photo";
+        materialModesKV[t("terrainUI.buildingMaterial.modes.flat")] = "flat";
+        materialModesKV[t("terrainUI.buildingMaterial.modes.halfPhoto")] = "halfPhoto";
+        track(this.terrainTweaks.add(this, "buildingsMaterialMode", materialModesKV))
+            .name(t("terrainUI.buildingMaterial.label"))
+            .tooltip(t("terrainUI.buildingMaterial.tooltip"))
+            .listen()
+            .onChange(mode => {
+                if (this.buildingsNode) {
+                    this.buildingsNode.setMaterialMode(mode, this.buildingsFlatColor);
+                }
+            });
+        track(this.terrainTweaks.addColor(this, "buildingsFlatColor"))
+            .name(t("terrainUI.buildingFlatColor.label"))
+            .tooltip(t("terrainUI.buildingFlatColor.tooltip"))
+            .listen()
+            .onChange(c => {
+                if (this.buildingsNode) {
+                    this.buildingsNode.setMaterialMode(this.buildingsMaterialMode, c);
+                }
+            });
+
+        // "Tree Removal" — flatten/remove tree geometry from Google
+        // Photorealistic tiles (meaningless for OSM, so Google-only).
+        if (hasGoogle) {
+            controls.push(this.buildTreeRemovalGUI());
+        }
     }
 
     // After the map fell back from fromType to toType because its service went
@@ -1546,6 +1573,7 @@ export class CNodeTerrainUI extends CNode {
         autoRoot.add({rerun: () => { if (this.buildingsNode) this.buildingsNode.applyTreeFlattenParams(); }}, "rerun")
             .name("Re-run")
             .tooltip("Restore the original geometry and run the automatic pass again with the current settings. Saved brush strokes are applied again.\nNo effect when Flatten Trees is off.");
+        return root;
     }
 
     // Build the "Paint On Ground" GUI folder, data-driven from GROUND_PAINT_DEFS.

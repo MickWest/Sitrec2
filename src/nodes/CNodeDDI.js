@@ -145,8 +145,11 @@ export class CNodeDDI extends CNodeViewUI {
     }
 
     setButton(number, text="BTN", toggle=false, callback=null) {
-        this.buttons[number] = new CDDIButton(number,text, toggle, callback)
-        this.buttons[number].textObject = this.addText(number,text,this.buttons[number].position.x, this.buttons[number].position.y, 3.5)
+        const button = new CDDIButton(number, text, toggle, callback);
+        button.textObject = this.addText(number, text, button.position.x, button.position.y, 3.5);
+        // A black selection box disappears against the DDI background.
+        button.textObject.boxColor = button.textObject.color;
+        this.buttons[number] = button;
     }
 
     setButtonText(n, text) {

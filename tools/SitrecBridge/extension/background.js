@@ -9,7 +9,7 @@
  * origin (host fallback) handle any tab not claimed by another server.
  */
 
-import {worktreePreview, matchesPair, visibleTo} from "./worktree-routing.js";
+import {isSitrecUrl, worktreePreview, matchesPair, visibleTo} from "./worktree-routing.js";
 import {DEV_MODE} from "./dev-mode.js";
 import {createDevBrowser} from "./dev-browser.js";
 import {installSitMapRelay} from "./sitmap.js";
@@ -86,26 +86,6 @@ function tabOrigin(url) {
         return `${u.protocol}//${u.host}`;
     } catch {
         return null;
-    }
-}
-
-function isSitrecUrl(url) {
-    if (!url) return false;
-    try {
-        const parsed = new URL(url);
-        const host = parsed.hostname;
-        const path = parsed.pathname || "/";
-        // On the public metabunk host, only /sitrec* paths are Sitrec.
-        if (host === "www.metabunk.org") {
-            return path.startsWith("/sitrec");
-        }
-        return (
-            host === "local.metabunk.org" ||
-            host === "localhost" ||
-            host === "127.0.0.1"
-        );
-    } catch {
-        return false;
     }
 }
 

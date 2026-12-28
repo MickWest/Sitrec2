@@ -297,7 +297,7 @@ export class CNodeViewUI extends CNodeViewCanvas2D {
             }
 
             this.ctx.fillStyle = resolveHUDColor(t.color);
-            this.ctx.strokeStyle = "black"; // t.color;
+            this.ctx.strokeStyle = resolveHUDColor(t.boxColor ?? "black");
             this.ctx.textAlign = t.align;
             this.drawText(t.text, x, y);
             t.bbox = getTextBBox(this.ctx, t.text)

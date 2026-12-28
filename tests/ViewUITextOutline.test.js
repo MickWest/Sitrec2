@@ -39,8 +39,11 @@ let mockHUDColor = "#ffffff";
 jest.mock("../src/HUDColor", () => ({
     resolveHUDColor: (color) => color === "hud" ? mockHUDColor : color,
 }));
+jest.mock("../src/SurfaceInteraction", () => ({registerSurfaceInteraction: jest.fn()}));
+jest.mock("../src/ViewUtils", () => ({mouseInViewOnly: jest.fn()}));
 
 import {CNodeViewUI} from "../src/nodes/CNodeViewUI";
+import {CNodeDDI} from "../src/nodes/CNodeDDI";
 
 // A 2D context that records each draw with the state it was drawn in.
 function recordingContext() {
@@ -110,4 +113,19 @@ test("a boxed label's box is still drawn in black at its old width", () => {
     const draws = drawTimeDisplay({boxed: true});
     expect(draws.map(d => d.op)).toEqual(["stroke", "fill", "rect"]);
     expect(draws[2]).toMatchObject({strokeStyle: "black", lineWidth: 1});
+});
+
+test("N-UP has a green box only while the DDI button is selected", () => {
+    const ui = new CNodeViewUI({defaultFontColor: "#00c000"});
+    ui.buttons = [];
+    CNodeDDI.prototype.setButton.call(ui, 20, "N-UP", true);
+    const text = ui.buttons[20].textObject;
+    for (const active of [false, true, false]) {
+        text.boxed = active;
+        ui.ctx = recordingContext();
+        ui.renderCanvas(0);
+        const boxes = ui.ctx.draws.filter(d => d.op === "rect");
+        expect(boxes).toHaveLength(active ? 1 : 0);
+        if (active) expect(boxes[0].strokeStyle).toBe("#00c000");
+    }
 });

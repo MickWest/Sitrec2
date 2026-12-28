@@ -113,6 +113,12 @@
       "mayReceive": ["time", "coarse-area", "precise-position", "identifier", "user-text", "user-file", "usage-stats", "video-frame", "menu-summary"]
     },
     {
+      "host": "www.sitrec.org",
+      "purpose": "SitrecBridge checks the public app origin locally. The app's own same-origin requests are covered separately by serverEndpoints.",
+      "trigger": "extension tab discovery and injection checks make no network request",
+      "mayReceive": ["none"]
+    },
+    {
       "host": "local.metabunk.org",
       "purpose": "the local development server, same endpoints as above",
       "trigger": "as each server endpoint describes",

@@ -28,7 +28,8 @@ function processQueue() {
 }
 
 // Function to load a texture with retries and delay on error
-export function loadTextureWithRetries(url, maxRetries = 0, delay = 100, currentAttempt = 0, urlIndex = 0, abortSignal = null) {
+export function loadTextureWithRetries(url, maxRetries = 0, delay = 100, currentAttempt = 0,
+                                       urlIndex = 0, abortSignal = null, retryStatus) {
   // we expect url to be an array of 1 or more urls which we try in sequence until one works
   // if we are passed in a single string, convert it to an array
   if (typeof url === 'string') {
@@ -72,7 +73,7 @@ export function loadTextureWithRetries(url, maxRetries = 0, delay = 100, current
       logNetwork(currentUrl, 'pending');
 
       // The referrer rule for Mapbox and OSM is in tileFetchOptions.js.
-      const fetchOptions = {signal: abortSignal ?? undefined, ...tileFetchOptions(currentUrl)};
+      const fetchOptions = {signal: abortSignal ?? undefined, ...tileFetchOptions(currentUrl, retryStatus)};
       fetch(currentUrl, fetchOptions)
         .then(response => {
           if (abortSignal?.aborted) throw new Error('Aborted');
@@ -85,7 +86,7 @@ export function loadTextureWithRetries(url, maxRetries = 0, delay = 100, current
             if (status >= 500) {
               ServiceAvailability.recordFailureByUrl(currentUrl);
             }
-            throw new Error(`HTTP ${status}`);
+            throw Object.assign(new Error(`HTTP ${status}`), {status});
           }
           return response.blob();
         })
@@ -148,20 +149,23 @@ export function loadTextureWithRetries(url, maxRetries = 0, delay = 100, current
           // placeholder bytes for this URL on every request — so fallback URLs
           // and retries are pure waste. Go straight to the terminal branch.
           const deterministicFailure = err.message === 'PlaceholderTile' || err.message === 'BlockedTile';
+          // A tile query may contain the provider's access token.
+          const logUrl = String(currentUrl).split('?')[0];
 
           // Try next URL in the list
           if (!deterministicFailure && urlIndex < url.length - 1) {
             urlIndex++;
+            retryStatus = undefined;
             activeRequests++;
             attemptLoad();
           } else if (!deterministicFailure && currentAttempt < maxRetries) {
-            console.log(`Retry ${currentAttempt + 1}/${maxRetries} for ${currentUrl} after delay`);
+            console.log(`Retry ${currentAttempt + 1}/${maxRetries} for ${logUrl} after delay`);
             setTimeout(() => {
               if (abortSignal?.aborted) {
                 reject(new Error('Aborted'));
                 return;
               }
-              loadTextureWithRetries(url, maxRetries, delay, currentAttempt + 1, urlIndex, abortSignal)
+              loadTextureWithRetries(url, maxRetries, delay, currentAttempt + 1, urlIndex, abortSignal, err.status)
                   .then(resolve)
                   .catch(reject);
             }, delay);
@@ -172,7 +176,7 @@ export function loadTextureWithRetries(url, maxRetries = 0, delay = 100, current
             // PlaceholderTile is an expected "tile not available" signal from
             // ESRI — already logged as 'placeholder' above; don't add console noise.
             if (!deterministicFailure) {
-              console.log(`Failed to load ${currentUrl} after ${currentAttempt + 1} attempt(s)`);
+              console.log(`Failed to load ${logUrl} after ${currentAttempt + 1} attempt(s)`);
               logNetwork(currentUrl, 'failed');
             }
             reject(err);

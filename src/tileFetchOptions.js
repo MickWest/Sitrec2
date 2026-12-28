@@ -6,9 +6,15 @@ export const OSM_TILE_URL_PATTERN = /^https:\/\/(?:[abc]\.)?tile\.openstreetmap\
 
 // Mapbox token restrictions and OSM's tile policy require the app origin.
 // Limit this exception to those hosts; never send the page path/query.
-// Keep default browser caching and identification (no custom headers).
-export function tileFetchOptions(url) {
-    if (/^https:\/\/api\.mapbox\.com\//.test(url) || OSM_TILE_URL_PATTERN.test(url)) {
+// Mapbox can cache a 403 for hours after the site's URL is approved. On
+// the existing retry only, replace that cached error with a fresh response.
+export function tileFetchOptions(url, retryStatus) {
+    if (/^https:\/\/api\.mapbox\.com\//.test(url)) {
+        return retryStatus === 403
+            ? {referrerPolicy: 'strict-origin', cache: 'reload'}
+            : {referrerPolicy: 'strict-origin'};
+    }
+    if (OSM_TILE_URL_PATTERN.test(url)) {
         return {referrerPolicy: 'strict-origin'};
     }
     return {};

@@ -13,9 +13,12 @@
 // After an extension reload, Chrome creates a fresh content-script context, so
 // this flag resets naturally and allows the bridge to re-handshake.
 const CONTENT_BOOT_KEY = "__sitrecBridgeContentBooted";
+// A programmatic reinjection can race a navigation. Check the actual document
+// before creating a bridge or logging a URL on the site that handles login.
 if (globalThis[CONTENT_BOOT_KEY]) {
     console.log("[SitrecBridge:content] Already running in this tab context, skipping");
-} else {
+} else if (location.hostname !== "www.sitrec.org" ||
+    (location.origin === "https://www.sitrec.org" && location.pathname === "/")) {
 globalThis[CONTENT_BOOT_KEY] = true;
 
 // Nonce for authenticating the postMessage channel between content script and page bridge.

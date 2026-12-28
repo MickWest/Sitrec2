@@ -1,3 +1,16 @@
+// Apply the same eligibility check to discovery, explicit targets and reinjection.
+export function isSitrecUrl(url) {
+    let page;
+    try { page = new URL(url); } catch { return false; }
+    // The www site serves the application at the root, including scene queries.
+    // Login, OAuth callbacks, uploads and tools must stay out of the tab list.
+    if (page.origin === "https://www.sitrec.org" && page.protocol === "https:") {
+        return page.pathname === "/";
+    }
+    if (page.hostname === "www.metabunk.org") return page.pathname.startsWith("/sitrec");
+    return ["local.metabunk.org", "localhost", "127.0.0.1"].includes(page.hostname);
+}
+
 // wt docker advertises its private loopback origin and starts its bridge in
 // the linked checkout. HTTPS previews share an origin. Only the exact app
 // page (including index.html and scene parameters) belongs to this pair.

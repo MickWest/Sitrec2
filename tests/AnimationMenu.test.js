@@ -4,6 +4,8 @@ import {addWindowControls} from "../src/timeline/WindowControls";
 import {CNodeGUIValue} from "../src/nodes/CNodeGUIValue";
 import {CNodeEffect} from "../src/nodes/CNodeEffect";
 import {CNodeWind} from "../src/nodes/CNodeWind";
+import {CNodeSpotlight} from "../src/nodes/CNodeSpotlight";
+import {Group} from "three";
 import {allowAnimation, allowOverlayImage, applyingAnimation, applyAnimatedChange, canAnimate} from "../src/timeline/AnimationControls";
 import {jest} from "@jest/globals";
 import GUI from "../src/js/lil-gui.esm";
@@ -11,6 +13,7 @@ import "../src/lil-gui-extras";
 import {setupControlContextMenus} from "../src/lil-gui-slider-settings";
 import {bigSliderIsOpen, closeBigSlider} from "../src/BigSlider";
 import {Globals, guiMenus, NodeMan, setNodeMan, setSit, setUndoManager, setUnits, UndoManager, Units} from "../src/Globals";
+import {FileManager, setFileManager, setSynth3DManager, Synth3DManager} from "../src/Globals";
 import {SettingsSaver} from "../src/SettingsManager";
 import {TimelineMarkers} from "../src/TimelineMarkers";
 import {CScriptTimelineWidget} from "../src/scriptedVideo/ScriptTimelineWidget";
@@ -1065,6 +1068,56 @@ test("timeline animation cannot change application preferences, even from a save
         warn.mockRestore();
         app.destroy();
         delete guiMenus.main;
+    }
+});
+
+test("spotlight cone keys survive a local restore and change only the cone display", () => {
+    const prior = {nodes:NodeMan, synth:Synth3DManager, files:FileManager, objects:guiMenus.objects, dirty:Globals.sitchDirty};
+    const nodes = new Map();
+    const ground = jest.spyOn(CNodeSpotlight.prototype, "groundAltitude").mockReturnValue(0);
+    let light;
+    try {
+        setSit({fps:10, frames:100});
+        setNodeMan({get:id=>nodes.get(id), add:(id,n)=>nodes.set(id,n)});
+        setFileManager({removeExportButton() {}});
+        setSynth3DManager({spotlights:{projectors:new Map(), rebuild() {}}, iterateClouds() {}});
+        guiMenus.objects = gui.addFolder("Objects");
+        light = new CNodeSpotlight({id:"spotlight_1", lat:0, lon:0, container:new Group()});
+        const targets = timeline.targets(light.id);
+        expect(targets.map(t => t.property)).toEqual(["showCones"]);
+        const initial = light.serialize();
+        timeline.set({...targets[0], keys:[[0,false],[30,true],[80,false]]});
+        function check(frame, visible) {
+            par.frame = frame;
+            applyTimeline();
+            expect(light.beams.every(b => b.cone.visible === visible)).toBe(true);
+            expect(light.serialize()).toEqual({...initial, showCones:visible});
+        }
+        Globals.sitchDirty = false;
+        check(29, false);
+        check(30, true);
+        const saved = light.serialize();
+        const tracks = serializeTimeline();
+        disposeTimeline();
+        light.dispose();
+        light = new CNodeSpotlight({...saved, container:new Group()});
+        loadTimeline(tracks);
+        check(80, false);
+        check(79, true);
+        check(0, false);
+        expect(Globals.sitchDirty).toBe(false);
+        check(50, true);
+        timeline.remove(targets[0]);
+        expect(light.showCones).toBe(false);
+    } finally {
+        disposeTimeline();
+        light?.dispose();
+        ground.mockRestore();
+        setNodeMan(prior.nodes);
+        setFileManager(prior.files);
+        setSynth3DManager(prior.synth);
+        guiMenus.objects = prior.objects;
+        Globals.sitchDirty = prior.dirty;
     }
 });
 

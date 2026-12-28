@@ -22,8 +22,10 @@ The Bridge has two parts, and you install both:
 This guide is for people who use Sitrec at
 [https://www.metabunk.org/sitrec](https://www.metabunk.org/sitrec). You do **not** need the
 Sitrec source code, and you do not run `npm install`. The extension works with Sitrec at
-`www.metabunk.org/sitrec`, `local.metabunk.org`, `localhost` and `127.0.0.1`. It does not work
-on the GitHub Pages demo or on another domain.
+`www.metabunk.org/sitrec`, `local.metabunk.org`, `localhost` and `127.0.0.1`.
+Extension 1.0.70 and later also recognize [www.sitrec.org](https://www.sitrec.org/)
+at the site root, including links with scene parameters. Allow access to this
+site if Chrome asks. The GitHub Pages demo is unsupported.
 
 Two other routes need no Bridge:
 
@@ -272,8 +274,7 @@ Motion**, start this analysis. **Analyze Motion** still runs in the browser. The
 results appear in Sitrec as usual.
 
 Local Compute works only when Sitrec runs at `local.metabunk.org`, `localhost`
-or `127.0.0.1`. At `www.metabunk.org`, the Bridge refuses the page's connection,
-and Motion Analysis runs in the browser.
+or `127.0.0.1`. On both public sites, Motion Analysis runs in the browser.
 
 Install these first. The button does not install them.
 
