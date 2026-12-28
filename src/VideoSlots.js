@@ -67,12 +67,19 @@ export function restoringVideoAsset(view, sit, filename) {
     return slot >= 0 && !(slot === pending.loadingIndex && view.videoData?.error);
 }
 
+// The image's file record is authoritative. Older saves can carry the
+// previously selected photo's staticURL on a different slot.
+export function savedImageSource(entry, sit) {
+    return (entry.imageFileID && sit.loadedFiles?.[entry.imageFileID])
+        || sit.loadedFiles?.[entry.fileName] || entry.staticURL || entry.fileName;
+}
+
 // A saved photo can appear twice in loadedFiles, under its original name
 // and under its hosted URL. Both keys belong to the same restore slot.
 function matchesVideoFile(entry, sit, filename) {
     if (entry.fileName === filename || entry.imageFileID === filename) return true;
     if (!entry.isImage) return false;
-    const source = entry.staticURL || sit.loadedFiles?.[entry.fileName] || entry.fileName;
+    const source = savedImageSource(entry, sit);
     return !!source && toCanonicalSitrecRef(source) === toCanonicalSitrecRef(sit.loadedFiles?.[filename] || filename);
 }
 

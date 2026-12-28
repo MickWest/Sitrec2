@@ -62,3 +62,36 @@ test('soft depth binds only within its draw and preserves hooks and shader depth
     mesh.geometry.dispose();scene.onBeforeRender(renderer,scene,camera);
     expect(order).toEqual(['prepare','draw']);
 });
+
+test('soft particles copy depth from the scene on consecutive draws with the same source', () => {
+    const source = {width:320, height:200, depthBuffer:true};
+    const camera = new PerspectiveCamera(), scene = new Scene();
+    const material = installSoftDepthMaterial(new MeshBasicMaterial({transparent:true}));
+    const pass = new SoftDepthPass(), reads = [];
+    let read = source, draw = source, cachedRead;
+    const gl = {
+        READ_FRAMEBUFFER:1, DRAW_FRAMEBUFFER_BINDING:2,
+        getParameter:()=>draw,
+        blitFramebuffer() {
+            expect(read).not.toBe(draw);
+            reads.push(read);
+        }
+    };
+    const renderer = {
+        getContext:()=>gl, getRenderTarget:()=>draw, getActiveCubeFace:()=>0, getActiveMipmapLevel:()=>0,
+        setRenderTarget(target) { read = draw = target; },
+        state:{bindFramebuffer(target,value) {
+            if (target === gl.READ_FRAMEBUFFER && cachedRead !== value) read = cachedRead = value;
+        }}
+    };
+    for (let i=0;i<2;i++) {
+        pass.render(renderer,scene,camera,()=>{
+            material.onBeforeRender(renderer,scene,camera);
+            material.onBeforeRender(renderer,scene,camera);
+        });
+        expect(draw).toBe(source);
+    }
+    expect(reads).toEqual([source,source]);
+    pass.dispose();
+    material.dispose();
+});

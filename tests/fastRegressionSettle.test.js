@@ -57,6 +57,44 @@ test('compare-only checks coverage and uses the preview to resolve saved referen
     expect(result.stderr).toMatch(/cannot be combined with --update/);
 });
 
+test('a missing Local elevation mirror cannot produce a Flat regression baseline', () => {
+    const runner = pathToFileURL(path.resolve(__dirname, '../tests_regression/fast-regression/run.mjs')).href;
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        import assert from 'node:assert/strict';
+        const {CONFIG, settleStateFn, processSitch} = await import(${JSON.stringify(runner)});
+        const terrain = {elevationType: 'Local', elevationSources: {Flat: {}, Local: {}}};
+        globalThis.document = {getElementById: () => null};
+        globalThis.window = {
+            Sit: {TerrainModel: {elevationType: 'Local'}}, Globals: {}, par: {frame: 10},
+            NodeMan: {list: {}, exists: id => id === 'terrainUI', get: () => terrain},
+        };
+        assert.equal(settleStateFn().terrainError, undefined);
+        delete terrain.elevationSources.Local;
+        terrain.elevationType = 'Flat';
+        const fallback = settleStateFn();
+        assert.match(fallback.terrainError, /Local elevation fell back to Flat/);
+        window.Sit.TerrainModel.elevationType = 'Flat';
+        assert.equal(settleStateFn().terrainError, undefined);
+
+        let now = 0;
+        Date.now = () => now;
+        const page = {
+            on() {}, async goto() {}, async close() {},
+            evaluate: async fn => fn === settleStateFn ? fallback : undefined,
+            waitForTimeout: async ms => { now += ms; },
+        };
+        for (const update of [false, true]) {
+            CONFIG.update = update;
+            const result = await processSitch({newPage: async () => page},
+                {name:'missing local terrain', slug:'missing-local-terrain', url:'test'});
+            assert.equal(result.status, 'error');
+            assert.equal(result.cause, fallback.terrainError);
+            assert.equal(result.actualPath, null);
+        }
+    `], {encoding:'utf8'});
+    expect({status:result.status, stderr:result.stderr}).toEqual({status:0, stderr:''});
+});
+
 test('regression grace renders and restarts when loading resumes, within the timeout', () => {
     const runner = pathToFileURL(path.resolve(__dirname, '../tests_regression/fast-regression/run.mjs')).href;
     const result = spawnSync(process.execPath, ['--input-type=module', '-e', `

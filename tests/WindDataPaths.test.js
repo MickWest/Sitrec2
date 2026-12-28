@@ -120,6 +120,20 @@ test('a queued source switch finishes with the new field and separate saved grid
     expect([...n._loadedWindFiles.values()].map(m => m.sourceKey)).toEqual(['gfs', 'custom']);
 });
 
+test('a grid arriving after teardown cannot register another streamline mesh', async () => {
+    let finish;
+    const n = field({_frameTimeMs: () => T0, rebuildStreamlines: jest.fn(),
+        _fillFromGridSource: () => new Promise(resolve => {finish = resolve;}),
+        propagateToWindNodes: jest.fn(), _showProvenance: jest.fn()});
+    const load = n.fetchWindForAltitude(33);
+    n._windDisposed = true;
+    finish();
+    await load;
+    expect(n.rebuildStreamlines).not.toHaveBeenCalled();
+    expect(n.propagateToWindNodes).not.toHaveBeenCalled();
+    expect(n.fetching).toBe(false);
+});
+
 test('provenance names only the cycle that is loaded', () => {
     const n = field({_frameTimeMs: () => T0 + 3 * 3600000,
         _levelCache: {'gfs:20201230_6_surface': grid}});
