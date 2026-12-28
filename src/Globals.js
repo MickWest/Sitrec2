@@ -66,6 +66,8 @@ export const Globals = {
     tileDelay: 0,  // Additional delay before loading tiles (0-5 seconds)
     screenshotting: false, // true during batch screenshot generation (skips menu rebuilds)
     capturingVideo: false, // single-view or viewport export owns scene updates and draws
+    photorealisticMain: true, // Live Main and Look, including script playback. Separate export switch.
+    softwareRendererDetected: false, // First software context on this page lowers both defaults.
     showFrameSkipIndicator: true, // live playback, overridden during a render or preview
     viewportVideoDraw: null, // current pane and redraw policy during a viewport movie
     lastNodeUpdateFrame: undefined, // invalidate after an offline render or a sitch change

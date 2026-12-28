@@ -6,6 +6,8 @@ import {par} from "../par";
 import {beginVideoCapture, prepareCaptureFrame} from "../VideoCaptureFrame";
 import {applyTimeline} from "../timeline/MenuTimeline";
 import {ScriptOutputSize} from "./ScriptOutputSize";
+import {isPanoramicCamera} from "../PanoramicCamera";
+import {canStylePhotoView} from "./ScriptPhotoView";
 
 export async function parseRenderScript(sv) {
     const errors = await sv.parse();
@@ -15,6 +17,7 @@ export async function parseRenderScript(sv) {
 }
 
 export function scriptRenderPlan(sv, options = sv) {
+    const photorealistic = options.photorealistic === true;
     const fps = sv.outFps;
     const height = options.outH;
     const width = options.outW;
@@ -25,8 +28,9 @@ export function scriptRenderPlan(sv, options = sv) {
         frameAt: i => sv.sitFrameAt(i / fps),
         layout: {width, height, scale: height / 1080},
         progressLabel: `Rendering scripted video (${width} × ${height}, ${fps} fps)…`,
-        outputName: "scripted",
-        createCapture: settings => createScriptCapture(sv, options, {width, height, fps, ...settings}),
+        photorealistic,
+        outputName: photorealistic ? "scripted_photorealistic" : "scripted",
+        createCapture: settings => createScriptCapture(sv, options, {width, height, fps, ...settings, photorealistic}),
     };
 }
 
@@ -40,7 +44,8 @@ function compositeView(ctx, view, dx, dy, dw, dh, alpha) {
     ctx.globalAlpha = 1;
 }
 
-function createScriptCapture(sv, options, {width, height, fps, preview, loading}) {
+function createScriptCapture(sv, options, {width, height, fps, preview, loading, photorealistic}) {
+    let materials, disposed = false;
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
@@ -103,7 +108,7 @@ function createScriptCapture(sv, options, {width, height, fps, preview, loading}
         lastIndex = index;
     }
 
-    async function render(frame, settler, mayRepeat, index = 0) {
+    async function renderFrame(frame, settler, index) {
         const t = index / fps;
         sv._currentT = t;
         sv.applySettingsForTime(t);
@@ -145,8 +150,14 @@ function createScriptCapture(sv, options, {width, height, fps, preview, loading}
             for (const {view} of layers) {
                 if (!view.camera) continue;
                 if (view.id !== "mainView") view.prepareCameraForFrame?.(sf);
+                view.updateIsIR?.();
                 view.camera.updateMatrix();
                 view.camera.updateMatrixWorld(true);
+            }
+            if (photorealistic && !materials && layers.some(({view}) => canStylePhotoView(view, isPanoramicCamera))) {
+                const {ScriptPhotoSingle} = await import("./ScriptPhotoSingle");
+                if (disposed) throw new Error("Script capture closed.");
+                materials = new ScriptPhotoSingle();
             }
         }
 
@@ -164,8 +175,10 @@ function createScriptCapture(sv, options, {width, height, fps, preview, loading}
             if (k) await prepare(sf, time);
             for (const {view, x, y, pw, ph, opacity} of layers) {
                 if (view.camera) NodeMan.preRenderAll(view);
-                view.renderCanvas(sf);
+                if (materials) materials.renderView(view, sf, sv._people?.actors);
+                else view.renderCanvas(sf);
                 if (view.camera) for (const node of NodeMan.getPostRenderNodes()) node.postRender(view);
+                if (materials?.needsTextures) return;
                 compositeView(ctx, view, x, y, pw, ph, opacity / (k + 1));
             }
         }
@@ -177,7 +190,26 @@ function createScriptCapture(sv, options, {width, height, fps, preview, loading}
         sv._drawTexts(ctx, width, height, t);
     }
 
+    async function render(frame, settler, mayRepeat, index = 0) {
+        try {
+            await renderFrame(frame, settler, index);
+            // Each retry resolves at least one more file from a finite
+            // library. Repeat the complete index so mixed layouts and all
+            // earlier motion samples are rebuilt from clean canvases.
+            while (materials?.needsTextures) {
+                await materials.loadMissing();
+                await renderFrame(frame, null, index);
+            }
+        } catch (error) {
+            if (photorealistic && error instanceof Error && !error.message.startsWith("Script frame ")) {
+                error.message = "Script frame " + index + " (" + (index / fps).toFixed(3) + " s). " + error.message;
+            }
+            throw error;
+        }
+    }
+
     function dispose() {
+        disposed = true;
         try {
             cover?.remove();
             if (terrain) Object.assign(terrain, savedTerrain);
@@ -192,11 +224,13 @@ function createScriptCapture(sv, options, {width, height, fps, preview, loading}
             if (main) main.copy(savedMain, false);
             sv._currentT = savedT;
         } finally {
+            materials?.dispose();
             Globals.scriptedVideoRendering = false;
             release?.();
             applyTimeline();
         }
     }
 
-    return {render, finish: () => canvas, visible3DViewIds, dispose};
+    return {render, finish: () => canvas, visible3DViewIds, dispose,
+        get styledDraws() { return materials?.styledDraws ?? 0; }};
 }

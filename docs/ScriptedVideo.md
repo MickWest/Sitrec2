@@ -569,12 +569,77 @@ as tiles arrive.
 - **Supersampling** draws a larger image before scaling it down. Start at `1`.
   A setting of `2` draws four times as many pixels.
 
-The [compression and filter controls](Video.md#video-compression) work the same way as
-for viewport exports. Press **Render Video** to download the movie. **Enough** keeps
-the frames completed so far. **Abort** discards the movie.
+The [compression and filter controls](Video.md#video-compression) also work here.
+Press **Render Video** to download the movie. **Enough** keeps the frames
+completed so far. **Abort** discards the movie.
 
 **Video → Scripting → Freeze Terrain (Preview)** affects only live script playback.
 Leave it off to load new tiles along the camera path.
+
+### Photorealistic rendering
+
+Photorealistic materials start on. When Sitrec detects software rendering,
+it switches them off for both live viewing and script exports. You can change
+either setting for the current session. The saved script stays unchanged.
+
+- **View → Photorealistic Materials** controls Main and Look during ordinary viewing
+  and live script playback. Turning it off releases the live textures.
+- **Video → Render Video → Script → Render Options → Photorealistic** controls
+  the render preview and script export separately. Pause on a close shot and
+  toggle it to compare surfaces. Sitrec remembers the choice when you accept
+  the dialog.
+
+The renderer uses 13 AI-generated material samples on eligible surfaces
+in **Main** and **Look**. Both views share surface classifications, compatible
+materials and texture files. Each camera determines how much detail is visible.
+The original meshes, positions and source materials remain intact.
+Rendering uses local shaders and needs no image service or API key.
+
+Highlights on glossy surfaces follow the sitch's Sun, shadows and local
+lights. A sky reflection uses each view's current sky color and ambient
+light. It fades through twilight and disappears in darkness, in moonlight
+mode, with Daylight Sky off, or in an ambient-only view. Ambient light
+and lamps can still illuminate a model at night. The sky reflection
+approximates the visible sky and does not trace individual surroundings.
+The scripted person's separate studio light is off during enhanced draws.
+Downward-facing surfaces receive less ambient light. The renderer estimates
+how folds block ambient light once per detailed body surface and stores the
+result with its original coordinates. This follows the pose but does not
+recalculate how the folds touch as the person moves. Finger contact uses
+the phone case's current position. Highlights on clothing and hair respond
+to the scene's lights, including any enabled lamps.
+
+| Surface | Detail |
+| --- | --- |
+| Scripted person | Skin, hair, cotton knit, denim and shoe leather follow the actor's original mesh through each pose. |
+| Recognized cars and aircraft | Car clearcoat, helicopter paint and airliner enamel follow the model. Glass, rubber and alloy can be shared. Markings and signal lights keep their native materials. |
+| Concrete and buildings | Aggregate and wear stay between the existing joints. Metal cladding follows wall and roof surfaces. |
+
+The model supplies the base color. The textures add illustrative surface variation.
+Landscape tiles, tile edges and streamed 3D buildings keep their native
+rendering for every map provider. An ordinary opaque 3D model can receive
+a general finish without requesting a generated texture. Ground overlays
+with concrete enabled and buildings modeled in Sitrec can receive detail.
+Named building parts use their assigned finishes. For plain synthetic
+buildings, choose the physical material to add wall and roof detail.
+
+Sitrec draws each view once per sample and requests each texture only when the
+surface is large enough to show detail. A wide shot may need none. Live
+viewing uses the original finish until the texture arrives. Toggle the
+setting off and on to retry a failed load. A render preview or export waits
+for any newly requested files and repeats the affected frame before encoding
+it. It releases its GPU textures on close.
+
+**Video** and other comparison media retain their original content. Thermal,
+infrared, panoramic and XR views stay native. A script with only Look can
+use the same materials as Main. The preview identifies frames with no
+eligible surfaces. Signal and screen filters are
+unavailable in this mode because they can move pixels after compositing.
+
+For automation, `await Globals.scriptedVideo.renderVideo({photorealistic: false})`
+uses the original materials for one export. Set `photorealistic: true` to
+apply the surface detail. Omit the option to follow the script export
+setting. The enhanced movie name includes `scripted_photorealistic`.
 
 ## Implementation
 
@@ -587,6 +652,9 @@ caption overlay, menu) and `src/scriptedVideo/`:
 | `ScriptCommands.js` | command registry — each command's args / prepare / sample (add a command = one entry here) |
 | `ScriptJSRunner.js` | the JS scheduling kernel (virtual clock, the record-only API) |
 | `ScriptSugar.js` | the flat-line → JS rewriter (line-preserving) |
+| `ScriptPhotoSingle.js`, `ScriptPhotoView.js` | single-pass materials for Main and Look in live views, script previews and exports |
+| `ScriptPhotoClassification.js`, `ScriptPhotoTextures.js` | cached surface identification, projected size checks and lazy texture loading |
+| `ScriptPhotoMaterials.js`, `ScriptPhotoModels.js`, `ScriptPhotoGround.js` | reusable material variants, model finishes and concrete overlays |
 | `ScriptCameraEngine.js` | camera pose computation (`targetPos`, prepare/compute) |
 | `ScriptTimelineWidget.js` | the timeline canvas (draw, scrub, zoom, drag to edit) |
 | `ScriptEditorWindow.js` | the floating script editor window |

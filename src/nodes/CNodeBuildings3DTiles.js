@@ -721,6 +721,9 @@ class PerViewTiles {
             scene.traverse(child => {
                 if (child.isMesh || child.isLine || child.isPoints) {
                     child.layers.mask = layerMask;
+                    // Skip model finishes for every provider, even when tile
+                    // fading or a material mode swaps the underlying material.
+                    child.isSitrecTile = true;
                 }
                 // Match the global building opacity on freshly-streamed tiles.
                 if (child.isMesh && this.opacity < 1) applyMeshOpacity(child, this.opacity);

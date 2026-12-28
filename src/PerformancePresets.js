@@ -5,6 +5,7 @@
 // SettingsManager and CustomSupport can all import it without a circular import.
 
 import {Globals, NodeMan} from "./Globals";
+import {disposeLivePhotoMaterials} from "./scriptedVideo/ScriptPhotoView";
 import {isNewCustomSitch} from "./StartupDefaults";
 import {notifyVideoResolutionSettingsChanged, VIDEO_RESOLUTIONS} from "./VideoAnalysisResolution";
 
@@ -111,6 +112,15 @@ let softwareDowngrade = null;   // {changes: [{key, from, to}], stored, applied}
 // Lower the render settings on the first software renderer of the page. A regression run keeps
 // its fixed settings. Returns the downgrade, or null when nothing changed.
 export function lowerForSoftwareRenderer(skipView = null) {
+    // An existing Software preset may already be at every numeric limit.
+    // Apply the two session defaults independently of those limits. The
+    // script manager may be created before or after the first 3D view.
+    if (!Globals.softwareRendererDetected) {
+        Globals.softwareRendererDetected = true;
+        Globals.photorealisticMain = false;
+        if (Globals.scriptedVideo) Globals.scriptedVideo.photorealistic = false;
+        disposeLivePhotoMaterials(NodeMan);
+    }
     if (softwareDowngrade || Globals.regression || !Globals.settings) return softwareDowngrade?.changes.length ? softwareDowngrade : null;
     const settings = Globals.settings;
     const stored = Object.fromEntries(PERFORMANCE_KEYS.map(key => [key, settings[key]]));
@@ -164,4 +174,6 @@ export function settingsToStore(settings) {
 // For unit tests only.
 export function resetSoftwareDowngradeForTests() {
     softwareDowngrade = null;
+    Globals.softwareRendererDetected = false;
+    Globals.photorealisticMain = true;
 }

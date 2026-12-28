@@ -145,6 +145,7 @@ import {CNodeFactory} from "./nodes/CNodeFactory";
 import {extraCSS} from "./extra.css";
 import {_TrackManager, resizeAllObjectSpheres, scaleTrackLineWidths, syncGlobalSphereResize} from "./TrackManager";
 import {ViewMan} from "./CViewManager";
+import {disposeLivePhotoMaterials} from "./scriptedVideo/ScriptPhotoView";
 import {LayoutMan} from "./CLayoutManager";
 import {clearMenuMirrors} from "./MenuMirror";
 import {glareSprite, targetSphere} from "./JetStuffVars";
@@ -2038,6 +2039,12 @@ async function initializeOnce() {
     addTranslatedGUIMenu("view", "menus.view.title")
         .tooltip(t("menus.view.tooltip"));
     setupHUDColor(guiMenus.view);
+    guiMenus.view.add(Globals, "photorealisticMain").name("Photorealistic Materials").listen().perm()
+        .tooltip("Add surface detail in Main and Look during navigation and script playback. Map tiles keep their original appearance. Defaults off on software renderers. Script exports have a separate control.")
+        .onChange(enabled => {
+            if (!enabled) disposeLivePhotoMaterials(NodeMan);
+            setRenderOne(true);
+        });
     addGUIFolder("windowLayout", "Window Layout", "view")
         .tooltip("Position and resize scene windows. Right-click a value to animate it. A fixed aspect ratio links the two dimensions.");
     sitrecAPI.timeline = timeline;

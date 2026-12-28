@@ -10,7 +10,7 @@ import {playbackVideoGaps} from "./VideoTiming";
 import {parseRenderScript, scriptRenderPlan} from "./scriptedVideo/ScriptRenderer";
 import {
     createVideoExportFramePlan, drawSourceVideoFrame, drawVideoGapNotice, fadePlanForSettings,
-    findFadeOverlayView, sourceExportRange, videoFrameCanvas,
+    findFadeOverlayView, scriptRenderOptions, sourceExportRange, videoFrameCanvas,
 } from "./VideoExporter";
 
 // A render preview owns a temporary playhead and a draft of the export options.
@@ -25,8 +25,7 @@ export class RenderPreview {
         this.fixed = fixed;
         this.script = !fixed && Globals.scriptedVideo;
         if (this.script) {
-            const {outW, outH, terrainDetail, superSample, motionBlurSamples} = this.script;
-            this.scriptOptions = {outW, outH, terrainDetail, superSample, motionBlurSamples};
+            this.scriptOptions = scriptRenderOptions(this.script);
             this.scriptTime = this.script._currentT < this.script.totalDuration ? this.script._currentT : 0;
         }
         this.video = NodeMan.get("video", false);
@@ -51,6 +50,7 @@ export class RenderPreview {
     }
 
     get view() { return ViewMan.get(this.viewId, false); }
+    get photorealistic() { return this.target === "script" && this.scriptOptions?.photorealistic === true; }
     get wholeViewport() {
         return ["viewport", "fullscreen", "browser"].includes(this.target)
             || (this.target === "fade" && this.options.fadeViewport);
@@ -93,7 +93,7 @@ export class RenderPreview {
         const {target, options} = this;
         this.offset = 0;
         if (target === "script" && this.script) {
-            this.plan = scriptRenderPlan(this.script, this.scriptOptions);
+            this.plan = scriptRenderPlan(this.script, Object.freeze({...this.scriptOptions}));
             this.seek(Math.round((this.scriptTime || 0) * this.plan.fps));
             return;
         }
@@ -196,10 +196,14 @@ export class RenderPreview {
                 this.scriptKey = key;
             }
             Globals.showFrameSkipIndicator = this.options.includeFrameSkipIndicator;
+            const before = this.scriptCapture.styledDraws;
             await this.scriptCapture.render(this.frame, null, true, this.index);
             this.viewIds = this.scriptCapture.visible3DViewIds;
             this.loading = this.tilesPending();
-            return this.scriptCapture.finish();
+            const canvas = this.scriptCapture.finish();
+            // The draw count accumulates across scrubs. Describe this frame only.
+            this.noStyledSurfaces = this.scriptCapture.styledDraws === before;
+            return canvas;
         }
         Globals.showFrameSkipIndicator = this.output === "image" ? this.liveIndicator : this.options.includeFrameSkipIndicator;
         if (target === "source" || target === "frame") {

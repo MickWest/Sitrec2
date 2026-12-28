@@ -59,6 +59,7 @@ import {DRAG} from "../mouseMoveView";
 import {GPUMemoryMonitor} from "../GPUMemoryMonitor";
 import {debugLogViewLabel, logRendererGPU, WEBGL_POWER_PREFERENCE} from "../RendererGPUInfo";
 import {lowerForSoftwareRenderer} from "../PerformancePresets";
+import {canStylePhotoView} from "../scriptedVideo/ScriptPhotoView";
 import {removeSoftwareRenderingWarning, updateSoftwareRenderingWarning} from "../SoftwareRenderingWarning";
 import {
     Camera,
@@ -2129,6 +2130,34 @@ export class CNodeView3D extends CNodeViewCanvas {
             flatEarth: Globals.flatEarthRendering, panorama: isPanoramicCamera(this.camera)});
     }
 
+    // Live display only. Captures choose their own settings.
+    livePhotoPass() {
+        if (!Globals.photorealisticMain || Globals.capturingVideo || Globals.scriptedVideoRendering ||
+            !canStylePhotoView(this, isPanoramicCamera)) return;
+        if (this.livePhoto) return this.livePhoto.pass.closed ? undefined : this.livePhoto.pass;
+        if (!this.livePhotoLoad) {
+            const load = this.livePhotoLoad = import("../scriptedVideo/ScriptPhotoSingle");
+            load.then(({acquireLivePhoto}) => {
+                if (load !== this.livePhotoLoad) return;
+                if (!Globals.photorealisticMain || !canStylePhotoView(this, isPanoramicCamera)) {
+                    this.livePhotoLoad = null;
+                    return;
+                }
+                this.livePhoto = acquireLivePhoto(GlobalScene, () => setRenderOne(true));
+                this.livePhotoLoad = null;
+                setRenderOne(true);
+            }).catch(error => {
+                if (load === this.livePhotoLoad) console.warn("Cannot load photorealistic materials", error);
+            });
+        }
+    }
+
+    disposePhotoMaterials() {
+        this.livePhotoLoad = null;
+        this.livePhoto?.release();
+        this.livePhoto = null;
+    }
+
     renderTargetAndEffects() {
         if (effectiveRenderMode(this) === "physicalThermal") {
             if (this.thermalRouteUnavailable()) {
@@ -2584,9 +2613,12 @@ export class CNodeView3D extends CNodeViewCanvas {
                     return;
                 }
 
+                // Keep this view's sky sample local to the draw. A skipped sky
+                // or a night frame must never reuse another pane's daylight.
+                let reflectedSky;
                 // [DBG] Render sky
                 if (Globals.renderDebugFlags.dbg_renderSky) {
-                    this.renderSky();
+                    reflectedSky = this.renderSky();
                 }
                 // renderSky() calls preRenderCameraUpdate() internally for the
                 // celestial sphere, which resets camera.aspect to the viewport aspect.
@@ -2768,7 +2800,15 @@ export class CNodeView3D extends CNodeViewCanvas {
                         // zoom and anamorphic adjustments, before they are restored.
                         refraction?.capture(this);
                         refraction?.captureBackground(this, currentRenderTarget);
-                        this.renderAtmosphereScene(GlobalScene, this.camera);
+                        // Capture the actual draw, inside lens and viewport overrides.
+                        const photoPass = this.scriptPhotoPass ?? this.livePhotoPass();
+                        if (photoPass) {
+                            photoPass.world(this, GlobalScene,
+                                () => this.renderAtmosphereScene(GlobalScene, this.camera),
+                                Globals.scriptedVideo?._people?.actors,
+                                lightingNode.ambientOnly || (this.id === "mainView" && lightingNode.noMainLighting)
+                                    ? undefined : reflectedSky);
+                        } else this.renderAtmosphereScene(GlobalScene, this.camera);
                         captureRidgeline(this);
                         renderSkyPhoto(this);
                     }
@@ -3154,6 +3194,7 @@ export class CNodeView3D extends CNodeViewCanvas {
             }
 
 
+            let reflectedSky;
             if (skyOpacity > 0 || resolvedSky) {
                 const skyMat = useGradient ? this._ensureSkyGradientMaterial() : this.skyFlatMaterial;
 
@@ -3163,6 +3204,11 @@ export class CNodeView3D extends CNodeViewCanvas {
                     u.opacity.value = skyOpacity;
                 } else {
                     this.updateSkyUniforms(skyColor, skyOpacity);
+                }
+                // Both zenith and flat sky already include twilight, altitude
+                // and eclipse dimming. Haze and background colors have floors.
+                if (sunNode?.atmosphere && !sunNode.moonlightMode) {
+                    reflectedSky = useGradient ? skyMat.uniforms.zenithColor.value : skyColor;
                 }
 
                 // Restore sky material — the effects pipeline (renderCanvas) swaps
@@ -3195,6 +3241,7 @@ export class CNodeView3D extends CNodeViewCanvas {
             }
 
 
+            return reflectedSky;
         } else {
             // clear the render target (or canvas) with the background color
             this.renderer.setClearColor(this.background);
@@ -3438,6 +3485,7 @@ export class CNodeView3D extends CNodeViewCanvas {
     }
 
     dispose() {
+        this.disposePhotoMaterials();
         removeSoftwareRenderingWarning(this.renderer);
         this.sunGlintArrow?.dispose();
         disposeThermalView(this, true);

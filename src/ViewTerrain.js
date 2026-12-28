@@ -34,6 +34,8 @@ function correctGrid(plugin, scale) {
 // Bake the plugin's elevation subview once. Picking, shadow passes and the
 // day/night material then see exactly the same vertices as the color pass.
 function prepareMesh(mesh, ui, anisotropy) {
+    // Bypass model styling even while imagery is missing.
+    mesh.isSitrecTile = true;
     const original = mesh.material;
     const map = original.map;
     if (!map) return;

@@ -55,6 +55,42 @@ test("uses the Software values", () => {
     expect(softwareRendererDowngrade()).toBe(downgrade);
 });
 
+test("software detection disables live and scripted materials even at the lowest preset", () => {
+    expect(Globals.photorealisticMain).toBe(true);
+    expect(Globals.softwareRendererDetected).toBe(false);
+    applyPerformancePreset("Software");
+    // Selecting a preset alone does not identify a software renderer.
+    expect(Globals.photorealisticMain).toBe(true);
+    const release = views.mainView.disposePhotoMaterials = jest.fn();
+    const releaseLook = views.lookView.disposePhotoMaterials = jest.fn();
+    const previous = Globals.scriptedVideo;
+    Globals.scriptedVideo = {photorealistic: true};
+    try {
+        expect(lowerForSoftwareRenderer(views.lookView)).toBeNull();
+        expect(Globals.softwareRendererDetected).toBe(true);
+        expect(Globals.photorealisticMain).toBe(false);
+        expect(Globals.scriptedVideo.photorealistic).toBe(false);
+        expect(release).toHaveBeenCalledTimes(1);
+        expect(releaseLook).toHaveBeenCalledTimes(1);
+        expect(Globals.settings).not.toHaveProperty("photorealisticMain");
+        // A second view must not reset a subsequent manual choice.
+        Globals.photorealisticMain = true;
+        lowerForSoftwareRenderer(views.mainView);
+        expect(Globals.photorealisticMain).toBe(true);
+        expect(Globals.scriptedVideo.photorealistic).toBe(false);
+        expect(release).toHaveBeenCalledTimes(1);
+    } finally {
+        Globals.scriptedVideo = previous;
+    }
+});
+
+test("the first software context can arrive before settings and the script manager", () => {
+    Globals.settings = undefined;
+    expect(lowerForSoftwareRenderer()).toBeNull();
+    expect(Globals.softwareRendererDetected).toBe(true);
+    expect(Globals.photorealisticMain).toBe(false);
+});
+
 test("refreshes the other views and the terrain, not the view that is being built", () => {
     lowerForSoftwareRenderer(views.mainView);
     expect(views.mainView.applyPerformanceSettings).not.toHaveBeenCalled();

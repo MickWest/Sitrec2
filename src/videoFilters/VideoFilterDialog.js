@@ -329,13 +329,14 @@ export function showVideoFilterDialog({title, preview, formatOptions, formatId})
             renderButton.disabled = true;
             imageBody.parentElement.hidden = !still || panorama;
             encodingBody.parentElement.hidden = still;
-            signalBody.parentElement.hidden = screenBody.parentElement.hidden = barsInput.parentElement.hidden = panorama;
+            signalBody.parentElement.hidden = screenBody.parentElement.hidden = panorama || preview.photorealistic;
+            barsInput.parentElement.hidden = panorama;
             if (panorama) barsInput.checked = false;
             changed();
         }
 
         function filteredCanvas(source) {
-            const active = preview.target !== "panorama" && isVideoFilterActive(settings);
+            const active = preview.target !== "panorama" && !preview.photorealistic && isVideoFilterActive(settings);
             const {fps} = preview.plan;
             if (!active) {
                 filter?.dispose();
@@ -392,6 +393,9 @@ export function showVideoFilterDialog({title, preview, formatOptions, formatId})
                 const fps = Number(preview.plan.fps.toFixed(2));
                 const details = preview.output === "video" ? " · " + fps + " fps · before compression" : "";
                 previewNote.textContent = (test ? "Test pattern · " : "") + width + " × " + height + details;
+                if (!test && preview.photorealistic && preview.noStyledSurfaces) {
+                    previewNote.textContent += " · No eligible Main or Look surfaces in this frame";
+                }
                 effectNote.hidden = !preview.sceneEffectsIncluded || test || preview.target === "panorama";
                 status.hidden = true;
                 if (!accepting) renderButton.disabled = !!preview.unavailable(preview.target)
@@ -468,7 +472,10 @@ export function showVideoFilterDialog({title, preview, formatOptions, formatId})
                     if (!imageBlob) throw new Error("The image could not be rendered.");
                 }
                 saveSettings(settings);
-                cleanup({...settings, outputKind, frame: preview.frame, ...(imageBlob ? {imageBlob} : {})});
+                // Preserve filter tuning for other targets while leaving
+                // the scripted comparison panes free of screen effects.
+                const selected = preview.photorealistic ? {encoding: settings.encoding} : settings;
+                cleanup({...selected, outputKind, frame: preview.frame, ...(imageBlob ? {imageBlob} : {})});
             } catch (error) {
                 if (closed) return;
                 accepting = false;

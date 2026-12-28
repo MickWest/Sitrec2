@@ -195,18 +195,23 @@ export function renderControls({header, scroll, preview, canEncode, update}) {
     const scriptFields = part(general, "script");
     if (preview.script) {
         const draft = preview.scriptOptions;
+        const updateScript = () => {
+            preview.scriptTime = preview.index / preview.plan.fps;
+            replan();
+        };
         dropdown(scriptFields, "Resolution", {1080: "1080p · 1920 × 1080", 2160: "4K · 3840 × 2160"},
             draft.outH, value => {
                 draft.outH = Number(value);
                 draft.outW = Math.round(draft.outH * 16 / 9);
-                preview.scriptTime = preview.index / preview.plan.fps;
-                replan();
+                updateScript();
             });
-        slider(scriptFields, "Terrain detail", draft, "terrainDetail", 0.25, 1, 0.05, update).input.title =
+        checkbox(scriptFields, "Photorealistic", draft, "photorealistic", updateScript).input.parentElement.title =
+            "Add surface detail in Main and Look. Map tiles and the original video stay unchanged.";
+        slider(scriptFields, "Terrain detail", draft, "terrainDetail", 0.25, 1, 0.05, updateScript).input.title =
             "1 uses normal detail. Lower values load fewer terrain tiles.";
-        slider(scriptFields, "Motion blur", draft, "motionBlurSamples", 1, 16, 1, update, 0).input.title =
+        slider(scriptFields, "Motion blur", draft, "motionBlurSamples", 1, 16, 1, updateScript, 0).input.title =
             "Samples per output frame. 1 turns motion blur off.";
-        slider(scriptFields, "Supersampling", draft, "superSample", 1, 3, 1, update, 0).input.title =
+        slider(scriptFields, "Supersampling", draft, "superSample", 1, 3, 1, updateScript, 0).input.title =
             "Render each dimension at this multiple before downsampling. Higher values take longer.";
     }
     const retina = flag(general, "retinaExport", "retinaExport", update);
@@ -265,7 +270,9 @@ export function renderControls({header, scroll, preview, canEncode, update}) {
             input.parentElement.hidden = sourceOnly && !choice.primary;
             input.disabled = audioDisabled || input.parentElement.hidden;
         }
-        note.textContent = ordinaryVideo && options.uniqueFramesOnly
+        note.textContent = preview.photorealistic
+            ? "Signal and screen effects are off while photorealistic materials are enabled."
+            : ordinaryVideo && options.uniqueFramesOnly
             ? "Duplicate frames are removed during export. Preview includes every frame."
             : "";
         note.hidden = !note.textContent;

@@ -93,10 +93,9 @@ function fit(ctx,image,x,y,w,h) {
     ctx.drawImage(image,x+(w-dw)/2,y+(h-dh)/2,dw,dh);
 }
 
-// Main can be deliberately ambient-only above a dark scene. Give just
-// this explanatory figure a soft key and a rim, without adding a scene
-// light that would change the aircraft, the ground or the witness view.
-function lightOperator(root) {
+// Keep the original studio lighting in ordinary renders. Enhanced draws
+// switch it off for the entire actor, including unstyled eyes and hardware.
+function lightOperator(root, studioLight) {
     const up = {value:root.position.clone()};
     const key = {value:root.position.clone()};
     const materials = new Set();
@@ -104,19 +103,21 @@ function lightOperator(root) {
         const mat = part.material;
         if (!mat?.isMeshStandardMaterial || materials.has(mat)) return;
         materials.add(mat);
-        mat.customProgramCacheKey = () => "scripted-person-v1";
+        mat.customProgramCacheKey = () => "scripted-person-v2";
         mat.onBeforeCompile = shader => {
-            Object.assign(shader.uniforms,{personUp:up,personKey:key});
-            shader.fragmentShader = "uniform vec3 personUp, personKey;\n" +
+            Object.assign(shader.uniforms,{personUp:up,personKey:key,personStudio:studioLight});
+            shader.fragmentShader = "uniform vec3 personUp, personKey;\nuniform bool personStudio;\n" +
                 shader.fragmentShader.replace("#include <opaque_fragment>", `
-                vec3 keyDir = mat3(viewMatrix) * personKey;
-                vec3 upDir = mat3(viewMatrix) * personUp;
-                float sky = dot(normal,upDir) * 0.5 + 0.5;
-                float sun = max(0.0, 0.80*dot(normal,keyDir)+0.20);
-                float rim = pow(1.0 - max(0.0, dot(normal,normalize(vViewPosition))), 3.0);
-                vec3 light = mix(vec3(.14,.13,.14),vec3(.50,.59,.72),sky);
-                outgoingLight *= light + vec3(1.02,.93,.76) * sun;
-                outgoingLight += vec3(.14,.19,.25) * rim * sky;
+                if (personStudio) {
+                    vec3 keyDir = mat3(viewMatrix) * personKey;
+                    vec3 upDir = mat3(viewMatrix) * personUp;
+                    float sky = dot(normal,upDir) * 0.5 + 0.5;
+                    float sun = max(0.0, 0.80*dot(normal,keyDir)+0.20);
+                    float rim = pow(1.0 - max(0.0, dot(normal,normalize(vViewPosition))), 3.0);
+                    vec3 light = mix(vec3(.14,.13,.14),vec3(.50,.59,.72),sky);
+                    outgoingLight *= light + vec3(1.02,.93,.76) * sun;
+                    outgoingLight += vec3(.14,.19,.25) * rim * sky;
+                }
                 #include <opaque_fragment>`);
         };
         mat.needsUpdate = true;
@@ -137,7 +138,8 @@ class Operator {
         const {root,rig} = buildPerson(this.event.options);
         this.root=root;
         this.rig=rig;
-        this.light=lightOperator(root);
+        this.studioLight={value:true};
+        this.light=lightOperator(root,this.studioLight);
         contactShadows(rig);
         root.name="Scripted person";
         root.traverse(part=>{

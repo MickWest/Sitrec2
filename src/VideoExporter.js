@@ -687,6 +687,13 @@ export function videoFrameCanvas(view, annotation) {
     return composite;
 }
 
+// Keep dialog drafts and direct script renders on the same set of quality
+// settings. A one-off override must not change the next render.
+export function scriptRenderOptions(script, photorealistic = script.photorealistic) {
+    const {outW, outH, terrainDetail, superSample, motionBlurSamples} = script;
+    return {outW, outH, terrainDetail, superSample, motionBlurSamples, photorealistic: photorealistic === true};
+}
+
 export class VideoExportManager {
     constructor() {
         Object.assign(this, renderDefaults);
@@ -729,11 +736,13 @@ export class VideoExportManager {
             });
             if (!settings) return null;
             Object.assign(this, draft);
-            if (preview.target === "script") Object.assign(preview.script, preview.scriptOptions);
+            const scriptOptions = preview.target === "script" ? Object.freeze({...preview.scriptOptions}) : null;
+            if (scriptOptions) Object.assign(preview.script, scriptOptions);
             if (settings.encoding?.formatId) this.videoFormat = settings.encoding.formatId;
             if (preview.viewChanged) this.videoExportView = preview.viewId;
             // Keep the selection out of saved filter preferences and later renders.
-            return {...settings, target: preview.target, viewId: preview.viewId, fadeFrame: preview.fadeFrame,
+            return {...settings, ...(scriptOptions ? {scriptOptions} : {}),
+                target: preview.target, viewId: preview.viewId, fadeFrame: preview.fadeFrame,
                 audioSources: selectedAudio(preview.audioSources, preview.target)};
         } catch (error) {
             showError("Render preview failed.", null, error.message);
@@ -780,7 +789,8 @@ export class VideoExportManager {
         switch (target) {
             case "script": {
                 const {Globals} = await import("./Globals");
-                return this.exportScriptVideo(Globals.scriptedVideo, {videoFilter});
+                const {scriptOptions, ...filter} = videoFilter;
+                return this.exportScriptVideo(Globals.scriptedVideo, {videoFilter: filter, scriptOptions});
             }
             case "viewport": return this.exportViewportVideo({videoFilter});
             case "fullscreen": return this.exportFullscreenViewportVideo(videoFilter);
@@ -803,13 +813,14 @@ export class VideoExportManager {
         }
     }
 
-    async exportScriptVideo(sv, {videoFilter = null, download = true} = {}) {
+    async exportScriptVideo(sv, {videoFilter = null, download = true, scriptOptions = sv, photorealistic} = {}) {
+        const options = Object.freeze(scriptRenderOptions(scriptOptions, photorealistic));
         const {parseRenderScript, scriptRenderPlan} = await import("./scriptedVideo/ScriptRenderer");
         sv._exitAllModes();
         const status = sv._renderProgress = {i: 0, total: 0, done: false, error: null, blobSize: 0, filename: null};
         try {
             await parseRenderScript(sv);
-            const plan = scriptRenderPlan(sv);
+            const plan = scriptRenderPlan(sv, options);
             status.total = plan.totalFrames;
             plan.onFrame = count => { status.i = count; };
             const result = await this.exportViewportVideo({plan, includeAudio: false, videoFilter, download});
@@ -1074,6 +1085,14 @@ export class VideoExportManager {
     //   progressLabel        the title of the progress box
     async exportViewportVideo({ download = true, plan: injectedPlan = null, fadeOverlay = null, includeAudio = null,
         videoFilter = null, viewId = null } = {}) {
+        // A caller can supply a script plan directly. Keep the composed pane
+        // geometry intact all the way to the encoder, including this path.
+        if (injectedPlan?.photorealistic && videoFilter) {
+            if (isVideoFilterActive(videoFilter)) {
+                throw new Error("Turn off signal and screen effects before rendering a photorealistic script.");
+            }
+            videoFilter = {encoding: videoFilter.encoding};
+        }
         const { ViewMan } = await import("./CViewManager");
         const { GlobalDateTimeNode, NodeMan, Sit } = await import("./Globals");
         const { par } = await import("./par");

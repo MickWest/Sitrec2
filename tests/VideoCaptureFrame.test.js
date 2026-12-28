@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import {PerspectiveCamera, Vector3} from "three";
+import {BoxGeometry, Mesh, MeshStandardMaterial, PerspectiveCamera, Texture, TextureLoader, Vector3} from "three";
 import {GlobalDateTimeNode, Globals, guiMenus, NodeMan, setGlobalDateTimeNode, setNodeMan, setSit} from "../src/Globals";
 import {par, resetPar} from "../src/par";
 import {CNodeManager} from "../src/nodes/CNodeManager";
@@ -417,6 +417,199 @@ describe("interactive render preview", () => {
         });
         afterEach(() => { delete Globals.scriptedVideo; });
 
+        // Use the real frame plan, compositor and material selector with one
+        // submitted mesh. Main is offscreen on the first of three frames.
+        function photoScene() {
+            const load = jest.spyOn(TextureLoader.prototype, "loadAsync").mockImplementation(async () => new Texture());
+            const getImageData = jest.fn();
+            HTMLCanvasElement.prototype.getContext.mockImplementation(function () {
+                return {canvas: this, fillRect() {}, drawImage() {}, clearRect() {}, getImageData};
+            });
+            const mesh = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
+            const scene = {};
+            const submit = jest.fn();
+            view.renderer = {renderBufferDirect: submit, debug: {checkShaderErrors: false},
+                getPixelRatio: () => 1, setPixelRatio() {}, getCurrentViewport: v => v.set(0, 0, 1920, 1080)};
+            view.renderCanvas.mockImplementation(() => {
+                const draw = () => view.renderer.renderBufferDirect(view.camera, scene, mesh.geometry, mesh.material, mesh);
+                if (view.scriptPhotoPass) view.scriptPhotoPass.world(view, scene, draw);
+                else draw();
+            });
+            const plans = jest.spyOn(require("../src/scriptedVideo/ScriptRenderer"), "scriptRenderPlan");
+            return {submit, mesh, load, getImageData, plans};
+        }
+
+        test("each visible Main sample draws once without reading back canvas pixels", async () => {
+            jest.useRealTimers();
+            const {submit, mesh, getImageData} = photoScene();
+            sv.photorealistic = true;
+            sv.motionBlurSamples = 2;
+            const result = await manager.exportScriptVideo(sv, {download: false});
+            expect(result.totalFrames).toBe(3);
+            expect(submit).toHaveBeenCalledTimes(4);
+            for (const [, , geometry, material, object] of submit.mock.calls) {
+                expect(object).toBe(mesh);
+                expect(geometry).toBe(mesh.geometry);
+                expect(material).not.toBe(mesh.material);
+            }
+            expect(getImageData).not.toHaveBeenCalled();
+            expect(view.scriptPhotoPass).toBeUndefined();
+            expect(view.renderer.renderBufferDirect).toBe(submit);
+            expect(mockAddFrame).toHaveBeenCalledTimes(3);
+            jest.useFakeTimers();
+        });
+
+        test("a texture first needed mid-frame restarts all motion samples before encoding", async () => {
+            jest.useRealTimers();
+            sv.photorealistic = true;
+            sv.motionBlurSamples = 2;
+            const {mesh, load, submit} = photoScene();
+            mesh.userData.parameters = {vehicleType: "car"};
+            mesh.material.name = "Body paint";
+            const camera = sv.applyCameraForTime;
+            sv.applyCameraForTime = t => {
+                camera(t);
+                mesh.modelViewMatrix.makeTranslation(0, 0, t < 1.5 / 60 ? -10000 : -4);
+            };
+            const samples = [];
+            submit.mockImplementation(() => samples.push(Math.round(sv._currentT * 120)));
+            load.mockImplementation(async () => {
+                expect(view.scriptPhotoPass).toBeUndefined();
+                expect(mockAddFrame).toHaveBeenCalledTimes(1);
+                expect(samples).toEqual([2, 3]);
+                return new Texture();
+            });
+            await manager.exportScriptVideo(sv, {download: false});
+            expect(load).toHaveBeenCalledTimes(1);
+            expect(load).toHaveBeenCalledWith(expect.stringContaining("/ScriptMaterials/clearcoat-v1.webp"));
+            expect(samples).toEqual([2, 3, 2, 3, 4, 5]);
+            expect(submit.mock.calls[1][3]).toBe(mesh.material);
+            expect(submit.mock.calls[3][3]).not.toBe(mesh.material);
+            expect(mockAddFrame.mock.calls.map(([, index]) => index)).toEqual([0, 1, 2]);
+            jest.useFakeTimers();
+        });
+
+        test.each([
+            ["texture", /Script frame 1.*helicopter/],
+            ["shader", /shader failed/],
+        ])("a %s error stops capture before encoding the affected frame and releases hooks", async (failure, error) => {
+            jest.useRealTimers();
+            const {mesh, submit, load} = photoScene();
+            if (failure === "texture") {
+                mesh.userData.md900Preset = true;
+                mesh.material.name = "Midnight navy";
+                load.mockRejectedValueOnce(new Error("missing"));
+            } else {
+                submit.mockImplementationOnce(() => view.renderer.debug.onShaderError());
+            }
+            await expect(manager.exportScriptVideo(sv, {download: false, photorealistic: true})).rejects.toThrow(error);
+            expect(mockAddFrame).toHaveBeenCalledTimes(1);
+            expect(view.scriptPhotoPass).toBeUndefined();
+            expect(view.renderer.renderBufferDirect).toBe(submit);
+            expect(view.renderer.debug.checkShaderErrors).toBe(false);
+            expect(view.renderer.debug.onShaderError).toBeUndefined();
+            expect(Globals.capturingVideo).toBe(false);
+            expect(Globals.scriptedVideoRendering).toBe(false);
+            jest.useFakeTimers();
+        });
+
+        test("a video-only layout preserves reverse playback and skips all material requests", async () => {
+            jest.useRealTimers();
+            const {load, getImageData} = photoScene();
+            sv.activeLayoutAt = () => ({video: {left: 0, top: 0, width: 1, height: 1}});
+            sv.sitFrameAt = t => 4 - Math.round(t * 60);
+            await manager.exportScriptVideo(sv, {download: false, photorealistic: true});
+            expect(video.renderCanvas.mock.calls.slice(-3).map(([frame]) => frame)).toEqual([4, 3, 2]);
+            expect(view.renderCanvas).not.toHaveBeenCalled();
+            expect(load).not.toHaveBeenCalled();
+            expect(getImageData).not.toHaveBeenCalled();
+            jest.useFakeTimers();
+        });
+
+        test("photorealistic preview is script only, follows scrubbing and cancels cleanly", async () => {
+            const {plans} = photoScene();
+            sv.photorealistic = true;
+            const request = manager.openRenderPreview();
+            await advance();
+            const toggle = field("Photorealistic");
+            expect(toggle.closest("[hidden]")).toBeTruthy();
+            click("Script");
+            await advance();
+            expect(toggle.checked).toBe(true);
+            expect(toggle.closest("[hidden]")).toBeNull();
+            toggle.click();
+            await advance();
+            expect(plans.mock.calls.at(-1)[1].photorealistic).toBe(false);
+            scrub(2);
+            await advance();
+            toggle.click();
+            await advance();
+            const options = plans.mock.calls.at(-1)[1];
+            expect(options.photorealistic).toBe(true);
+            expect(Object.isFrozen(options)).toBe(true);
+            expect(field("Preview timeline").value).toBe("2");
+            const note = document.querySelector("[data-render-dialog] .rp-note");
+            expect(note.textContent).not.toContain("No eligible Main or Look surfaces");
+            scrub(0);
+            await advance();
+            expect(note.textContent).toContain("No eligible Main or Look surfaces in this frame");
+            toggle.click();
+            await advance();
+            click("Viewport");
+            await advance();
+            expect(field("Recorded off a screen").closest("[hidden]")).toBeNull();
+            click("Cancel");
+            await request;
+            expect(sv.photorealistic).toBe(true);
+            expect(Globals.scriptedVideoRendering).toBe(false);
+        });
+
+        test("accept freezes the script choice and bypasses post-composite filters", async () => {
+            photoScene();
+            const render = jest.spyOn(manager, "exportScriptVideo").mockResolvedValue({});
+            const request = manager.openRenderPreview("script");
+            await advance();
+            // An existing choice must not be applied behind the hidden controls.
+            field("Recorded off a screen").click();
+            field("Photorealistic").click();
+            await advance();
+            expect(field("Recorded off a screen").closest("[hidden]")).toBeTruthy();
+            expect(field("Output resolution").closest("details").hidden).toBe(true);
+            click("Render Video");
+            await request;
+            const {scriptOptions, videoFilter} = render.mock.calls[0][1];
+            expect(scriptOptions.photorealistic).toBe(true);
+            expect(Object.isFrozen(scriptOptions)).toBe(true);
+            expect(sv.photorealistic).toBe(true);
+            expect(videoFilter.screen).toBeUndefined();
+            expect(videoFilter.signal).toBeUndefined();
+            expect(videoFilter.encoding).toBeDefined();
+        });
+
+        test("opting out for one render keeps the script setting and skips material loads", async () => {
+            jest.useRealTimers();
+            const {submit, mesh, load} = photoScene();
+            mesh.userData.parameters = {vehicleType: "car"};
+            mesh.material.name = "Body paint";
+            mesh.modelViewMatrix.makeTranslation(0, 0, -4);
+            sv.photorealistic = true;
+            await manager.exportScriptVideo(sv, {download: false, photorealistic: false});
+            expect(sv.photorealistic).toBe(true);
+            expect(sv._renderProgress).toMatchObject({done: true, i: 3, error: null});
+            expect(load).not.toHaveBeenCalled();
+            expect(submit).toHaveBeenCalledTimes(2);
+            for (const call of submit.mock.calls) expect(call[3]).toBe(mesh.material);
+            jest.useFakeTimers();
+        });
+
+        test.each([{signal: {format: "vhs"}}, {screen: {enabled: true}}])(
+            "photorealistic script export rejects an active filter %j before encoding", async videoFilter => {
+                const request = manager.exportScriptVideo(sv, {download: false, photorealistic: true, videoFilter});
+                await expect(request).rejects.toThrow("Turn off signal and screen effects");
+                expect(sv._renderProgress).toMatchObject({done: true, error: expect.stringContaining("effects")});
+                expect(mockAddFrame).not.toHaveBeenCalled();
+            });
+
         test.each(["preview", "parse", "encode"])("script %s errors keep details out of the debug log", async phase => {
             const detail = 'include: no script tab named "PrivateTab-8371"';
             const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
@@ -496,9 +689,12 @@ describe("interactive render preview", () => {
             await request;
             expect(manager.backgroundLoadingMode).toBe("full");
             expect(sv.outW).toBe(3840);
-            expect(render).toHaveBeenCalledWith(sv, {videoFilter: expect.objectContaining({
-                target: "script", encoding: expect.objectContaining({autoBitrate: false, bitrateMbps: 24}),
-            })});
+            expect(render).toHaveBeenCalledWith(sv, {
+                scriptOptions: expect.objectContaining({photorealistic: false, outW: 3840}),
+                videoFilter: expect.objectContaining({
+                    target: "script", encoding: expect.objectContaining({autoBitrate: false, bitrateMbps: 24}),
+                }),
+            });
         });
 
         test.each(["balanced", "off", "full"])("%s exports the actual scripted frames and waits only on visible cameras", async mode => {

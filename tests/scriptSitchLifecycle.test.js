@@ -3,7 +3,7 @@ import {jest} from "@jest/globals";
 import {Vector3} from "three";
 import {addScriptedVideoMenu, deserializeScriptedVideo, serializeScriptedVideo} from "../src/CScriptedVideo";
 import {ViewMan} from "../src/CViewManager";
-import {guiMenus, NodeMan} from "../src/Globals";
+import {Globals, guiMenus, NodeMan} from "../src/Globals";
 import {par} from "../src/par";
 import {sitrecAPI} from "../src/CSitrecAPI";
 import {mouseInView} from "../src/ViewUtils";
@@ -61,6 +61,16 @@ beforeEach(() => {
 afterEach(() => {
     sv.resetForSitch();
     jest.restoreAllMocks();
+});
+
+test("new script managers default to materials unless software rendering was detected", () => {
+    expect(sv.photorealistic).toBe(true);
+    Globals.softwareRendererDetected = true;
+    try {
+        expect(new sv.constructor().photorealistic).toBe(false);
+    } finally {
+        delete Globals.softwareRendererDetected;
+    }
 });
 
 test("embedded images round trip without loading the editor and decode once before drawing", async () => {

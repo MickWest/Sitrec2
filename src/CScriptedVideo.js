@@ -106,6 +106,7 @@ class CScriptedVideoManager {
         this.terrainDetail = 1;
         this.motionBlurSamples = 1;   // optional cinematic motion blur (1 = off)
         this.superSample = 1;         // optional render at N x resolution then downscale
+        this.photorealistic = !Globals.softwareRendererDetected;
 
         // Native building detail. Cuts finish tile fades immediately, while
         // moving shots advance fades on the output clock.

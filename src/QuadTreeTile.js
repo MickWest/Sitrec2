@@ -2149,7 +2149,8 @@ export class QuadTreeTile {
     }
 
     buildMesh() {
-        this.mesh = new Mesh(this.geometry, tileMaterial)
+        this.mesh = new Mesh(this.geometry, tileMaterial);
+        this.mesh.isSitrecTile = true;
         this.mesh.userData.isTerrainTile = true;
 //        console.log(`buildMesh: ${this.key()} - mesh created with layers.mask=${this.mesh.layers.mask.toString(2)} (${this.mesh.layers.mask})`);
 
@@ -2171,6 +2172,7 @@ export class QuadTreeTile {
         this.buildSkirtGeometry();
         // Create skirt mesh with the same material as the main tile initially
         this.skirtMesh = new Mesh(this.skirtGeometry, tileMaterial);
+        this.skirtMesh.isSitrecTile = true;
         // V5 shadows: skirts always opt out.
         this.skirtMesh.castShadow = false;
         this.skirtMesh.receiveShadow = false;
