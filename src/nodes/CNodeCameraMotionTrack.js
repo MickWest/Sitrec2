@@ -1,7 +1,6 @@
 import {CNodeTrack} from "./CNodeTrack";
 import {Sit} from "../Globals";
-import {getLocalUpVector, getLocalNorthVector, altitudeHAE, setAltitudeHAE} from "../SphericalMath";
-import {V3} from "../threeUtils";
+import {getLocalEastVector, getLocalNorthVector, altitudeHAE, setAltitudeHAE} from "../SphericalMath";
 
 // CNodeCameraMotionTrack
 //
@@ -49,6 +48,17 @@ export class CNodeCameraMotionTrack extends CNodeTrack {
         this.recalculate();
     }
 
+    modSerialize() {
+        return {...super.modSerialize(), eastAxisVersion: 2};
+    }
+
+    modDeserialize(v) {
+        // Old saves applied their explicit East sign to a west-pointing
+        // basis. Preserve their geographic path, including swapped axes.
+        const legacy = (v.eastAxisVersion ?? 1) < 2 && (v.signE === 1 || v.signE === -1);
+        super.modDeserialize(legacy ? {...v, signE: -v.signE} : v);
+    }
+
     setMotion(motion, metersPerPixel) {
         this.motion = motion;
         if (metersPerPixel !== undefined) this.metersPerPixel = metersPerPixel;
@@ -83,9 +93,8 @@ export class CNodeCameraMotionTrack extends CNodeTrack {
             cumTheta += theta;
             if (this.swapEN) { const t = dxe; dxe = dyn; dyn = t; }
 
-            const up = getLocalUpVector(pos);
             const north = getLocalNorthVector(pos);
-            const east = V3().crossVectors(up, north);   // matches CNodeTrackFromVelocity convention
+            const east = getLocalEastVector(pos);
 
             const dE = this.signE * dxe * this.metersPerPixel;
             const dN = this.signN * dyn * this.metersPerPixel;

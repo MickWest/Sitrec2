@@ -715,10 +715,11 @@ function runLM(seedParams, base, ctx, maxIterations = ctx.options.maxIterations)
     let lastSVD = null;
     let lastColScale = null;
 
+    const transition = Math.floor(maxIterations / 6);
     for (let iter = 0; iter < maxIterations; iter++) {
         // Tighten the robust transition once the fit is roughly in place. Starting tight would
         // downweight everything while the pose is still wrong and stall the descent.
-        if (iter === Math.floor(maxIterations / 6)) {
+        if (iter === transition) {
             delta = options.huberDelta;
             w = huberWeights(r, nPts, delta);
             cost = robustCost(r, nPts, delta);
@@ -819,10 +820,7 @@ function runLM(seedParams, base, ctx, maxIterations = ctx.options.maxIterations)
                     cost = tryCost;
                     w = huberWeights(r, nPts, delta);
                     lambda = Math.max(lambda * options.lambdaDown, 1e-12);
-                    improved = true;
-                    // Improvement has become negligible. Setting iter to the limit ends the outer
-                    // loop after this break, which is the convergence exit.
-                    if (rel < options.tolerance) iter = maxIterations;
+                    improved = rel >= options.tolerance;
                     break;
                 }
             }
@@ -831,7 +829,13 @@ function runLM(seedParams, base, ctx, maxIterations = ctx.options.maxIterations)
             if (lambda > 1e12) break;
         }
 
-        if (!improved) break;   // 12 attempts and nothing helped: this is as far as LM gets
+        if (!improved) {
+            if (iter >= transition || delta === options.huberDelta) break;
+            // Reaching the warm-up minimum early still leaves the final
+            // objective to optimize. Drop any damping from rejected steps.
+            iter = transition - 1;
+            lambda = options.lambda0;
+        }
     }
 
     const {behind, raw, sigma} = residualsFor(state, points, lens, imageSize);
@@ -843,7 +847,9 @@ function runLM(seedParams, base, ctx, maxIterations = ctx.options.maxIterations)
         // The same misses in plain pixels, for display.
         rawResiduals: raw,
         sigmaPx: sigma,
-        cost,
+        // Every seed, short prefilter and restart must use the same loss,
+        // including a zero-iteration score-only pass.
+        cost: robustCost(r, nPts, options.huberDelta),
         // Plain-pixel RMS: what the Residual readout shows.
         rms: rmsOf(raw, nPts),
         // RMS in units of each pair's sigma. Equal to rms when no pair has a sigma.
@@ -1228,13 +1234,18 @@ export function fitCameraToPoints(spec) {
 
     const seedFromState = (position, azDeg, elDeg, rollDeg, focalScale) => {
         const p = new Float64Array(PARAM_COUNT);
-        // Position offsets are expressed in the FIXED base frame, so invert against that.
-        const d = sub(position, base.position);
-        p[P_EAST] = dot(d, base.east);
-        p[P_NORTH] = dot(d, base.north);
-        p[P_UP] = dot(d, base.up);
-        p[P_AZ] = azDeg; p[P_EL] = elDeg; p[P_ROLL] = rollDeg;
-        p[P_LOGF] = Math.log(focalScale);
+        // LM never steps the locked slots. Set them to the caller's camera
+        // on *every* seed, including the independent pose estimates below.
+        if (free.position) {
+            const d = sub(position, base.position);
+            p[P_EAST] = dot(d, base.east);
+            p[P_NORTH] = dot(d, base.north);
+            p[P_UP] = dot(d, base.up);
+        }
+        p[P_AZ] = free.az ? azDeg : initial.azDeg;
+        p[P_EL] = free.el ? elDeg : initial.elDeg;
+        p[P_ROLL] = free.roll ? rollDeg : initial.rollDeg;
+        p[P_LOGF] = free.fov ? Math.log(focalScale) : 0;
         return p;
     };
 
@@ -1254,9 +1265,10 @@ export function fitCameraToPoints(spec) {
     if (nPts >= 3) {
         const candidates = [];
         const {focalScanCount: NF, focalScanMinVFOV: V0, focalScanMaxVFOV: V1} = options;
-        for (let k = 0; k < NF; k++) {
-            const vfov = V0 * Math.pow(V1 / V0, k / (NF - 1));
-            const trialLens = lensFromVFOV(vfov, imageSize);
+        const scanFocal = free.fov && NF > 1;
+        for (let k = 0; k < (scanFocal ? NF : Math.min(1, NF)); k++) {
+            const vfov = scanFocal ? V0 * Math.pow(V1 / V0, k / (NF - 1)) : initial.vfovDeg;
+            const trialLens = scanFocal ? lensFromVFOV(vfov, imageSize) : lens;
             // Camera-space rays for the observed pixels at this trial focal length.
             const rays = [];
             let bad = false;
@@ -1324,8 +1336,7 @@ export function fitCameraToPoints(spec) {
                 // Trial focal expressed as a scale on the base lens, so it lands in the same
                 // parameter the optimiser moves.
                 const focalScale = trialLens.focalPx / lens.focalPx;
-                const seed = seedFromState(centre, azDeg, elDeg,
-                    free.roll ? rollDeg : initial.rollDeg, focalScale);
+                const seed = seedFromState(centre, azDeg, elDeg, rollDeg, focalScale);
                 candidates.push({seed, vfov});
             }
         }

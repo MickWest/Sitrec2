@@ -6,7 +6,7 @@
 // does and does not establish are all in src/WindTracerFit.js. In short: the
 // trajectory's anchor is eliminated in closed form instead of being searched as
 // an "initial range", and the operator's boresight wobble is absorbed by a
-// band-limited nuisance basis that provably cannot represent the trajectory.
+// band-limited basis intended to separate pointing motion from slow drift.
 //
 // The fit is synchronous and fast (a deterministic wind-rose seed plus a few
 // Nelder-Mead passes, all with a closed-form inner solve), so unlike
@@ -165,7 +165,7 @@ export class CNodeLOSFitWindTracer extends CNodeTrack {
         for (let f = 0; f < this.frames; f++) {
             const los = this.in.LOS.v(f);
             if (!los || !los.position || !los.heading) continue;
-            points[f] = {position: los.position.clone().addScaledVector(los.heading, nominal)};
+            points[f] = {position: los.position.clone().addScaledVector(los.heading, nominal), bad: true};
             if (firstValid < 0) firstValid = f;
         }
         if (firstValid < 0) {
@@ -208,10 +208,10 @@ export class CNodeLOSFitWindTracer extends CNodeTrack {
             buoyancy: "Solved buoyancy: beta is the ratio of lift to weight while the flame burns, vTerm is the cold terminal fall speed. "
                 + "Also shows the flame-out time, or \"lit throughout\".",
             range: "Distance from the camera at the start and at the end of the fit, in km.",
-            residual: "Mean angle between the fitted path and the LOS after the operator-motion correction. "
-                + "The value in brackets is the angle to the uncorrected boresight.",
-            pointing: "The largest operator pointing error that the fit modeled, and the frequency band it used, in cycles per clip. "
-                + "Sweep is the azimuth-sweep frequency of the bearing to the object, in cycles per clip.",
+            residual: "Root mean square angular error over observed frames after correcting for operator motion. "
+                + "The value in brackets is the RMS error to the uncorrected boresight.",
+            pointing: "The largest modeled pointing error on observed frames. The band and azimuth sweep are in cycles "
+                + "from the first to the last measured bearing, including elapsed time across gaps.",
             caveat: "The most important limit of this result: an incomplete search, a range that rests on the priors, "
                 + "or the slow pointing drift that no fit can remove.",
         };
@@ -241,7 +241,7 @@ export class CNodeLOSFitWindTracer extends CNodeTrack {
         d.buoyancy = `beta ${p.beta0.toFixed(3)}, vTerm ${p.vTerm.toFixed(2)} m/s, `
             + (p.flameOutInClip ? `flame-out at ${p.tOut.toFixed(0)} s` : "lit throughout");
         d.range = `${(p.rangeStart / 1000).toFixed(2)} → ${(p.rangeEnd / 1000).toFixed(2)} km`;
-        d.residual = `${p.errDeg.toFixed(3)}° (${p.errRawDeg.toFixed(3)}° to boresight)`;
+        d.residual = `RMS ${p.errDeg.toFixed(3)}° (${p.errRawDeg.toFixed(3)}° to boresight)`;
         d.pointing = p.operatorBand
             ? `modelled ≤ ${p.maxPointingDeg.toFixed(2)}°, band ${p.operatorBand[0]}-${p.operatorBand[1]} cyc `
               + `(sweep ${p.azimuthSweepCycles.toFixed(2)} cyc)`

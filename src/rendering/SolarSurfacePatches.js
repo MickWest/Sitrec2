@@ -54,6 +54,34 @@ export function refineAxialThermalGeometry(source, {maxAxialSpanFraction = .1, m
     return geometry;
 }
 
+// The area per unit axial distance on a planar triangle rises linearly from
+// the low vertex to the middle one and falls linearly to the high vertex.
+// Integrate each side from its thin end with five-point Gauss-Legendre
+// quadrature, splitting into strips at most one Gaussian sigma wide.
+const NODES = [0, -.5384693101056831, .5384693101056831, -.906179845938664, .906179845938664];
+const WEIGHTS = [.5688888888888889, .4786286704993665, .4786286704993665, .2369268850561891, .2369268850561891];
+function meanInternalFlux(settings, z) {
+    const [low, middle, high] = z.sort((a, b) => a - b);
+    if (high === low) return surfaceHeatingFlux(settings, 0, low);
+    const sigma = settings.internalHeatSigmaFraction ?? .4;
+    if (!(sigma >= .01)) throw new RangeError("Invalid solar surface internalHeatSigmaFraction");
+    const side = end => {
+        const span = middle - end;
+        const strips = Math.ceil(Math.abs(span) / sigma);
+        let sum = 0;
+        for (let i = 0; i < strips; ++i) {
+            for (let j = 0; j < NODES.length; ++j) {
+                const t = (i + .5 + .5 * NODES[j]) / strips;
+                sum += WEIGHTS[j] * t * surfaceHeatingFlux(settings, 0, end + span * t);
+            }
+        }
+        // Fraction of total triangle area on this side, times the mean
+        // with area density 2t. A horizontal edge leaves only one side.
+        return strips ? Math.abs(span) / (high - low) * sum / strips : 0;
+    };
+    return side(low) + side(high);
+}
+
 export class SolarSurfacePatches {
     constructor(source) {
         this.source = source;
@@ -85,24 +113,35 @@ export class SolarSurfacePatches {
         const p = this.geometry.attributes.position, index = this.geometry.index;
         const bounds = this.geometry.boundingBox, midZ = (bounds.min.z + bounds.max.z) / 2;
         const halfLength = (bounds.max.z - bounds.min.z) / 2;
-        const maxFlux = settings.solarAbsorptivity * settings.solarIrradianceWm2 + (settings.internalHeatFluxWm2 ?? 0);
+        const solarFlux = settings.solarAbsorptivity * settings.solarIrradianceWm2;
+        const peak = settings.internalHeatFluxWm2 ?? 0;
+        const maxFlux = solarFlux + peak;
+        // The thermal copy is immutable. Body-fixed heat only needs
+        // re-integration when a band parameter changes, even as the Sun moves.
+        const heatKey = [peak, settings.internalHeatCenterFraction, settings.internalHeatSigmaFraction].join("|");
+        const refresh = peak > 0 && this._heatKey !== heatKey;
+        if (refresh) this._heat ??= new Float64Array(p.count / 3);
         const lists = Array.from({length: 33}, () => []);
         const areas = new Float64Array(33), powers = new Float64Array(33);
         const a = new Vector3(), b = new Vector3(), c = new Vector3();
         for (let i = 0; i < (index?.count ?? p.count); i += 3) {
             const ids = [0, 1, 2].map(j => index ? index.getX(i + j) : i + j);
             a.fromBufferAttribute(p, ids[0]); b.fromBufferAttribute(p, ids[1]); c.fromBufferAttribute(p, ids[2]);
-            const axial = halfLength > 0 ? ((a.z + b.z + c.z) / 3 - midZ) / halfLength : 0;
+            if (refresh) {
+                this._heat[i / 3] = meanInternalFlux(settings, [a.z, b.z, c.z].map(
+                    z => halfLength > 0 ? (z - midZ) / halfLength : 0));
+            }
             const n = b.sub(a).cross(c.sub(a)).applyMatrix3(normalMatrix);
             const area = n.length() * volumeScale / 2;
             n.normalize();
             const cosine = sunVisible ? Math.max(0, Math.min(1, n.dot(sunWorld))) : 0;
-            const flux = surfaceHeatingFlux(settings, cosine, axial);
+            const flux = solarFlux * cosine + (peak > 0 ? this._heat[i / 3] : 0);
             const band = flux > 0 ? Math.min(32, 1 + Math.floor(flux / maxFlux * 32)) : 0;
             lists[band].push(...ids);
             areas[band] += area;
             powers[band] += area * flux;
         }
+        this._heatKey = heatKey;
         this.bands.forEach((mesh, i) => {
             mesh.geometry.index.array.set(lists[i]);
             mesh.geometry.index.needsUpdate = true;

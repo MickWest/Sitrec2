@@ -6,16 +6,16 @@
 // Track") but reads the pixel position from the point tracker's trackedPositions
 // (interpolated at non-keyframe frames) instead of from manually-placed keyframes. Both
 // keep positions in original-video pixels, and both turn a pixel into a ray with the same
-// function, videoPixelRay() in VideoPixelRay.js: a rectilinear pinhole whose focal length
-// comes from the video's vertical FOV across the height of the frame as shown (after any
-// rotation). The live canvas (its size, letterbox, zoom and pan) plays no part in the LOS.
+// function, videoPixelRay() in VideoPixelRay.js, using the lens matched to the clip.
+// The live canvas (its size, letterbox, zoom and pan) plays no part in the LOS.
 
 import {CNode} from "./CNode";
 import {NodeMan, Sit} from "../Globals";
 import {assert} from "../assert";
 import {extractFOV} from "./CNodeControllerVarious";
 import {getObjectTracker} from "../CObjectTracking";
-import {videoPixelRay} from "../VideoPixelRay";
+import {unobservedLensSpans, videoPixelRay} from "../VideoPixelRay";
+import {videoTrackingLens} from "../VideoTrackingLens";
 import {hiddenSpanAt} from "../PointTrackHidden";
 
 export class CNodeAutoTrackLOS extends CNode {
@@ -61,13 +61,26 @@ export class CNodeAutoTrackLOS extends CNode {
     // error, against 2.6 m with those frames left out. Only measured, user and
     // estimated points are observations. There are none when the LOS falls back
     // to the camera LOS (no tracker, no points, no video geometry).
-    // LOSUnobserved.js reads this without evaluating any frame.
-    unobservedSpans() {
+    // For a calibrated lens, count measured pixels outside the lens too.
+    unobservedSpans(includeLens = true) {
         const tracker = getObjectTracker();
-        if (!tracker || !this.getVideoView() || !this.hasVideoGeometry()) return [];
+        const video = this.getVideoView();
+        if (!tracker || !video || !this.hasVideoGeometry()) return [];
         const positions = tracker.trackedPositions;
         if (!positions?.size) return [];
         const frames = this.frames;
+        if (includeLens) {
+            const manual = NodeMan?.get?.("trackingOverlay", false);
+            const lens = videoTrackingLens(video, this.in?.cameraLOSNode, manual?.useCameraLens);
+            if (lens) {
+                // Match trackedLOS, including any smoothing applied to measured points.
+                const output = tracker.getOutputPositions?.() ?? positions;
+                return unobservedLensSpans(video, lens, frames, f => {
+                    const p = positions.has(f) && output.get(f);
+                    return p && [p.x, p.y];
+                });
+            }
+        }
         const cache = this._unobserved;
         if (cache?.positions === positions && cache.revision === positions.revision && cache.frames === frames) {
             return cache.spans;
@@ -93,8 +106,9 @@ export class CNodeAutoTrackLOS extends CNode {
             return this.in.cameraLOSNode.getValueFrame(f);
         }
 
-        // A frame with no point (unobservedSpans) is not an observation.
-        const run = hiddenSpanAt(this.unobservedSpans(), Math.floor(f));
+        // Check just the cached point gaps here. trackedLOS already tests
+        // the lens on this frame. Only the traverse needs a full mask scan.
+        const run = hiddenSpanAt(this.unobservedSpans(false), Math.floor(f));
         if (run) return this.unobservedLOS(f, run, tracker, videoView);
         return this.trackedLOS(f, tracker, videoView) ?? this.in.cameraLOSNode.getValueFrame(f);
     }
@@ -115,9 +129,13 @@ export class CNodeAutoTrackLOS extends CNode {
         // If the camera LOS didn't supply up/right (some LOS sources don't), we can't build the ray.
         if (!los.up || !los.right || !los.heading) return null;
 
-        los.heading = videoPixelRay(los, vFOV, pos.x, pos.y,
+        const manual = NodeMan?.get?.("trackingOverlay", false);
+        const lens = videoTrackingLens(videoView, this.in.cameraLOSNode, manual?.useCameraLens);
+        const heading = videoPixelRay(los, vFOV, pos.x, pos.y,
             videoView.originalVideoWidth, videoView.originalVideoHeight,
-            videoView.videoData?.effectiveRotation ?? 0);
+            videoView.videoData?.effectiveRotation ?? 0, lens);
+        if (!heading) return {...los, unobserved: true, angularSize: null};
+        los.heading = heading;
         // A tracked pixel can be a different object from the recorded
         // centreline target. It needs its own size observation.
         los.angularSize = null;

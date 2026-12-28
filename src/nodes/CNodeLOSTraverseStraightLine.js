@@ -107,6 +107,7 @@ export class CNodeLOSTraverseStraightLine extends CNodeTrack {
                     position.add(heading)
 
                     // override color to red for segments that are not in a straight line
+                    result.bad = true;
                     result.color = new Color(1, 0, 0)
                 }
 

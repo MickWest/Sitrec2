@@ -30,6 +30,7 @@ import {classifyFixedWing, classifyQuadcopter} from "./VehicleModels";
 import {MULTIROTOR_LIMITS} from "./PhysicalEnvelopes";
 import {satelliteECEF, satelliteTrackENU, satelliteSunlit} from "./SatelliteSearch";
 import {localFitCompletionWarnings, settledButUnidentifiable} from "./TraverseRanking";
+import {physicsObservationWindow} from "./LOSFitSampling";
 import {datasetWithWindCorrection, solvedHorizontalWindAt, windPriorCost} from "./TraverseWind";
 import {monteCarloName} from "./MonteCarloLOS";
 import {minOf} from "./SafeArrays";
@@ -111,6 +112,7 @@ export function sliceAnalysisDataset(dataset, f0, f1) {
         S: copy(dataset.S),
         D: copy(dataset.D),
         W: copy(dataset.W),
+        ...(dataset.unobserved ? {unobserved: dataset.unobserved.slice(lo, hi + 1)} : {}),
     };
 }
 export function syncRangeProfile(dataset, ranges, options = {}) {
@@ -332,21 +334,29 @@ export function groundContactViolation(stats, mode) {
             return null;
     }
 }
+function observedStartRange(S, track, first) {
+    const i = 3 * first;
+    return Math.hypot(track[i] - S[i], track[i + 1] - S[i + 1], track[i + 2] - S[i + 2]);
+}
+
 export function datasetForSolvedModelWind(dataset, track, solved, modelKind) {
     if (!solved || !Number.isFinite(solved.windE) || !Number.isFinite(solved.windN)) {
         return dataset;
     }
     const W = new Float64Array(dataset.n * 3);
     const dt = 1 / dataset.fps;
-    const x0 = track[0], y0 = track[1], z0 = track[2];
+    const {first} = physicsObservationWindow(dataset);
+    const x0 = track[first * 3], y0 = track[first * 3 + 1], z0 = track[first * 3 + 2];
     const h0 = z0 + (x0 * x0 + y0 * y0) / (2 * EARTH_RADIUS_M);
-    const nm1 = Math.max(1, dataset.n - 1);   // normalised time runs 0..1 over the clip
+    // The fitted polynomial still uses the full clip length as its scale.
+    // Its clock starts at the first measurement, held through the prefix.
+    const nm1 = Math.max(1, dataset.n - 1);
     for (let f = 0; f < dataset.n; f++) {
         const x = track[f * 3], y = track[f * 3 + 1], z = track[f * 3 + 2];
         const altitudeM = z + (x * x + y * y) / (2 * EARTH_RADIUS_M);
         const wind = solvedHorizontalWindAt(solved, {
             modelKind,
-            normalizedTime: f / nm1,
+            normalizedTime: Math.max(0, f - first) / nm1,
             altitudeM,
             referenceAltitudeM: h0,
         });
@@ -396,11 +406,11 @@ export function lanternHypothesis(fit, dataset, errFloor, {key, name, notes, win
             notes: "Fit failed — no plausible buoyant-object trajectory converged.",
         };
     }
-    const S = dataset.S;
+    const {first, last, durationSec: lanternClipT} = physicsObservationWindow(dataset);
     const track = fit.positions;
-    const range0 = Math.hypot(track[0] - S[0], track[1] - S[1], track[2] - S[2]);
+    const range0 = observedStartRange(dataset.S, track, first);
     const solved = fit.params.solved || {};
-    name = balloonDisplayName(solved, (dataset.n - 1) / dataset.fps, fit.params.modelSelection?.selectedStage);
+    name = balloonDisplayName(solved, lanternClipT, fit.params.modelSelection?.selectedStage);
     const lanternMetrics = trackMetrics(
         fit.params.windMode === "corrected" ? datasetWithWindCorrection(dataset, solved.windE, solved.windN)
             : datasetForSolvedModelWind(dataset, track, solved, "lantern"), track);
@@ -414,10 +424,10 @@ export function lanternHypothesis(fit, dataset, errFloor, {key, name, notes, win
         (p) => p.name === "shearPerM" ? "windShear" : p.name);
     const lanClamps = [];
     if (Number.isFinite(solved.shearPerM)) {
-        const x0 = track[0], y0 = track[1], z0 = track[2];
+        const x0 = track[first * 3], y0 = track[first * 3 + 1], z0 = track[first * 3 + 2];
         const h0 = z0 + (x0 * x0 + y0 * y0) / (2 * EARTH_RADIUS_M);
         let hitsShearClamp = false;
-        for (let f = 0; f < dataset.n; f++) {
+        for (let f = first; f <= last; f++) {
             const x = track[f * 3], y = track[f * 3 + 1], z = track[f * 3 + 2];
             const h = z + (x * x + y * y) / (2 * EARTH_RADIUS_M);
             const raw = 1 + solved.shearPerM * (h - h0);
@@ -440,7 +450,6 @@ export function lanternHypothesis(fit, dataset, errFloor, {key, name, notes, win
     // end (requireMinAtLeast), not just the best vertex — a simplex
     // straddling the clip end is a real still-burning/already-cooling
     // ambiguity and stays a genuine incomplete.
-    const lanternClipT = (dataset.n - 1) / dataset.fps;
     const lanternLifecycleNote = (Number.isFinite(solved.tBurn)
         && solved.tBurn >= lanternClipT)
         ? settledButUnidentifiable(fit.params.optimizer, ["vSink", "tauCool", "tBurn"],
@@ -485,7 +494,8 @@ export function lanternHypothesis(fit, dataset, errFloor, {key, name, notes, win
             windDriftE: solved.windDriftE, windDriftN: solved.windDriftN,
             windCurveE: solved.windCurveE, windCurveN: solved.windCurveN,
             vRise: solved.vRise, vSink: solved.vSink, tBurn: solved.tBurn, tauCool: solved.tauCool,
-            clipT: (dataset.n - 1) / dataset.fps,
+            clipT: lanternClipT,                  // observed duration
+            windClipT: (dataset.n - 1) / dataset.fps,  // model's wind polynomial scale
             windPolicy,
             // Soft-prior cost at the solution, so a tile that says its wind was
             // INFERRED can be checked against what the calm-wind prior paid.
@@ -551,6 +561,7 @@ export function buildHypotheses({dataset, sweep, ca, horizontalSpeed, plausible,
             + "). Use flatTerrainProbes() for a flat-plane dataset.");
     }
     const S = dataset.S;
+    const {first, last, durationSec} = physicsObservationWindow(dataset);
     const globalFrame = (f) => (dataset.frame0 ?? 0) + f;
     const dateForDatasetFrame = clipStartMs == null ? null
         : (f) => clipFrameDate(clipStartMs, dataset, f);
@@ -952,11 +963,11 @@ export function buildHypotheses({dataset, sweep, ca, horizontalSpeed, plausible,
         // not asked for
     } else if (quad && quad.positions) {
         const track = quad.positions;
-        const range0 = Math.hypot(track[0] - S[0], track[1] - S[1], track[2] - S[2]);
+        const range0 = observedStartRange(dataset.S, track, first);
         const solved = quad.params.solved || {};
         const quadMetrics = trackMetrics(
             datasetForSolvedModelWind(dataset, track, solved, "quadcopter"), track);
-        const T = (dataset.n - 1) / dataset.fps;
+        const T = durationSec;
         const peakSpeed = Math.max(Math.abs(solved.speed || 0),
             Math.abs((solved.speed || 0) + (solved.accel || 0) * T));
         // Side-aware: zero air-relative speed is passive drift and is not a
@@ -1048,7 +1059,7 @@ export function buildHypotheses({dataset, sweep, ca, horizontalSpeed, plausible,
         // carries them where a class instance could not travel.
         const described = typeof droneCtl.description === "string";
         const dm = trackMetrics(dataset, track);
-        const range0 = Math.hypot(track[0] - S[0], track[1] - S[1], track[2] - S[2]);
+        const range0 = observedStartRange(dataset.S, track, first);
         const headingTravel = Number.isFinite(droneCtl.headingTravelDeg) ? droneCtl.headingTravelDeg : NaN;
         // The comparison that makes this hypothesis mean something: how much
         // better the UNCONSTRAINED multirotor did. A small gap says an ordinary
@@ -1233,10 +1244,17 @@ export function buildHypotheses({dataset, sweep, ca, horizontalSpeed, plausible,
                 track[f * 3 + 1] - S[f * 3 + 1], track[f * 3 + 2] - S[f * 3 + 2]);
         }
         const sortedR = Array.from(ranges).sort((a, b) => a - b);
-        const linearConditioning = assessLinearFitConditioning(dataset, {positions: track});
+        const linearConditioning = assessLinearFitConditioning(dataset, {
+            positions: track, model: key === "gfCA" ? "CA" : "CV", design: fit.conditioning,
+        });
+        const caNote = key === "gfCA"
+            ? ` CA geometry: ${linearConditioning.conditioning}, rank ${linearConditioning.effectiveRank}/9.`
+                + (linearConditioning.rangeConstraintsApplied
+                    ? ` Soft range limits applied to ${linearConditioning.rangeConstraintsApplied} samples.` : "")
+            : "";
         const collapsedNote = !linearConditioning?.collapse ? ""
             : linearConditioning.collapseReason === "near-camera-weak-geometry"
-                ? " CAUTION: near-camera result under poor CV-family conditioning — "
+                ? " CAUTION: near-camera result under poor conditioning — "
                     + "high artifact risk; treat its range and speed as unreliable."
                 : " CAUTION: this fit has collapsed onto the sensor path — its "
                     + "range and speed are artifacts, not measurements.";
@@ -1251,7 +1269,7 @@ export function buildHypotheses({dataset, sweep, ca, horizontalSpeed, plausible,
                 + "perpendicular distance from the fitted trajectory to each LOS ray. The fit has no "
                 + "independent range measurement, so weak viewing geometry can make its distance "
                 + "unstable or collapse the result toward the sensor. Read it as a fitting-method "
-                + "comparison, not as an object hypothesis." + collapsedNote,
+                + "comparison, not as an object hypothesis." + caNote + collapsedNote,
         });
     };
     addDirectCurveFit(constantVelocity, {
@@ -1548,13 +1566,19 @@ export function buildHypotheses({dataset, sweep, ca, horizontalSpeed, plausible,
         if (h.track) {
             const altitude = (f) => h.track[f * 3 + 2]
                 + (h.track[f * 3] ** 2 + h.track[f * 3 + 1] ** 2) / (2 * EARTH_RADIUS_M);
-            h.windSamples = [0, Math.floor((dataset.n - 1) / 2), dataset.n - 1].map(f =>
-                mode !== "fitted"
-                    ? {u: dataset.W[f * 3] * dataset.fps + (h.params.windCorrectionE ?? 0),
-                        v: dataset.W[f * 3 + 1] * dataset.fps + (h.params.windCorrectionN ?? 0)}
-                    : solvedHorizontalWindAt(h.params, {modelKind: h.key,
-                        normalizedTime: f / Math.max(1, dataset.n - 1),
-                        altitudeM: altitude(f), referenceAltitudeM: altitude(0)}));
+            // The midpoint can fall halfway between two frames. Interpolate
+            // the sampled inputs there and evaluate the polynomial at that time.
+            h.windSamples = [first, (first + last) / 2, last].map(f => {
+                const lo = Math.floor(f), hi = Math.ceil(f);
+                if (mode !== "fitted") {
+                    const component = k => (dataset.W[lo * 3 + k] + dataset.W[hi * 3 + k]) * dataset.fps / 2;
+                    return {u: component(0) + (h.params.windCorrectionE ?? 0),
+                        v: component(1) + (h.params.windCorrectionN ?? 0)};
+                }
+                return solvedHorizontalWindAt(h.params, {modelKind: h.key,
+                    normalizedTime: (f - first) / Math.max(1, dataset.n - 1),
+                    altitudeM: (altitude(lo) + altitude(hi)) / 2, referenceAltitudeM: altitude(first)});
+            });
         }
         h.params.windPolicy = h.params.unconstrained ? "wind is not determined; ground motion is shown"
             : mode === "corrected" ? "supplied series plus a constant correction penalized by the stated uncertainty"

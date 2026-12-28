@@ -32,6 +32,12 @@ export function datasetWithConstantWind(dataset, windE, windN) {
     return {...dataset, W};
 }
 
+// Display profiles span the observed interval, while a fitted wind
+// polynomial's unit of time is the entire clip. Older records lack windClipT.
+export function windTimeAtFraction({clipT, windClipT}, fraction) {
+    return windClipT > 0 && Number.isFinite(clipT) ? fraction * clipT / windClipT : fraction;
+}
+
 /**
  * Reconstruct the horizontal wind represented by a solved physics hypothesis.
  *

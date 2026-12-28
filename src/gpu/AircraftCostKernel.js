@@ -8,8 +8,8 @@
  * f32 PRECISION. WGSL has no f64, and the f64 code works in absolute ENU
  * coordinates, which f32 cannot hold to the metre over tens of kilometres. The
  * kernel therefore never subtracts two absolute positions:
- *   - r = X(f) - S(f) is built from G(f) = S(0) - S(f), formed here in f64, plus
- *     R0 * D(0), plus the displacement flown since frame 0;
+ *   - r = X(f) - S(f) is built from G(f) = S(first) - S(f), formed here in f64, plus
+ *     R0 * D(first), plus the displacement since the first observation;
  *   - the heading at each block start is the closed form of the CPU's running
  *     sum of block headings, not a running sum;
  *   - the angle is atan2(|r x d|, r . d). acos of a near-unit dot product cannot
@@ -17,6 +17,7 @@
  * Measured against the f64 cost: <= 2e-6 relative near an optimum.
  */
 
+import {aircraftIntegrationFrames} from "../LOSFitSampling";
 import {WIND_PRIOR_SIGMA_MS} from "../TraverseWind";
 
 export const AIRCRAFT_KERNEL_DIM = 6;
@@ -57,9 +58,10 @@ fn cost(p: Params) -> f32 {
         a += vec3f(vx * dtB + ktable[o + 6u],
                    vy * dtB + ktable[o + 7u],
                    (climb - (px * vx + py * vy) / earthR) * dtB + ktable[o + 8u]);
+        let d = vec3f(ktable[o + 3u], ktable[o + 4u], ktable[o + 5u]);
+        if (all(d == vec3f(0.0))) { continue; }
         let r = vec3f(ktable[o], ktable[o + 1u], ktable[o + 2u]) + rd0 + a;
         if (length(r) < 1.0) { return 1e9; }
-        let d = vec3f(ktable[o + 3u], ktable[o + 4u], ktable[o + 5u]);
         sum += atan2(length(cross(r, d)), dot(r, d));
         count += 1.0;
     }
@@ -84,31 +86,40 @@ fn cost(p: Params) -> f32 {
  * Build the kernel for one dataset and one set of fitAircraft objective settings.
  * @param {object} args
  *   dataset       {n, fps, S, D}
- *   costFrames    the strided frame list fitAircraft scores (first entry 0)
+ *   costFrames    the strided frame list fitAircraft scores (first entry is the first observed frame)
  *   cumW          cumulative per-frame wind displacement (cumulativeWind)
  *   T, errSigma, turnSigma, climbSigma, tasTarget, tasSigma, groundPrior, earthRadius
  */
 export function buildAircraftKernel({dataset, costFrames, cumW, T, errSigma, turnSigma, climbSigma,
-    tasTarget, tasSigma, groundPrior = null, earthRadius, freeWind = false}) {
+    tasTarget, tasSigma, groundPrior = null, earthRadius, freeWind = false,
+    integrationFrames = aircraftIntegrationFrames(dataset, costFrames)}) {
     const {S, D, fps} = dataset;
-    const nc = costFrames.length - 1;
+    const first = costFrames[0], a = first * 3;
+    const nc = integrationFrames.length - 1;
     const table = new Float32Array(Math.max(1, nc) * TABLE_STRIDE);
-    for (let ci = 1; ci < costFrames.length; ci++) {
-        const f = costFrames[ci], prevF = costFrames[ci - 1], o = (ci - 1) * TABLE_STRIDE, b = f * 3, pb = prevF * 3;
-        table[o] = S[0] - S[b];
-        table[o + 1] = S[1] - S[b + 1];
-        table[o + 2] = S[2] - S[b + 2];
-        table[o + 3] = D[b]; table[o + 4] = D[b + 1]; table[o + 5] = D[b + 2];
+    let nextObservation = 1;
+    for (let ci = 1; ci < integrationFrames.length; ci++) {
+        const f = integrationFrames[ci], prevF = integrationFrames[ci - 1];
+        const o = (ci - 1) * TABLE_STRIDE, b = f * 3, pb = prevF * 3;
+        // Observed directions are unit vectors. Leave a zero vector for an
+        // integration-only step so the shader skips it before scoring range.
+        if (f === costFrames[nextObservation]) {
+            nextObservation++;
+            table[o] = S[a] - S[b];
+            table[o + 1] = S[a + 1] - S[b + 1];
+            table[o + 2] = S[a + 2] - S[b + 2];
+            table[o + 3] = D[b]; table[o + 4] = D[b + 1]; table[o + 5] = D[b + 2];
+        }
         table[o + 6] = freeWind ? 0 : cumW[b] - cumW[pb];
         table[o + 7] = freeWind ? 0 : cumW[b + 1] - cumW[pb + 1];
         table[o + 8] = freeWind ? 0 : cumW[b + 2] - cumW[pb + 2];
-        table[o + 9] = prevF / fps;
-        table[o + 10] = f / fps;
+        table[o + 9] = (prevF - first) / fps;
+        table[o + 10] = (f - first) / fps;
     }
     const hasStart = !!groundPrior && groundPrior.startZ !== undefined && groundPrior.startZ !== null;
     const hasEnd = !!groundPrior && groundPrior.endZ !== undefined && groundPrior.endZ !== null;
     const params = Float32Array.from([
-        nc, S[0], S[1], S[2], D[0], D[1], D[2], earthRadius,
+        nc, S[a], S[a + 1], S[a + 2], D[a], D[a + 1], D[a + 2], earthRadius,
         errSigma, turnSigma, climbSigma, tasTarget, tasSigma, T,
         hasStart ? 1 : 0, hasStart ? groundPrior.startZ : 0,
         hasEnd ? 1 : 0, hasEnd ? groundPrior.endZ : 0,
@@ -144,9 +155,10 @@ export function aircraftKernelCostF64(kernel, p) {
         a[0] += vx * dtB + tab[o + 6];
         a[1] += vy * dtB + tab[o + 7];
         a[2] += (climb - (px * vx + py * vy) / earthR) * dtB + tab[o + 8];
+        const d = [tab[o + 3], tab[o + 4], tab[o + 5]];
+        if (d[0] === 0 && d[1] === 0 && d[2] === 0) continue;
         const r = [tab[o] + rd0[0] + a[0], tab[o + 1] + rd0[1] + a[1], tab[o + 2] + rd0[2] + a[2]];
         if (Math.hypot(r[0], r[1], r[2]) < 1) return 1e9;
-        const d = [tab[o + 3], tab[o + 4], tab[o + 5]];
         const cx = r[1] * d[2] - r[2] * d[1], cy = r[2] * d[0] - r[0] * d[2], cz = r[0] * d[1] - r[1] * d[0];
         sum += Math.atan2(Math.hypot(cx, cy, cz), r[0] * d[0] + r[1] * d[1] + r[2] * d[2]);
         count++;

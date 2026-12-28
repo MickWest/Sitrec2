@@ -76,11 +76,8 @@ export async function applyElevationInterpolationAsync(
                 const xIndex = i % nPosition;
                 const yIndex = Math.floor(i / nPosition);
 
-                let yTileFraction = yIndex / (nPosition - 1);
-                let xTileFraction = xIndex / (nPosition - 1);
-
-                if (xTileFraction >= 1) xTileFraction = 1 - 1e-6;
-                if (yTileFraction >= 1) yTileFraction = 1 - 1e-6;
+                const yTileFraction = yIndex / (nPosition - 1);
+                const xTileFraction = xIndex / (nPosition - 1);
 
                 const xWorld = tileX + xTileFraction;
                 const yWorld = tileY + yTileFraction;
@@ -139,6 +136,8 @@ export async function applyElevationInterpolationAsync(
                     nPosition, // Grid dimension (nPosition x nPosition grid)
                     latLonData, // Pre-calculated in main thread
                     elevationData: elevationDataCopy,
+                    elevationRegistration: elevationTile.elevationRegistration,
+                    elevationShape: elevationTile.shape,
                     elevationSize,
                     elevationZoom,
                     tileX,

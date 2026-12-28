@@ -1,3 +1,4 @@
+import {sampleElevationTile} from "./ElevationSampling";
 import {SceneLineSegments} from "./SceneLines";
 import {terrainMeshHeightError} from "./TerrainGeometryError";
 import {SceneLineMaterial} from "./SceneLineMaterial";
@@ -805,7 +806,8 @@ export class QuadTreeTile {
 
         this.deferGeometryError(elevationTile.elevation, elevationSize, nPosition - 1,
             tileOffsetX * tileFractionX, tileOffsetY * tileFractionY, tileFractionX,
-            this.map.elevationMap.options.zScale ?? 1, Math.min(...Object.values(geoidCorners)));
+            this.map.elevationMap.options.zScale ?? 1, Math.min(...Object.values(geoidCorners)),
+            elevationTile.elevationRegistration ?? "legacy");
 
         // Apply elevation data directly to vertices
         for (let i = 0; i < geometry.attributes.position.count; i++) {
@@ -817,14 +819,9 @@ export class QuadTreeTile {
             const yIndex = Math.floor(i / nPosition);
 
             // Calculate the fraction of the tile that the vertex is in
-            let yTileFraction = yIndex / (nPosition - 1);
-            let xTileFraction = xIndex / (nPosition - 1);
+            const yTileFraction = yIndex / (nPosition - 1);
+            const xTileFraction = xIndex / (nPosition - 1);
 
-            // Clamp fractions to tile bounds
-            if (xTileFraction >= 1) xTileFraction = 1 - 1e-6;
-            if (yTileFraction >= 1) yTileFraction = 1 - 1e-6;
-
-            // Get world tile coordinates
             const xWorld = tileBaseX + xTileFraction;
             const yWorld = tileBaseY + yTileFraction;
 
@@ -838,46 +835,11 @@ export class QuadTreeTile {
 
             // Get elevation with bilinear interpolation from the elevation tile data
             // Map vertex position to elevation data coordinates, accounting for tile fraction and offset
-            let elevationLocalX, elevationLocalY;
+            let elevation = sampleElevationTile(elevationTile,
+                (tileOffsetX + xTileFraction) * tileFractionX,
+                (tileOffsetY + yTileFraction) * tileFractionY);
 
-            if (elevationZoom === tileZ) {
-                // Same zoom level - direct mapping
-                elevationLocalX = xTileFraction * (elevationSize - 1);
-                elevationLocalY = yTileFraction * (elevationSize - 1);
-            } else {
-                // Lower zoom level (parent tile) - map to the specific portion of the parent
-                // Calculate the offset within the parent tile and add the texture tile fraction
-                const parentOffsetX = (tileOffsetX + xTileFraction) * tileFractionX;
-                const parentOffsetY = (tileOffsetY + yTileFraction) * tileFractionY;
-                elevationLocalX = parentOffsetX * (elevationSize - 1);
-                elevationLocalY = parentOffsetY * (elevationSize - 1);
-            }
-
-            // Get the four surrounding elevation data points for interpolation
-            const x0 = Math.floor(elevationLocalX);
-            const x1 = Math.min(elevationSize - 1, x0 + 1);
-            const y0 = Math.floor(elevationLocalY);
-            const y1 = Math.min(elevationSize - 1, y0 + 1);
-
-            // Get the fractional parts for interpolation
-            const fx = elevationLocalX - x0;
-            const fy = elevationLocalY - y0;
-
-            // Sample the four corner elevation values
-            const e00 = elevationTile.elevation[y0 * elevationSize + x0];
-            const e01 = elevationTile.elevation[y0 * elevationSize + x1];
-            const e10 = elevationTile.elevation[y1 * elevationSize + x0];
-            const e11 = elevationTile.elevation[y1 * elevationSize + x1];
-
-            // Bilinear interpolation
-            const e0 = e00 + (e01 - e00) * fx;
-            const e1 = e10 + (e11 - e10) * fx;
-            let elevation = e0 + (e1 - e0) * fy;
-
-            // Apply z-scale if available
-            if (this.map.elevationMap.options.zScale) {
-                elevation *= this.map.elevationMap.options.zScale;
-            }
+            elevation *= this.map.elevationMap.options.zScale ?? 1;
 
             // Clamp to geoid sea level to avoid z-fighting with ocean tiles
             const seaLevel = interpolateGeoidOffset(geoidCorners, xTileFraction, yTileFraction);
@@ -1441,7 +1403,8 @@ export class QuadTreeTile {
         // geometry rebuild, not in the per-camera tile traversal.
         this.deferGeometryError(elevationTile.elevation, elevationSize, nPosition - 1,
             tileOffsetX * tileFractionX, tileOffsetY * tileFractionY, tileFractionX,
-            this.map.elevationMap.options.zScale ?? 1, elevationTile.elevationDataBounds?.min ?? bounds?.min ?? 0);
+            this.map.elevationMap.options.zScale ?? 1, elevationTile.elevationDataBounds?.min ?? bounds?.min ?? 0,
+            elevationTile.elevationRegistration ?? "legacy");
 
         // V5 Phase 1.2: begin measurement now that we know we'll complete
         // the vertex loop.
@@ -1458,11 +1421,8 @@ export class QuadTreeTile {
             const xIndex = i % nPosition;
             const yIndex = Math.floor(i / nPosition);
 
-            let yTileFraction = yIndex / (nPosition - 1);
-            let xTileFraction = xIndex / (nPosition - 1);
-
-            if (xTileFraction >= 1) xTileFraction = 1 - 1e-6;
-            if (yTileFraction >= 1) yTileFraction = 1 - 1e-6;
+            const yTileFraction = yIndex / (nPosition - 1);
+            const xTileFraction = xIndex / (nPosition - 1);
 
             const xWorld = xTile + xTileFraction;
             const yWorld = yTile + yTileFraction;
@@ -1470,38 +1430,11 @@ export class QuadTreeTile {
             const lat = this.map.options.mapProjection.getNorthLatitude(yWorld, zoomTile);
             const lon = this.map.options.mapProjection.getLeftLongitude(xWorld, zoomTile);
 
-            let elevationLocalX, elevationLocalY;
+            let elevation = sampleElevationTile(elevationTile,
+                (tileOffsetX + xTileFraction) * tileFractionX,
+                (tileOffsetY + yTileFraction) * tileFractionY);
 
-            if (elevationZoom === zoomTile) {
-                elevationLocalX = xTileFraction * (elevationSize - 1);
-                elevationLocalY = yTileFraction * (elevationSize - 1);
-            } else {
-                const parentOffsetX = (tileOffsetX + xTileFraction) * tileFractionX;
-                const parentOffsetY = (tileOffsetY + yTileFraction) * tileFractionY;
-                elevationLocalX = parentOffsetX * (elevationSize - 1);
-                elevationLocalY = parentOffsetY * (elevationSize - 1);
-            }
-
-            const x0 = Math.floor(elevationLocalX);
-            const x1 = Math.min(elevationSize - 1, x0 + 1);
-            const y0 = Math.floor(elevationLocalY);
-            const y1 = Math.min(elevationSize - 1, y0 + 1);
-
-            const fx = elevationLocalX - x0;
-            const fy = elevationLocalY - y0;
-
-            const e00 = elevationTile.elevation[y0 * elevationSize + x0];
-            const e01 = elevationTile.elevation[y0 * elevationSize + x1];
-            const e10 = elevationTile.elevation[y1 * elevationSize + x0];
-            const e11 = elevationTile.elevation[y1 * elevationSize + x1];
-
-            const e0 = e00 + (e01 - e00) * fx;
-            const e1 = e10 + (e11 - e10) * fx;
-            let elevation = e0 + (e1 - e0) * fy;
-
-            if (this.map.elevationMap.options.zScale) {
-                elevation *= this.map.elevationMap.options.zScale;
-            }
+            elevation *= this.map.elevationMap.options.zScale ?? 1;
 
             // Clamp to geoid sea level to avoid z-fighting with ocean tiles
             const seaLevel = interpolateGeoidOffset(geoidCorners, xTileFraction, yTileFraction);
@@ -2335,10 +2268,9 @@ export class QuadTreeTile {
         const height = pixels.shape[0];
         const width = pixels.shape[1];
         this.shape = [width, height];
+        this.elevationRegistration = "area";
         const elevation = new Float32Array(width * height);
         const geoidCorners = geoidCorrectionForTile(this.map.options.mapProjection, this.z, this.x, this.y);
-        const xScale = width > 1 ? 1 / (width - 1) : 0;
-        const yScale = height > 1 ? 1 / (height - 1) : 0;
         let missing = 0, minimum = Infinity, maximum = -Infinity;
         this.elevationNoData = null;
         let ancestorData;
@@ -2351,7 +2283,7 @@ export class QuadTreeTile {
                     pixels.data[rgba + 1] +
                     pixels.data[rgba + 2] / 256.0 -
                     32768.0;
-                const geoid = interpolateGeoidOffset(geoidCorners, x * xScale, y * yScale);
+                const geoid = interpolateGeoidOffset(geoidCorners, (x + .5) / width, (y + .5) / height);
                 let value = raw + geoid;
                 if (raw === -32768 || pixels.data[rgba + 3] === 0) {
                     this.elevationNoData ??= new Uint8Array(width * height);
@@ -2363,7 +2295,7 @@ export class QuadTreeTile {
                         let ancestor = this.parent;
                         while (ancestor && (!ancestor.elevation || ancestor.elevationLoadFailed)) ancestor = ancestor.parent;
                         ancestorData = ancestor && width === height
-                            ? this.buildElevationFromAncestor(ancestor, width)?.elevation : null;
+                            ? this.buildElevationFromAncestor(ancestor, width, this.elevationRegistration)?.elevation : null;
                     }
                     value = ancestorData?.[ij] ?? geoid;
                     missing++;
@@ -2412,11 +2344,10 @@ export class QuadTreeTile {
         const height = pixels.shape[0];
         const width = pixels.shape[1];
         this.shape = [width, height];
+        this.elevationRegistration = "area";
         const elevation = new Float32Array(width * height);
         this.elevationNoData = null;
         const geoidCorners = geoidCorrectionForTile(this.map.options.mapProjection, this.z, this.x, this.y);
-        const xScale = width > 1 ? 1 / (width - 1) : 0;
-        const yScale = height > 1 ? 1 / (height - 1) : 0;
         for (let y = 0; y < height; y++) {
             for (let x = 0; x < width; x++) {
                 const ij = x + width * y;       // row-major, x fastest
@@ -2430,7 +2361,7 @@ export class QuadTreeTile {
                         pixels.data[rgba + 1] * 256 +
                         pixels.data[rgba + 2]) * 0.1
                     - 10000 +
-                    interpolateGeoidOffset(geoidCorners, x * xScale, y * yScale);
+                    interpolateGeoidOffset(geoidCorners, (x + .5) / width, (y + .5) / height);
             }
         }
         this.elevation = elevation;
@@ -2442,6 +2373,7 @@ export class QuadTreeTile {
         }
 
         this.shape = [width, height];
+        this.elevationRegistration = "posts";
 
         // Apply geoid correction (convert from MSL/NAVD88 to HAE) — same as PNG path.
         // Without this, tiles at different positions get different uncorrected geoid offsets,

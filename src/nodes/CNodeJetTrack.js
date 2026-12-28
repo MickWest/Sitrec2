@@ -73,27 +73,17 @@ export class CNodeJetTrack extends CNodeTrack {
 
         const headingNode = this.in.heading.getRoot()
 
-        // get the initial heading angle
-        // if the heading is a CNodeHeading, then use the getHeading function (legacy)
-        // of we can just supply a number or GUIValue
-        let jetHeading
-        if (this.in.heading.getHeading !== undefined) {
-            jetHeading = headingNode.getHeading(0)
-        } else {
-            jetHeading = headingNode.getValueFrame(0)
-        }
-
-
-        const jetPos = this.in.origin.p(0)
-
-        // Get terrain node for AGL mode
+        const forcedHeading = headingNode.forceHeadingPerFrame;
+        const jetPos = this.in.origin.p(0);
         const terrainNode = this.agl ? (this.in.terrain ?? NodeMan.get("TerrainModel", false) ?? null) : null;
 
-        //  new code, jet is at jetOrigin, an arbitrary point in ECEF
-        const jetFwd = getLocalNorthVector(jetPos)
-        const jetUp = getLocalUpVector(jetPos)
-
-        jetFwd.applyAxisAngle(jetUp, radians(-jetHeading))
+        // Manual headings initialize the integrated turn-rate model once.
+        let jetHeading, jetFwd;
+        if (!forcedHeading) {
+            jetHeading = this.in.heading.getHeading !== undefined
+                ? headingNode.getHeading(0) : headingNode.getValueFrame(0);
+            jetFwd = getLocalNorthVector(jetPos).applyAxisAngle(getLocalUpVector(jetPos), radians(-jetHeading));
+        }
 
         // Physical seconds per rendered frame. The wind node's per-frame
         // vector is scaled by simSpeed (physical-time convention); the jet's
@@ -107,6 +97,14 @@ export class CNodeJetTrack extends CNodeTrack {
             if (terrainNode) {
                 const clamped = this.getPointBelowCached(terrainNode, jetPos, this.agl, f);
                 jetPos.copy(clamped);
+            }
+
+            // Each imported bearing describes this pose and the interval
+            // from f to f+1. Rebuild it in the local frame at this position
+            // so that moving across meridians cannot rotate a compass course.
+            if (forcedHeading) {
+                jetHeading = headingNode.getValueFrame(f);
+                jetFwd = getLocalNorthVector(jetPos).applyAxisAngle(getLocalUpVector(jetPos), radians(-jetHeading));
             }
 
             // first store the current position
@@ -147,17 +145,13 @@ export class CNodeJetTrack extends CNodeTrack {
             this.in.wind.setPosition(jetPos)
             jetPos.add(this.in.wind.v(f))
 
+            if (forcedHeading) continue;
+
             // get the angle we rotate around the up axis this frame
             let turnRate = this.in.turnRate.getValueFrame(f)
 
             if (racetrackMode) {
                 turnRate = this.racetrackTurnRate(f, turnRate, legSec, transSec);
-            }
-
-            if (headingNode.forceHeadingPerFrame) {
-                // if we are using a custom heading file, then calculate the angle
-                // change (a rate that applies EXACTLY the per-frame delta under dt)
-                turnRate = (headingNode.getValueFrame(f) - jetHeading) / dt;
             }
 
             // rotate around local up (opposite of gravity)
@@ -175,14 +169,7 @@ export class CNodeJetTrack extends CNodeTrack {
             jetFwd.crossVectors(rightAxis, upAxis) // then fwd is a right angles to right and up
 
 
-            if (headingNode.forceHeadingPerFrame) {
-                // if we are using a custom heading file, then force the heading to match that value
-                jetHeading = headingNode.getValueFrame(f)
-            } else {
-                // otherwise adjust the heading based on the turn rate
-                jetHeading += turnRate * dt
-            }
-
+            jetHeading += turnRate * dt;
         }
         assert(this.frames == this.array.length, "frames length mismatch");
     }

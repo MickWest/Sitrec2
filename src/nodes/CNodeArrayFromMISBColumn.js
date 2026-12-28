@@ -33,19 +33,14 @@ export class CNodeArrayFromMISBColumn extends CNodeEmptyArray {
 
     recalculate() {
 
-        // this.in.misb is a track that has "misbRow" properties for each entry
-        // the number of frames in the track is the length of the array
-        // so we inherit that
-
-        // first check if there's a sourceArray, if not, use the array
-        // sourceArray is the original array in a smoothed node
-        let inputArray = this.in.misb.sourceArray
-
-        if (inputArray === undefined) {
-            inputArray = this.in.misb.array;
-        }
-
-        this.frames = inputArray.length; // not sure if we want to do it like that
+        // A smoother already applied the offset to sourceArray. Direct
+        // tracks store unshifted frames and apply the offset only on read.
+        const source = this.in.misb;
+        source.ensureRecalculated?.();
+        const inputArray = source.sourceArray ?? (source.getTimeOffsetFrames?.()
+            ? Array.from({length: source.frames}, (_, f) => source.v(f))
+            : source.array);
+        this.frames = inputArray.length;
 
         // this.degrees has to reach the INTERPOLATION, not just the smoothing below.
         // Every angle column is created with degrees=true (see

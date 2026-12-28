@@ -1,7 +1,6 @@
 // get heading in the local tangent plane - i.e. the compass heading
 import {NodeMan, Sit} from "./Globals";
 import {degrees} from "./utils";
-import {assert} from "./assert";
 import {getLocalUpVector, getLocalNorthVector} from "./SphericalMath";
 import {V3} from "./threeUtils";
 import {trackMotion, trackTangent} from "./TrackMotion";
@@ -49,13 +48,17 @@ export function horizontalTurnBank(velocityA, velocityB, velocity, up, secondsBe
     return Math.atan(speed * deltaHeading / (9.77468 * secondsBetween));
 }
 
-// per frame acceleration
-// essential the first derivative of the position
+// Centred second difference in m/s². At an endpoint use the nearest
+// complete stencil, and treat a straight two-point segment as unaccelerated.
 export function trackAcceleration(source, f) {
-    const v1 = trackVelocity(source, f,     0)
-    const v2 = trackVelocity(source, f + 1, 1)
-    const fwd = v2.clone().sub(v1)
-    return fwd
+    const frames = source.frames || Sit.frames;
+    const dt = (Sit.simSpeed ?? 1) / Sit.fps;
+    if (frames < 3 || !(dt > 0)) return V3();
+    const centre = Math.max(1, Math.min(f, frames - 2));
+    const p = source.p(centre);
+    const before = p.clone().sub(source.p(centre - 1));
+    const after = source.p(centre + 1).clone().sub(p);
+    return after.sub(before).divideScalar(dt * dt);
 }
 
 // Total 3D acceleration in g, matching CNodeGForce (no gravity offset).
@@ -106,77 +109,89 @@ export function trackBoundingBox(track) {
     return {min:min, max:max};
 }
 
-// given two CNodeMISBDataTrack data nodes, find the time at which they are closest
-// simply find the start and end overlap times
-// then iterate over that time range for both tracks to find the closest time
-// returns null if either track has no MISB data or the two never overlap in time
-export function closestIntersectionTime(track1, track2) {
-    console.log(track1, track2)
-
-    track1 = NodeMan.get(track1);
-    track2 = NodeMan.get(track2);
-    const misb1 = track1.misb;
-    const misb2 = track2.misb;
-    // synthetic and balloon tracks are computed per frame and have no timestamps to compare
-    if (!misb1?.length || !misb2?.length) return null;
-    const frames1 = misb1.length;
-    const frames2 = misb2.length;
-
-    // Need to use getTime to get the time in milliseconds
-    // as some of the timestamps are in microseconds
-    const start1 = track1.getTime(0);
-    const start2 = track2.getTime(0);
-    const end1 = track1.getTime(frames1 - 1);
-    const end2 = track2.getTime(frames2 - 1);
-
-    // convert all four times to strings
-    const start1String = new Date(start1).toISOString();
-    const start2String = new Date(start2).toISOString();
-    const end1String = new Date(end1).toISOString();
-    const end2String = new Date(end2).toISOString();
-    console.log(`Start1: ${start1String}, Start2: ${start2String}, End1: ${end1String}, End2: ${end2String}`);
-
-    // assert they are all defined, one assert per line, with message
-    assert(start1 !== undefined, "Missing start1");
-    assert(start2 !== undefined, "Missing start2");
-    assert(end1 !== undefined, "Missing end1");
-    assert(end2 !== undefined, "Missing end2");
-    const start = Math.max(start1, start2);
-    const end = Math.min(end1, end2);
-    // a real check, not an assert (those are stripped in production): with no overlap
-    // there is no closest approach, and the midpoint of the gap is meaningless
-    if (!(start < end)) return null;
-
-    const startString = new Date(start).toISOString();
-    const endString = new Date(end).toISOString();
-//    console.log(`INTERSECTION Start: ${startString}, End: ${endString}`);
-
-
-    // use the middle of the time as default best time
-    let bestTime = (start+end)/2;
-    let bestDistance = getDistanceBetweenTracks(track1, track2, bestTime);
-
-    for (let time = start; time < end; time += 1000) {
-        const p1 = track1.getPositionAtTime(time);
-        const p2 = track2.getPositionAtTime(time);
-        const distance = p1.distanceTo(p2);
-       // console.log(`Time: ${time}, Distance: ${distance}`);
-        if (distance < bestDistance) {
-//            console.log(`New Best Time: ${timeString}, Distance: ${distance}`);
-            bestDistance = distance;
-            bestTime = time;
+// Use the sparse display positions when available. They already omit
+// filtered fixes. Sort without changing the source rows, with the same
+// last-valid-fix rule as CNodeTrackFromMISB for repeated timestamps.
+function timedFixes(track) {
+    const fixes = [];
+    const displayed = track.array?.length === track.misb.length;
+    for (let i = 0; i < track.misb.length; i++) {
+        const time = track.getTime(i);
+        if (!Number.isFinite(time)) continue;
+        const position = displayed ? track.array[i]?.position
+            : track.getPosition ? track.getPosition(i) : track.p(i);
+        if (Number.isFinite(position?.x) && Number.isFinite(position.y) && Number.isFinite(position.z)) {
+            fixes.push({time, position});
         }
     }
-    const timeString = new Date(bestTime).toISOString();
-//    console.log(`New Best Time: ${timeString}, Distance: ${bestDistance}`);
+    if (fixes.some((p, i) => i && p.time < fixes[i - 1].time)) fixes.sort((a, b) => a.time - b.time);
+    let count = 0;
+    for (const fix of fixes) {
+        if (count && fix.time === fixes[count - 1].time) count--;
+        fixes[count++] = fix;
+    }
+    fixes.length = count;
+    return fixes;
+}
 
+function interpolateFix(a, b, time) {
+    return a.position.clone().lerp(b.position, (time - a.time) / (b.time - a.time));
+}
+
+// Use the same interpolation for the camera framing and the closest approach.
+export function positionAtTrackTime(track, time) {
+    const fixes = timedFixes(track);
+    if (!fixes.length || !Number.isFinite(time)) return null;
+    if (time <= fixes[0].time) return fixes[0].position.clone();
+    for (let i = 1; i < fixes.length; i++) {
+        if (time <= fixes[i].time) return interpolateFix(fixes[i - 1], fixes[i], time);
+    }
+    return fixes[fixes.length - 1].position.clone();
+}
+
+// Between successive fixes from either track the relative ECEF displacement
+// is linear. Project the origin onto each such segment, including both ends.
+export function closestIntersectionTime(track1, track2) {
+    track1 = NodeMan.get(track1);
+    track2 = NodeMan.get(track2);
+    if (!track1.misb?.length || !track2.misb?.length) return null;
+    const a = timedFixes(track1), b = timedFixes(track2);
+    if (a.length < 2 || b.length < 2) return null;
+    const start = Math.max(a[0].time, b[0].time);
+    const end = Math.min(a[a.length - 1].time, b[b.length - 1].time);
+    // A single shared instant does not establish an overlapping interval.
+    if (start >= end) return null;
+    const middle = (start + end) / 2;
+    let bestTime = null, bestDistanceSq = Infinity;
+    let i = 1, j = 1;
+    while (i < a.length && j < b.length) {
+        const lo = Math.max(a[i - 1].time, b[j - 1].time);
+        const hi = Math.min(a[i].time, b[j].time);
+        if (lo < hi) {
+            const relative = t => interpolateFix(a[i - 1], a[i], t).sub(interpolateFix(b[j - 1], b[j], t));
+            const r = relative(lo);
+            const delta = relative(hi).sub(r);
+            const lengthSq = delta.lengthSq();
+            // Keep the previous midpoint preference for constant separation.
+            const fraction = lengthSq ? -r.dot(delta) / lengthSq : (middle - lo) / (hi - lo);
+            const u = Math.min(1, Math.max(0, fraction));
+            const distanceSq = r.addScaledVector(delta, u).lengthSq();
+            const time = lo + (hi - lo) * u;
+            if (distanceSq < bestDistanceSq ||
+                (distanceSq === bestDistanceSq && Math.abs(time - middle) < Math.abs(bestTime - middle))) {
+                bestDistanceSq = distanceSq;
+                bestTime = time;
+            }
+        }
+        if (a[i].time <= hi) i++;
+        if (b[j].time <= hi) j++;
+    }
     return bestTime;
-
 }
 
 export function getDistanceBetweenTracks(track1, track2, time) {
     const p1 = track1.getPositionAtTime(time);
     const p2 = track2.getPositionAtTime(time);
-    return p1.distanceTo(p2);
+    return p1 && p2 ? p1.distanceTo(p2) : null;
 }
 

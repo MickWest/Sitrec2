@@ -1,5 +1,27 @@
-import {CapsuleGeometry, CylinderGeometry, Vector3} from "three";
-import {refineAxialThermalGeometry} from "../src/rendering/SolarSurfacePatches";
+import {BoxGeometry, CapsuleGeometry, CylinderGeometry, Group, Mesh, Vector3} from "three";
+import {refineAxialThermalGeometry, SolarSurfacePatches} from "../src/rendering/SolarSurfacePatches";
+import {solarSurfaceState} from "../tools/thermal/solarSurface";
+
+test("narrow axial heat integrates across triangles and follows changes to the heat settings", () => {
+    const source = new Mesh(new BoxGeometry(1, 1, 2));
+    new Group().add(source);
+    const patches = new SolarSurfacePatches(source);
+    const settings = solarSurfaceState({internalHeatFluxWm2: 1000, internalHeatSigmaFraction: .01});
+    const expected = 4 * 1000 * .01 * Math.sqrt(2 * Math.PI); // four side walls
+    for (const center of [0, .03, -.045, 1]) {
+        settings.internalHeatCenterFraction = center;
+        patches.update(settings, new Vector3(1, 0, 0), false);
+        expect(patches.heatingReport.areaM2).toBeCloseTo(10, 8);
+        // A band centred on the end cap heats its entire square metre plus half the barrel integral.
+        expect(patches.heatingReport.suppliedPowerW).toBeCloseTo(center === 1 ? expected / 2 + 1000 : expected, 5);
+    }
+    settings.internalHeatFluxWm2 = 0;
+    patches.update(settings, new Vector3(1, 0, 0), true);
+    expect(patches.heatingReport.suppliedPowerW).toBeCloseTo(2 * settings.solarAbsorptivity * settings.solarIrradianceWm2, 5);
+    patches.dispose();
+    source.material.dispose();
+    source.geometry.dispose();
+});
 
 function power(geometry, sigma = .15) {
     const p = geometry.attributes.position, index = geometry.index;

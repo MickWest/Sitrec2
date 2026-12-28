@@ -189,7 +189,7 @@ export class CNodeCloudField extends CNode3DGroup {
     // Position the drifting frame for the frame being rendered.
     preRender(view) {
         const frame = par.frame ?? 0;
-        const seconds = (frame - this.epochFrame) / (Sit.fps || 30);
+        const seconds = (frame - this.epochFrame) * (Sit.simSpeed ?? 1) / (Sit.fps || 30);
         this.group.position.copy(this.originECEF).addScaledVector(this.windVelocity, seconds);
     }
 

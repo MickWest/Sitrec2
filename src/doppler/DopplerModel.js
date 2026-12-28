@@ -64,6 +64,8 @@ export function navigationVelocity(lat,lon,speed,heading,vertical=0) {
         Math.cos(p)*north+Math.sin(p)*vertical];
 }
 
+export class SubsonicLimitError extends Error {}
+
 export function prepareTrack(track, soundSpeed = 343, maxGap = 30) {
     if (!track.id || !Array.isArray(track.points) || track.points.length < 2) throw new Error("Each flight needs an ID and at least two fixes.");
     const fixes = track.points.map(p => {
@@ -85,9 +87,9 @@ export function prepareTrack(track, soundSpeed = 343, maxGap = 30) {
         if (dt > maxGap) continue;
         const velocity = sub(b.position, a.position).map(v => v/dt);
         const speed = length(velocity);
-        if (speed >= soundSpeed*0.98) throw new Error(`${track.id} has a near-sonic segment or a position jump. This model requires subsonic flights.`);
+        if (speed >= soundSpeed*0.98) throw new SubsonicLimitError(`${track.id} has a near-sonic segment or a position jump. This model requires subsonic flights.`);
         const first=velocityAtFix(a,velocity),last=velocityAtFix(b,velocity),v0=first.velocity,v1=last.velocity;
-        if(v0 && length(v0)>=soundSpeed*0.98 || v1 && length(v1)>=soundSpeed*0.98) throw new Error(`${track.id} reports a near-sonic velocity. This model requires subsonic flights.`);
+        if(v0 && length(v0)>=soundSpeed*0.98 || v1 && length(v1)>=soundSpeed*0.98) throw new SubsonicLimitError(`${track.id} reports a near-sonic velocity. This model requires subsonic flights.`);
         // A missing endpoint keeps the existing segment-derivative fallback.
         const usesNavigation=Boolean(v0 && v1),velocitySource=usesNavigation ?
             first.source==="reported_navigation" && last.source==="reported_navigation" ? "reported_navigation" : "reported_speed_derived_direction" : "position_derived";

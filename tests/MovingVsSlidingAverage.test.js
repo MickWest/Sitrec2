@@ -1,4 +1,4 @@
-import {RollingAverage, RollingAveragePolyEdge, SavitzkyGolay, SlidingAverage} from "../src/smoothing";
+import {RollingAverage, RollingAveragePolyEdge, SavitzkyGolay, SlidingAverage, SlidingAverageX} from "../src/smoothing";
 
 function makePowerCurve(length, exponent) {
     return Array.from({length}, (_, i) => Math.pow(i + 1, exponent));
@@ -107,4 +107,18 @@ describe("RollingAverage vs SlidingAverage edge behavior", () => {
         expect(savgolSpikes.left).toBeLessThan(movingSpikes.left / 6);
         expect(savgolSpikes.right).toBeLessThan(movingSpikes.right / 4);
     });
+});
+
+test.each([1, 2, 3, 6, 7])("a %i-sample sliding window includes both ends symmetrically", window => {
+    const samples = [0, 0, 0, 0, 0, 6];
+    const smooth = SlidingAverageX(samples, window);
+    expect(smooth.at(-1)).toBeCloseTo(6 / Math.min(window, samples.length), 12);
+    const reversed = SlidingAverageX(samples.slice().reverse(), window).reverse();
+    smooth.forEach((v, i) => expect(v).toBeCloseTo(reversed[i], 12));
+    expect(SlidingAverage([0, 1, 2, 3, 4, 5], window)).toEqual([0, 1, 2, 3, 4, 5]);
+});
+
+test("a single interval survives sliding averaging and repeated passes", () => {
+    expect(SlidingAverage([5, 11], 1, 2)).toEqual([5, 11]);
+    expect(SlidingAverage([1, 3, 5, 7], 1.5)).toEqual([1, 3, 5, 7]);
 });

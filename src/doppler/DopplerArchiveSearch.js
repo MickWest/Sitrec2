@@ -1,5 +1,5 @@
 import {FlightArchive,readArchiveTrack,scanFlightArchive} from "./DopplerArchive";
-import {closestApproaches,nearestApproachFromObserver,observerTrack,prepareTrack,toECEF} from "./DopplerModel";
+import {closestApproaches,nearestApproachFromObserver,observerTrack,prepareTrack,SubsonicLimitError,toECEF} from "./DopplerModel";
 import {makeGrid,scoreCombination,searchLocations} from "./DopplerSearch";
 import {DopplerElevation} from "./DopplerElevation";
 import {refineDopplerLocation} from "./DopplerOptimizer";
@@ -89,28 +89,38 @@ function anchorSegment(track,around) {
 }
 export function silenceChecker(dataset,events,s,options) {
     if(!s.silence.length) return async()=>true;
-    const a=dataset.samples,radius=Math.max(s.silenceRadiusM,...events.map(e=>e.rangeMax))+250*options.sampleStep;
-    const latStep=radius/111320,lonStep=latStep/Math.cos(Math.max(Math.abs(options.bounds[0]),Math.abs(options.bounds[2]))*Math.PI/180);
-    const columns=Math.ceil(360/lonStep)+2,key=(lat,lon)=>Math.floor((lat+90)/latStep)*columns+Math.floor((lon+180)/lonStep);
+    // A bucket represents fixes up to sampleStep later, and the approach
+    // can be inside a segment up to maxGap long. prepareTrack requires
+    // subsonic segments, so sound speed bounds travel over this interval.
+    const a=dataset.samples,maxGap=s.maxGap ?? 30,padding=options.sampleStep+maxGap;
+    const travel=s.soundSpeed*padding;
+    const radius=Math.max(s.silenceRadiusM,...events.map(e=>e.rangeMax))+travel;
+    // Use ECEF cells so the slant-distance bound also holds near a pole
+    // or across the longitude wrap.
+    const cell=value=>Math.floor(value/radius);
+    const key=(x,y,z)=>`${x}/${y}/${z}`;
     const buckets=new Map(),tracks=new Map();
     for(let i=0;i<a.length;i++) {
         if(!options.silenceAllAircraft && dataset.flights[a.flight[i]].eventEligible===false) continue;
-        const k=key(a.lat[i],a.lon[i]);let bucket=buckets.get(k);
+        const k=key(cell(a.x[i]),cell(a.y[i]),cell(a.z[i]));let bucket=buckets.get(k);
         if(!bucket) buckets.set(k,bucket=[]);bucket.push(i);
     }
     return async result=>{
         const heardRadius=s.silenceRadiusM || Math.max(...result.events.map(e=>e.rangeM));
         const observer=toECEF(result.lat,result.lon,result.altitudeM);
-        const cell=key(result.lat,result.lon),possible=new Set();
+        const [cx,cy,cz]=observer.map(cell),possible=new Set();
         const windows=s.silence.map(([a,b])=>[result.recordingStart+a,result.recordingStart+b]);
-        for(let y=-1;y<=1;y++) for(let x=-1;x<=1;x++) {
-            for(const i of buckets.get(cell+y*columns+x) ?? []) {
-                if(!windows.some(([start,end])=>a.time[i]>=start-options.sampleStep && a.time[i]<=end+options.sampleStep)) continue;
-                if(Math.hypot(a.x[i]-observer[0],a.y[i]-observer[1],a.z[i]-observer[2])>heardRadius+250*options.sampleStep) continue;
+        // The index holds emission times. Silence windows are arrivals.
+        const delay=heardRadius/s.soundSpeed;
+        for(let x=cx-1;x<=cx+1;x++) for(let y=cy-1;y<=cy+1;y++) for(let z=cz-1;z<=cz+1;z++) {
+            for(const i of buckets.get(key(x,y,z)) ?? []) {
+                if(!windows.some(([start,end])=>a.time[i]>=start-delay-padding && a.time[i]<=end+padding)) continue;
+                if(Math.hypot(a.x[i]-observer[0],a.y[i]-observer[1],a.z[i]-observer[2])>heardRadius+travel) continue;
                 possible.add(a.flight[i]);
             }
         }
-        const from=Math.min(...windows.map(w=>w[0]))-120,to=Math.max(...windows.map(w=>w[1]))+120;
+        // Include neighboring segments when checking for a local minimum.
+        const from=Math.min(...windows.map(w=>w[0]))-delay-2*maxGap,to=Math.max(...windows.map(w=>w[1]))+2*maxGap;
         for(const flight of possible) {
             const cacheKey=`${flight}/${from}/${to}`;
             let track=tracks.get(cacheKey);
@@ -335,8 +345,15 @@ export async function searchFlightArchive({files,settings:s,events,spectrogram,a
         for(const candidate of best.values()) {
             const row={flights:candidate.events.map(e=>e.flight),score:candidate.score};
             for(const [name,sign] of [["low",-1],["high",1]]) {
-                const checked=await refineSeed(candidate,{...s,soundSpeed:s.soundSpeed+sign*options.soundSpeedCheck},false);
-                row[name]=checked?.score ?? null;
+                try {
+                    const checked=await refineSeed(candidate,{...s,soundSpeed:s.soundSpeed+sign*options.soundSpeedCheck},false);
+                    row[name]=checked?.score ?? null;
+                } catch (error) {
+                    // A lower trial sound speed can invalidate a subsonic baseline.
+                    // Keep the physical guard and report that trial as unavailable.
+                    if (!(error instanceof SubsonicLimitError)) throw error;
+                    row[name]=null;
+                }
             }
             soundSpeedPairs.push(row);
             progress({phase:"Checking sound speed",done:soundSpeedPairs.length,total:best.size});await pause();

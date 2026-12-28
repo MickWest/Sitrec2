@@ -330,13 +330,13 @@ sitch = {
         kind: "GUIValue", value: 0, start: -10, end: 10, step: 0.001,
         desc: "Turn Rate", gui: "simpleFlightSim",
         tooltip: "Turn rate of the flight-sim jet, in degrees per second. Positive turns right (clockwise seen from above). Negative turns left.\nUsed when Turn Rate Source is Manual Turn Rate.",
-        quietLink: "totalTurn", linkMath: "$turnRate * $frames / $fps"
+        quietLink: "totalTurn", linkMath: "duration = ($frames - 1) * $simSpeed / $fps; duration > 0 ? $turnRate * duration : 0"
     },
 
     totalTurn: {
         kind: "GUIValue", value: 0, start: -360, end: 360, step: 0.1,
         desc: "Total Turn", gui: "simpleFlightSim", tooltip: "Total heading change, in degrees, over the whole sitch at a constant Turn Rate.\nA change here sets Turn Rate to this value divided by the sitch duration.",
-        link: "turnRate", linkMath: "$totalTurn / ($frames / $fps)",
+        link: "turnRate", linkMath: "duration = ($frames - 1) * $simSpeed / $fps; duration > 0 ? $totalTurn / duration : 0",
         inheritVisibility: "turnRate"
     },
 

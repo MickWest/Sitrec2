@@ -197,18 +197,58 @@ function customThetaPrime(rho, d) {
     return 1 + r2 * (3 * d3 + r2 * (5 * d5 + r2 * 7 * d7));
 }
 
-/** Invert the custom curve by Newton. Safe because monotonicity is validated on construction. */
-function customRho(theta, d) {
-    let rho = theta;                       // exact for the equidistant case, close otherwise
-    for (let i = 0; i < 40; i++) {
-        const g = customTheta(rho, d) - theta;
-        const gp = customThetaPrime(rho, d);
-        if (!(Math.abs(gp) > 1e-12)) break;
-        const step = g / gp;
-        rho -= step;
-        if (Math.abs(step) < 1e-14) break;
+// First turning point within the supported radius. The slope is cubic
+// in x = rho², so its extrema divide it into monotone intervals. A grid
+// can miss a narrow reversal even when every sampled slope is positive.
+function customBranchLimit(d) {
+    const [d3 = 0, d5 = 0, d7 = 0] = d || [];
+    const a = 21 * d7, b = 10 * d5, c = 3 * d3;
+    const limit = 8;
+    const stops = [limit];
+    const add = x => { if (x > 0 && x < limit * limit) stops.push(Math.sqrt(x)); };
+    if (a === 0) {
+        if (b !== 0) add(-c / b);
+    } else {
+        const disc = b * b - 4 * a * c;
+        if (disc >= 0) {
+            const q = -0.5 * (b + (b >= 0 ? 1 : -1) * Math.sqrt(disc));
+            add(q / a);
+            if (q !== 0) add(c / q);
+        }
     }
-    return rho;
+    let lo = 0;
+    for (let hi of stops.sort((x, y) => x - y)) {
+        if (customThetaPrime(hi, d) <= 0) {
+            for (let i = 0; i < 56; i++) {
+                const mid = (lo + hi) / 2;
+                if (customThetaPrime(mid, d) > 0) lo = mid;
+                else hi = mid;
+            }
+            return hi;
+        }
+        lo = hi;
+    }
+    return limit;
+}
+
+// A Newton step can cross a turning point even for a valid image. Keep
+// a bracket on the first increasing branch and bisect rejected steps.
+function customRho(theta, d, hi = customBranchLimit(d)) {
+    if (!(theta >= 0 && theta <= Math.PI)) return NaN;
+    if (theta === 0) return 0;
+    const upper = customTheta(hi, d);
+    if (!(theta <= upper + 1e-14)) return NaN;
+    if (theta >= upper) return hi;
+    let lo = 0, rho = Math.min(theta, hi);
+    for (let i = 0; i < 64; i++) {
+        const error = customTheta(rho, d) - theta;
+        if (Math.abs(error) <= 1e-14) return rho;
+        if (error > 0) hi = rho;
+        else lo = rho;
+        const next = rho - error / customThetaPrime(rho, d);
+        rho = next > lo && next < hi ? next : (lo + hi) / 2;
+    }
+    return Math.abs(customTheta(rho, d) - theta) <= 1e-12 ? rho : NaN;
 }
 
 /**
@@ -269,14 +309,8 @@ export function lensMaxRho(lens) {
     if (!preset) return 0;
     if (lens.type === "generalFisheye") return generalFisheyeLimits(lens.curveK).maxRho;
     if (lens.type !== "custom") return preset.maxRho;
-    // The custom curve is only usable while it is strictly increasing.
-    let rho = 0;
-    const step = 0.005;
-    while (rho < 8) {
-        if (customThetaPrime(rho, lens.distortion) <= 0) break;
-        rho += step;
-    }
-    return Math.max(0, rho - step);
+    const hi = customBranchLimit(lens.distortion);
+    return customTheta(hi, lens.distortion) > Math.PI ? customRho(Math.PI, lens.distortion, hi) : hi;
 }
 
 /** Largest field angle this lens can image, accounting for a custom curve turning over. */
@@ -285,7 +319,7 @@ export function lensMaxTheta(lens) {
     if (!preset) return 0;
     if (lens.type === "generalFisheye") return generalFisheyeLimits(lens.curveK).maxTheta;
     if (lens.type !== "custom") return preset.maxTheta;
-    return customTheta(lensMaxRho(lens), lens.distortion);
+    return Math.min(Math.PI, customTheta(customBranchLimit(lens.distortion), lens.distortion));
 }
 
 /**
@@ -307,16 +341,17 @@ export function validateLens(lens, size = null) {
         return {ok: false, reason: "image aspect does not match the lens reference size"};
     }
     if (lens.type === "custom") {
-        // Check monotonicity across the radii the image actually uses, plus a margin.
+        // Every pixel must lie on the same increasing branch as the optical axis.
         const [w, h] = lens.refSize;
         const [cx, cy] = lens.principal;
         const rMax = Math.hypot(Math.max(cx, w - cx), Math.max(cy, h - cy));
         const rhoMax = rMax / lens.focalPx;
-        for (let i = 0; i <= 200; i++) {
-            const rho = rhoMax * i / 200;
-            if (customThetaPrime(rho, lens.distortion) <= 0) {
-                return {ok: false, reason: `lens curve is not monotone at rho=${rho.toFixed(3)}`};
-            }
+        const limit = customBranchLimit(lens.distortion);
+        if (rhoMax > limit || !(customThetaPrime(rhoMax, lens.distortion) > 0)) {
+            return {ok: false, reason: "lens curve is not monotone over the image"};
+        }
+        if (!(customTheta(rhoMax, lens.distortion) < Math.PI)) {
+            return {ok: false, reason: "lens curve reaches the rear axis inside the image"};
         }
     }
     return {ok: true};
@@ -342,7 +377,8 @@ export function lensToRay(lens, x, y, size = null, s = 1) {
     // pixel would come back 94 px away. Measured - this is what the round-trip test caught.
     if (!(rho <= lensMaxRho(lens) + 1e-12)) return null;
     const theta = lensTheta(lens, rho);
-    if (!isFinite(theta) || theta > lensMaxTheta(lens) + 1e-9) return null;
+    // All azimuths coincide on the rear axis, so it has no unique pixel.
+    if (!isFinite(theta) || theta >= Math.PI - 1e-12 || theta > lensMaxTheta(lens) + 1e-9) return null;
     // sin(theta)/rho, guarded at the axis where both go to zero together.
     const scale = rho > 1e-12 ? Math.sin(theta) / rho : 1;
     return [dx / f * scale, dy / f * scale, Math.cos(theta)];
@@ -366,8 +402,8 @@ export function rayToPixel(lens, ray, size = null, s = 1) {
     const rho = lensRho(lens, theta);
     if (!isFinite(rho)) return null;
     const rho2 = Math.hypot(ray[0], ray[1]);
-    // At the optical axis the azimuth is undefined but the answer is the principal point.
-    if (rho2 < 1e-12) return [cx, cy];
+    // Only the forward axis maps to the principal point.
+    if (rho2 < 1e-12) return ray[2] > 0 ? [cx, cy] : null;
     const m = f * rho / rho2;
     return [cx + ray[0] * m, cy + ray[1] * m];
 }
@@ -394,7 +430,8 @@ export function lensJacobian(lens, theta, size = null, s = 1) {
     const rho = rhoOf(theta);
     // Central difference, narrowing to one-sided at the axis. The SPAN has to match the points
     // actually used - dividing a 2h span by h silently doubles the reported scale at theta ~ 0.
-    const lo = Math.max(0, theta - h), hi = theta + h;
+    const lo = Math.max(0, theta - h);
+    const hi = lens.type === "custom" ? Math.min(theta + h, lensMaxTheta(lens)) : theta + h;
     const radial = f * (rhoOf(hi) - rhoOf(lo)) / (hi - lo);
     const sinT = Math.sin(theta);
     const tangential = sinT > 1e-9 ? f * rho / sinT : radial;

@@ -45,10 +45,9 @@
 // because an incomplete sweep leaves it partly degenerate with the anchor.
 //
 // So the nuisance basis here is deliberately HIGH-PASS: Fourier modes from
-// nMin to nMax cycles per clip, with nMin set safely above the sweep's own
-// cycle count. That column space provably cannot represent the slow
-// trajectory signature, so the operator's fast wobble is absorbed and the
-// physics is left alone. Measured across nMin = 2..4 and nMax = 8..60 the
+// nMin to nMax cycles over the observed interval, with nMin above the
+// sweep's own cycle count. This limits how much slow trajectory motion the
+// operator model can absorb. Measured across nMin = 2..4 and nMax = 8..60 the
 // fitted wind moved by under 1 m/s and the altitudes by under 5 m while the
 // residual fell from 0.26 to 0.05 degrees.
 //
@@ -246,17 +245,29 @@ export function windTracerDisplacement(theta, times) {
 // The band-limited operator-motion basis
 // ---------------------------------------------------------------------------
 
+// Keep elapsed time intact across hidden spans. Normalize LOS exclusions to
+// an observed mask shared by the basis, solve, wind rose and final diagnostics.
+function withObservationMask(dataset, excluded = dataset.excluded) {
+    if (!excluded?.size) return dataset;
+    const observed = dataset.observed ? Uint8Array.from(dataset.observed) : new Uint8Array(dataset.count).fill(1);
+    for (const i of excluded) if (i >= 0 && i < dataset.count) observed[i] = 0;
+    return {...dataset, observed, excluded: null};
+}
+
 /**
  * Total azimuth sweep of the sightlines, in CYCLES over the clip. This is the
  * frequency at which a world-frame target displacement shows up in the image,
  * and therefore the frequency the operator-motion basis must stay above.
  */
 export function azimuthSweepCycles(dataset) {
+    dataset = withObservationMask(dataset);
     const {losDir, count} = dataset;
     let sweep = 0;
-    let prev = Math.atan2(losDir[0], losDir[1]);
-    for (let i = 1; i < count; i++) {
+    let prev;
+    for (let i = 0; i < count; i++) {
+        if (dataset.observed && !dataset.observed[i]) continue;
         const az = Math.atan2(losDir[i * 3], losDir[i * 3 + 1]);
+        if (prev === undefined) { prev = az; continue; }
         let d = az - prev;
         if (d > Math.PI) d -= 2 * Math.PI;
         if (d < -Math.PI) d += 2 * Math.PI;
@@ -267,19 +278,30 @@ export function azimuthSweepCycles(dataset) {
 }
 
 /**
- * Fourier modes from nMin to nMax cycles per clip, one cos/sin pair each.
+ * Fourier modes from nMin to nMax cycles between the first and last
+ * measured bearings. sample(t, out) takes elapsed seconds from startTime.
  * nMin defaults to a safe margin above the measured azimuth sweep.
  */
 export function makeOperatorBasis(dataset, opts = {}) {
-    const {count, times} = dataset;
-    const T = (times[count - 1] - times[0]) || 1;
+    dataset = withObservationMask(dataset);
+    const {count, times, observed} = dataset;
+    // Only the pointing basis uses this window. The displacement model
+    // keeps its clip epoch, including the wind evolution and flame-out time.
+    let first = 0, last = count - 1;
+    if (observed) {
+        while (first < count && !observed[first]) first++;
+        while (last > first && !observed[last]) last--;
+    }
+    if (first >= last) return null;
+    const startTime = times[first], T = times[last] - startTime;
+    if (!Number.isFinite(T) || T <= 0) return null;
     const cycles = azimuthSweepCycles(dataset);
     // The low cutoff, and it is the single most important number in the method.
     //
     // Twice the azimuth sweep plus one keeps the basis clear of the frequency at
     // which the trajectory shows up in the image; the floor of 3 says the
     // nuisance may only represent structure that repeats at least three times
-    // across the clip, which a world-frame drift over an incomplete sweep never
+    // over the observations, which a world-frame drift over an incomplete sweep never
     // does.
     //
     // Both halves are load-bearing. MEASURED on a synthetic descending tracer
@@ -297,7 +319,7 @@ export function makeOperatorBasis(dataset, opts = {}) {
     for (let n = nMin; n <= nMax; n++) modes.push(n);
     const m = 2 * modes.length;
     return {
-        m, nMin, nMax, cycles, modes, T,
+        m, nMin, nMax, cycles, modes, startTime, T,
         sample(t, out) {
             for (let k = 0; k < modes.length; k++) {
                 const w = 2 * Math.PI * modes[k] * t / T;
@@ -384,12 +406,14 @@ function solve3(A, b) {
  * evaluation is then O(N * 3M) rather than O(N * (3+2M)^2).
  */
 export function makeWindTracerContext(dataset, opts = {}, rangeGuess = null) {
+    dataset = withObservationMask(dataset);
     const {count, times} = dataset;
     const sigmaPointDeg = opts.sigmaPointDeg ?? 0.4;
     const sigmaMeasDeg = opts.sigmaMeasDeg ?? 0.05;
     const basis = opts.operatorModel === false
         ? {m: 0, nMin: 0, nMax: 0, cycles: azimuthSweepCycles(dataset)}
         : makeOperatorBasis(dataset, opts);
+    if (!basis) return null;
     const M = basis.m;
     const rFix = new Float64Array(count);
     for (let i = 0; i < count; i++) {
@@ -402,8 +426,11 @@ export function makeWindTracerContext(dataset, opts = {}, rangeGuess = null) {
         const G = Array.from({length: M}, () => new Float64Array(M));
         const row = new Float64Array(M);
         for (let i = 0; i < count; i++) {
-            basis.sample(times[i] - times[0], row);
+            basis.sample(times[i] - basis.startTime, row);
             for (let k = 0; k < M; k++) PHI[i * M + k] = row[k];
+            // Preserve elapsed time across gaps. Only measured rows contribute
+            // to the normal equations and the data-weighted ridge below.
+            if (dataset.observed && !dataset.observed[i]) continue;
             for (let k = 0; k < M; k++) for (let l = 0; l <= k; l++) G[k][l] += row[k] * row[l];
         }
         for (let k = 0; k < M; k++) for (let l = 0; l < k; l++) G[l][k] = G[k][l];
@@ -433,7 +460,7 @@ export function makeWindTracerContext(dataset, opts = {}, rangeGuess = null) {
         L = cholesky(G);
         if (!L) return null;
     }
-    return {basis, M, PHI, L, rFix, count, sigmaPointDeg, sigmaMeasDeg};
+    return {basis, M, PHI, L, rFix, count, observed: dataset.observed, sigmaPointDeg, sigmaMeasDeg};
 }
 
 /**
@@ -447,10 +474,10 @@ export function makeWindTracerContext(dataset, opts = {}, rangeGuess = null) {
  * of a 3x3 Schur complement.
  */
 export function solveWindTracerAnchor(dataset, displacement, ctx) {
-    const {sensorPos: S, camUp: U, camRight: R, count: N} = dataset;
+    const {sensorPos: S, losDir: D, camUp: U, camRight: R, count: N} = dataset;
     // dataset.observed (1 = an observed frame) leaves the other frames out of
     // the solve and of the RMS. They still get a residual, for the output.
-    const observed = dataset.observed ?? null;
+    const observed = ctx.observed ?? null;
     const {M, PHI, L, rFix} = ctx;
     const App = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
     const bp = [0, 0, 0];
@@ -528,14 +555,25 @@ export function solveWindTracerAnchor(dataset, displacement, ctx) {
         const px = P0[0] + displacement[bi] - S[bi];
         const py = P0[1] + displacement[bi + 1] - S[bi + 1];
         const pz = P0[2] + displacement[bi + 2] - S[bi + 2];
-        const ri = Math.hypot(px, py, pz) || 1;
+        const ri = Math.hypot(px, py, pz);
         r[i] = ri;
+        // The linear anchor equations intersect infinite lines. A candidate
+        // must be in front of every observed camera, both during search and
+        // on the full-resolution replay, where new rays enter the solve.
+        const dx = D[bi], dy = D[bi + 1], dz = D[bi + 2];
+        const depth = dx * px + dy * py + dz * pz;
+        if (use && (!(depth > 0) || !(ri > 1e-8) || !Number.isFinite(ri))) return null;
+        // Express angular separation in the two orthonormal image axes.
+        // Transverse distance divided by range alone would give sin(angle).
+        const transverse = Math.hypot(dy * pz - dz * py, dz * px - dx * pz, dx * py - dy * px);
+        const angle = Math.atan2(transverse, depth);
+        const angularScale = transverse > 0 ? angle / transverse : 0;
+        if (use) sseRaw += angle * angle;
         let pa = 0, pb = 0;
         for (let which = 0; which < 2; which++) {
             const E = which === 0 ? R : U;
-            const a = (E[bi] * px + E[bi + 1] * py + E[bi + 2] * pz) / ri;
+            const a = (E[bi] * px + E[bi + 1] * py + E[bi + 2] * pz) * angularScale;
             residRaw[i * 2 + which] = a;
-            if (use) sseRaw += a * a;
             let c = a;
             if (M) {
                 const coef = which === 0 ? cA : cB;
@@ -609,6 +647,7 @@ export function windTracerCost(dataset, theta, ctx, opts = {}) {
 /** Nelder-Mead. Deterministic; no random restarts. */
 function nelderMead(f, x0, scale, maxIter = 1200, tol = 1e-10) {
     const n = x0.length;
+    if (!n) return {x: [], f: f([])};
     let simplex = [x0.slice()];
     for (let i = 0; i < n; i++) {
         const p = x0.slice();
@@ -616,6 +655,7 @@ function nelderMead(f, x0, scale, maxIter = 1200, tol = 1e-10) {
         simplex.push(p);
     }
     let vals = simplex.map(f);
+    if (!vals.some(Number.isFinite)) return {x: x0.slice(), f: Infinity};
     for (let iter = 0; iter < maxIter; iter++) {
         const order = vals.map((v, i) => i).sort((a, b) => vals[a] - vals[b]);
         simplex = order.map(i => simplex[i]);
@@ -656,7 +696,7 @@ function nelderMead(f, x0, scale, maxIter = 1200, tol = 1e-10) {
  *   sigmaPointDeg   plausible operator pointing error, degrees (default 0.4)
  *   sigmaMeasDeg    irreducible angular noise, degrees (default 0.05)
  *   operatorModel   false to disable the operator-motion basis entirely
- *   nMin, nMax      operator basis band, cycles per clip (default: derived)
+ *   nMin, nMax      operator basis band, cycles over the observed interval (default: derived)
  *   looseShear      true to widen the shear bound past its physical value
  *   windPrior       [E, N] measured wind in m/s to pin the drift loosely to
  *   paramOverrides  {name: value} initial-guess overrides
@@ -674,40 +714,44 @@ function nelderMead(f, x0, scale, maxIter = 1200, tol = 1e-10) {
  */
 function strideDataset(dataset, stride) {
     if (stride <= 1) return dataset;
-    const n = Math.floor((dataset.count - 1) / stride) + 1;
-    const out = {count: n, maxRange: dataset.maxRange};
+    // Stride through observations so, for example, interleaved placeholders
+    // cannot take every search slot. Keep both time endpoints for the dynamics.
+    const frames = [0];
+    let measured = 0, lastMeasured = 0;
+    for (let i = 0; i < dataset.count; i++) {
+        if (dataset.observed && !dataset.observed[i]) continue;
+        if (measured++ % stride === 0 && i) frames.push(i);
+        lastMeasured = i;
+    }
+    if (lastMeasured > frames[frames.length - 1]) frames.push(lastMeasured);
+    if (lastMeasured < dataset.count - 1) frames.push(dataset.count - 1);
+    const n = frames.length;
+    const out = {count: n, maxRange: dataset.maxRange, frames};
     for (const key of ["sensorPos", "losDir", "camUp", "camRight"]) {
         const src = dataset[key];
         const dst = new Float64Array(n * 3);
         for (let i = 0; i < n; i++) {
-            const j = i * stride;
+            const j = frames[i];
             dst[i * 3] = src[j * 3]; dst[i * 3 + 1] = src[j * 3 + 1]; dst[i * 3 + 2] = src[j * 3 + 2];
         }
         out[key] = dst;
     }
     const t = new Float64Array(n);
-    for (let i = 0; i < n; i++) t[i] = dataset.times[i * stride];
+    for (let i = 0; i < n; i++) t[i] = dataset.times[frames[i]];
     out.times = t;
-    if (dataset.observed) out.observed = Uint8Array.from({length: n}, (_, i) => dataset.observed[i * stride]);
+    if (dataset.observed) out.observed = Uint8Array.from(frames, i => dataset.observed[i]);
     return out;
 }
 
-export function fitWindTracer(dataset, options = {}, excluded = null) {
-    // Frames whose LOS is not an observation (excluded, dataset-relative, as
-    // the other fits take it) stay in the time base and get a position, but
-    // the solve and the cost leave them out.
-    if (excluded?.size) {
-        const observed = new Uint8Array(dataset.count).fill(1);
-        for (const i of excluded) if (i >= 0 && i < dataset.count) observed[i] = 0;
-        dataset = {...dataset, observed};
-    }
+export function fitWindTracer(dataset, options = {}, excluded = dataset.excluded) {
+    dataset = withObservationMask(dataset, excluded);
     const {count: N, times} = dataset;
     const active = dataset.observed ? dataset.observed.reduce((a, v) => a + v, 0) : N;
     if (active < 8) return null;
     // Aim for roughly this many samples in the search. Below a few hundred the
     // wind rose starts to alias the operator wobble into the physics.
-    const targetSamples = options.searchSamples ?? 1500;
-    const stride = Math.max(1, Math.floor(N / targetSamples));
+    const targetSamples = Math.max(8, options.searchSamples ?? 1500);
+    const stride = Math.max(1, Math.floor(active / targetSamples));
     const searchDS = strideDataset(dataset, stride);
 
     const defs = WIND_TRACER_PARAMS.map((p, i) => (i === 2 && options.looseShear)
@@ -879,9 +923,17 @@ export function fitWindTracer(dataset, options = {}, excluded = null) {
     const searchCtx = ctx;
     const searchTheta = theta.slice();
     const displacement = windTracerDisplacement(theta, times);
-    const rangeSeed = new Float64Array(N);
-    for (let i = 0; i < N; i++) rangeSeed[i] = inner.r[Math.min(inner.r.length - 1, Math.floor(i / stride))];
-    const fullCtx = makeWindTracerContext(dataset, options, rangeSeed) ?? ctx;
+    let rangeSeed = inner.r;
+    if (stride > 1) {
+        rangeSeed = new Float64Array(N);
+        let j = 0;
+        for (let i = 0; i < N; i++) {
+            if (j + 1 < searchDS.count && i === searchDS.frames[j + 1]) j++;
+            rangeSeed[i] = inner.r[j];
+        }
+    }
+    const fullCtx = makeWindTracerContext(dataset, options, rangeSeed);
+    if (!fullCtx) return null;
     inner = solveWindTracerAnchor(dataset, displacement, fullCtx);
     if (!inner) return null;
     ctx = fullCtx;
@@ -948,14 +1000,14 @@ function buildReport(dataset, theta, inner, ctx, defs, pinInfo = []) {
     const speed = Math.hypot(wE, wN);
     const from = (Math.atan2(-wE, -wN) * DEG + 360) % 360;
 
+    const disp = windTracerDisplacement(theta, times);
+    const endStart = Math.max(0, N - 11);
     const groundSpeedAt = (i) => {
         const j = Math.min(N - 1, i + 10), k = Math.max(0, i - 10);
         const dt = times[j] - times[k];
         if (!(dt > 0)) return 0;
-        const d = windTracerDisplacement(theta, times);
-        return Math.hypot(d[j * 3] - d[k * 3], d[j * 3 + 1] - d[k * 3 + 1]) / dt;
+        return Math.hypot(disp[j * 3] - disp[k * 3], disp[j * 3 + 1] - disp[k * 3 + 1]) / dt;
     };
-    const disp = windTracerDisplacement(theta, times);
 
     // Which bounds are pinned, and which of those pins actually mean anything?
     // A pin the cost barely feels is a flat direction, not a constraint, and
@@ -982,12 +1034,17 @@ function buildReport(dataset, theta, inner, ctx, defs, pinInfo = []) {
     let framesWithFOV = 0, framesOutside = 0, worstRatio = 0;
     if (dataset.vFOV) {
         for (let i = 0; i < N; i++) {
+            if (dataset.observed && !dataset.observed[i]) continue;
             const fov = dataset.vFOV[i];
             if (!Number.isFinite(fov) || !(fov > 0)) continue;
             framesWithFOV++;
-            // residRaw is [cross-boresight, vertical] per frame; index 1 is the
-            // component the vertical half-height actually bounds.
-            const missV = Math.abs(inner.residRaw[i * 2 + 1]) * DEG;
+            // Pinhole height is proportional to vertical / signed depth.
+            const b = i * 3;
+            const x = inner.P0[0] + disp[b] - dataset.sensorPos[b];
+            const y = inner.P0[1] + disp[b + 1] - dataset.sensorPos[b + 1];
+            const z = inner.P0[2] + disp[b + 2] - dataset.sensorPos[b + 2];
+            const dot = axis => x * axis[b] + y * axis[b + 1] + z * axis[b + 2];
+            const missV = Math.atan2(Math.abs(dot(dataset.camUp)), dot(dataset.losDir)) * DEG;
             const ratio = missV / (fov / 2);
             if (ratio > 1) framesOutside++;
             if (ratio > worstRatio) worstRatio = ratio;
@@ -1004,8 +1061,8 @@ function buildReport(dataset, theta, inner, ctx, defs, pinInfo = []) {
         beta0, vTerm, tOut, tauCool: tau,
         flameOutInClip: tOut > 0 && tOut < T,
         descentM: -(disp[(N - 1) * 3 + 2]),
-        descentRateEnd: (disp[(N - 1) * 3 + 2] - disp[(N - 11) * 3 + 2])
-                        / (times[N - 1] - times[N - 11] || 1),
+        descentRateEnd: (disp[(N - 1) * 3 + 2] - disp[endStart * 3 + 2])
+                        / (times[N - 1] - times[endStart] || 1),
         groundSpeedStart: groundSpeedAt(0),
         groundSpeedEnd: groundSpeedAt(N - 1),
         rangeStart: inner.r[0],

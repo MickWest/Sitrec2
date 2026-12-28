@@ -71,18 +71,25 @@ test("combined-flux bands conserve supplied power and internal pattern survives 
         },0);
         expect(lossW).toBeCloseTo(report.suppliedPowerW, 6);
         expect(report.suppliedPowerW).toBeGreaterThan(0);
-        // Independently integrate the input over transformed triangles, rather
-        // than trusting the band's own area/power accounting.
+        // Integrate the four walls with Simpson's rule along the box
+        // axis, then add the two caps. Three stores the width as float32.
+        const width = Math.fround(3.2);
+        const flux = z => 3000 * Math.exp(-.5 * ((z / 6 + .5) / .4) ** 2);
+        const intervals = 1024;
+        const caps = flux(-6) + flux(6);
+        let sum = caps;
+        for (let i = 1; i < intervals; i++) {
+            sum += (i % 2 ? 4 : 2) * flux(-6 + 12 * i / intervals);
+        }
+        let inputPower = width ** 2 * caps + 4 * width * sum * 12 / (3 * intervals);
+        // Sunlight depends on the transformed area and normal.
         const index = source.geometry.index, p = source.geometry.attributes.position;
-        let inputPower = 0;
         for (let i = 0; i < index.count; i += 3) {
             const v = [0,1,2].map(j => new Vector3().fromBufferAttribute(p,index.getX(i+j)));
-            const z = (v[0].z+v[1].z+v[2].z)/18;
-            const internal = 3000*Math.exp(-.5*((z+.5)/.4)**2);
             v.forEach(point => point.applyMatrix4(source.matrixWorld));
             const cross = v[1].sub(v[0]).cross(v[2].sub(v[0]));
             const area = cross.length()/2, mu = Math.max(0,cross.normalize().dot(activeSun));
-            inputPower += area*(internal + .6*settings.solarIrradianceWm2*mu);
+            inputPower += area * .6 * settings.solarIrradianceWm2 * mu;
         }
         expect(report.suppliedPowerW).toBeCloseTo(inputPower, 6);
         expect(report.areaM2).toBeCloseTo(2 * (3.2*3.2 + 2*3.2*12), 4);

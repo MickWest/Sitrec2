@@ -1,7 +1,7 @@
 import {allowAnimationProperties} from "../timeline/AnimationControls";
 import {degrees, ExpandKeyframes, radians} from "../utils";
 import {azTo360, normalizeAzSigned} from "../mathUtils";
-import {RollingAverage} from "../smoothing";
+import {RollingAverage, RollingAverageDegrees} from "../smoothing";
 import {
     getAzElFromPositionAndForward,
     getLocalDownVector,
@@ -1085,25 +1085,16 @@ export class CNodeControllerPTZUI extends CNodeControllerAzElZoom {
             this.satellite = true;
             this.updateSatelliteSliderRanges();
             this.updateSatelliteSliderVisibility();
-            this.el = dotUpFwd > 0 ? 90 : -90;
-            this.az = 0; // no horizontal pan offset
-
-            // Camera Y projected to horizontal gives the heading → store in roll
-            const cameraUpH = cameraUp.clone().sub(localUp.clone().multiplyScalar(cameraUp.dot(localUp)));
-            if (this.roll !== undefined) {
-                if (cameraUpH.lengthSq() > 1e-10) {
-                    cameraUpH.normalize();
-                    const north = getLocalNorthVector(camera.position);
-                    const east = north.clone().cross(localUp);
-                    let heading = Math.atan2(cameraUpH.dot(east), cameraUpH.dot(north)) * 180 / Math.PI;
-                    if (heading > 180) heading -= 360;
-                    this.roll = heading;
-                } else {
-                    this.roll = 0;
-                }
-            }
+            // Invert applySatellite using the full geometric pose. The screen
+            // up heading alone loses the tilt and changes sign across the poles.
+            const right = fwd.clone().cross(cameraUp).normalize();
+            const up = right.clone().cross(fwd);
+            const basis = new Matrix4().makeBasis(right, up, fwd.clone().negate());
+            const orientation = new Quaternion().setFromRotationMatrix(basis);
+            this.satQuat = this._buildNadirQuat(camera.position).invert().multiply(orientation).normalize();
             this.rotation = 0;
-            this._satQuatDirty = true;
+            this.extractAnglesFromSatQuat();
+            this._satQuatDirty = false;
         } else {
             this.satellite = false;
             this.updateSatelliteSliderRanges();
@@ -1181,8 +1172,9 @@ export class CNodeControllerCustomAzEl extends CNodeControllerAzElZoom {
 
         if (this.azFile !== undefined) {
             assert(this.frames === Sit.frames, "CNodeControllerCustomAzEl: frames not set right");
-            this.azArrayRaw = ExpandKeyframes(this.azFile, this.frames, 0, this.azCol);
-            this.azArray = RollingAverage(this.azArrayRaw, azSmooth);
+            // Interpolate on the short arc, then smooth on the unit circle.
+            this.azArrayRaw = ExpandKeyframes(this.azFile, this.frames, 0, this.azCol, false, false, true);
+            this.azArray = RollingAverageDegrees(this.azArrayRaw, azSmooth);
         }
 
         if (this.elFile !== undefined) {
@@ -1254,8 +1246,10 @@ export class CNodeControllerCustomHeading extends CNodeController {
 
         if (this.headingFile !== undefined) {
             assert(this.frames === Sit.frames, "CNodeControllerCustomHeading: frames not set right");
-            this.headingArrayRaw = ExpandKeyframes(this.headingFile, this.frames, 0, this.headingCol);
-            this.headingArray = RollingAverage(this.headingArrayRaw, headingSmooth);
+            this.headingArrayRaw = ExpandKeyframes(this.headingFile, this.frames, 0, this.headingCol, false, false, true);
+            this.headingArray = RollingAverageDegrees(this.headingArrayRaw, headingSmooth)
+                // Suppress the sine/cosine roundoff that displays due north as 360°.
+                .map(angle => Math.abs(angle) < 1e-10 ? 0 : azTo360(angle));
         }
     }
 

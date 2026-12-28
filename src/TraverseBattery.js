@@ -23,7 +23,7 @@ import {angularSizeFitEnabled, angularSizeFitSummary, angularSizeFitCost, angula
  * every hook is optional — omit it and that part of the analysis is simply absent
  * rather than silently approximated:
  *
- *   buildHypotheses   REQUIRED. The live app passes its wrapper (GUI state,
+ *   buildHypotheses   REQUIRED. The live app passes its async wrapper (GUI state,
  *                     terrain probes, scene-coupled astronomy / live method
  *                     nodes); a headless caller passes the core builder with
  *                     flatTerrainProbes().
@@ -724,7 +724,8 @@ export async function runTraverseBattery({
     const constantAcceleration = await runUnit("gfCA", (unitFailures) => {
         try {
             const fit = fitConstantAcceleration(directDS, excludedFrames(dataset));
-            if (!fit) unitFailures.push({method: "Global Fit: Constant Acceleration", error: "fit returned no solution"});
+            if (!fit) unitFailures.push({method: "Global Fit: Constant Acceleration",
+                error: "no solution — observed bearings do not resolve a unique finite CA range"});
             return fit;
         } catch (e) {
             rethrowIfCancelled(e);
@@ -1066,7 +1067,8 @@ export async function runTraverseBattery({
         }
     }
 
-    const hypotheses = buildHypotheses({
+    throwIfCancelled();
+    const hypotheses = await buildHypotheses({
         dataset, sweep, ca, horizontalSpeed, plausible, aircraft, lantern, quad, satellite,
         slowProfile, slowOpts,
         originLat, originLon,
@@ -1088,6 +1090,7 @@ export async function runTraverseBattery({
         ],
     });
 
+    throwIfCancelled();
     for (const h of hypotheses) h.angularSizeFit = {
         requested: !!dataset.angularSizeOptions?.fit,
         constantProjectedSize: !!dataset.angularSizeOptions?.constantProjectedSize,

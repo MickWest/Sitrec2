@@ -209,6 +209,17 @@ test("a ground-relative source uses the selected height reference in both raw an
         expect(raw.v(50).lla[2]).toBeCloseTo(expectedHAE, 5);
         expect(ECEFToLLAVD_radii(smooth.p(50)).z).toBeCloseTo(expectedHAE, 5);
     }
+    data.altitudeOffset = 30;
+    raw.recalculate();
+    expect(raw.v(50).lla[2]).toBeCloseTo(185, 5);
+    expect(raw.v(50.5).lla[2]).toBeCloseTo(185, 5);
+    expect(data.getAltHAE(0)).toBeCloseTo(raw.v(0).lla[2], 5);
+    data.altitudeLock = 20;
+    data.altitudeLockAGL = true;
+    raw.recalculate();
+    expect(raw.v(0).lla[2]).toBeCloseTo(165, 5);
+    expect(data.getAltHAE(0)).toBeCloseTo(raw.v(0).lla[2], 5);
+
 });
 
 test("3D surface changes refresh an imported locked track and coalesce with elevation changes", () => {

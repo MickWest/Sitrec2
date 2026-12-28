@@ -1,5 +1,6 @@
+import {raySphereRoots} from "./RaySphere";
 import {angularSizeFitEnabled, compileAngularSizeFit, remapAngularSize} from "./AngularSize";
-import {losFitCostFrames, LOS_FIT_SAMPLE_INTERVAL_SEC} from "./LOSFitSampling";
+import {aircraftIntegrationFrames, losFitCostFrames, LOS_FIT_SAMPLE_INTERVAL_SEC, physicsObservationWindow} from "./LOSFitSampling";
 /**
  * TraverseAnalysis.js — physically-motivated analysis of LOS traversals.
  *
@@ -74,22 +75,26 @@ function scratchArray(workspace, name, length, Type = Float64Array) {
     return value;
 }
 
-function trackMetricsSupport(dataset, h) {
+function trackMetricsSupport(dataset, h, first, last) {
     const prior = _trackMetricsSupport.get(dataset);
-    if (prior && prior.n === dataset.n && prior.fps === dataset.fps && prior.h === h && prior.W === dataset.W) return prior;
+    if (prior && prior.n === dataset.n && prior.fps === dataset.fps && prior.h === h &&
+        prior.first === first && prior.last === last && prior.W === dataset.W) return prior;
     const {n, fps, W} = dataset;
     const f0 = new Int32Array(n), f1 = new Int32Array(n), dt = new Float64Array(n);
     const wind = new Float64Array(n * 3);
     let wx = 0, wy = 0, wz = 0;
     for (let f = 0; f < n; f++) {
-        f0[f] = Math.max(0, f - h);
-        f1[f] = Math.min(n - 1, f + h);
-        dt[f] = (f1[f] - f0[f]) / fps;
+        // Held endpoints are display padding. Neither derivative may read
+        // through a hold, even when its center is on a measured frame.
+        const inside = f >= first && f <= last;
+        f0[f] = inside ? Math.max(first, f - h) : f;
+        f1[f] = inside ? Math.min(last, f + h) : f;
+        dt[f] = f1[f] > f0[f] ? (f1[f] - f0[f]) / fps : NaN;
         const b = f * 3;
         wind[b] = wx; wind[b + 1] = wy; wind[b + 2] = wz;
         wx += W[b]; wy += W[b + 1]; wz += W[b + 2];
     }
-    const support = {n, fps, h, W, f0, f1, dt, wind};
+    const support = {n, fps, h, first, last, W, f0, f1, dt, wind};
     _trackMetricsSupport.set(dataset, support);
     return support;
 }
@@ -112,8 +117,12 @@ export function trackMetrics(dataset, track, options = {}) {
     // different g/turn metrics (and therefore a different rank) at 15, 30 and
     // 60 fps.  Preserve the historical ~0.5 s window at 30 fps.
 
-    const h = metricSmoothingWindow(n, fps, options);
-    const support = trackMetricsSupport(dataset, h);
+    // Preserve frame numbers and model motion across interior gaps. Only
+    // measure kinematics from first to last observation, just as on replay.
+    const {first, last} = physicsObservationWindow(dataset);
+    const length = last - first + 1;
+    const h = metricSmoothingWindow(length, fps, options);
+    const support = trackMetricsSupport(dataset, h, first, last);
     const workspace = options[TRACK_METRICS_WORKSPACE];
     const cumulative = options[TRACK_METRICS_WIND] ?? support.wind;
     const scratch = (name, length) => {
@@ -217,7 +226,8 @@ export function trackMetrics(dataset, track, options = {}) {
         while (dh < -180) dh += 360;
         turnRate[f] = dh * fps;
     }
-    turnRate[0] = turnRate[1];
+    turnRate[0] = NaN;
+    if (last > first) turnRate[first] = turnRate[first + 1];
 
     const stat = (arr, lo, hi) => {
         let mn = Infinity, mx = -Infinity, sum = 0, sum2 = 0, c = 0;
@@ -240,7 +250,8 @@ export function trackMetrics(dataset, track, options = {}) {
         };
     };
     // trim the smoothing windows at the ends
-    const lo = Math.min(h + 2, n >> 1), hi = Math.max(n - h - 2, n >> 1);
+    const lo = first + Math.min(h + 2, length >> 1);
+    const hi = first + Math.max(length - h - 2, length >> 1);
     // How much of the window had a defined heading. A true hover legitimately
     // has none, and must not be scored as "invalid metrics" for it: an object
     // that never moves horizontally has a turn rate of zero, not an unknown
@@ -357,6 +368,7 @@ export function trackMetricsForValidRun(dataset, track, valid, options = {}) {
         S: copy3(dataset.S),
         D: copy3(dataset.D),
         W: copy3(dataset.W),
+        unobserved: dataset.unobserved?.slice(bestLo, bestHi + 1),
     };
     const metrics = trackMetrics(slicedDataset, copy3(track), options);
     metrics.sampleWindow.frameOffset = bestLo;
@@ -734,6 +746,7 @@ export function traverseConstSpeed(dataset, startDist, speedMs, options = {}) {
     const perFrameMotion = Math.abs(speedMs) / fps;
     const movingAway = speedMs > 0;
     let badFrames = 0;
+    const roots = {};
     let px = S[0] + D[0] * startDist,
         py = S[1] + D[1] * startDist,
         pz = S[2] + D[2] * startDist;
@@ -742,36 +755,13 @@ export function traverseConstSpeed(dataset, startDist, speedMs, options = {}) {
         const b = f * 3;
         const ox = S[b], oy = S[b + 1], oz = S[b + 2];
         const dx = D[b], dy = D[b + 1], dz = D[b + 2];
-        const wx = W[b], wy = W[b + 1], wz = W[b + 2];
-        const lx = px, ly = py, lz = pz;
-        let t = (lx - ox) * dx + (ly - oy) * dy + (lz - oz) * dz;
-        if (t < 0) t = 0;
-        const cx = ox + dx * t, cy = oy + dy * t, cz = oz + dz * t;
-        // binary search the step length (same scheme as the traverse node)
-        let A = perFrameMotion / 8, B = perFrameMotion * 8 + 1;
-        let bad = false;
-        let qx = cx, qy = cy, qz = cz;
-        while (Math.abs(A - B) > 0.00001) {
-            const mid = (A + B) / 2;
-            const mx = ox - lx, my = oy - ly, mz = oz - lz;
-            const bq = mx * dx + my * dy + mz * dz;
-            const cq = mx * mx + my * my + mz * mz - mid * mid;
-            const disc = bq * bq - cq;
-            if (disc >= 0) {
-                const sq = Math.sqrt(disc);
-                const s = movingAway ? (-bq + sq) : (-bq - sq);
-                qx = ox + dx * s; qy = oy + dy * s; qz = oz + dz * s;
-                bad = false;
-            } else {
-                qx = cx; qy = cy; qz = cz;
-                bad = true;
-            }
-            let vx = qx - lx, vy = qy - ly, vz = qz - lz;
-            if (airSpeed) { vx -= wx; vy -= wy; vz -= wz; }
-            if (Math.hypot(vx, vy, vz) < perFrameMotion) A = mid; else B = mid;
-        }
-        if (bad) badFrames++;
-        px = qx; py = qy; pz = qz;
+        // Wind translates the center of the reachable sphere, not its radius.
+        const mx = px - ox + (airSpeed ? W[b] : 0);
+        const my = py - oy + (airSpeed ? W[b + 1] : 0);
+        const mz = pz - oz + (airSpeed ? W[b + 2] : 0);
+        if (!raySphereRoots(mx, my, mz, dx, dy, dz, perFrameMotion, roots, 1e-8)) badFrames++;
+        const t = movingAway ? roots.far : roots.near;
+        px = ox + t * dx; py = oy + t * dy; pz = oz + t * dz;
         track[b] = px; track[b + 1] = py; track[b + 2] = pz;
     }
     return {track, badFrames};
@@ -1465,16 +1455,20 @@ export function fitHorizontalConstantSpeed(dataset, options = {}) {
  * Returns {dir:[ex,ey,ez] ENU unit, errDeg}.
  */
 export function fitFixedDirection(dataset) {
-    const {n, D} = dataset;
+    const {n, D, unobserved} = dataset;
+    let count = 0;
     // covariance-like matrix C = sum D D^T
     const C = [0, 0, 0, 0, 0, 0, 0, 0, 0];
     let mx = 0, my = 0, mz = 0;
     for (let f = 0; f < n; f++) {
+        if (unobserved?.[f]) continue;
+        count++;
         const x = D[f * 3], y = D[f * 3 + 1], z = D[f * 3 + 2];
         C[0] += x * x; C[1] += x * y; C[2] += x * z;
         C[4] += y * y; C[5] += y * z; C[8] += z * z;
         mx += x; my += y; mz += z;
     }
+    if (!count) return {dir: null, errDeg: Infinity};
     C[3] = C[1]; C[6] = C[2]; C[7] = C[5];
     // power iteration seeded at the mean direction
     let ux = mx, uy = my, uz = mz;
@@ -1490,10 +1484,11 @@ export function fitFixedDirection(dataset) {
     if (ux * mx + uy * my + uz * mz < 0) { ux = -ux; uy = -uy; uz = -uz; }
     let sum = 0;
     for (let f = 0; f < n; f++) {
+        if (unobserved?.[f]) continue;
         const dot = Math.min(1, Math.max(-1, ux * D[f * 3] + uy * D[f * 3 + 1] + uz * D[f * 3 + 2]));
         sum += Math.acos(dot);
     }
-    return {dir: [ux, uy, uz], errDeg: (sum / n) * 180 / Math.PI};
+    return {dir: [ux, uy, uz], errDeg: (sum / count) * 180 / Math.PI};
 }
 
 /**
@@ -1517,8 +1512,10 @@ export function fitFixedPoint(dataset, options = {}) {
     const b = [0, 0, 0];
     // Hidden frames of a point track (dataset.unobserved) are not sightlines.
     const hidden = dataset.unobserved ?? null;
+    let anchor = -1;
     for (let f = 0; f < n; f++) {
         if (hidden?.[f]) continue;
+        if (anchor < 0) anchor = f * 3;
         const dx = D[f * 3], dy = D[f * 3 + 1], dz = D[f * 3 + 2];
         const m00 = 1 - dx * dx, m01 = -dx * dy, m02 = -dx * dz;
         const m11 = 1 - dy * dy, m12 = -dy * dz, m22 = 1 - dz * dz;
@@ -1529,6 +1526,10 @@ export function fitFixedPoint(dataset, options = {}) {
         b[1] += m01 * sx + m11 * sy + m12 * sz;
         b[2] += m02 * sx + m12 * sy + m22 * sz;
     }
+    // Preserve the array shape for ground refinement and display callers,
+    // but do not assign a finite score to an entirely hidden track.
+    if (anchor < 0) return {point: [0, 0, 0], track: new Float64Array(3 * n),
+        errDeg: Infinity, distance: NaN, badFrames: n};
     A[3] = A[1]; A[6] = A[2]; A[7] = A[5];
 
     let px, py, pz;
@@ -1537,13 +1538,13 @@ export function fitFixedPoint(dataset, options = {}) {
         const b0 = b[0] - A[2] * zPin;
         const b1 = b[1] - A[5] * zPin;
         const det = A[0] * A[4] - A[1] * A[3];
-        if (Math.abs(det) < 1e-9) { px = S[0] + D[0] * 20000; py = S[1] + D[1] * 20000; }
+        if (Math.abs(det) < 1e-9) { px = S[anchor] + D[anchor] * 20000; py = S[anchor + 1] + D[anchor + 1] * 20000; }
         else { px = (b0 * A[4] - b1 * A[1]) / det; py = (A[0] * b1 - A[3] * b0) / det; }
         pz = zPin;
     } else {
         const sol = solve3(A, b);
         if (sol) { px = sol[0]; py = sol[1]; pz = sol[2]; }
-        else { px = S[0] + D[0] * 20000; py = S[1] + D[1] * 20000; pz = S[2] + D[2] * 20000; }
+        else { px = S[anchor] + D[anchor] * 20000; py = S[anchor + 1] + D[anchor + 1] * 20000; pz = S[anchor + 2] + D[anchor + 2] * 20000; }
     }
 
     const track = new Float64Array(n * 3);
@@ -3195,7 +3196,7 @@ function backSubstituteDense(M, x) {
 
 /**
  * Integrate the simple flight model.
- * params: [R0 (m along first ray), heading0 (deg in origin ENU), horizontal airspeed (m/s),
+ * params: [R0 (m along first observed ray), heading0 (deg in origin ENU), horizontal airspeed (m/s),
  *          turnRate0 (deg/s), turnAccel (deg/s^2), climb (m/s)]
  * Constant horizontal airspeed through the air mass, heading integrates the (linearly varying)
  * turn rate, constant climb, position advected by the per-frame wind.
@@ -3207,61 +3208,31 @@ export function simulateAircraft(dataset, params) {
     const [R0, h0, V, w0, wd, climb, windE, windN] = params;
     const freeWind = params.length === 8;
     const track = new Float64Array(n * 3);
-    let px = S[0] + D[0] * R0, py = S[1] + D[1] * R0, pz = S[2] + D[2] * R0;
-    let psi = h0 * Math.PI / 180;
+    let first = 0;
+    while (first < n && dataset.unobserved?.[first]) first++;
+    if (first === n) throw new Error("No observed aircraft sightline");
+    const anchor = 3 * first;
+    for (let d = 0; d < 3; d++) track[anchor + d] = S[anchor + d] + D[anchor + d] * R0;
     const dt = 1 / fps;
-    track[0] = px; track[1] = py; track[2] = pz;
-    for (let f = 1; f < n; f++) {
-        const t = f * dt;
-        psi += (w0 + wd * t) * Math.PI / 180 * dt;
-        const airVX = V * Math.sin(psi), airVY = V * Math.cos(psi);
-        // W is a full local-horizontal ECEF displacement rotated into this
-        // fixed ENU frame, so Wz already carries wind's curvature component.
-        // Correct only the air velocity in supplied mode. Free wind is defined
-        // in the local horizontal plane, so its curvature is included here.
-        pz += (climb - (px * (airVX + (freeWind ? windE : 0))
-            + py * (airVY + (freeWind ? windN : 0))) / EARTH_RADIUS_M) * dt
-            + (freeWind ? 0 : W[(f - 1) * 3 + 2]);
-        px += airVX * dt + (freeWind ? windE * dt : W[(f - 1) * 3]);
-        py += airVY * dt + (freeWind ? windN * dt : W[(f - 1) * 3 + 1]);
-        track[f * 3] = px; track[f * 3 + 1] = py; track[f * 3 + 2] = pz;
-    }
+    // Match the optimizer's midpoint heading on each interval. For a hidden
+    // prefix invert the same step, evaluating curvature at its earlier end.
+    const advance = (from, step) => {
+        const f = Math.min(from, from + step);
+        const ta = (f - first) * dt, tb = ta + dt;
+        const psiMid = (h0 + 0.5 * w0 * (ta + tb) + 0.25 * wd * (ta * ta + tb * tb)) * Math.PI / 180;
+        const vx = V * Math.sin(psiMid) + (freeWind ? windE : 0);
+        const vy = V * Math.cos(psiMid) + (freeWind ? windN : 0);
+        const a = from * 3, b = (from + step) * 3, j = f * 3;
+        track[b] = track[a] + step * (vx * dt + (freeWind ? 0 : W[j]));
+        track[b + 1] = track[a + 1] + step * (vy * dt + (freeWind ? 0 : W[j + 1]));
+        // Supplied wind is a full ECEF displacement rotated to ENU. Its z
+        // component already includes curvature. Free wind is horizontal.
+        track[b + 2] = track[a + 2] + step * ((climb - (track[j] * vx + track[j + 1] * vy) / EARTH_RADIUS_M) * dt
+            + (freeWind ? 0 : W[j + 2]));
+    };
+    for (let f = first; f + 1 < n; f++) advance(f, 1);
+    for (let f = first; f > 0; f--) advance(f, -1);
     return track;
-}
-
-// Full-resolution mean angular error (degrees) of the aircraft model vs the
-// LOS rays — per-frame forward integration. Used once for the final reported
-// fit quality. For the optimizer inner loop use aircraftCostErrDeg (strided,
-// O(n/stride)) instead.
-function aircraftAngErrDeg(dataset, params, stride) {
-    if (params.length === 8) {
-        return meanAngularError(dataset, simulateAircraft(dataset, params)) * 180 / Math.PI;
-    }
-    const {n, S, D, fps, W} = dataset;
-    const [R0, h0, V, w0, wd, climb] = params;
-    let px = S[0] + D[0] * R0, py = S[1] + D[1] * R0, pz = S[2] + D[2] * R0;
-    let psi = h0 * Math.PI / 180;
-    const dt = 1 / fps;
-    let sum = 0, count = 1; // frame 0 has zero error by construction
-    for (let f = 1; f < n; f++) {
-        const t = f * dt;
-        psi += (w0 + wd * t) * Math.PI / 180 * dt;
-        const airVX = V * Math.sin(psi), airVY = V * Math.cos(psi);
-        pz += (climb - (px * airVX + py * airVY) / EARTH_RADIUS_M) * dt
-            + W[(f - 1) * 3 + 2];
-        px += airVX * dt + W[(f - 1) * 3];
-        py += airVY * dt + W[(f - 1) * 3 + 1];
-        if (f % stride !== 0 && f !== n - 1) continue;
-        const b = f * 3;
-        let rx = px - S[b], ry = py - S[b + 1], rz = pz - S[b + 2];
-        const rl = Math.hypot(rx, ry, rz);
-        if (rl < 1) return 1e9;
-        rx /= rl; ry /= rl; rz /= rl;
-        const dot = Math.min(1, Math.max(-1, rx * D[b] + ry * D[b + 1] + rz * D[b + 2]));
-        sum += Math.acos(dot);
-        count++;
-    }
-    return sum / count * 180 / Math.PI;
 }
 
 // Cumulative per-frame wind displacement: cumW[f*3+c] = sum of W[0..f-1].
@@ -3277,21 +3248,22 @@ export function cumulativeWind(dataset) {
     return cumW;
 }
 
-// Fast optimizer cost: integrate the model block-by-block over `costFrames`
-// (midpoint heading per block — 2nd order, more accurate than the full-res
-// forward Euler, and O(costFrames) instead of O(n)). cumW is cumulativeWind().
-export function aircraftCostErrDeg(dataset, params, costFrames, cumW, incumbent, errSigma, scoreError) {
+// Fast optimizer cost. Integrate over the selected blocks and any hidden
+// frames, scoring only costFrames. cumW is cumulativeWind().
+export function aircraftCostErrDeg(dataset, params, costFrames, cumW, incumbent, errSigma, scoreError,
+    integrationFrames = aircraftIntegrationFrames(dataset, costFrames)) {
     const {S, D, fps} = dataset;
     const [R0, h0, V, w0, wd, climb, windE, windN] = params;
     const freeWind = params.length === 8;
-    let px = S[0] + D[0] * R0, py = S[1] + D[1] * R0, pz = S[2] + D[2] * R0;
+    const first = costFrames[0], a = 3 * first;
+    let px = S[a] + D[a] * R0, py = S[a + 1] + D[a + 1] * R0, pz = S[a + 2] + D[a + 2] * R0;
     let psi = h0 * Math.PI / 180;
     const dtF = 1 / fps;
-    let prevF = 0;
-    let sum = 0, count = 1; // frame 0 exact by construction
-    for (let ci = 1; ci < costFrames.length; ci++) {
-        const f = costFrames[ci];
-        const ta = prevF * dtF, tb = f * dtF;
+    let prevF = first;
+    let sum = 0, count = 1; // first observation exact by construction
+    for (let ci = 1; ci < integrationFrames.length; ci++) {
+        const f = integrationFrames[ci];
+        const ta = (prevF - first) * dtF, tb = (f - first) * dtF;
         // heading change over the block: integral of (w0 + wd*t) dt (deg->rad)
         const dPsi = (w0 * (tb - ta) + 0.5 * wd * (tb * tb - ta * ta)) * Math.PI / 180;
         const psiMid = psi + 0.5 * dPsi;
@@ -3304,6 +3276,7 @@ export function aircraftCostErrDeg(dataset, params, costFrames, cumW, incumbent,
         py += airVY * dtB + (freeWind ? windN * dtB : cumW[f * 3 + 1] - cumW[prevF * 3 + 1]);
         psi += dPsi;
         prevF = f;
+        if (f !== costFrames[count]) continue;
         const b = f * 3;
         let rx = px - S[b], ry = py - S[b + 1], rz = pz - S[b + 2];
         const rl = Math.hypot(rx, ry, rz);
@@ -3318,7 +3291,7 @@ export function aircraftCostErrDeg(dataset, params, costFrames, cumW, incumbent,
         // a precomputed threshold: rounding at a tie could reject a winner.
         // The near-sensor sentinel above can return 1e9, so only prune against
         // incumbents below it. Invalid/nonpositive scales take the full path.
-        if ((ci & 7) === 0 && incumbent < 1e9 && errSigma > 0
+        if (((count - 1) & 7) === 0 && incumbent < 1e9 && errSigma > 0
             && scoreError(sum / costFrames.length * 180 / Math.PI, params) > incumbent) return Infinity;
     }
     return sum / count * 180 / Math.PI;
@@ -3372,7 +3345,6 @@ export async function fitAircraft(dataset, options = {}) {
     const pop = options.pop ?? 60;
     const gens = options.gens ?? 150;
     const boundedCost = options.boundedCost ?? true;
-    const T = Math.max(0, dataset.n - 1) / dataset.fps;
 
     // Keep the search economical at high rates without throwing away sparse
     // observations. The historical stride is available only as an override.
@@ -3382,16 +3354,21 @@ export async function fitAircraft(dataset, options = {}) {
         sampleStride: options.costStride ?? null,
     });
 
+    if (costFrames.length < 2) throw new Error("At least two observed aircraft sightlines are required");
+    const integrationFrames = aircraftIntegrationFrames(dataset, costFrames);
+    const anchor = costFrames[0] * 3;
+    const T = (costFrames[costFrames.length - 1] - costFrames[0]) / dataset.fps;
+
     // Optional soft ground-contact prior (from the analysis ground modes):
-    // pull the START altitude (frame-0 ray at range p[0]) and/or the END
+    // pull the START altitude (first observed ray at range p[0]) and/or the END
     // altitude (start + climb·T) toward a ground reference. Gated — undefined
     // leaves the cost unchanged. NOTE p = [R0, headingDeg, V, w0, wd, climb]:
     // there is no altitude parameter — altitude is implied by the range along
     // the first sightline, so the prior must derive it from p[0], not p[1]
     // (p[1] is the HEADING; penalizing it toward a ground height was a bug).
     const groundPrior = options.groundPrior || null;
-    const gpS0 = [dataset.S[0], dataset.S[1], dataset.S[2]];   // frame-0 ray
-    const gpD0 = [dataset.D[0], dataset.D[1], dataset.D[2]];
+    const gpS0 = [dataset.S[anchor], dataset.S[anchor + 1], dataset.S[anchor + 2]];   // first observed ray
+    const gpD0 = [dataset.D[anchor], dataset.D[anchor + 1], dataset.D[anchor + 2]];
 
     const scoreError = (e, p) => {
         const wEnd = p[3] + p[4] * T;
@@ -3425,7 +3402,7 @@ export async function fitAircraft(dataset, options = {}) {
         // This is a lower bound even at floating-point ties; subtracting a
         // separately summed prior from the incumbent would not be equivalent.
         if (incumbent < 1e9 && errSigma > 0 && scoreError(0, p) > incumbent) return Infinity;
-        const e = aircraftCostErrDeg(dataset, p, costFrames, cumW, incumbent, errSigma, scoreError);
+        const e = aircraftCostErrDeg(dataset, p, costFrames, cumW, incumbent, errSigma, scoreError, integrationFrames);
         if (e > 1e8) return e;
         return scoreError(e, p) + (sizeFit ? sizeCost(simulateAircraft(dataset, p)) : 0);
     };
@@ -3513,7 +3490,7 @@ export async function fitAircraft(dataset, options = {}) {
         let search;
         try {
             search = await gpuDifferentialEvolution({
-                kernel: buildAircraftKernel({dataset, costFrames, cumW, T, errSigma, turnSigma, climbSigma,
+                kernel: buildAircraftKernel({dataset, costFrames, integrationFrames, cumW, T, errSigma, turnSigma, climbSigma,
                     tasTarget, tasSigma, groundPrior, earthRadius: EARTH_RADIUS_M, freeWind}),
                 instances: Array.from({length: budget.instances}, () => ({lo, hi})),
                 pop: budget.pop, gens: budget.gens, seed,
@@ -3667,7 +3644,7 @@ export async function fitAircraft(dataset, options = {}) {
     for (const k in priorTerms) priorTotal += priorTerms[k];
     const priors = priorTotal > 0 ? {total: priorTotal, terms: priorTerms} : null;
 
-    const errDeg = aircraftAngErrDeg(dataset, best.params, 1);
+    const errDeg = meanAngularError(dataset, track) * 180 / Math.PI;
     if (!Number.isFinite(errDeg)) {
         throw new Error("fixed-wing optimizer produced a non-finite residual");
     }
@@ -3708,32 +3685,35 @@ export async function fitAircraft(dataset, options = {}) {
 // ---------------------------------------------------------------------------
 
 /**
- * Aggregate sensor (LOS origin) motion over the dataset window.
+ * Sensor motion between observed LOS origins. A hidden section contributes
+ * only the displacement between its observed endpoints.
  * Bearings-only range recovery needs parallax: with a (near-)static sensor,
  * every range along the ray fan admits a trajectory and no free-range method
  * can determine distance from the evidence.
  *
- * Returns {pathLen, span, n}: pathLen is the summed frame-to-frame sensor
+ * Returns {pathLen, span, n}: pathLen is the summed observation-to-observation sensor
  * travel; span is the bounding-box diagonal of the sensor positions — the
  * honest parallax baseline (GPS jitter inflates pathLen but not span).
  */
 export function sensorMotionStats(dataset) {
     const {n, S} = dataset;
-    let pathLen = 0;
+    let pathLen = 0, count = 0, prev = -1;
     let minX = Infinity, minY = Infinity, minZ = Infinity;
     let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
     for (let f = 0; f < n; f++) {
+        if (dataset.unobserved?.[f]) continue;
         const b = f * 3;
         const x = S[b], y = S[b + 1], z = S[b + 2];
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
         if (x < minX) minX = x; if (x > maxX) maxX = x;
         if (y < minY) minY = y; if (y > maxY) maxY = y;
         if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
-        if (f > 0) {
-            pathLen += Math.hypot(x - S[b - 3], y - S[b - 2], z - S[b - 1]);
-        }
+        if (prev >= 0) pathLen += Math.hypot(x - S[prev], y - S[prev + 1], z - S[prev + 2]);
+        prev = b;
+        count++;
     }
-    const span = n > 0 ? Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) : 0;
-    return {pathLen, span, n};
+    const span = count > 0 ? Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) : 0;
+    return {pathLen, span, n: count};
 }
 
 /**
@@ -3745,7 +3725,7 @@ export function sensorMotionStats(dataset) {
 export function isRangeUnobservable(stats, anchorDist) {
     if (!stats || !Number.isFinite(stats.span)) return false;
     const threshold = Math.max(2, 1e-3 * (Number.isFinite(anchorDist) ? anchorDist : 0));
-    return stats.span < threshold;
+    return stats.n < 2 || stats.span < threshold;
 }
 
 /**

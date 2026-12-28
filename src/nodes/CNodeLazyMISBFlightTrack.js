@@ -1,3 +1,4 @@
+import {misbTimeOffsetFrames} from "../MISBVideoTiming";
 import {CatmullRomCurve3} from "three";
 import {GlobalDateTimeNode, Sit} from "../Globals";
 import {V3} from "../threeUtils";
@@ -34,6 +35,7 @@ export class CNodeLazyMISBFlightTrack extends CNodeTrackFromMISB {
 
         const misb = this.in.misb;
         misb.selectSourceColumns(this._columns);
+        this.filterRevision = misb.filterRevision;
 
         const startMS = this.in.startTime.getStartTimeValue();
         const msPerFrame = (Sit.simSpeed ?? 1) * 1000 / Sit.fps;
@@ -63,6 +65,7 @@ export class CNodeLazyMISBFlightTrack extends CNodeTrackFromMISB {
     // samples the curve. Never touches this.array (so it bypasses the
     // CNodeTrack.getValueFrame array.length>0 assert).
     getValueFrame(frame) {
+        this.ensureRecalculated();
         if (this._curve === undefined) {
             // Defensive: normally built in the constructor's recalculate().
             this.recalculate();
@@ -100,9 +103,7 @@ export class CNodeLazyMISBFlightTrack extends CNodeTrackFromMISB {
     // getValueFrame(0).position assert by not calling super.getValue().
     getValue(frameFloat) {
         const misb = this.in.misb;
-        const manualOffset = misb.timeOffset ?? 0;
-        const startTimeOffset = misb.getTrackStartTimeOffsetSeconds?.() ?? 0;
-        const off = (manualOffset + startTimeOffset) * Sit.fps;
+        const off = misbTimeOffsetFrames(misb, Sit);
         return this.getValueFrame(frameFloat + off);
     }
 

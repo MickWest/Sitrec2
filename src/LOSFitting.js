@@ -1,3 +1,4 @@
+import {jacobiSVD} from "./CameraPointFit";
 import {angularSizeFitEnabled, angularSizeFrames, compileAngularSizeFit, remapAngularSize} from "./AngularSize";
 import {losFitCostFrames} from "./LOSFitSampling";
 import {yieldToBrowser} from "./YieldToBrowser";
@@ -185,7 +186,9 @@ function _pointToRayDistance(P, O, D) {
 // Soft-constrained normal-equation solver
 // ---------------------------------------------------------------------------
 
-function _solveSoftConstrained(AtA, Atb, nUnknowns, active, dataset, rowFn, t0) {
+const RANGE_PENALTY = 1e4;
+
+function _rangeViolations(sol, active, dataset, rowFn, t0) {
     const {sensorPos, losDir, times, maxRange} = dataset;
     // Optional dataset.minRange (meters): treat lambda < minRange as a
     // violation with target = minRange. These fits minimize PERPENDICULAR
@@ -196,14 +199,10 @@ function _solveSoftConstrained(AtA, Atb, nUnknowns, active, dataset, rowFn, t0) 
     // but not that degenerate optimum (e.g. the noise-floor estimate in
     // AnalyzeTraverse) set minRange; existing callers are unaffected.
     const minRange = dataset.minRange ?? null;
-    const PENALTY = 1e4;
 
-    // First solve the unconstrained least-squares problem. For a fitted point
+    // Check the unconstrained least-squares solution. For a fitted point
     // p and unit LOS d from sensor s, signed range is lambda = d·(p-s).
     // rowFn supplies the coefficients of d·p for the chosen motion model.
-    const sol = _solveLinearSystem(AtA.map(r => r.slice()), Atb.slice());
-    if (!sol) return null;
-
     const violations = [];
     for (const idx of active) {
         const b = idx * 3;
@@ -212,7 +211,7 @@ function _solveSoftConstrained(AtA, Atb, nUnknowns, active, dataset, rowFn, t0) 
             losDir[b + 1] * sensorPos[b + 1] +
             losDir[b + 2] * sensorPos[b + 2];
         let lambda = -dDotS;
-        for (let k = 0; k < nUnknowns; k++) lambda += lambdaRow[k] * sol[k];
+        for (let k = 0; k < sol.length; k++) lambda += lambdaRow[k] * sol[k];
 
         let target = null;
         if (minRange !== null && lambda < minRange) {
@@ -226,6 +225,13 @@ function _solveSoftConstrained(AtA, Atb, nUnknowns, active, dataset, rowFn, t0) 
         if (target !== null) violations.push({lambdaRow, dDotS, target});
     }
 
+    return violations;
+}
+
+function _solveSoftConstrained(AtA, Atb, nUnknowns, active, dataset, rowFn, t0) {
+    const sol = _solveLinearSystem(AtA.map(r => r.slice()), Atb.slice());
+    if (!sol) return null;
+    const violations = _rangeViolations(sol, active, dataset, rowFn, t0);
     if (violations.length === 0) return sol;
 
     // This is intentionally a soft, one-pass correction rather than a hard
@@ -238,8 +244,8 @@ function _solveSoftConstrained(AtA, Atb, nUnknowns, active, dataset, rowFn, t0) 
     for (const {lambdaRow: r, dDotS, target} of violations) {
         const rhs = dDotS + target;
         for (let i = 0; i < nUnknowns; i++) {
-            for (let j = 0; j < nUnknowns; j++) A2[i][j] += PENALTY * r[i] * r[j];
-            b2[i] += PENALTY * rhs * r[i];
+            for (let j = 0; j < nUnknowns; j++) A2[i][j] += RANGE_PENALTY * r[i] * r[j];
+            b2[i] += RANGE_PENALTY * rhs * r[i];
         }
     }
     return _solveLinearSystem(A2, b2);
@@ -360,25 +366,43 @@ export function fitConstantVelocity(dataset, excluded) {
 // Constant Acceleration Least Squares Fit
 // ---------------------------------------------------------------------------
 
-export function fitConstantAcceleration(dataset, excluded) {
-    const {sensorPos, losDir, times, count} = dataset;
-
-    const active = [];
-    for (let i = 0; i < count; i++) {
-        if (!excluded.has(i)) active.push(i);
+// Stream [A | b] into a 9 x 10 upper triangular factor with Givens rotations.
+// The singular values of the left block are those of A. Forming A^T A here
+// would square the condition number and can turn a missing scale into a
+// seemingly finite range that changes with the sample rate.
+function addCARow(R, row, rhs) {
+    row.push(rhs);
+    for (let j = 0; j < 9; j++) {
+        if (row[j] === 0) continue;
+        const r = R[j];
+        const h = Math.hypot(r[j], row[j]);
+        const c = r[j] / h, s = row[j] / h;
+        r[j] = h;
+        for (let k = j + 1; k <= 9; k++) {
+            const prev = r[k];
+            r[k] = c * prev + s * row[k];
+            row[k] = c * row[k] - s * prev;
+        }
     }
-    if (active.length < 3) return null;
+}
 
-    // This extends the CV ray-filter derivation to x=[P0,V,A], giving nine
-    // unknowns. Use dimensionless tau in [0,1] while solving so the position,
-    // and acceleration columns have comparable magnitudes on long clips. The
-    // solved tau coefficients are converted back to metres/second units below.
+function solveCA(R) {
+    const x = new Float64Array(9);
+    for (let i = 8; i >= 0; i--) {
+        let y = R[i][9];
+        for (let j = i + 1; j < 9; j++) y -= R[i][j] * x[j];
+        x[i] = y / R[i][i];
+        if (!Number.isFinite(x[i])) return null;
+    }
+    return x;
+}
+
+function caDesign({sensorPos, losDir, times}, active) {
+    // Use dimensionless time for the solve, then equilibrate columns for the
+    // rank test. Test observations alone, before any soft range penalties.
     const t0 = times[active[0]];
-    const tLast = times[active[active.length - 1]];
-    const T_span = tLast - t0 || 1;
-
-    const AtA = Array.from({length: 9}, () => new Array(9).fill(0));
-    const Atb = new Array(9).fill(0);
+    const T_span = times[active[active.length - 1]] - t0 || 1;
+    const R = Array.from({length: 9}, () => new Float64Array(10));
 
     for (const idx of active) {
         const b = idx * 3;
@@ -402,13 +426,40 @@ export function fitConstantAcceleration(dataset, excluded) {
             p20 * sx + p21 * sy + p22 * sz,
         ];
 
-        for (let r = 0; r < 3; r++) {
-            for (let c = 0; c < 9; c++) {
-                for (let k = 0; k < 9; k++) AtA[c][k] += rows[r][c] * rows[r][k];
-                Atb[c] += rows[r][c] * rhs[r];
-            }
-        }
+        for (let r = 0; r < 3; r++) addCARow(R, rows[r], rhs[r]);
     }
+
+    const scaled = new Float64Array(81);
+    for (let j = 0; j < 9; j++) {
+        const norm = Math.hypot(...R.map(row => row[j])) || 1;
+        for (let i = 0; i <= j; i++) scaled[i * 9 + j] = R[i][j] / norm;
+    }
+    const {s} = jacobiSVD(scaled, 9, 9);
+    const rcond = s[0] > 0 ? s[8] / s[0] : 0;
+    // Do not infer a ninth mode from the rounding noise of the input rays.
+    // Each bearing contributes at most two independent equations.
+    const tolerance = losDir instanceof Float32Array ? 1e-7 : 1e-10;
+    const effectiveRank = Math.min(2 * active.length, s.filter(v => v > tolerance * s[0]).length);
+    // The CV warning bands are conservative heuristics for this 9-column
+    // model. Only numerical rank deficiency precludes a solve.
+    const conditioning = {
+        model: "CA", effectiveRank, rankDeficient: effectiveRank < 9, rcond,
+        log10Rcond: Math.log10(Math.max(rcond, Number.MIN_VALUE)),
+        conditioning: effectiveRank < 9 || rcond < LINEAR_RCOND_POOR ? "poor"
+            : rcond < LINEAR_RCOND_MARGINAL ? "marginal" : "good",
+    };
+    return {R, t0, T_span, conditioning};
+}
+
+export function fitConstantAcceleration(dataset, excluded) {
+    const {sensorPos, losDir, times, count} = dataset;
+    const active = [];
+    for (let i = 0; i < count; i++) {
+        if (!excluded.has(i)) active.push(i);
+    }
+    if (active.length < 5) return null;
+    const {R, t0, T_span, conditioning} = caDesign(dataset, active);
+    if (conditioning.rankDeficient) return null;
 
     function caLambdaRow(idx, _ti) {
         const b = idx * 3;
@@ -418,8 +469,19 @@ export function fitConstantAcceleration(dataset, excluded) {
         return {lambdaRow: [dx, dy, dz, dx * tau, dy * tau, dz * tau, dx * tau2, dy * tau2, dz * tau2]};
     }
 
-    const solution = _solveSoftConstrained(AtA, Atb, 9, active, dataset, caLambdaRow, t0);
+    let solution = solveCA(R);
     if (!solution) return null;
+    const violations = _rangeViolations(solution, active, dataset, caLambdaRow, t0);
+    conditioning.rangeConstraintsApplied = violations.length;
+    if (violations.length) {
+        // Same one-pass soft limits as CV, added as weighted design rows.
+        const weight = Math.sqrt(RANGE_PENALTY);
+        for (const {lambdaRow, dDotS, target} of violations) {
+            addCARow(R, lambdaRow.map(x => weight * x), weight * (dDotS + target));
+        }
+        solution = solveCA(R);
+        if (!solution) return null;
+    }
 
     // In tau coordinates the polynomial is P0 + Vtau*tau + 0.5*Atau*tau^2.
     // Since tau=(t-t0)/T_span, divide once by T_span for velocity and twice for
@@ -452,7 +514,7 @@ export function fitConstantAcceleration(dataset, excluded) {
             );
         }
     }
-    return {positions, residuals, params: {P0, V, A}, activeCount: active.length};
+    return {positions, residuals, params: {P0, V, A}, activeCount: active.length, conditioning};
 }
 
 // ---------------------------------------------------------------------------
@@ -1536,8 +1598,17 @@ export async function fitPhysicsModel(dataset, excluded, model, options = {}) {
 
     // Model time zero is the first active observation. Physics models therefore
     // receive clip-relative seconds even when source timestamps are epoch values.
-    const t0 = times[active[0]];
+    const first = active[0];
+    const t0 = times[first];
     const T = times[active[active.length - 1]] - t0; // total duration, seconds
+    // Models and GPU kernels anchor initial range to sensorPos[0], losDir[0].
+    // Use that same measured origin for initialization, priors and replay.
+    // Cost sampling and output indices below stay in original frame space.
+    const modelData = first === 0 ? dataset : {
+        ...dataset, count: count - first, times: times.slice(first),
+        sensorPos: sensorPos.slice(first * 3), losDir: losDir.slice(first * 3),
+    };
+    if (first && model.withStartFrame) model = model.withStartFrame(first);
 
     const {frames: costFrames, sampling} = losFitCostFrames(dataset, excluded, options);
     const costTimes = costFrames.map(i => times[i] - t0);
@@ -1574,7 +1645,7 @@ export async function fitPhysicsModel(dataset, excluded, model, options = {}) {
 
     // Mean angular error (radians) over the given frames, or null on divergence
     function _meanErrRad(params, frames, frameTimes) {
-        const initialState = model.getInitialState(params, dataset);
+        const initialState = model.getInitialState(params, modelData);
         let states;
         try {
             states = integrateRK4(model, initialState, params, frameTimes, {maxDt: fitMaxDt, checkDivergence: true});
@@ -1613,12 +1684,12 @@ export async function fitPhysicsModel(dataset, excluded, model, options = {}) {
     function costFn(params) {
         const errRad = _meanErrRad(params, costFrames, costTimes);
         if (errRad === null || !Number.isFinite(errRad)) return Infinity;
-        const priorCost = model.extraCost(params, dataset, T);
+        const priorCost = model.extraCost(params, modelData, T);
         if (!Number.isFinite(priorCost)) return Infinity;
         let cost = (errRad * 180 / Math.PI) / errSigma + priorCost;
         if (sizeFit && sizeFrames.length) {
             try {
-                const states = integrateRK4(model, model.getInitialState(params, dataset), params,
+                const states = integrateRK4(model, model.getInitialState(params, modelData), params,
                     sizeTimes, {maxDt: fitMaxDt, checkDivergence: true});
                 for (let k = 0; k < states.length; k++) sizeTrack.set(states[k].slice(0, 3), k * 3);
                 cost += sizeCost(sizeTrack);
@@ -1626,7 +1697,7 @@ export async function fitPhysicsModel(dataset, excluded, model, options = {}) {
         }
         if (groundPrior) {
             const sig = groundPrior.sigma ?? 40;
-            const init = model.getInitialState(params, dataset);
+            const init = model.getInitialState(params, modelData);
             const hae = (s) => s[2] + (s[0] * s[0] + s[1] * s[1]) / (2 * EARTH_R);
             if (groundPrior.startZ !== undefined && groundPrior.startZ !== null) {
                 cost += ((hae(init) - groundPrior.startZ) / sig) ** 2;
@@ -1681,7 +1752,8 @@ export async function fitPhysicsModel(dataset, excluded, model, options = {}) {
     // the CPU search — when no kernel covers the model or WebGPU is unavailable.
     const gpuPhysicsSearch = async () => {
         const kernelArgs = {
-            model, dataset, costFrames, costTimes, T, errSigma, groundPrior,
+            model, dataset: modelData, costFrames: costFrames.map(f => f - first),
+            costTimes, T, errSigma, groundPrior,
             maxDt: fitMaxDt ?? model.maxDt ?? 0.02,
         };
         const kernel = buildLanternKernel(kernelArgs) ?? buildQuadcopterKernel(kernelArgs);
@@ -1769,9 +1841,9 @@ export async function fitPhysicsModel(dataset, excluded, model, options = {}) {
 
     // Generate full trajectory at all frames using best params
     const bestParams = hasLocks ? expand(result.params) : result.params;
-    const bestState0 = model.getInitialState(bestParams, dataset);
+    const bestState0 = model.getInitialState(bestParams, modelData);
     const allTimes = [];
-    for (let i = 0; i < count; i++) allTimes.push(times[i] - t0);
+    for (let i = first; i < count; i++) allTimes.push(times[i] - t0);
 
     let allStates;
     try {
@@ -1792,7 +1864,9 @@ export async function fitPhysicsModel(dataset, excluded, model, options = {}) {
     let errCount = 0;
 
     for (let i = 0; i < count; i++) {
-        const s = allStates[i];
+        // Hold the first solution for the unobserved prefix, like the A-B
+        // display padding. Never integrate missing leading time as forward motion.
+        const s = allStates[Math.max(0, i - first)];
         positions[i * 3] = s[0];
         positions[i * 3 + 1] = s[1];
         positions[i * 3 + 2] = s[2];
@@ -1836,7 +1910,7 @@ export async function fitPhysicsModel(dataset, excluded, model, options = {}) {
     // Display only — computed after the search, so it cannot affect it.
     let priorTermsDeg = null;
     try {
-        const terms = model.extraCostTerms ? model.extraCostTerms(bestParams, dataset, T) : null;
+        const terms = model.extraCostTerms ? model.extraCostTerms(bestParams, modelData, T) : null;
         if (terms) {
             const out = {};
             let total = 0;
@@ -2129,11 +2203,14 @@ function _symmetricEigenvalues(A, m) {
 }
 
 /**
- * Assess CV-family conditioning of a sightline dataset, and (optionally) the
+ * Assess linear conditioning of a sightline dataset, and (optionally) the
  * collapse state of a fitted track.
  *
  * dataset: either the LOSFitting form {sensorPos, losDir, times, count} or
  * the TraverseAnalysis form {S, D, n, fps} (normalized internally).
+ * options.model: "CA" uses the nine-column constant-acceleration design.
+ * options.design: reuse fit.conditioning to preserve the actual observation
+ * times and any range penalties even on a resampled analysis dataset.
  * options.excluded: optional Set of excluded frame indices.
  * options.positions: optional Float64Array(count*3) of fitted ENU positions;
  * when given, collapse statistics are computed against the sightlines.
@@ -2166,7 +2243,11 @@ export function assessLinearFitConditioning(dataset, options = {}) {
     }
 
     const out = {rcond: null, log10Rcond: null, effectiveRank: null, conditioning: "poor"};
-    if (active.length >= 2 && times) {
+    if (options.model === "CA") {
+        Object.assign(out, options.design ?? (times && active.length
+            ? caDesign({sensorPos, losDir, times}, active).conditioning
+            : {model: "CA", effectiveRank: 0, rankDeficient: true}));
+    } else if (active.length >= 2 && times) {
         let tMin = Infinity, tMax = -Infinity;
         for (const f of active) {
             if (times[f] < tMin) tMin = times[f];

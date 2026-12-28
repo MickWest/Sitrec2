@@ -577,9 +577,8 @@ export function splitCSVRow(line: string): string[] {
 /**
  * Parse OMM CSV lines (header row first) into flat records.
  *
- * This is the only format that can carry the whole catalogue: the TLE format
- * cannot express catalog numbers above 99999, which the catalogue passed on
- * 2026-07-11. It also keeps the full-precision epoch that TLE rounds.
+ * OMM preserves large catalog numbers beyond the range of the TLE
+ * five-character field, and keeps the full-precision epoch that TLE rounds.
  *
  * Returns null if the header is missing the fields SGP4 needs, so callers can
  * distinguish "not usable" from "no satellites in it".
@@ -653,19 +652,9 @@ export function parseOMMCSVLines(lines: string[]): OMMRecord[] | null {
     return out;
 }
 
-// this is the TLE data for the satellites
-// A CTLEData object is created from a TLE file OR an OMM CSV file and consists
-// of just a satData array, which is an array of objects
-// each object has a name, a visible flag, and an array of satrecs
-// the satrec is a satellite record created from a single line of a TLE file
-// there can be several satrecs with the same name, so we need to store them in an array
-// and pick the best one based on the playback date/time
-//
-// NOTE ON FORMATS: the TLE format cannot express catalog numbers above 99999,
-// and the catalog passed that limit on 2026-07-11. CelesTrak and Space-Track
-// therefore omit those objects from TLE feeds entirely — they are only
-// available in OMM (CSV/JSON/XML). We prefer CSV; TLE parsing is kept so that
-// old cached files, saved sitches, and user-supplied .tle files still load.
+// Group epochs from TLE and OMM by catalog number. TLE carries five
+// decimal or Alpha-5 characters. OMM supplies the number directly.
+// Names are for display and can repeat or change between epochs.
 export class CTLEData {
     satData: SatData[];
     // Keyed by NORAD catalog number. A Map, not an array: catalog numbers are
@@ -790,8 +779,6 @@ export class CTLEData {
     }
 
     // Parse OMM data in CSV form (CelesTrak FORMAT=csv, Space-Track format/csv).
-    // Unlike TLE this carries the full-precision epoch and unrestricted catalog
-    // numbers, so it is the only format in which post-2026-07-11 objects appear.
     private parseOMMCSV(lines: string[], satDataByKey: Record<string | number, SatData>): void {
         // A null return is a parse failure, not a server error — finish()
         // reports it via loadError, as it does for an unreadable TLE file.
@@ -844,87 +831,29 @@ export class CTLEData {
             return;
         }
 
-        let satrecName: string | null = null;
-        if (!named) {
-            for (let i = 0; i < lines.length; i += 2) {
-                const tleLine1 = lines[i + 0];
-                const tleLine2 = lines[i + 1];
-                if (tleLine1 !== undefined && tleLine2 !== undefined) {
-                    const satrec = satellite.twoline2satrec(tleLine1, tleLine2) as unknown as SatRec;
-                    // no name in a two line element, so create one.
-                    satrecName = "TLE_" + i
-
-                    // a "satrec" is a satellite record created from a single line of a TLE file
-                    // there might be multiple satrecs with the same name, so we need to store them in an array
-                    // and later pick the best one based on the playback date/time
-                    // each entry in satDataByKey is an object that has an array of satrecs with the same name
-                    if (satDataByKey[satrecName] === undefined) {
-                        // it's a new satData entry
-                        // so create a new one with the name and the satrec array, which has one satrec
-                        satDataByKey[satrecName] = {
-                            name: satrecName,
-                            number: parseInt(satrec.satnum),
-                            visible: true,
-                            satrecs: [satrec]
-                        };
-                    } else {
-                        // entry already exists, so just add the satrec to the array
-                        satDataByKey[satrecName].satrecs.push(satrec);
-                    }
-
-                }
-            }
-        } else {
-            // console.log("CTLEData: TLE file has three lines per satellite. Num of lines: " + lines.length);
-
-
-            for (let i = 0; i < lines.length; i += 3) {
-
-                if (lines[i + 1] !== undefined && lines[i + 2] !== undefined) {
-                    //console.log(lines[i])
-                    // Not null: fixedColumnsReconcile() checked every line.
-                    const tleLine1 = fixTLELine(lines[i + 1], tleComboFieldEnds1)!;
-                    const tleLine2 = fixTLELine(lines[i + 2], tleComboFieldEnds2)!;
-
-                    const satrec = satellite.twoline2satrec(tleLine1, tleLine2) as unknown as SatRec;
-                    // The name line is padded to a fixed width in TLE files.
-                    // Trim it so names match those from the OMM CSV parser —
-                    // the two formats feed the same name lookups downstream.
-                    satrecName = lines[i].trim()
-
-                    // if it starts with "0 ", then strip that off
-                    if (satrecName.startsWith("0 ")) {
-                        satrecName = satrecName.substring(2).trim()
-                    }
-
-                    const satrecNumber = parseInt(satrec.satnum);
-
-                    // there are multiple satellites that have the same name, but diferent numbers.
-                    // E.g.
-                    // 0 ATLAS 5 CENTAUR R/B
-                    // is 40978, 39575, and 31702
-                    // So we need to use the NORAD number as the key
-
-                    if (satDataByKey[satrecNumber] === undefined) {
-                        //console.log(satrecName + " " + satrec.satnum + " ");
-                        // it's a new satData entry
-                        // so create a new one with the name and the satrec array, which has one satrec
-                        satDataByKey[satrecNumber] = {
-                            name: satrecName,
-                            number: satrecNumber,
-                            visible: true,
-                            satrecs: [satrec]
-                        };
-                    } else {
-                        // entry already exists, so just add the satrec to the array
-                        satDataByKey[satrecNumber].satrecs.push(satrec);
-                    }
-
-
-                }
-            }
+        const stride = named ? 3 : 2;
+        for (let i = 0; i + stride <= lines.length; i += stride) {
+            const first = named ? i + 1 : i;
+            // Keep the legacy synthetic display name when a 2LE has no title.
+            const name = named ? lines[i].trim().replace(/^0\s+/, "") : "TLE_" + i;
+            this.addTLERecord(satDataByKey, name,
+                fixTLELine(lines[first], tleComboFieldEnds1)!,
+                fixTLELine(lines[first + 1], tleComboFieldEnds2)!);
         }
+    }
 
+    // Both TLE parsers and the OMM reader share one numeric identity index.
+    // Names can repeat across satellites, and can change between epochs.
+    private addTLERecord(byNumber: Record<string | number, SatData>, name: string,
+                         line1: string, line2: string): void {
+        const satrec = satellite.twoline2satrec(line1, line2) as unknown as SatRec;
+        const number = satellite.alpha5ToNumber(satrec.satnum);
+        if (!Number.isSafeInteger(number) || number < 0) {
+            console.warn("Skipping a TLE with an invalid catalogue number");
+            return;
+        }
+        const sat = byNumber[number] ??= {name, number, visible: true, satrecs: []};
+        sat.satrecs.push(satrec);
     }
 
     // Read a TLE block field by field (TLEGrammar.js), for a block whose lines
@@ -944,18 +873,7 @@ export class CTLEData {
         }
 
         for (const record of records) {
-            const satrec = satellite.twoline2satrec(record.line1, record.line2) as unknown as SatRec;
-            const satrecNumber = parseInt(satrec.satnum);
-            if (satDataByKey[satrecNumber] === undefined) {
-                satDataByKey[satrecNumber] = {
-                    name: record.name,
-                    number: satrecNumber,
-                    visible: true,
-                    satrecs: [satrec]
-                };
-            } else {
-                satDataByKey[satrecNumber].satrecs.push(satrec);
-            }
+            this.addTLERecord(satDataByKey, record.name, record.line1, record.line2);
         }
     }
 

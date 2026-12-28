@@ -15,6 +15,9 @@ export class CNodeVelocityFromMotion extends CNode {
         this.frames = data.length;
     }
 
+    // Optical flow at f measures the displacement from f-1 to f.
+    get velocityAtIntervalEnd() { return true; }
+
     getValueFrame(frame) {
         const f = Math.floor(frame);
         if (f < 0 || f >= this.motionData.length) {

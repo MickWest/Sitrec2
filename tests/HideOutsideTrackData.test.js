@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {parse} from '@babel/parser';
 import {Vector3} from 'three';
-import {misbFrameClock, videoForMISB} from '../src/MISBVideoTiming';
+import {misbFrameClock, misbTimeOffsetFrames, videoForMISB} from '../src/MISBVideoTiming';
 
 // "Hide Outside Track Data": the methods are exercised on their own, extracted from the
 // source as in ObjectViewScale.test.js, so the browser-only dependencies of the two node
@@ -20,7 +20,7 @@ function extractMethods(file, className, names, globals = {}) {
 describe('track data span', () => {
     const Sit = {fps: 1};
     const Track = extractMethods('CNodeTrackFromMISB.js', 'CNodeTrackFromMISB',
-        ['getTimeOffsetFrames', 'getDataFrameSpan'], {Sit});
+        ['getTimeOffsetFrames', 'getDataFrameSpan'], {Sit, misbTimeOffsetFrames});
     const track = (span, timeOffset = 0, startOffset = 0) => Object.assign(new Track(), {
         dataFrameSpan: span,
         in: {misb: {timeOffset, getTrackStartTimeOffsetSeconds: () => startOffset}},
@@ -49,7 +49,7 @@ describe('track data span from recalculate', () => {
         const Sit = {lat: 0, lon: 0, simSpeed: 1, ...sit};
         const Track = extractMethods('CNodeTrackFromMISB.js', 'CNodeTrackFromMISB',
             ['recalculate', 'patchColumn', 'getTimeOffsetFrames', 'getDataFrameSpan'], {
-                Sit, MISB, Vector3, misbFrameClock, videoForMISB,
+                Sit, MISB, Vector3, misbFrameClock, misbTimeOffsetFrames, videoForMISB,
                 Globals: {equatorRadius: 6378137, polarRadius: 6356752.314245},
                 NodeMan: {get: id => id === 'video' ? video : undefined},
                 assert: (condition, message) => { if (!condition) throw new Error(message); },

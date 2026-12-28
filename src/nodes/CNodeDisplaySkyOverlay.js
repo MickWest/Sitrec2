@@ -9,12 +9,12 @@ import {SIMULATED_SATELLITE_COLOR} from "../SatelliteSimulation";
 import {CNodeViewUI} from "./CNodeViewUI";
 import {FileManager, GlobalDateTimeNode, Globals, guiShowHide, NodeMan, setRenderOne, Sit} from "../Globals";
 import {lookViewForVideo} from "../CameraContext";
-import {applyAnnualAberration, getStarDirectionECEF, raDec2Celestial} from "../CelestialMath";
+import {applyAnnualAberration, raDec2Celestial} from "../CelestialMath";
 import {applyRefractionECI, refractionUniforms, refractionOptsFromUniforms} from "../atmosphere/refraction";
-import {wgs84} from "../LLA-ECEF-ENU";
-import {intersectSphere2, V3} from "../threeUtils";
-import {MathUtils, Ray, Raycaster, Sphere} from "three";
-import {calculateAltitude} from "../threeExt";
+import {isPointOccludedByGlobe} from "../GlobeOcclusion";
+import {V3} from "../threeUtils";
+import {MathUtils} from "three";
+import {calculateAltitude, rayIntersectsEllipsoid} from "../threeExt";
 import {getHUDColor} from "../HUDColor";
 import {viewControlLabel, viewMenuKey} from "../ViewUIBarMenus";
 import {renderedRect, withDisplayedCamera} from "../ViewUtils";
@@ -290,7 +290,7 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
             if (!this.isVideo) this.renderLabels3D(frame, this.displayedCamera(live));
             // A photo can be registered correctly at an unknown place/time. Its annotations
             // describe the photographed sky, independently of the simulated ground/daylight.
-            const earthSphere = this.isVideo ? null : new Sphere(V3(0, 0, 0), wgs84.POLAR_RADIUS);
+            const testGlobe = !this.isVideo;
             const actualCameraPosition = live.position;
             const date = this.in.startTime.dateNow;
             const sun = NodeMan.get("theSun", false);
@@ -305,14 +305,14 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
                 this._groupPleiades = false;
                 this.collectCelestialLabels(() => {
                     if (skyOpacity < 1 && (this.showDeepSkyObjects || (showStarNames && !this.onlyLabelPlanets))) {
-                        this.renderDeepSkyObjects(camera, earthSphere, actualCameraPosition, date, showStarNames, starAlpha);
+                        this.renderDeepSkyObjects(camera, testGlobe, actualCameraPosition, date, showStarNames, starAlpha);
                     }
-                    if (showStarNames) this.renderStarNames(camera, earthSphere, actualCameraPosition, date, starAlpha);
+                    if (showStarNames) this.renderStarNames(camera, testGlobe, actualCameraPosition, date, starAlpha);
                 });
                 if (showPoints) this.renderVideoPoints(camera, date);
-                if (this.showSatelliteNames) this.renderSatelliteNames(this.displayedCamera(live), earthSphere, starAlpha);
+                if (this.showSatelliteNames) this.renderSatelliteNames(this.displayedCamera(live), testGlobe, starAlpha);
                 if (this.showConstellationNames && skyOpacity < 1) {
-                    this.renderConstellationNames(camera, earthSphere, actualCameraPosition, date);
+                    this.renderConstellationNames(camera, testGlobe, actualCameraPosition, date);
                 }
             });
         };
@@ -375,22 +375,22 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
             h: Math.max(0, Math.min(this.heightPx ?? r.y + r.h, r.y + r.h) - y)};
     }
 
-    projectCatalogPosition(ra, dec, camera, earthSphere, observer, date) {
+    projectCatalogPosition(ra, dec, camera, testGlobe, observer, date) {
         const pos = applyAnnualAberration(raDec2Celestial(ra, dec, 100), date);
         if (!camera._skyPhotoProject && refractionUniforms.uRefractionEnabled.value > 0.5) {
             applyRefractionECI(pos, refractionUniforms.uZenithECI.value, refractionOptsFromUniforms());
         }
         pos.applyMatrix4(this.nightSky.celestialSphere.matrix);
-        if (earthSphere && intersectSphere2(new Ray(observer, pos.clone().normalize()), earthSphere, V3(), V3())) return null;
+        if (testGlobe && rayIntersectsEllipsoid(observer, pos.clone().normalize())) return null;
         projectForCamera(pos, camera);
         if (!(pos.z > -1 && pos.z < 1) || !Number.isFinite(pos.x + pos.y)) return null;
         return {ndc: pos, xy: this.labelXY(pos)};
     }
 
-    renderDeepSkyObjects(camera, earthSphere, observer, date, showStarNames, alpha) {
+    renderDeepSkyObjects(camera, testGlobe, observer, date, showStarNames, alpha) {
         const sky = this.nightSky, ctx = this.ctx;
         const radians = Math.PI / 180;
-        const project = (ra, dec) => this.projectCatalogPosition(ra * radians, dec * radians, camera, earthSphere, observer, date);
+        const project = (ra, dec) => this.projectCatalogPosition(ra * radians, dec * radians, camera, testGlobe, observer, date);
         const marker = object => {
             const center = project(object.ra, object.dec);
             if (!center || Math.abs(center.ndc.x) > 1 || Math.abs(center.ndc.y) > 1) return null;
@@ -516,7 +516,7 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
      * Constellation names use the same projection, refraction and occlusion as
      * the asterism lines, with their own visibility switch.
      */
-    renderConstellationNames(camera, earthSphere, actualCameraPosition, date) {
+    renderConstellationNames(camera, testGlobe, actualCameraPosition, date) {
         if (celestialLabelDensity(this.nightSky.celestialLabelDensity) === 0) {
             this._constellationLayout?.place([], this.celestialLabelRect());
             return;
@@ -548,8 +548,6 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
         const refractApplies = !camera._skyPhotoProject && refractionUniforms.uRefractionEnabled.value > 0.5;
         const refractOpts = refractApplies ? refractionOptsFromUniforms() : null;
 
-        const target0 = V3();
-        const target1 = V3();
         const candidates = [];
         for (const c of labels) {
             // Cloned because applyRefractionECI, applyMatrix4 and project all mutate, and the
@@ -563,13 +561,8 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
             // Occluded on the APPARENT sightline, for the same reason the star labels are: a
             // constellation refracted into view from below the horizon has its lines drawn, and
             // testing the true direction would suppress the name off a figure you can see.
-            const direction = refractApplies
-                ? pos.clone().applyMatrix4(this.nightSky.celestialSphere.matrix).normalize()
-                : getStarDirectionECEF(c.ra, c.dec, date);
-            const ray = new Ray(actualCameraPosition, direction);
-            if (earthSphere && intersectSphere2(ray, earthSphere, target0, target1)) continue;
-
             pos.applyMatrix4(this.nightSky.celestialSphere.matrix);
+            if (testGlobe && rayIntersectsEllipsoid(actualCameraPosition, pos.clone().normalize())) continue;
             projectForCamera(pos, camera);
 
             if (pos.z > -1 && pos.z < 1) {
@@ -590,7 +583,7 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
         this.ctx.textAlign = 'left';
     }
 
-    renderStarNames(camera, earthSphere, actualCameraPosition, date, starAlpha = 1) {
+    renderStarNames(camera, testGlobe, actualCameraPosition, date, starAlpha = 1) {
         const alphaHex = Math.floor(starAlpha * 255).toString(16).padStart(2, '0');
 
         // Show > Celestial > Labels > Name Filter. Hoisted out of the loops: null means the box is
@@ -626,17 +619,8 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
                 // Earth-occlude using the *apparent* sightline so a star
                 // refracted into view from below the horizon doesn't get
                 // its label suppressed while the rendered dot is visible.
-                const starDirection = refractApplies
-                    ? pos.clone().applyMatrix4(this.nightSky.celestialSphere.matrix).normalize()
-                    : getStarDirectionECEF(ra, dec, date)
-
-                const ray = new Ray(actualCameraPosition, starDirection)
-                const target0 = V3()
-                const target1 = V3()
-                if (earthSphere && intersectSphere2(ray, earthSphere, target0, target1)) {
-                    continue
-                }
-                pos.applyMatrix4(this.nightSky.celestialSphere.matrix)
+                pos.applyMatrix4(this.nightSky.celestialSphere.matrix);
+                if (testGlobe && rayIntersectsEllipsoid(actualCameraPosition, pos.clone().normalize())) continue;
                 projectForCamera(pos, camera)
 
                 if (pos.z > -1 && pos.z < 1 && pos.x >= -1 && pos.x <= 1 && pos.y >= -1 && pos.y <= 1) {
@@ -653,7 +637,7 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
             // CPlanets already applied atmospheric refraction to this direction.
             // Test it against Earth before it can reserve space in the label layout.
             const pos = planet.equatorial.clone().applyMatrix4(this.nightSky.celestialSphere.matrix);
-            if (earthSphere && intersectSphere2(new Ray(actualCameraPosition, pos.clone().normalize()), earthSphere, V3(), V3())) continue;
+            if (testGlobe && rayIntersectsEllipsoid(actualCameraPosition, pos.clone().normalize())) continue;
             projectForCamera(pos, camera)
 
             // Apply alpha to the planet's own color
@@ -670,7 +654,7 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
         }
     }
 
-    renderSatelliteNames(camera, earthSphere, starAlpha = 1) {
+    renderSatelliteNames(camera, testGlobe, starAlpha = 1) {
         const satellites = this.nightSky.satellites;
         if (!satellites.renderTLEData) return;
 
@@ -683,9 +667,6 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
 
         const labelList = this.nightSky.labelListPrefixes;
 
-        const raycaster = new Raycaster();
-        const hitPoint = V3();
-        const hitPoint2 = V3();
         const arrowRangeSq = (satellites.arrowRange * 1000) ** 2;
 
         const candidates = [];
@@ -742,12 +723,7 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
                 }
             }
 
-            const camToSat = satRender.clone().sub(cameraPos);
-            const distToSat = camToSat.length();
-            raycaster.set(cameraPos, camToSat.normalize());
-            const isOccluded = intersectSphere2(raycaster.ray, earthSphere, hitPoint, hitPoint2)
-                && hitPoint.distanceTo(cameraPos) < distToSat;
-            if (isOccluded) continue;
+            if (testGlobe && isPointOccludedByGlobe(cameraPos, satRender)) continue;
 
             if (isLookView && isInsideFrustum) {
                 sat.visibleInLook = true;

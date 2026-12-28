@@ -58,8 +58,74 @@ test('short windows and missing samples are rejected instead of zero-filled', ()
 test('Nyquist amplitude is not doubled; above-Nyquist modulation aliases below it', () => {
     const atLimit = amplitudeSpectrum(Array.from({length: 240}, (_, i) => 50 + 3 * (-1) ** i), 30);
     expect(atLimit.amplitude.at(-1)).toBeCloseTo(3, 4);
+    expect(atLimit.peak.frequency).toBe(15);
+    expect(atLimit.peak.amplitude).toBeCloseTo(3, 4);
     const aliased = amplitudeSpectrum(Array.from({length: 240}, (_, i) => Math.sin(2 * Math.PI * 22.5 * i / 30)), 30);
     expect(aliased.peak.frequency).toBe(7.5);
+});
+
+test('a Nyquist component does not outweigh a stronger interior tone at a padded bin', () => {
+    const values = Array.from({length: 240}, (_, i) => 50 + 3 * (-1) ** i + 4 * Math.cos(2 * Math.PI * i * 5 / 30));
+    const spectrum = amplitudeSpectrum(values, 30);
+    expect(spectrum.peak.frequency).toBeCloseTo(5, 1);
+    expect(spectrum.peak.amplitude).toBeCloseTo(4, 1);
+    expect(spectrum.amplitude.at(-1)).toBeCloseTo(3, 4);
+    expect(spectrum.amplitude.at(-2)).toBeLessThan(spectrum.amplitude.at(-1));
+});
+
+test('a genuine tone one padded bin below Nyquist retains its amplitude and frequency', () => {
+    const f = 15 - 30 / 1024;
+    const values = Array.from({length: 240}, (_, i) => 50 + 3 * Math.cos(2 * Math.PI * i * f / 30 + .65));
+    const spectrum = amplitudeSpectrum(values, 30);
+    expect(spectrum.peak.frequency).toBe(f);
+    expect(spectrum.peak.amplitude).toBeCloseTo(3, 4);
+});
+
+test.each([241, 301])('millisecond timestamps preserve both the 5 Hz winner and the edge tone (%i samples)', count => {
+    const indices = Array.from({length: count}, (_, i) => i);
+    const chunks = indices.map(i => ({timestamp: 1000 * Math.round(1000 * i / 30)}));
+    const {fps, times, irregular} = frequencySampling({chunks}, indices);
+    expect(irregular).toBe(true);
+    const df = fps / (2 ** Math.ceil(Math.log2(4 * count)));
+    for (const [offset, phase] of [[0, 0], [1, Math.PI / 2]]) {
+        const f = fps / 2 - offset * df;
+        const values = times.map(t => 50 + 3 * Math.cos(2 * Math.PI * f * t + phase));
+        const edge = amplitudeSpectrum(values, fps, times);
+        expect(edge.peak.frequency).toBeCloseTo(f, 8);
+        expect(edge.peak.amplitude).toBeCloseTo(3, 4);
+        const combined = values.map((y, i) => y + 4 * Math.cos(2 * Math.PI * 5 * times[i] + phase));
+        const spectrum = amplitudeSpectrum(combined, fps, times);
+        expect(spectrum.peak.frequency).toBeCloseTo(5, 1);
+        expect(spectrum.peak.amplitude).toBeCloseTo(4, 1);
+        expect(spectrum.amplitude.at(-1 - offset)).toBeCloseTo(3, 2);
+    }
+});
+
+test('the near-edge fit preserves a tone on a sloping background despite alternating frame intervals', () => {
+    const times = Array.from({length: 241}, (_, i) => (i + .018 * (i % 2)) / 30);
+    const f = 15 - 30 / 1024;
+    const values = times.map(t => 50 + 4 * t + 3 * Math.cos(2 * Math.PI * f * t + 3 * Math.PI / 4));
+    const spectrum = amplitudeSpectrum(values, 30, times);
+    expect(spectrum.peak.frequency).toBe(f);
+    expect(spectrum.peak.amplitude).toBeCloseTo(3, 4);
+});
+
+test('substantial timing variation can resolve a sine at half the average sample rate', () => {
+    const times = Array.from({length: 241}, (_, i) => i / 30 + .004 * Math.sin(2 * Math.PI * i / 15));
+    const spectrum = amplitudeSpectrum(times.map(t => 3 * Math.sin(2 * Math.PI * 15 * t)), 30, times);
+    expect(spectrum.peak.frequency).toBe(15);
+    expect(spectrum.peak.amplitude).toBeCloseTo(3, 4);
+});
+
+test('sub-percent timing errors use real timestamps when they accumulate', () => {
+    const indices = Array.from({length: 601}, (_, i) => i);
+    const chunks = indices.map(i => ({timestamp: Math.round(1e6 * (i / 30 + .0003 * Math.min(i, 600 - i)))}));
+    const {fps, times, irregular} = frequencySampling({chunks}, indices);
+    expect(irregular).toBe(true);
+    const values = times.map(t => 50 + 3 * Math.cos(2 * Math.PI * 10 * t) + 2 * Math.cos(2 * Math.PI * 2 * t));
+    const spectrum = amplitudeSpectrum(values, fps, irregular ? times : null);
+    expect(spectrum.peak.frequency).toBeCloseTo(10, 2);
+    expect(spectrum.peak.amplitude).toBeCloseTo(3, 2);
 });
 
 // 10 s at 30 fps: a 2 DN 10 Hz flicker on slow curved drift. The linear detrend

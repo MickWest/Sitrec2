@@ -31,12 +31,17 @@ jest.mock("../src/Globals", () => {
         // The exporter only needs frame->time mapping, fps, and (absent) nodes.
         GlobalDateTimeNode: {frameToMS: (f) => 1700000000000 + f * 33},
         NodeMan: {get: () => null, exists: () => false},
-        Sit: {fps: 30, name: "test"},
+        Sit: {fps: 30, name: "test", lat: 0, lon: 0},
     };
 });
 
+jest.mock("../src/CFeatureManager", () => ({FeatureManager: {addFeature: jest.fn()}}));
 import {Vector3} from "three";
+import {parseMISB1CSV} from "../src/MISBUtils";
+import {CTrackFileKML} from "../src/TrackFiles/CTrackFileKML";
+import {parseXml} from "../src/parseXml";
 import {CNodeArray} from "../src/nodes/CNodeArray";
+import {misbSensorMatrix} from "../src/MISBSightline";
 import {CNodeTrack} from "../src/nodes/CNodeTrack";
 import {saveAs} from "file-saver";
 
@@ -108,4 +113,80 @@ describe("exportMISBCompliantCSV inspect mode", () => {
         // header + first data row of the real export === the inspect example
         expect(fullLines.slice(0, 2).join("\n") + "\n").toBe(inspected.csv);
     });
+});
+
+test.each([[0, 0, 30], [22, -60, 30], [298, 83, -40], [70, 90, 15], [35, -90, -120]])(
+    "camera CSV preserves all axes at az=%d, el=%d, roll=%d",
+    (sensorAz, sensorEl, sensorRoll) => {
+        const position = new Vector3(6379137, 0, 0);
+        const original = misbSensorMatrix(position, {
+            platformHeading: 0, platformPitch: 0, platformRoll: 0, sensorAz, sensorEl, sensorRoll,
+        });
+        const axis = (matrix, index) => new Vector3().setFromMatrixColumn(matrix, index);
+        const track = makeLOSTrack();
+        track.v = () => ({
+            position, heading: axis(original, 2), up: axis(original, 1), right: axis(original, 0),
+        });
+        const {csv} = CNodeTrack.prototype.exportMISBCompliantCSV.call(track, true);
+        const angles = csv.trim().split("\n")[1].split(",").slice(6, 12).map(Number);
+        const replay = misbSensorMatrix(position, {
+            platformHeading: angles[0], platformPitch: angles[1], platformRoll: angles[2],
+            sensorAz: angles[3], sensorEl: angles[4], sensorRoll: angles[5],
+        });
+        for (let i = 0; i < 3; ++i) {
+            expect(axis(replay, i).distanceTo(axis(original, i))).toBeLessThan(1e-8);
+        }
+    }
+);
+
+test("CSV, KML and MISB use the evaluated frame and interpolate wrapped metadata through the last fix", async () => {
+    const {MISB} = require("../src/MISBFields");
+    const a = [], b = [];
+    a[MISB.PlatformHeadingAngle] = 359; b[MISB.PlatformHeadingAngle] = 1;
+    a[MISB.SensorRelativeElevationAngle] = -10; b[MISB.SensorRelativeElevationAngle] = 10;
+    a[MISB.SensorVerticalFieldofView] = 30; b[MISB.SensorVerticalFieldofView] = 40;
+    const track = {...makeLOSTrack(), frames: 3, array: Array(3).fill({lla:[4,5,6]}),
+        v: f => ({position: new Vector3(6378137 + 200 + f, 0, 0), lla:[4,5,6],
+            misbRow:a, misbNextRow:b, misbFraction:f/2, vFOV:30})};
+    const saved = async method => {
+        saveAs.mockClear();
+        method.call(track);
+        return blobText(saveAs.mock.calls[0][0]);
+    };
+    const csv = await saved(CNodeArray.prototype.exportArray);
+    expect(csv.trim().split("\n").slice(1).map(row => row.split(",").slice(2).map(Number)))
+        .toEqual([[0,0,200],[0,0,201],[0,0,202]]);
+    const kml = await saved(CNodeArray.prototype.exportTrackKML);
+    const [{samples}] = new CTrackFileKML(parseXml(kml)).extractTrackGroups();
+    const coords = samples.map(({lat, lon, alt}) => [lat, lon, alt]);
+    const misb = await saved(CNodeTrack.prototype.exportMISBCompliantCSV);
+    const rows = parseMISB1CSV(misb.trim().split("\n").map(row => row.split(",")));
+    expect(rows.map(r => r[MISB.PlatformHeadingAngle])).toEqual([359,0,1]);
+    expect(rows.map(r => r[MISB.SensorRelativeElevationAngle])).toEqual([-10,0,10]);
+    expect(rows.map(r => r[MISB.SensorVerticalFieldofView])).toEqual([30,35,40]);
+    for (let i=0; i<3; i++) {
+        expect(coords[i].slice(0,2)).toEqual([0,0]);
+        const row = rows[i];
+        expect(row[MISB.UnixTimeStamp]).toBe(samples[i].t);
+        expect([row[MISB.SensorLatitude], row[MISB.SensorLongitude], row[MISB.SensorTrueAltitude]]).toEqual(coords[i]);
+        expect(row[MISB.SensorTrueAltitude]).toBeCloseTo(200 + i - require("../src/EGM96Geoid").meanSeaLevelOffset(0,0), 6);
+    }
+});
+
+test("unusable finite positions are omitted in all per-frame exports", async () => {
+    const array = Array.from({length:5}, (_, f) => ({position:new Vector3(6379137 + f, 0, 0), bad:f === 2}));
+    const track = {...makeLOSTrack(), frames: array.length, array, v: f => array[f]};
+    const saved = async method => {
+        saveAs.mockClear();
+        method.call(track);
+        return blobText(saveAs.mock.calls[0][0]);
+    };
+    const xml = await saved(CNodeArray.prototype.exportTrackKML);
+    expect(xml.match(/<gx:Track>/g)).toHaveLength(2);
+    expect(xml.match(/<when>/g)).toHaveLength(4);
+    expect(xml).toContain("<gx:interpolate>0</gx:interpolate>");
+    const csv = await saved(CNodeArray.prototype.exportArray);
+    expect(csv.split("\n")[3].split(",").slice(2)).toEqual(["","",""]);
+    const misb = await saved(CNodeTrack.prototype.exportMISBCompliantCSV);
+    expect(misb.split("\n")[3].split(",").slice(1,4)).toEqual(["","",""]);
 });

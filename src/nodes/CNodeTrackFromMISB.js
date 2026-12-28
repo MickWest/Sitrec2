@@ -1,5 +1,5 @@
 import {getTrackGroundPoint} from "../TrackGround";
-import {misbFrameClock, videoForMISB} from "../MISBVideoTiming";
+import {misbFrameClock, misbTimeOffsetFrames, videoForMISB} from "../MISBVideoTiming";
 import {interpolate} from "../utils";
 import {GlobalDateTimeNode, Globals, NodeMan, Sit} from "../Globals";
 import {meanSeaLevelOffset} from "../EGM96Geoid";
@@ -71,12 +71,26 @@ export class CNodeTrackFromMISB extends CNodeTrack {
         this.rawAltArray = [];
         this.timeArray = [];
         this.validArray = [];
+        this.filterRevision = misb.filterRevision;
+        this.aglArray = misb.useAGL ? [] : null;
 
         const len = this.inputs.misb.misb.length;
         for (let i = 0; i < len; i++) {
             this.latArray.push(misb.getLat(i));
             this.lonArray.push(misb.getLon(i));
-            this.rawAltArray.push(misb.getRawAlt(i)); // TODO: needs alt adjustments. add a getAlt function to this
+            const raw = misb.getRawAlt(i);
+            // Repairs are absolute MSL heights including the offset. Convert them
+            // back to the source datum so adjustAlt applies the offset only once.
+            let height = raw;
+            if (misb.altitudeFixedSlots?.has(i)) {
+                height = (misb.needsGeoidToHAE() ? misb.getAltMSL(i) : misb.getAltHAE(i))
+                    - (misb.altitudeOffset ?? 0);
+            }
+            this.rawAltArray.push(height);
+            if (this.aglArray) {
+                const agl = Number(misb.misb[i][misb.altCol] ?? 0);
+                this.aglArray.push(agl + (height - raw));
+            }
 
             this.timeArray.push(misb.getTime(i));
             this.validArray.push(misb.isValid(i));
@@ -95,17 +109,13 @@ export class CNodeTrackFromMISB extends CNodeTrack {
     // override). Otherwise use the per-frame interpolated raw column value as
     // an AGL height (the useAGL=true case). For useAGL we have to pass the
     // *interpolated* offset in to the cache lookup, so we compute it inline.
-    _aglOffsetForFrame(misb, slot, fraction) {
+    _aglOffsetForFrame(misb, slot, fraction, nextSlot = slot + 1) {
         if (misb.isAGLLockActive()) {
             return misb.altitudeLock;
         }
         if (misb.useAGL) {
-            // Read the column value directly. Don't go through getRawAlt — that
-            // pre-bakes terrain via uncached elevationAtLL, which is what the
-            // cached path is meant to replace.
-            const a0 = Number(misb.misb[slot][misb.altCol]);
-            const a1 = Number(misb.misb[slot + 1][misb.altCol]);
-            return interpolate(a0, a1, fraction);
+            const offset = interpolate(this.aglArray[slot], this.aglArray[nextSlot], fraction);
+            return offset + (misb.altitudeOffset ?? 0);
         }
         return 0; // not used for non-AGL paths
     }
@@ -174,15 +184,25 @@ export class CNodeTrackFromMISB extends CNodeTrack {
     // - timeOffset: manual fine-tuning slider (seconds)
     // - trackStartTime: absolute start time override (computed to seconds)
     getTimeOffsetFrames() {
-        const misb = this.in.misb;
-        const manualOffset = misb.timeOffset ?? 0;
-        const startTimeOffset = misb.getTrackStartTimeOffsetSeconds?.() ?? 0;
-        return (manualOffset + startTimeOffset) * Sit.fps;
+        return misbTimeOffsetFrames(this.in.misb, Sit, this.pairingInfo?.mode === "pts");
+    }
+
+    ensureRecalculated() {
+        // The cascade skips a raw track with no visible display output. An
+        // exporter or an angle column may still be the next reader.
+        if (this.filterRevision !== this.in.misb.filterRevision) this._needsRecalculate = true;
+        super.ensureRecalculated();
     }
 
     getValue(frameFloat) {
-        // Apply time offsets to the frame before retrieving value
-        return super.getValue(frameFloat + this.getTimeOffsetFrames());
+        const frame = frameFloat + this.getTimeOffsetFrames();
+        // A position-only blend would retain the earlier frame's angle, LLA
+        // and time. Sample the source rows at the actual shifted instant.
+        if (this._sampleMISB && (!Number.isInteger(frame) || frame < 0 || frame >= this.frames)) {
+            this.ensureRecalculated();
+            return this._sampleMISB(frame);
+        }
+        return super.getValue(frame);
     }
 
     // dataFrameSpan in sitch frames: moved by the same offsets getValue() applies. Read
@@ -249,6 +269,7 @@ export class CNodeTrackFromMISB extends CNodeTrack {
 
 
     exportTrackCSV(inspect=false) {
+       this.ensureRecalculated();
        return this.exportArray(inspect);
     }
 
@@ -331,8 +352,8 @@ export class CNodeTrackFromMISB extends CNodeTrack {
         this.frames = Sit.frames;
         this.useSitFrames = true; // flag to say we need recalculate if Sit.frames changes
 
-        // Re-cache values when AGL is used, as elevation may have changed
-        if (misb.useAGL) {
+        // Refresh terrain heights and changes to filtered rows, including disabling the filter.
+        if (misb.useAGL || misb.filterRevision !== this.filterRevision) {
             this.cacheValues();
         }
 
@@ -344,10 +365,7 @@ export class CNodeTrackFromMISB extends CNodeTrack {
 
 //        console.log("Start time: "+ startTime+" = "+msStart+" ms")
         var points = misb.misb.length
-        assert(points > 1, "Not enough data to make a track for " + this.id)
-        var slot = 0;
-        var msNeeded = Sit.frames*Sit.fps*1000;
-        var msEnd = msStart+msNeeded
+        assert(points > 0, "Not enough data to make a track for " + this.id)
         // Each frame's sitch time is computed DIRECTLY from its index, and not
         // truncated. It used to be an accumulated `frameTime += simSpeed/fps`
         // passed through Math.floor(frameTime*1000): three hundred additions of
@@ -519,22 +537,45 @@ export class CNodeTrackFromMISB extends CNodeTrack {
         // array, are extrapolated. getDataFrameSpan() moves it by the time offsets
         // getValue() applies; CNode3DObject's "Hide Outside Track Data" reads that.
         // null when there is no valid data.
+        const valid = [];
         let dataFirstMS = Infinity, dataLastMS = -Infinity;
         for (let i = 0; i < points; i++) {
             if (this.validArray[i] && Number.isFinite(lookupTimes[i])) {
+                valid.push(i);
                 dataFirstMS = Math.min(dataFirstMS, lookupTimes[i]);
                 dataLastMS = Math.max(dataLastMS, lookupTimes[i]);
             }
         }
         this.dataFrameSpan = null;
+        this._sampleMISB = null;
+        if (!valid.length) {
+            assert(false, "Track has no valid position samples");
+            return;
+        }
+        // Preserve original row indices for angle and timestamp lookups.
+        // Sorting only the index leaves raw files and their other columns intact.
+        if (valid.some((i, j) => j && lookupTimes[i] < lookupTimes[valid[j - 1]])) {
+            valid.sort((a, b) => lookupTimes[a] - lookupTimes[b]);
+        }
+        // For equal timestamps the last valid fix wins.
+        let count = 0;
+        for (const i of valid) {
+            if (count && lookupTimes[valid[count - 1]] === lookupTimes[i]) count--;
+            valid[count++] = i;
+        }
+        valid.length = count;
+
         if (dataFirstMS <= dataLastMS && !usePESPTS) {
             // the exact inverse of the wall-clock msNow below
             const toFrame = ms => (ms - msStart) * Sit.fps / msPerFrameNumerator;
             this.dataFrameSpan = {first: toFrame(dataFirstMS) - 0.5, last: toFrame(dataLastMS) + 0.5};
         }
-        const halfFrameMS = 500 * Sit.simSpeed / Sit.fps;
+        const halfFrameMS = 500 * (usePESPTS ? 1 : Sit.simSpeed) / Sit.fps;
 
-        for (var f=0;f<Sit.frames;f++) {
+        // Sequential baking advances one cursor. Fractional reads can seek
+        // anywhere and use a binary search without moving the baking cursor.
+        let cursor = 0;
+        this._sampleMISB = (f, baking = false) => {
             // For PES-PTS mode, msNow is the video frame's PTS in ms,
             // relative to the first frame — same origin as pesTimeArray.
             // For wall-clock mode, use the sitch clock. A loaded video's PTS
@@ -543,77 +584,45 @@ export class CNodeTrackFromMISB extends CNodeTrack {
             // get incorrectly retimed by whichever video happens to be loaded.
             let msNow = ptsAt ? ptsAt(f) : msStart + (f * msPerFrameNumerator) / Sit.fps;
             // PES-PTS times have no closed-form frame, so record the frames they cover
-            if (usePESPTS && msNow >= dataFirstMS - halfFrameMS && msNow <= dataLastMS + halfFrameMS) {
+            if (baking && usePESPTS && msNow >= dataFirstMS - halfFrameMS && msNow <= dataLastMS + halfFrameMS) {
                 this.dataFrameSpan ??= {first: f - 0.5, last: f + 0.5};
                 this.dataFrameSpan.last = f + 0.5;
             }
-            // advance the slot if needed
-            while (slot < points-1) {
-                // we need at least two good consecutive slots
-                if (this.validArray[slot] && this.validArray[slot+1]) {
-                    const nextDataTime = lookupTimes[slot + 1];
-                    if (nextDataTime > msNow) {
-                        break
-                    }
+            if (usePESPTS || misb.fireballObservedInterval || misb.holdDataEnds) {
+                msNow = Math.max(dataFirstMS, Math.min(dataLastMS, msNow));
+            }
+            let index;
+            if (baking) {
+                while (cursor + 2 < count && lookupTimes[valid[cursor + 1]] <= msNow) cursor++;
+                index = cursor;
+            } else {
+                let lo = 0, hi = count - 1;
+                while (hi - lo > 1) {
+                    const mid = (lo + hi) >>> 1;
+                    if (lookupTimes[valid[mid]] <= msNow) lo = mid;
+                    else hi = mid;
                 }
-                slot++;
+                index = lo;
             }
+            const slot = valid[index];
+            const nextSlot = valid[index + 1] ?? slot;
+            const fraction = slot === nextSlot ? 0 :
+                (msNow - lookupTimes[slot]) / (lookupTimes[nextSlot] - lookupTimes[slot]);
 
-          //  if (slot < points-1) {
-
-              if (slot < points-1) {
-                  // for the in-range slots, check the time is increasing
-                  // which means the data is good and we can interpolate
-                  // (assert messages built only on failure — eager string
-                  // concatenation in this per-frame loop was a measurable
-                  // cost in dev builds when scrubbing the start time)
-                  if (!(lookupTimes[slot + 1] > lookupTimes[slot]))
-                      assert(0, "Time data is not increasing slot =" + slot + " time=" + lookupTimes[slot] + " next time=" + lookupTimes[slot+1]);
-              } else {
-                  // use the last two slots and interpolate (extrapolate) the position
-                  slot = points - 2
-
-              }
-
-
-            // is either is invalid, then go back until we find a valid pair
-            // this should only kick in at the end of the track
-            while ((!this.validArray[slot] || !this.validArray[slot+1]) && slot > 0) {
-                slot--
+            let lat = interpolate(this.latArray[slot], this.latArray[nextSlot], fraction);
+            const lon0 = this.lonArray[slot], lon1 = this.lonArray[nextSlot];
+            let lon = interpolate(lon0, lon1, fraction);
+            if (Math.abs(lon1 - lon0) > 180) {
+                const delta = ((lon1 - lon0) % 360 + 540) % 360 - 180;
+                lon = ((lon0 + delta * fraction) % 360 + 540) % 360 - 180;
             }
-
-            // note the extrapolation will work for slot <0 as well as slot > points-1
-            // however we might want to do something different for out or range
-            // as the first and last pairs of data points might not be good
-
-            if (!this.validArray[slot])
-                assert(0, "slot " + slot + " is not valid, id=" + this.id)
-            if (!this.validArray[slot+1])
-                assert(0, "slot+1 " + (slot+1) + " is not valid, id=" + this.id)
-
-            if (!(lookupTimes[slot+1] > lookupTimes[slot]))
-                assert(0, "Time data is not increasing slot =" + slot + " time=" + lookupTimes[slot] + " next time=" + lookupTimes[slot+1]);
-
-           // assert(slot < points, "not enough data, or a bug in your code - Time wrong? id=" + this.id)
-            // A recorded fireball has no evidence outside its observed interval,
-            // and a sounding's reconstructed ascent has no balloon before launch
-            // or above its top level. Hold the endpoints rather than extrapolate:
-            // a straight-line extension sent a sounding track tens of km up, or
-            // under the ground, when the sitch time moved outside the ascent.
-            if (usePESPTS || misb.fireballObservedInterval || misb.holdDataEnds) msNow = Math.max(lookupTimes[0], Math.min(lookupTimes[points - 1], msNow));
-            const fraction = (msNow - lookupTimes[slot]) / (lookupTimes[slot + 1] - lookupTimes[slot])
-
-     //       assert(fraction >= 0 && fraction <= 1, "CNodeTrackFromMISB:recalculate(): fraction out of range: " + fraction + " slot = " + slot + " msNow = " + msNow + " timeArray[slot] = " + this.timeArray[slot] + " timeArray[slot+1] = " + this.timeArray[slot+1] + " id=" + this.id)
-
-            let lat = interpolate(this.latArray[slot], this.latArray[slot +1], fraction);
-            let lon = interpolate(this.lonArray[slot], this.lonArray[slot +1], fraction);
 
             let pos;
             let alt;
             if (misb.fireballObservedInterval) {
                 // Straight, constant-speed segment between measured ECEF positions.
                 // This also avoids longitude-wrap artifacts at the antimeridian.
-                pos = misb.getPosition(slot).clone().lerp(misb.getPosition(slot + 1), fraction);
+                pos = misb.getPosition(slot).clone().lerp(misb.getPosition(nextSlot), fraction);
                 const lla = ECEFToLLAVD_radii(pos);
                 lat = lla.x; lon = lla.y; alt = lla.z;
             } else if (useAGLPath && terrainNode) {
@@ -622,9 +631,10 @@ export class CNodeTrackFromMISB extends CNodeTrack {
                 // monotonic-upgrade values (always the highest-zoom terrain seen),
                 // and is persisted across saves — so this branch is deterministic
                 // even on a cold reload before any terrain tile finishes building.
-                const aglOffset = this._aglOffsetForFrame(misb, slot, fraction);
+                const aglOffset = this._aglOffsetForFrame(misb, slot, fraction, nextSlot);
                 const probe = LLAToECEF(lat, lon, 0);
-                pos = this.getPointBelowCached(terrainNode, probe, aglOffset, f);
+                pos = baking ? this.getPointBelowCached(terrainNode, probe, aglOffset, f)
+                    : terrainNode.getPointBelowWithTileInfo(probe, aglOffset).point;
                 // Recover HAE altitude for diagnostics / lla[] export.
                 const lla = ECEFToLLAVD_radii(pos);
                 alt = lla.z;
@@ -637,7 +647,7 @@ export class CNodeTrackFromMISB extends CNodeTrack {
                 // needsGeoidToHAE() is false and the add is skipped; adding it anyway
                 // would shift the track ~N metres (~16-30 m in CONUS).
                 // Inlined ECEF math to keep this hot loop tight for KML/aircraft tracks.
-                const altBase = misb.adjustAlt(interpolate(this.rawAltArray[slot], this.rawAltArray[slot +1], fraction), lat, lon);
+                const altBase = misb.adjustAlt(interpolate(this.rawAltArray[slot], this.rawAltArray[nextSlot], fraction), lat, lon);
                 alt = misb.needsGeoidToHAE() ? altBase + meanSeaLevelOffset(lat, lon) : altBase;
 
                 const rLat = lat * Math.PI / 180
@@ -724,12 +734,13 @@ export class CNodeTrackFromMISB extends CNodeTrack {
             // so a per-column consumer (ExpandMISBKeyframes) can interpolate a
             // column on the SAME time rule the position above used, instead of
             // quantising the row to the first frame that reached it.
-            product["misbNextRow"] = misb.misb[slot + 1];
+            product["misbNextRow"] = misb.misb[nextSlot];
             product["misbFraction"] = fraction;
 
 
-            this.array.push(product)
-        }
+            return product;
+        };
+        for (let f = 0; f < Sit.frames; f++) this.array.push(this._sampleMISB(f, true));
 
 
     }

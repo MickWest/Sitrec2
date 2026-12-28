@@ -202,8 +202,8 @@ export async function estimateTrackWind(input) {
     }
     const fit = estimateWindFromConstantAirspeed(track,
         {startFrame:frames[0],endFrame:frames.at(-1),frameStep:input.stride ?? 1});
-    if (!fit) throw new Error("Use a longer moving track with at least four velocity samples.");
-    return {...fit,assumption:"Constant true airspeed. Wind from degrees clockwise from north. Little heading variation makes the estimate unreliable."};
+    if (!fit) throw new Error("Select at least four velocity samples across a turn to constrain both wind components.");
+    return {...fit,assumption:"Constant true airspeed. Wind from degrees clockwise from north. Little heading variation makes the estimate unreliable. finalCostKnots measures airspeed scatter. Wind uncertainty is not estimated."};
 }
 
 export async function starFitStatus() {

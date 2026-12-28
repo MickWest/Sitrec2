@@ -4,7 +4,7 @@
  * and the chat assistant use) must keep Sit.frames defined while the video loads.
  *
  * Sit.frames feeds the "frames" watch node, and the custom sitch's Turn Rate value reads it
- * through CNodeMath ("$turnRate * $frames / $fps"). newVideo() used to set Sit.frames to
+ * through CNodeMath. newVideo() used to set Sit.frames to
  * undefined until the loader knew the new count. Any recalculation in that window - the render
  * loop's watch update, or the full recalculation on the early "videoLoaded" event - then
  * threw "Cannot read properties of undefined (reading 'position')" in evaluateExpression. The
@@ -20,6 +20,13 @@ import {CNodeGUIValue} from "../../src/nodes/CNodeGUIValue";
 import {CNodeVideoView} from "../../src/nodes/CNodeVideoView";
 import {CNodeView} from "../../src/nodes/CNodeView";
 import {updateSitFrames} from "../../src/UpdateSitFrames";
+import {parseJavascriptObject} from "../../src/Serialize";
+import {CNodeJetTrack} from "../../src/nodes/CNodeJetTrack";
+import {Vector3} from "three";
+import fs from "fs";
+import path from "path";
+
+const custom = parseJavascriptObject(fs.readFileSync(path.resolve(__dirname, "../../data/custom/SitCustom.js"), "utf8"));
 
 // The prototype's newVideo() on an empty, timeline-owning view. Only the DOM helpers are stubbed.
 function emptyVideoView() {
@@ -41,17 +48,16 @@ function guiValue(v) {
 let consoleError;
 beforeEach(() => {
     setNodeMan(new CNodeManager());
-    setSit({frames: 900, fps: 30, aFrame: 0, bFrame: 899, framesFromVideo: true});
+    setSit({frames: 900, fps: 30, simSpeed: 1, aFrame: 0, bFrame: 899, framesFromVideo: true});
     setGlobalDateTimeNode({changedFrames: jest.fn()});
     Globals.pendingActions = 0;
     // The same nodes the custom sitch builds: the watches first (index.js), then the pair of
     // linked GUI values from SitCustom.js.
     new CNodeWatch({id: "frames", ob: "Sit", watchID: "frames"});
     new CNodeWatch({id: "fps", ob: "Sit", watchID: "fps"});
-    guiValue({id: "turnRate", value: 0, start: -10, end: 10, step: 0.001,
-        quietLink: "totalTurn", linkMath: "$turnRate * $frames / $fps"});
-    guiValue({id: "totalTurn", value: 0, start: -360, end: 360, step: 0.1,
-        link: "turnRate", linkMath: "$totalTurn / ($frames / $fps)"});
+    new CNodeWatch({id: "simSpeed", ob: "Sit", watchID: "simSpeed"});
+    guiValue({...custom.turnRate, id: "turnRate", gui: undefined});
+    guiValue({...custom.totalTurn, id: "totalTurn", gui: undefined});
     jest.spyOn(console, "log").mockImplementation(() => {});
     jest.spyOn(console, "trace").mockImplementation(() => {});
     consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
@@ -109,8 +115,33 @@ test("the loaded video's frame count still replaces the old one", () => {
     expect(Sit.frames).toBe(45);
     expect(Sit.bFrame).toBe(44);
     expect(NodeMan.get("frames").getValueFrame(0)).toBe(45);
-    // Total Turn follows the new length: 1 deg/s over 45 frames at 30 fps
-    expect(NodeMan.get("totalTurn").value).toBeCloseTo(1.5, 10);
+    // The 45 poses span 44 frame intervals.
+    expect(NodeMan.get("totalTurn").value).toBeCloseTo(44 / 30, 10);
+});
+
+test("Total Turn matches the jet poses and editing it restores the same turn rate", () => {
+    const {NodeMan} = require("../../src/Globals");
+    const rate = NodeMan.get("turnRate"), total = NodeMan.get("totalTurn");
+    rate.value = 1;
+    Sit.frames = 300;
+    NodeMan.get("frames").update();
+    Sit.simSpeed = 10;
+    NodeMan.get("simSpeed").update();
+    const jet = {frames: Sit.frames, in: {
+        speed: {getValueFrame: () => 200}, turnRate: rate, origin: {p: () => new Vector3(6379137, 0, 0)},
+        heading: {getRoot: () => ({getValueFrame: () => 90})}, wind: {v: () => new Vector3(), setPosition() {}},
+    }};
+    CNodeJetTrack.prototype.recalculate.call(jet);
+    expect(total.value).toBeCloseTo(299 / 3, 8);
+    expect(total.value).toBeCloseTo(jet.array.at(-1).heading - jet.array[0].heading, 8);
+    total.value = -299 / 3;
+    total.recalculate();
+    expect(rate.value).toBeCloseTo(-1, 10);
+    Sit.frames = 1;
+    NodeMan.get("frames").update();
+    expect(total.value).toBe(0);
+    total.recalculate();
+    expect(Number.isFinite(rate.value)).toBe(true);
 });
 
 test.each([false, true])("a half-rate second clip keeps the primary timeline (missing frame: %s)", missing => {

@@ -74,6 +74,15 @@ export function ExpandKeyframes(input, outLen, indexCol = 0, dataCol = 1, steppe
     }
 
 
+    // A bearing and that bearing plus a full turn give the same direction.
+    // Use the same shortest signed difference for interpolation and both tails.
+    const delta = (a, b) => {
+        if (!degrees) return b - a;
+        const arc = (b - a) % 360;
+        return Math.abs(arc) > 180 ? arc - Math.sign(arc) * 360 : arc;
+    };
+    let degreeSlope = 0;
+
     if (string) stepped = true; // can't interpolate strings
     var out = new Array()
     var aFrame = parseInt(input[0][indexCol]) + frameOffset
@@ -83,32 +92,17 @@ export function ExpandKeyframes(input, outLen, indexCol = 0, dataCol = 1, steppe
     else {
         aValue = parseFloat(input[0][dataCol])
         assert(!isNaN(aValue), "ExpandKeyframes: aValue is NaN for input[0]["+dataCol+"]="+input[0][dataCol])
-        // if the frist frame number is not 0, then we need to fill in the gap
+        // Extrapolate to frame zero without modifying the shared input
+        // rows. Other columns in the same file still need their own fill.
         if (aFrame > 0) {
-            // interpolate a new frame 0
-            // from the next two frames
-            // assume it's not a string
-            var bFrame = parseInt(input[1][indexCol]) + frameOffset;
-            var bValue = parseFloat(input[1][dataCol])
-            // find the value at frame 0
-            // assume linear interpolation
-            const zeroValue = aValue + (0 - aFrame) * (bValue - aValue) / (bFrame - aFrame)
-            // at this single row at the start of the output array
-            const newRow = [];
-            newRow[indexCol] = 0;
-            newRow[dataCol] = zeroValue;
-            // and push it to the output array ins the first position, not push
-            input.unshift(newRow);
-            // and set aFrame to 0
-            aFrame = 0;
-            aValue = zeroValue;
-
+            if (input.length === 1) return new Array(outLen).fill(aValue);
+            const next = parseInt(input[1][indexCol]) + frameOffset;
+            const slope = next > aFrame ? delta(aValue, parseFloat(input[1][dataCol])) / (next - aFrame) : 0;
+            for (let i = 0; i < aFrame; i++) {
+                out.push(aValue + ((stepped ? 0 : i) - aFrame) * slope);
+            }
         }
-
-
     }
-    var f = 0;
-    //input.forEach(function (frame, index) {
     for (var index = 1; index < input.length; index++) {
         var frame = input[index]
         var bFrame = parseInt(frame[indexCol]) + frameOffset
@@ -117,30 +111,20 @@ export function ExpandKeyframes(input, outLen, indexCol = 0, dataCol = 1, steppe
         else
             var bValue = parseFloat(frame[dataCol])
 
-        // we are going to interpolate from aValue to bValue over the range aFrame to bFrame
-        // if degrees, then we need to handle wrap-around
-        // by adjusting aValue (not bValue, as that will need to be unchanged later)
-        // example1: a=350, b=10, then we need to interpolate from -10 to 10
-        // so we add 360 to a, and interpolate from 350 to 370
-        // example2: a=10, b=350, then we need to interpolate from 370 to 350
+        // Put the starting value on the same turn as the endpoint.
+        // Keep the actual slope even if this segment is only one frame long.
         if (degrees) {
-            if (Math.abs(bValue - aValue) > 180) {
-                if (bValue > aValue)
-                    aValue += 360
-                else
-                    aValue -= 360
-            }
+            const arc = delta(aValue, bValue);
+            aValue = bValue - arc;
+            degreeSlope = bFrame > aFrame ? arc / (bFrame - aFrame) : 0;
         }
 
         out.push(aValue)
-        // console.log(f+": "+out[f]);
-        f++;
         for (var i = aFrame + 1; i < bFrame; i++) {
             if (stepped)
                 out.push(aValue);
             else
                 out.push(aValue + (i - aFrame) * (bValue - aValue) / (bFrame - aFrame))
-            f++;
         }
 
         aFrame = bFrame
@@ -163,7 +147,8 @@ export function ExpandKeyframes(input, outLen, indexCol = 0, dataCol = 1, steppe
     // resampled from 10 Hz rows showed a full-frame lag over its last three
     // frames). Stepped columns repeat the last value, as before.
     if (out.length < outLen) {
-        const perFrame = (stepped || out.length < 2) ? 0 : out[out.length - 1] - out[out.length - 2];
+        const perFrame = degrees ? degreeSlope
+            : (stepped || out.length < 2) ? 0 : out[out.length - 1] - out[out.length - 2];
         for (var i = aFrame; i < outLen; i++) {
             out.push(stepped ? aValue : aValue + (i - aFrame) * perFrame);
         }

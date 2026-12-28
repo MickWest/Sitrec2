@@ -21,6 +21,10 @@ import {METERS_PER_NM} from "../TraverseAnalysis";
 // benchmark's collapse rate was 82% in its log10(rcond) ~ -3 bin and 72% in
 // the -2.5 bin, and 0% above -2 (GEO-DURATION block).
 function conditioningText(a) {
+    if (a.rankDeficient) return `UNRESOLVED — CA rank ${a.effectiveRank}/9, no unique range`;
+    if (a.model === "CA") {
+        return `${a.conditioning} (CA rank 9/9, rcond ${a.rcond.toExponential(1)})`;
+    }
     if (a.rcond === null) return "unknown (too few frames)";
     const r = a.rcond.toExponential(1);
     if (a.conditioning === "poor") {
@@ -33,6 +37,7 @@ function conditioningText(a) {
 }
 
 function locationText(a) {
+    if (a.displayRangeM) return `NO FIT — showing sightlines at ${a.displayRangeM} m`;
     if (a.collapseReason === "on-sensor" || a.collapseReason === "behind-sensor") {
         return "ON/BEHIND the camera — the fit collapsed; its range is meaningless";
     }
@@ -61,15 +66,22 @@ export function updateFitDiagnosticsGUI(node, folderTitle, assessment) {
         _cond: conditioningText(assessment),
         _loc: locationText(assessment),
     };
-    folder.add(rows, "_cond").name("CV-family conditioning").disable()
-        .tooltip("How well the LOS geometry fixes the range for the CV (constant velocity) family of fits: " +
-            "Constant Velocity, Constant Acceleration, Kalman Smoother and Monte Carlo 1 and 2. " +
+    const isCA = assessment.model === "CA";
+    folder.add(rows, "_cond").name(isCA ? "CA conditioning" : "CV-family conditioning").disable()
+        .tooltip(isCA ? "Rank and reciprocal condition number of the nine constant-acceleration columns " +
+            "before any soft range constraints. Warning bands are approximate. Small rcond means weak geometry."
+            : "How well the LOS geometry fixes the range for the CV (constant velocity) family of fits: " +
+            "Constant Velocity, Kalman Smoother and Monte Carlo 1 and 2. " +
             "rcond is the reciprocal condition number. A very small rcond means the range is poorly determined.");
     folder.add(rows, "_loc").name("Fitted location").disable()
         .tooltip("Where the fitted path is relative to the camera. \"ON/BEHIND the camera\" means the fit collapsed " +
             "and its range has no meaning. Otherwise it shows the median range.");
+    if (assessment.rangeConstraintsApplied) {
+        rows._limits = `${assessment.rangeConstraintsApplied} soft range limits applied`;
+        folder.add(rows, "_limits").name("Constraints").disable();
+    }
     // Open the folder only when there is something the user must see.
-    if (assessment.collapse || assessment.conditioning === "poor") folder.open();
+    if (assessment.collapse || assessment.displayRangeM || assessment.conditioning === "poor") folder.open();
     else folder.close();
     node._fitDiagFolder = folder;
 }

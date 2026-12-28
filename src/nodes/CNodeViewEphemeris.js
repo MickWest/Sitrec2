@@ -1,9 +1,6 @@
 import {CNodeViewText} from "./CNodeViewText";
 import {altitudeAboveSphere, getAzElFromPositionAndForward} from "../SphericalMath";
 import {GlobalDateTimeNode, NodeMan} from "../Globals";
-import {Raycaster, Sphere, Vector3} from "three";
-import {intersectSphere2} from "../threeUtils";
-import {wgs84} from "../LLA-ECEF-ENU";
 import {bestSat} from "../TLEUtils";
 import {findHorizonCrossings} from "../HorizonCrossings";
 
@@ -102,39 +99,13 @@ export class CNodeViewEphemeris extends CNodeViewText {
             return 'HOR';
         }
 
-        // Create Earth globe for shadow calculations (same as in CNodeDisplayNightSky)
-        const globe = new Sphere(new Vector3(0, 0, 0), wgs84.POLAR_RADIUS);
-        
-        // Check if satellite is in Earth's shadow by casting ray from satellite to sun
-        const raycaster = new Raycaster();
-        raycaster.set(satPos, toSun);
-        
-        const hitPoint = new Vector3();
-        const hitPoint2 = new Vector3();
-        
-        // If ray from satellite to sun intersects Earth, satellite is in shadow
-        const inShadow = intersectSphere2(raycaster.ray, globe, hitPoint, hitPoint2);
-        
-        if (inShadow) {
-            return 'ECL'; // Eclipsed - in Earth's shadow
-        }
-        
-        // Calculate sun elevation at observer position
-        const earthCenter = new Vector3(0, 0, 0);
-        const observerFromCenter = cameraPos.clone().sub(earthCenter).normalize();
-        const sunDir = toSun.clone().normalize();
-        
-        // Angle between observer position vector and sun direction vector
-        const angle = Math.acos(Math.max(-1, Math.min(1, observerFromCenter.dot(sunDir))));
-        
-        // Sun elevation = 90° - angle
-        // When angle is 0° (observer and sun in same direction), elevation is 90° (sun overhead)
-        // When angle is 90° (perpendicular), elevation is 0° (sun at horizon)
-        // When angle is 180° (opposite), elevation is -90° (sun below)
-        const sunElevationAngle = Math.PI / 2 - angle;
-        
-        // Civil twilight threshold: sun elevation < -6° (-6° * π/180 = -0.1047 radians)
-        if (sunElevationAngle < -0.1047) {
+        // The renderer calls a satellite lit for any positive fraction.
+        // This is a geometric classification, independent of visual magnitude.
+        const light = this.nightSkyNode.satellites.getSatelliteIllumination(satPos, toSun);
+        if (!(light > 0)) return 'ECL';
+
+        const [, sunElevation] = getAzElFromPositionAndForward(cameraPos, toSun.clone().normalize());
+        if (sunElevation < -6) {
             return 'VIS'; // Visible - satellite lit and observer in darkness
         }
         
@@ -278,7 +249,8 @@ export class CNodeViewEphemeris extends CNodeViewText {
         for (let i = 0; i < tleData.satData.length; i++) {
             const sat = tleData.satData[i];
             
-            if (!sat.visible || !sat.ecef) {
+            if (!sat.visible || sat.tleFrameHidden || sat.invalidPosition || !sat.ecef
+                || !Number.isFinite(sat.ecef.lengthSq())) {
                 continue;
             }
 

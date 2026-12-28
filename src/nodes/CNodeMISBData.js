@@ -1,3 +1,4 @@
+import {positionAtTrackTime} from "../trackUtils";
 import {getTrackGroundPoint, trackGroundCache} from "../TrackGround";
 import {LLAToECEF} from "../LLA-ECEF-ENU";
 import {FileManager, Globals, NodeMan, Sit} from "../Globals";
@@ -25,6 +26,11 @@ import {renderStreamAnalysis} from "../analysis/MisbTimingReport";
 // }
 
 
+
+// Number(null) and Number(" ") are zero. Zero itself is a valid measurement.
+function blankField(value) {
+    return value == null || (typeof value === "string" && value.trim() === "");
+}
 
 export class CNodeMISBDataTrack extends CNodeEmptyArray {
     constructor(v) {
@@ -239,6 +245,11 @@ export class CNodeMISBDataTrack extends CNodeEmptyArray {
     // When tryAltitudeFirst is enabled, bad points first get their altitude replaced with
     // an interpolated value from neighbors. Only if that doesn't fix it is the point removed.
     runGForceFilter() {
+        // Dense tracks cache the validity and raw heights of the source rows.
+        // Invalidate them on a new pass and also when a previous filter is removed.
+        if (this.filterEnabled || this.filteredSlots.size || this.altitudeFixedSlots.size) {
+            this.filterRevision = (this.filterRevision ?? 0) + 1;
+        }
         this.filteredSlots.clear();
         this.altitudeFixedSlots.clear();
         if (!this.filterEnabled) return;
@@ -364,11 +375,14 @@ export class CNodeMISBDataTrack extends CNodeEmptyArray {
     }
 
     // Basic validity check without the g-force filter (used by runGForceFilter to avoid circular dependency)
-    _isValidBasic(slotNumber) {
-        let lat = this.getLat(slotNumber)
-        let lon = this.getLon(slotNumber)
-        let alt = this.getAltMSL(slotNumber)
-        let time = this.getTime(slotNumber)
+    _isValidBasic(slotNumber, alt = this.getAltMSL(slotNumber)) {
+        const row = this.misb[slotNumber];
+        if (blankField(row[this.latCol]) || blankField(row[this.lonCol]) || blankField(row[MISB.UnixTimeStamp])) {
+            return false;
+        }
+        const lat = this.getLat(slotNumber);
+        const lon = this.getLon(slotNumber);
+        const time = this.getTime(slotNumber);
 
         if (isNaN(time) || time < 0 || time > 4102444800000) return false
         if (isNaN(lat) || isNaN(lon) || isNaN(alt)) return false
@@ -591,7 +605,10 @@ export class CNodeMISBDataTrack extends CNodeEmptyArray {
                 this.altitudeIsHAE = true;
             } else {
                 this.useAGL = true;
-                this.altCol = MISB[columns[3]]; // this is the altitude column
+                this.altCol = MISB[columns[3]];
+                // A completely 2D path follows the ground. A blank among recorded
+                // heights is missing data and cannot be interpreted as zero AGL.
+                this.hasAGLData = this._columnHasData(this.altCol);
                 assert(this.misb[0][this.altCol] !== undefined, "CNodeMISBDataTrack: AGL altitude column not found in MISB data");
             }
         }
@@ -602,7 +619,7 @@ export class CNodeMISBDataTrack extends CNodeEmptyArray {
         if (col === undefined || col === null) return false;
         for (let i = 0; i < this.misb.length; i++) {
             const v = this.misb[i][col];
-            if (v !== null && v !== undefined) return true;
+            if (!blankField(v) && Number.isFinite(Number(v))) return true;
         }
         return false;
     }
@@ -659,7 +676,10 @@ export class CNodeMISBDataTrack extends CNodeEmptyArray {
     }
 
     getRawAlt(i) {
-        let alt = Number(this.misb[i][this.altCol])
+        const value = this.misb[i][this.altCol];
+        const missing = blankField(value);
+        if (missing && !(this.useAGL && !this.hasAGLData)) return NaN;
+        let alt = missing ? 0 : Number(value);
         if (!this.useAGL) {
             // if we are not using AGL, then the altitude is the true altitude
             return alt;
@@ -772,7 +792,7 @@ export class CNodeMISBDataTrack extends CNodeEmptyArray {
 
     // given a time in ms (UNIX time), return the position at that time
     getPositionAtTime(time) {
-        return this.getPosition(this.getIndexAtTime(time));
+        return positionAtTrackTime(this, time);
     }
 
 
@@ -780,63 +800,16 @@ export class CNodeMISBDataTrack extends CNodeEmptyArray {
     // and the lat/lon/alt are not NaN
     isValid(slotNumber) {
         if (this.filteredSlots && this.filteredSlots.has(slotNumber)) return false;
-        let lat = this.getLat(slotNumber)
-        let lon = this.getLon(slotNumber)
-        let alt = this.getAltMSL(slotNumber)
-        let time = this.getTime(slotNumber)
+        const alt = this.getAltMSL(slotNumber);
+        if (!this._isValidBasic(slotNumber, alt)) return false;
 
-        // time is in unix time, check its a number and from 1970 to 2100
-        if (isNaN(time) || time < 0 || time > 4102444800000) return false
-        // lat, lon, alt are floats, check they are not NaN
-        if (isNaN(lat) || isNaN(lon) || isNaN(alt)) return false
-        // check lat is -90 to 90
-        if (lat < -90 || lat > 90) return false
-        // and lon is -180 to 180, but allow to 360 as some data might be 0..360, or even (unlikely) -360..0
-        // basically jsut checking they are reasonable numbers
-        if (lon < -360 || lon > 360) return false
-        // and alt is a positive number, allowing a little leeway for the ground
-        if (alt < -1000) return false
-        // nothing beyond geostationary orbit
-        // not expecting anything out of the atmosphere, but just in case.
-        // again just checking for reasonable numbers
-        if (alt > 36000000) return false
-
-        // check for zeros, as they are likely to be invalid
-        if (lat ===0 && !this.fireballObservedInterval && !this.allowZeroAxis) {
-            // check if the last valid slot's lat was near zero, if so we allow this
-            if (this.lastValidSlot === undefined || Math.abs(this.getLat(this.lastValidSlot)) > 1.0) {
-                return false;
-            }
-        }
-
-        if (lon ===0 && !this.fireballObservedInterval && !this.allowZeroAxis) {
-            // check if the last valid slot's lon was near zero, if so we allow this
-            if (this.lastValidSlot === undefined || Math.abs(this.getLon(this.lastValidSlot)) > 1.0) {
-                return false;
-            }
-        }
-
-        if (alt ===0 ) {
-            // always allow alt === 0, as it's common for grounded planes (ADS-B)
-            // maybe we might want to check if it is on the ground and use terrain elevation?
-            // // check if the last valid slot's alt was near zero, if so we allow this
-            // if (this.lastValidSlot === undefined || Math.abs(this.getAltMSL(this.lastValidSlot)) > 1000) {
-            //     return false;
-            // }
-            if (!this.warnedAboutZeroAltitude)
-                console.warn("Altitude is zero at slot " + slotNumber + " (and maybe others) in track " + this.id+" (allowed, likely grounded plane)");
+        if (alt === 0 && !this.warnedAboutZeroAltitude) {
+            console.warn("Altitude is zero at slot " + slotNumber + " (and maybe others) in track " + this.id + " (allowed, likely grounded plane)");
             this.warnedAboutZeroAltitude = true;
         }
-
-
-
         this.lastValidSlot = slotNumber;
-
-
         return true;
-
     }
-
 
     recalculate() {
         this.runGForceFilter();

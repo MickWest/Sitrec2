@@ -1,8 +1,7 @@
 import {CNodeTrack} from "./CNodeTrack";
 import {NodeMan, Sit} from "../Globals";
-import {getLocalNorthVector, getLocalUpVector, setAltitudeHAE} from "../SphericalMath";
+import {getLocalEastVector, getLocalNorthVector, getLocalUpVector, setAltitudeHAE} from "../SphericalMath";
 import {radians} from "../utils";
-import {V3} from "../threeUtils";
 import {EventManager} from "../CEventManager";
 
 export class CNodeTrackFromVelocity extends CNodeTrack {
@@ -45,31 +44,18 @@ export class CNodeTrackFromVelocity extends CNodeTrack {
                 position: groundPos.clone(),
             });
 
-            const vel = this.in.velocity.v(f);
+            // Advance from f to f+1. Ordinary velocities are sampled at f,
+            // while optical flow labels each displacement by its end frame.
+            if (f + 1 === this.frames) break;
+            const vel = this.in.velocity.v(this.in.velocity.velocityAtIntervalEnd ? f + 1 : f);
             if (vel && (vel.speed !== undefined || vel.dx !== undefined)) {
-                const up = getLocalUpVector(pos);
                 const north = getLocalNorthVector(pos);
-
-                let moveVector;
                 if (vel.speed !== undefined && vel.heading !== undefined) {
-                    const fwd = north.clone();
-                    fwd.applyAxisAngle(up, radians(-vel.heading));
-                    moveVector = fwd.multiplyScalar(vel.speed / Sit.fps);
+                    const fwd = north.applyAxisAngle(getLocalUpVector(pos), radians(-vel.heading));
+                    pos.addScaledVector(fwd, vel.speed / Sit.fps);
                 } else if (vel.dx !== undefined && vel.dy !== undefined) {
-                    const east = V3().crossVectors(up, north);
-                    moveVector = north.clone().multiplyScalar(vel.dy / Sit.fps);
-                    moveVector.add(east.clone().multiplyScalar(vel.dx / Sit.fps));
-                }
-
-                if (moveVector) {
-                    pos.add(moveVector);
-
-                    const rightAxis = V3().crossVectors(up, moveVector);
-                    if (rightAxis.lengthSq() > 0.0001) {
-                        const newUp = getLocalUpVector(pos);
-                        const newNorth = getLocalNorthVector(pos);
-                        const newRight = V3().crossVectors(newUp, newNorth);
-                    }
+                    const east = getLocalEastVector(pos);
+                    pos.addScaledVector(north, vel.dy / Sit.fps).addScaledVector(east, vel.dx / Sit.fps);
                 }
             }
         }

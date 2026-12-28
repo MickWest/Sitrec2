@@ -178,16 +178,16 @@ Useful for testing whether an object could be a wind-blown balloon or debris.
 
 #### Constant Altitude
 
-Intersects each LOS ray with a surface of constant geodetic altitude. Two modes:
+Intersects each LOS ray with a surface of constant altitude. The two modes choose between near and far intersections differently.
 
-1. **Start Distance mode**: derives the altitude from where the first LOS ray places the target at `startDist`, then maintains that altitude for all subsequent frames.
-2. **Altitude mode**: uses an explicit altitude value (from GUI or sitch data).
+1. **Start Distance mode** derives the altitude from where the first LOS ray places the target at `startDist`, then chooses the forward intersection closest to the previous track point. This preserves a far-side starting point when the ray stays fixed.
+2. **Altitude mode** uses an explicit altitude value (from GUI or sitch data) and picks the nearest forward intersection.
 
-On a spherical earth model, this intersects with a sphere of radius `earthRadius + altitude`. On the WGS84 ellipsoid model (when equator and polar radii differ), it scales the ellipsoid semi-axes by `(a + alt) / a` and `(b + alt) / b` and solves the quadratic ray-ellipsoid intersection.
+On a spherical earth model, this intersects with a sphere of radius `earthRadius + altitude`. On the WGS84 ellipsoid model (when equator and polar radii differ), it approximates constant geodetic altitude with an ellipsoid of semi-axes `a + alt` and `b + alt` and solves the quadratic ray-ellipsoid intersection.
 
 Optional `verticalSpeed` adds a linear altitude change over time (climb or descent). Only Starting Altitude has it wired (**Tgt Vert Spd**).
 
-**Limits**: Picks the nearest intersection, which may jump discontinuously if the LOS is nearly tangent to the altitude surface. Does not account for terrain.
+When a ray misses the surface, the displayed path continues in red at the range to the previous point. This sample is flagged as invalid. The calculation ignores terrain.
 
 #### Starting Altitude
 
@@ -451,7 +451,9 @@ The altitude depends on the level, constant-speed assumption.
 
 It cannot simply be estimated away. A world-frame displacement of the target projects into the image as a signal at the **azimuth-sweep frequency** — the rate at which the camera's bearing to the object rotates. Any nuisance model flexible enough to contain that frequency will absorb the trajectory instead, and a magnitude prior then only decides how the shared signal is split between them. Measured on the Aguadilla clip (291 degrees of sweep, 0.81 cycles over 234 s): a cubic spline with 10-25 s knots, or a Fourier basis reaching down to 1 cycle per clip, moves the fitted wind and altitude while "improving" the residual; a constant image-plane offset is worse still, because an incomplete sweep leaves it partly degenerate with the anchor.
 
-So the nuisance basis is deliberately **high-pass** — Fourier modes from nMin to nMax cycles per clip, with nMin set automatically above the measured sweep. That column space cannot represent the slow trajectory signature. Across nMin = 2 to 4 and nMax = 8 to 60 the fitted wind moved by under 1 m/s and the altitudes by under 5 m, while the residual fell from 0.26 to 0.05 degrees.
+The pointing model uses a **high-pass** band of Fourier modes from nMin to nMax cycles between the first and last measured bearings. Sitrec sets nMin automatically above the measured azimuth sweep. Gaps inside this interval count toward elapsed time. Hidden frames contribute no measurements, and hidden frames at either end do not stretch the pointing period. The physical trajectory, including wind changes and flame-out time, still uses the full In/Out window.
+
+Across nMin = 2 to 4 and nMax = 8 to 60 the fitted wind moved by under 1 m/s and the altitudes by under 5 m, while the residual fell from 0.26 to 0.05 degrees.
 
 **The vertical profile is thermodynamics, not a curve shape.** A lantern's vertical response time is under a second, so drag balances net buoyancy algebraically: w = sign(B-1) * vTerm * sqrt(|B-1|). **This is sign-symmetric — the method is not a descent-only fit.** The buoyancy ratio spans 0 to 2 about neutral, so the vertical rate reaches the terminal speed in *both* directions: 0 is a cold envelope with no lift, 2 is twice the lift. Measured against known truth at +2.0, +0.6, 0.0, -0.6 and -2.0 m/s, every case is recovered to within 0.02 m/s. The buoyancy ratio B moves because climbing into thinner air reduces lift (a restoring force that makes a lit lantern settle toward a neutral level rather than climb away), and because after flame-out the interior superheat decays with a lumped time constant. The parameters therefore have physical meaning and can be bounded: the fit limits the cold terminal fall speed vTerm to 1.6-3.2 m/s. The Balloon lifecycle and the Physics Sky Lantern use a prescribed rise, cooling and sink curve, and their sink speed can go down to 0 m/s. They can return a lantern that went out minutes ago and is still sinking at 0.3 m/s, a tenth of its terminal velocity. With vTerm bounded, the model rejects that solution.
 

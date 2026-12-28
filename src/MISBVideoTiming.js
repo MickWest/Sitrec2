@@ -1,5 +1,12 @@
 import {clipTiming, videoViews} from "./VideoTiming";
 
+// Offsets are in seconds on the source clock. One scene frame spans
+// simSpeed/fps seconds of UTC, but only 1/fps seconds of paired video.
+export function misbTimeOffsetFrames(track, scene, pairedPTS = false) {
+    const seconds = (track.timeOffset ?? 0) + (track.getTrackStartTimeOffsetSeconds?.() ?? 0);
+    return seconds * scene.fps / (pairedPTS ? 1 : (scene.simSpeed ?? 1));
+}
+
 // Source identity survives saving the transport stream as separate assets.
 // PIDs and the displayed "S1 LS13 Platform" names can repeat across files.
 export function transportName(file) {

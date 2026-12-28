@@ -30,6 +30,14 @@ export class SuppliedWindModel extends PhysicsModel {
         }
     }
 
+    // Model time zero must select the same interval as the first observed
+    // bearing. Keep the original wind record reusable for other fit windows.
+    withStartFrame(first) {
+        const {n, W, fps} = this.dataset;
+        return new SuppliedWindModel(this.model, {n: n - first, W: W.slice(3 * first), fps},
+            {correctionSigmaMS: this.correctionSigmaMS});
+    }
+
     getName() { return this.model.getName(); }
     getParameterDefs() { return this.indices.map(i => this.defs[i]); }
 

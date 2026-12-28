@@ -10,12 +10,14 @@
 // THREE.Vector3 objects a camera LOS carries through their own methods.
 
 import {focalLengthPixels} from "./AngularSizeMath";
+import {fisheyeFocalFromFov, makeProjection, planeToRay, toCameraPlane} from "./skyline/SkylineProjection";
+import {LENS_PRESETS} from "./CameraLens";
 
 // Unit direction of the ray through original-video pixel (vx, vy), for a camera
 // LOS carrying orthonormal heading/up/right and a vertical FOV in degrees.
 // originalWidth/originalHeight are the dimensions of the original video, the
 // pixel space that (vx, vy) is in, and rotation is the video's effective
-// rotation (0, 90, 180 or 270). Returns a new vector; los is not modified.
+// rotation (0, 90, 180 or 270). Returns a new vector, or null outside a calibrated lens.
 //
 // Angles are computed from the original-video pixel position and the shown
 // frame's shape, never from the live canvas. The older paths round-tripped
@@ -49,20 +51,75 @@ import {focalLengthPixels} from "./AngularSizeMath";
 // single tracked point near the centre but scales the whole LOS near the edges,
 // and it directly corrupts angular-size ranging, which reads the local scale of
 // the mapping rather than just a position.
-export function videoPixelRay(los, vFOVDegrees, vx, vy, originalWidth, originalHeight, rotation = 0) {
+export function videoPixelRay(los, vFOVDegrees, vx, vy, originalWidth, originalHeight, rotation = 0, lens = null) {
+    const ray = pixelDirection(vFOVDegrees, vx, vy, originalWidth, originalHeight, rotation, lens);
+    if (!ray) return null;
+    return los.heading.clone().multiplyScalar(ray[2])
+        .addScaledVector(los.right, ray[0])
+        .addScaledVector(los.up, -ray[1])
+        .normalize();
+}
+
+// Camera-space direction in [right, down, forward] coordinates, up to scale.
+function pixelDirection(vFOVDegrees, vx, vy, originalWidth, originalHeight, rotation, lens) {
     const swap = rotation === 90 || rotation === 270;
     // The shown frame, in original-video pixel units.
     const w = swap ? originalHeight : originalWidth;
     const h = swap ? originalWidth : originalHeight;
-    const fpx = focalLengthPixels(vFOVDegrees, h);
 
     const dx = vx * (w / originalWidth) - w / 2;
     const dy = vy * (h / originalHeight) - h / 2;   // downward, as in image coordinates
 
-    return los.heading.clone().multiplyScalar(fpx)
-        .addScaledVector(los.right, dx)
-        .addScaledVector(los.up, -dy)
-        .normalize();
+    if (lens) {
+        // Same lens inverse as Match Skyline, in shown-video pixels. A
+        // masked point or a point outside the lens has no measured ray.
+        const s = lens.settings;
+        let p, focal, y = dy;
+        if (lens.kind === "radial" && LENS_PRESETS[s.lensType]) {
+            const circle = s.circlePct ?? 100;
+            p = makeProjection({
+                kind: "radial", lensType: s.lensType, curveK: s.curveK,
+                cx: (s.centerX ?? 0) * h / 100, cy: -(s.centerY ?? 0) * h / 100,
+                roll: (s.roll ?? 0) * Math.PI / 180,
+                maskRadius: s.showCircle ? circle * h / 200 : 0,
+            });
+            focal = fisheyeFocalFromFov(p.lens, s.fov, circle, h);
+        } else if (lens.kind === "equirect") {
+            p = makeProjection({kind: "equirect"});
+            focal = w / (s.hfov * Math.PI / 180);
+            // VideoSkyProjection uses the source aspect and caps the
+            // vertical field at 180 degrees for a tall panorama.
+            y *= Math.min(1, 180 * w / (h * s.hfov));
+        } else return null;
+        if (!(focal > 0 && Number.isFinite(focal))) return null;
+        const [a, b] = toCameraPlane(p, dx, y);
+        const ray = [];
+        return planeToRay(p, focal, a, b, ray) ? ray : null;
+    }
+
+    if (!(Number.isFinite(vFOVDegrees) && vFOVDegrees > 0)) return null;
+    return [dx, dy, focalLengthPixels(vFOVDegrees, h)];
+}
+
+// Direct traverses bridge every run of missing or masked points. The
+// calibrated lens can test this without sampling the camera poses again.
+// For these lenses the field of view is part of the lens calibration.
+export function unobservedLensSpans(video, lens, frames, pixelAt) {
+    const {originalVideoWidth: width, originalVideoHeight: height} = video;
+    const rotation = video.videoData?.effectiveRotation ?? 0;
+    const spans = [];
+    let start = null;
+    for (let f = 0; f < frames; f++) {
+        const pixel = pixelAt(f);
+        if (!pixel || !pixelDirection(null, pixel[0], pixel[1], width, height, rotation, lens)) {
+            start ??= f;
+        } else if (start !== null) {
+            spans.push({start, end: f - 1});
+            start = null;
+        }
+    }
+    if (start !== null) spans.push({start, end: frames - 1});
+    return spans;
 }
 
 // The inverse of videoPixelRay, for the shown frame: where a direction lands in a w x h

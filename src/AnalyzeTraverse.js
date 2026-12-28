@@ -111,12 +111,13 @@ import {
     terrainDependencyMismatch,
     terrainDependencyRecordsMatch,
 } from "./TraverseAnalysisCache";
-import {datasetWithConstantWind, solvedHorizontalWindAt} from "./TraverseWind";
+import {datasetWithConstantWind, solvedHorizontalWindAt, windTimeAtFraction} from "./TraverseWind";
+import {physicsObservationWindow} from "./LOSFitSampling";
 import {losErrorSeriesDeg, truthDiagnosticSeries} from "./TraverseDiagnosticSeries";
 import {familyBandSummary, gapDisclosure} from "./TraverseFamily";
 import {kinematicFamilyScreen, runTraverseBattery} from "./TraverseBattery";
 import {
-    buildHypotheses as buildCoreHypotheses,
+    buildHypotheses as buildCoreHypotheses, clipFrameDate,
     DRONE_CONTROL_KNOTS, ORDER_NAMES, UNDERGROUND_TOL, GROUND_CONTACT_TOL, VIZ,
     toNM, toKt, nm1, kt1, losAngularRateSeries,
     sliceAnalysisDataset, syncRangeProfile, computeSaddle, trackGroundStats,
@@ -550,22 +551,93 @@ function captureTerrainDependencies(dataset, hypotheses, originLat, originLon, s
     return records;
 }
 
-// Whether a hypothesis's ground stats violate the requested ground-contact
-// mode. Returns a short reason string, or null if consistent with the mode.
+// Refine one sampled minimum on its bounded interval. Golden-section
+// search reuses one expensive ephemeris evaluation per iteration. The
+// ephemeris accepts integer milliseconds, so check the final grid directly.
+function refinePlanetTime(sample, lo, hi) {
+    const k = (Math.sqrt(5) - 1) / 2;
+    let x = hi - k * (hi - lo), y = lo + k * (hi - lo);
+    let a = sample(Math.round(x)), b = sample(Math.round(y));
+    while (hi - lo > 4) {
+        if (a < b) {
+            hi = y;
+            y = x;
+            b = a;
+            x = hi - k * (hi - lo);
+            a = sample(Math.round(x));
+        } else {
+            lo = x;
+            x = y;
+            a = b;
+            y = lo + k * (hi - lo);
+            b = sample(Math.round(y));
+        }
+    }
+    for (let ms = Math.floor(lo); ms <= Math.ceil(hi); ms++) sample(ms);
+}
 
-// Physics models that solve their own wind must be evaluated in that solved
-// air mass. Using the external sitch-wind dataset here makes a perfect wind
-// tracer report the full ground-drift speed as "air speed" and can change its
-// plausibility tier. Return a lightweight dataset view with the model's own
-// per-frame wind displacement.
-
-
-
-
-// Build a Sky Lantern / Balloon hypothesis from a fitPhysicsModel result.
-// Used for BOTH the free-wind fit and the measured-wind fit (same model, the
-// wind either inferred or softly pinned), so the two reconstructions appear as
-// distinct hypotheses that share grouping/apply/prose (both keyed "lantern").
+// Let the UI yield and cancel during the search. Capture the observer,
+// refraction and clock once so a redraw cannot change the objective.
+export async function planetTimeHypothesis({dataset, originLat, originLon, losNode, clipStartMs}, progress) {
+    const frame0 = dataset.frame0 ?? 0, mid = Math.floor(dataset.n / 2);
+    const [mx, my, mz] = meanLOSDir(losNode, frame0, frame0 + dataset.n - 1);
+    const zenith = losNode.v(frame0 + mid).position.clone().normalize();
+    const refraction = refractionOptsFromUniforms();
+    const fovDeg = sensorFOVDeg(), boost = fovMagBoost(fovDeg);
+    const baseMs = clipFrameDate(clipStartMs, dataset, mid).valueOf();
+    const step = 6 * 3600000, count = 360 * 4;
+    const start = baseMs - count * step / 2;
+    const bodies = ["Mercury", "Venus", "Mars", "Jupiter", "Saturn"];
+    let best = null;
+    for (const [index, body] of bodies.entries()) {
+        let nearest = null;
+        const sample = ms => {
+            const dir = getGeocentricBodyDirectionECEF(body, new Date(ms));
+            if (refraction.enabled) applyRefractionECI(dir, zenith, refraction);
+            // Chord length preserves angular order and precision near zero.
+            const d2 = (dir.x - mx) ** 2 + (dir.y - my) ** 2 + (dir.z - mz) ** 2;
+            if (!nearest || d2 < nearest.d2) nearest = {ms, dir, d2};
+            return d2;
+        };
+        // Daily sampling aliases Earth's rotation. Bracket every sampled
+        // minimum, including the two partial days at the window boundaries.
+        let left = Infinity, middle = sample(start);
+        for (let i = 0; i <= count; i++) {
+            if (progress && i % 32 === 0) await progress((index + i / count) / bodies.length);
+            const right = i < count ? sample(start + (i + 1) * step) : Infinity;
+            if (middle <= left && middle <= right) {
+                refinePlanetTime(sample, start + Math.max(0, i - 1) * step, start + Math.min(count, i + 1) * step);
+            }
+            left = middle;
+            middle = right;
+        }
+        // Retain the brightness penalty for comparing each planet's closest alignment.
+        const mag = bodyMagnitude(body, new Date(nearest.ms));
+        const a = 360 / Math.PI * Math.asin(Math.min(1, Math.sqrt(nearest.d2) / 2));
+        const cost = a + Math.max(0, mag - boost) * 0.4;
+        if (!best || cost < best.cost) best = {...nearest, body, a, mag, cost};
+    }
+    const timeUTC = new Date(best.ms).toISOString();
+    const effMag = best.mag - boost, visible = effMag < AO_VISIBLE_LIMIT;
+    const track = farAstroTrack(dataset, best.dir, originLat, originLon);
+    return {
+        key: "astroTime",
+        name: "Astronomical (best time): " + best.body,
+        subtitle: "When a bright planet would align",
+        color: "#b7a2e0",
+        track,
+        atInfinity: true,
+        identity: true,
+        metricsFull: trackMetrics(dataset, track),
+        errDeg: best.a,
+        params: {object: best.body, timeUTC, offsetDeg: best.a, mag: best.mag, effMag, visible, fovDeg,
+            searchDaysEachSide: 180, sampleHours: 6, refinementMs: 1},
+        notes: `${best.body} (mag ${best.mag.toFixed(1)}) aligns at ${timeUTC} `
+            + `(residual ${best.a.toFixed(2)}°), ${visible ? "bright enough" : "too faint"} at the `
+            + `${fovDeg.toFixed(fovDeg < 2 ? 2 : 1)}° sensor FOV. The ±180 day search samples every 6 h `
+            + "and refines each sampled minimum to a 1 ms grid. Other times may also fit.",
+    };
+}
 
 /**
  * Scene-coupled hypotheses: the two astronomical-catalogue searches and the
@@ -575,7 +647,7 @@ function captureTerrainDependencies(dataset, hypotheses, originLat, originLon, s
  * matters because ranking ties break on it.
  */
 function buildSceneCoupledHypotheses({dataset, originLat, originLon, sweep,
-    globalFrame, dateForDatasetFrame, losNode}) {
+    globalFrame, dateForDatasetFrame, losNode, planetTime}) {
     const list = [];
     // 8. Astronomical — known object, at the clip's time. Ephemeris sweep over
     //    the bright planets/stars for whichever best fits the sightlines NOW.
@@ -643,71 +715,8 @@ function buildSceneCoupledHypotheses({dataset, originLat, originLon, sweep,
         }
     }
 
-    // 9. Astronomical — known object, find the time ("when would Venus solve
-    //    it"). For each bright planet, search a time window for when it best
-    //    aligns with the mean sightline. Gated OFF by default (time search).
-    if (analyzeTweaks.aoKnownOther && losNode) {
-        try {
-            const m = meanLOSDir(losNode, dataset.frame0 ?? 0, dataset.frame1 ?? (losNode.frames - 1));
-            const sensorECEF = losNode.v(globalFrame(Math.floor(dataset.n / 2))).position;
-            const fovDeg = sensorFOVDeg();
-            const boost = fovMagBoost(fovDeg);
-            const baseMs = dateForDatasetFrame(Math.floor(dataset.n / 2)).valueOf();
-            const DAY = 86400000, HOUR = 3600000;
-            const BODIES = ["Mercury", "Venus", "Mars", "Jupiter", "Saturn"];
-            const angleAt = (body, ms) => {
-                const dir = refractDir(getGeocentricBodyDirectionECEF(body, new Date(ms)), sensorECEF);
-                return angleBetweenDeg(dir.x, dir.y, dir.z, m[0], m[1], m[2]);
-            };
-            let best = null;
-            for (const body of BODIES) {
-                // coarse: +/-180 days at 1-day steps
-                let coarse = null;
-                for (let d = -180; d <= 180; d++) {
-                    const ms = baseMs + d * DAY;
-                    const a = angleAt(body, ms);
-                    if (!coarse || a < coarse.a) coarse = {ms, a};
-                }
-                // refine: +/-1 day at hourly steps
-                let fine = coarse;
-                for (let hh = -24; hh <= 24; hh++) {
-                    const ms = coarse.ms + hh * HOUR;
-                    const a = angleAt(body, ms);
-                    if (a < fine.a) fine = {ms, a};
-                }
-                // Rank by alignment AND brightness at that time (a faint
-                // planet aligning is a worse explanation than a bright one).
-                const mag = bodyMagnitude(body, new Date(fine.ms));
-                const cost = fine.a + Math.max(0, mag - boost) * 0.4;
-                if (!best || cost < best.cost) best = {body, ms: fine.ms, a: fine.a, mag, cost};
-            }
-            if (best) {
-                const bestDate = new Date(best.ms);
-                const dir = refractDir(getGeocentricBodyDirectionECEF(best.body, bestDate), sensorECEF);
-                const effMag = best.mag - boost;
-                const visible = effMag < AO_VISIBLE_LIMIT;
-                const track = farAstroTrack(dataset, dir, originLat, originLon);
-                list.push({
-                    key: "astroTime",
-                    name: "Astronomical (best time): " + best.body,
-                    subtitle: "When a bright planet would align",
-                    color: "#b7a2e0",
-                    track,
-                    atInfinity: true,
-                    identity: true,
-                    metricsFull: trackMetrics(dataset, track),
-                    errDeg: best.a,
-                    params: {object: best.body, timeUTC: bestDate.toISOString(), offsetDeg: best.a,
-                        mag: best.mag, effMag, visible, fovDeg},
-                    notes: `${best.body} (mag ${best.mag.toFixed(1)}) aligns best on ${bestDate.toDateString()} `
-                        + `(residual ${best.a.toFixed(2)}°); ${visible ? "bright enough" : "too faint"} at the `
-                        + `${fovDeg.toFixed(fovDeg < 2 ? 2 : 1)}° sensor FOV.`,
-                });
-            }
-        } catch (e) {
-            console.warn("Astronomical (find time) hypothesis skipped:", e);
-        }
-    }
+    // 9. The optional time search ran asynchronously before the core builder.
+    if (planetTime) list.push(planetTime);
 
     // Every OTHER selectable traverse method, read straight off its live node so
     // it competes on the same footing and "Use" re-selects exactly it. (Constant
@@ -770,17 +779,27 @@ function buildSceneCoupledHypotheses({dataset, originLat, originLon, sweep,
 
 // Thin wrapper: the hypothesis set itself lives in TraverseHypotheses.js so it
 // can be run headless. This supplies the GUI state and the scene-bound pieces.
-function buildHypotheses(args) {
+async function buildLiveHypotheses(args, progress) {
+    const clipStartMs = GlobalDateTimeNode?.dateStart?.valueOf() ?? null;
+    let planetTime = null;
+    if (analyzeTweaks.aoKnownOther && args.losNode && Number.isFinite(clipStartMs)) {
+        try {
+            planetTime = await planetTimeHypothesis({...args, clipStartMs}, progress);
+        } catch (e) {
+            if (e?.message === "cancelled") throw e;
+            console.warn("Astronomical (find time) hypothesis skipped:", e);
+        }
+    }
     return buildCoreHypotheses({
         ...args,
         aoFixedPoint: analyzeTweaks.aoFixedPoint,
         groundMode: analyzeTweaks.groundMode,
         // No simSpeed: dataset.fps already carries it (Sit.fps / simSpeed),
         // so passing both would square it.
-        clipStartMs: GlobalDateTimeNode?.dateStart?.valueOf() ?? null,
+        clipStartMs,
         signedAGL,
         localGroundZ,
-        extraHypotheses: (ctx) => buildSceneCoupledHypotheses({...ctx, losNode: args.losNode}),
+        extraHypotheses: (ctx) => buildSceneCoupledHypotheses({...ctx, losNode: args.losNode, planetTime}),
     });
 }
 
@@ -1103,20 +1122,21 @@ function attachBalloonWindEvidence(hypotheses, dataset, originLat, originLon, pr
         // varying source (GFS grid, sonde IDW) must be read where the balloon
         // would actually be.
         const t = h.track;
-        const n = dataset.n;
-        const h0 = t[2] + (t[0] * t[0] + t[1] * t[1]) / (2 * EARTH_RADIUS_M);
+        const {first, last} = physicsObservationWindow(dataset);
+        const j = first * 3;
+        const h0 = t[j + 2] + (t[j] ** 2 + t[j + 1] ** 2) / (2 * EARTH_RADIUS_M);
         const cosLat = Math.max(0.05, Math.cos(originLat));
-        const SAMPLES = Math.min(25, n);
+        const SAMPLES = Math.min(25, last - first + 1);
         const required = [], observed = [];
         const sampleAlts = [];
         let sumReqU = 0, sumReqV = 0, sumObsU = 0, sumObsV = 0, paired = 0;
         for (let i = 0; i < SAMPLES; i++) {
-            const f = Math.round(i * (n - 1) / Math.max(1, SAMPLES - 1));
+            const f = first + Math.round(i * (last - first) / Math.max(1, SAMPLES - 1));
             const x = t[f * 3], y = t[f * 3 + 1], z = t[f * 3 + 2];
             const altM = z + (x * x + y * y) / (2 * EARTH_RADIUS_M);
             sampleAlts.push(altM);
             const req = solvedHorizontalWindAt(h.params, {modelKind: h.key,
-                normalizedTime: f / Math.max(1, n - 1), altitudeM: altM, referenceAltitudeM: h0});
+                normalizedTime: (f - first) / Math.max(1, dataset.n - 1), altitudeM: altM, referenceAltitudeM: h0});
             const latI = latDeg + (y / EARTH_RADIUS_M) * 180 / Math.PI;
             const lonI = lonDeg + (x / (EARTH_RADIUS_M * cosLat)) * 180 / Math.PI;
             let obs = null;
@@ -1769,7 +1789,7 @@ export function addAnalyzeTweaks(traverseMenu) {
     }
     if (cbKnownOther.tooltip) {
         cbKnownOther.tooltip("AO = astronomical object. For each of Mercury, Venus, Mars, Jupiter and Saturn, search from 180 days " +
-            "before to 180 days after the clip for the time when it is nearest to the mean sightline.\nOff by default.");
+            "before to 180 days after the clip at 6-hour intervals. Refine each sampled minimum on a 1 ms grid.\nOff by default.");
     }
 
     return folder;
@@ -2528,7 +2548,8 @@ async function runTraverseAnalysisWithCurrentAngles() {
             groundPrior,
             // The GUI/scene-aware hypothesis builder (terrain probes, clip start,
             // astronomy and the live method nodes).
-            buildHypotheses: (args) => buildHypotheses({...args, losNode}),
+            buildHypotheses: (args) => buildLiveHypotheses({...args, losNode},
+                phase(0.99, 0.005, "Searching for planet alignments...")),
             // Adds terrain and the ground-contact mode to the shared kinematic screen.
             familyScreen: makeFamilyScreen(dataset, originLat, originLon),
             // The kalmanProcessNoise / kalmanMeasurementNoise sliders hold log10
@@ -3802,7 +3823,7 @@ function detailProse(h, r, ss, dataset) {
                     / (2 * EARTH_RADIUS_M)
                 : 0;
             const windAtTimeTxt = (s) => {
-                const w = solvedHorizontalWindAt(p, {normalizedTime: s,
+                const w = solvedHorizontalWindAt(p, {normalizedTime: windTimeAtFraction(p, s),
                     altitudeM: startAlt, referenceAltitudeM: startAlt});
                 if (!w) return "?";
                 const kt = toKt(Math.hypot(w.u, w.v));
@@ -3811,7 +3832,7 @@ function detailProse(h, r, ss, dataset) {
             };
             const temporalWind = [p.windDriftE, p.windDriftN, p.windCurveE, p.windCurveN]
                 .some((v) => Number.isFinite(v) && Math.abs(v) > 1e-6)
-                ? ` Across the clip at the starting altitude, that fitted wind changes from `
+                ? ` Across the observed interval at the starting altitude, that fitted wind changes from `
                     + `${windAtTimeTxt(0)} to ${windAtTimeTxt(0.5)} at midpoint and `
                     + `${windAtTimeTxt(1)} at the end.`
                 : "";
@@ -3819,10 +3840,10 @@ function detailProse(h, r, ss, dataset) {
             const T = p.clipT ?? 0;
             const phaseTxt = p.tBurn === undefined ? "" :
                 p.tBurn <= 0
-                    ? ` The modeled buoyancy decay starts ${(-p.tBurn).toFixed(0)} s before the clip ` +
+                    ? ` The modeled buoyancy decay starts ${(-p.tBurn).toFixed(0)} s before the first observation ` +
                       `(terminal sink ${(p.vSink ?? 0).toFixed(1)} m/s).`
                     : p.tBurn >= T
-                        ? ` The fitted rise lasts through the clip at ${(p.vRise ?? 0).toFixed(1)} m/s; ` +
+                        ? ` The fitted rise lasts through the last observation at ${(p.vRise ?? 0).toFixed(1)} m/s; ` +
                           `the decay and descent are outside the observed window.`
                         : ` The fitted buoyancy decay starts ${p.tBurn.toFixed(0)} s in: rise at ${(p.vRise ?? 0).toFixed(1)} m/s, ` +
                           `then a transition toward a ${(p.vSink ?? 0).toFixed(1)} m/s sink.`;
@@ -3909,9 +3930,10 @@ function detailProse(h, r, ss, dataset) {
             const magTxt = p.mag !== undefined ? `magnitude ${p.mag.toFixed(1)}` : "unknown brightness";
             return {
                 lead: `The object would be ${p.object}${h.key === "astroTime" && p.timeUTC ?
-                    " (only if the clip were on " + new Date(p.timeUTC).toDateString() + ")" : ""}: ` +
+                    " (one possible time is " + p.timeUTC + ")" : ""}: ` +
                     `${magTxt}, ${err.toFixed(2)}° off the sightlines, ${vis} at the ${p.fovDeg ? p.fovDeg.toFixed(p.fovDeg < 2 ? 2 : 1) : "?"}° sensor FOV.`,
-                derived: `The ephemeris direction to ${p.object} is computed${h.key === "astroTime" ? " while sweeping the date to minimise the miss" : " at the clip's time"}` +
+                derived: (p.sampleHours ? `The ±${p.searchDaysEachSide} day search samples every ${p.sampleHours} h and refines each sampled minimum on a ${p.refinementMs} ms grid. Other times may fit. ` : "") +
+                    `The ephemeris direction to ${p.object} is computed${h.key === "astroTime" ? " while sweeping the date to minimise the miss" : " at the clip's time"}` +
                     `, refraction applied if enabled, and compared to the mean sightline (${err.toFixed(2)}°). ` +
                     `Brightness is the body's apparent ${magTxt}, adjusted by a FOV boost (a narrow field sees fainter ` +
                     `objects): effective magnitude ${p.effMag !== undefined ? p.effMag.toFixed(1) : "?"} vs a ~6.0 limit.`,
@@ -4125,8 +4147,9 @@ function windProfileComparisonHTML(h) {
     if (!Number.isFinite(p.windE) || !Number.isFinite(p.windN) || !h.track) return "";
     const t = h.track;
     const h0 = t[2] + (t[0] * t[0] + t[1] * t[1]) / (2 * EARTH_RADIUS_M);
-    const inferredAt = (altM, normalizedTime) => solvedHorizontalWindAt(p, {
-        modelKind: "lantern", normalizedTime, altitudeM: altM, referenceAltitudeM: h0,
+    const inferredAt = (altM, fraction) => solvedHorizontalWindAt(p, {
+        modelKind: "lantern", normalizedTime: windTimeAtFraction(p, fraction),
+        altitudeM: altM, referenceAltitudeM: h0,
     });
     const ev = h.windEvidence || null;
 
@@ -4194,7 +4217,7 @@ function windProfileComparisonHTML(h) {
             + `.</p>`;
     }
 
-    return `<h4 class="tg-d-h">Inferred wind profile over the clip${hasMeasured ? " vs loaded winds aloft" : ""}</h4>`
+    return `<h4 class="tg-d-h">Inferred wind profile over the observed interval${hasMeasured ? " vs loaded winds aloft" : ""}</h4>`
         + `<table class="tg-wind"><thead><tr><th>Alt (kft)</th><th>Fit start</th>`
         + `<th>Fit midpoint</th><th>Fit end</th>${hasMeasured ? "<th>Loaded</th>" : ""}</tr></thead>`
         + `<tbody>${rowsHTML}</tbody></table>`

@@ -36,22 +36,29 @@ export class CNodeLOSFitCA extends CNodeTrack {
         disposeFitDiagnosticsGUI(this);
         this._fitDiagAssessment = null;
         this.frames = this.in.LOS.frames;
-        if (this.frames < 3) return;
+        if (this.frames < 1) return;
 
         // Fit the In/Out (A-B) window — the same range the traverse-analysis
         // gallery fits — and hold the endpoint positions outside it.
         const {frame0, frame1} = abFrameRange(this.frames);
         const {dataset, originLat, originLon} = buildLOSDataset(this.in.LOS, frame0, frame1);
         const result = fitConstantAcceleration(dataset, dataset.excluded);
-        if (!result) return;
-
-        this.array = unpackFitPositions(result.positions, dataset.count, originLat, originLon, frame0, this.frames);
-
-        // Surface (never alter): CV-family conditioning + collapse state.
-        // These perpendicular-distance fits collapse onto the sensor when its
-        // own path is CV/CA-representable (see LOSFitting.js header) — warn
-        // the analyst instead of publishing a degenerate track silently.
-        this._fitDiagAssessment = assessLinearFitConditioning(dataset, {positions: result.positions});
+        this._fitDiagAssessment = assessLinearFitConditioning(dataset, {
+            model: "CA", design: result?.conditioning, positions: result?.positions,
+        });
+        if (result) {
+            this.array = unpackFitPositions(result.positions, dataset.count, originLat, originLon, frame0, this.frames);
+        } else {
+            // The display track and graphs require a point for each frame.
+            // As in Wind Tracer, label the nominal LOS display explicitly.
+            // It is never returned by the solver or used as a gallery fit.
+            const nominal = 5000;
+            this._fitDiagAssessment.displayRangeM = nominal;
+            for (let f = 0; f < this.frames; f++) {
+                const los = this.in.LOS.v(Math.max(frame0, Math.min(frame1, f)));
+                this.array.push({position: los.position.clone().addScaledVector(los.heading, nominal), bad: true});
+            }
+        }
         this._fitDiagTitle = "Constant Acceleration Fit Diagnostics";
         if (this.visible) updateFitDiagnosticsGUI(this, this._fitDiagTitle, this._fitDiagAssessment);
     }

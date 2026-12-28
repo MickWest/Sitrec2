@@ -29,7 +29,7 @@ import {lookViewForCamera, selectedCameraNode, videoForCamera} from "./CameraCon
 //   Roll — KML composes the camera as heading (about local up), then tilt (about the
 //   local east axis), then roll (about the view axis), with heading positive clockwise.
 //   Working that through, positive roll tips the camera's up vector toward the camera's
-//   RIGHT (a right bank). extractRoll() below measures exactly that.
+//   RIGHT (a right bank). extractRoll() measures exactly that.
 //   In the PhotoOverlay that roll goes into <rotation> NEGATED, and the <Camera>'s own
 //   <roll> is written as 0. <rotation> turns the photo counterclockwise, while a right
 //   bank turns the scene in the frame counterclockwise too, so undoing it needs a
@@ -49,7 +49,8 @@ import {Vector3} from "three";
 import {GlobalDateTimeNode, NodeMan, Sit} from "./Globals";
 import {par} from "./par";
 import {ECEFToLLAVD_radii} from "./LLA-ECEF-ENU";
-import {getAzElFromPositionAndForward, getLocalUpVector} from "./SphericalMath";
+import {extractRoll} from "./CameraRoll";
+import {getAzElFromPositionAndForward} from "./SphericalMath";
 import {meanSeaLevelOffset} from "./EGM96Geoid";
 import {degrees, escapeXML, getExportPrefix, radians} from "./utils";
 import {showError} from "./showError";
@@ -119,40 +120,7 @@ const fullHeading = (v) => {
 const TRIMMED = {num: fx, heading: fxHeading};
 const FULL = {num: fullPrecision, heading: fullHeading};
 
-/**
- * Roll of a camera about its own view axis, in the KML sense: positive when the
- * camera's up vector has tipped toward the camera's right (a right bank).
- *
- * Measured from the camera's basis rather than read off the PTZ slider, so it is
- * correct whichever controller is currently driving the camera. Same sign as Sitrec's
- * other horizon-roll measures (extractRollFromMatrix, horizonAngle) — and therefore the
- * negation of the PTZ roll slider, which is applied as camera.rotateZ(radians(roll)).
- *
- * Not extractRollFromMatrix() itself: that one references V3(0,1,0), the fixed WORLD Y
- * axis, which in ECEF is only "up" at latitude 0, longitude 90E. A camera anywhere else
- * needs the ellipsoid normal under it, which is what getLocalUpVector gives.
- *
- * Returns 0 when the camera is looking straight up or down, where "which way is up"
- * is degenerate and roll and heading describe the same rotation.
- *
- * @param {Vector3} position - the camera's position (ECEF)
- * @param {Vector3} forward - its view axis, a unit vector
- * @param {Vector3} camUp - its up axis, a unit vector
- */
-export function extractRoll(position, forward, camUp) {
-    const localUp = getLocalUpVector(position);
-
-    // The zero-roll reference: local up with its along-view component removed.
-    const upRef = localUp.clone().sub(forward.clone().multiplyScalar(localUp.dot(forward)));
-    if (upRef.lengthSq() < 1e-8) return 0;
-    upRef.normalize();
-
-    // Signed angle from upRef to camUp about forward. forward x upRef points along the
-    // camera's right, so this is positive exactly when up has tipped right.
-    const sin = upRef.clone().cross(camUp).dot(forward);
-    const cos = upRef.dot(camUp);
-    return degrees(Math.atan2(sin, cos));
-}
+export {extractRoll};
 
 /**
  * The look camera's pose in the terms KML's <Camera> wants.
@@ -357,7 +325,7 @@ export function sampleTraversePath(track, frames) {
     for (let f = 0; f < frames; f++) {
         const value = track.v(f);
         const position = value?.position ?? value;
-        if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y)
+        if (value?.bad || !position || !Number.isFinite(position.x) || !Number.isFinite(position.y)
             || !Number.isFinite(position.z)) {
             points.push(null);
             continue;

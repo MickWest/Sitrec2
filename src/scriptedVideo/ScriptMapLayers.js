@@ -2,6 +2,7 @@
 // Keep the scene's visible flags, track filters, projection and materials
 // intact. All animation is sampled from the screen clock, including seeks.
 import {CanvasTexture, DoubleSide, LinearFilter, Mesh, MeshBasicMaterial, SRGBColorSpace} from "three";
+import {misbTimeOffsetFrames} from "../MISBVideoTiming";
 import {NodeMan, Sit} from "../Globals";
 import {GlobalScene} from "../LocalFrame";
 import {MASK_HELPERS} from "../LayerMasks";
@@ -34,9 +35,7 @@ export function pathPoints(track, options, scene, ground = getPointBelow) {
     };
     if (options.raw) {
         const origin = Date.parse(scene.startTime);
-        // CNodeTrackFromMISB applies both overrides *in frames*, even when
-        // simulation time is running faster or slower than screen time.
-        const offset = ((track.timeOffset ?? 0) + (track.getTrackStartTimeOffsetSeconds?.() ?? 0)) * scene.fps;
+        const offset = misbTimeOffsetFrames(track, scene);
         const dt = 1000 * (scene.simSpeed || 1) / scene.fps;
         for (let i = 0; i < track.frames; ++i) {
             const frame = snapFrameEdge((track.getTime(i) - origin) / dt - offset);

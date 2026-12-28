@@ -2,6 +2,7 @@ import {Quaternion, Vector3} from 'three';
 
 // The same module stubs as CNodeTrackingOverlay.test.js, so that both LOS sources
 // can be loaded here and compared, plus the point tracker.
+jest.mock('../../src/nodes/CNodeTrack', () => ({CNodeTrack: class {}}));
 jest.mock('../../src/nodes/CNodeViewUI', () => ({CNodeViewUI: class {}}));
 jest.mock('../../src/assert', () => ({assert: jest.fn()}));
 jest.mock('../../src/Globals', () => ({Globals: {exportTagNumber: 0}, NodeMan: {}, Sit: {frames: 0}}));
@@ -16,6 +17,7 @@ jest.mock('../../src/CObjectTracking', () => ({getObjectTracker: jest.fn()}));
 
 const {assert} = require('../../src/assert');
 const {getObjectTracker} = require('../../src/CObjectTracking');
+const {CNodeLOSTraverseUseRange} = require('../../src/nodes/CNodeLOSTraverseUseRange');
 const {CNodeAutoTrackLOS} = require('../../src/nodes/CNodeAutoTrackLOS');
 const {CNodeTrackingOverlay} = require('../../src/nodes/CNodeTrackingOverlay');
 
@@ -209,4 +211,103 @@ test('only the original video size is needed for readiness', () => {
     expect(node.hasVideoGeometry()).toBe(false);
     node.getVideoView = () => null;
     expect(node.hasVideoGeometry()).toBe(false);
+});
+
+describe("tracking through the source camera lens", () => {
+    const {Globals, NodeMan} = require("../../src/Globals");
+    const fisheye = {enabled: true, lensType: "equidistantFisheye", fov: 180, circlePct: 100, showCircle: true};
+    const camera = {id: "lookCamera", cameraIndex: 1, videoIndex: 1};
+    const expected = axis => HEADING.clone().add(axis).normalize();
+    function paired(x, y, options = {}) {
+        const view = {...makeView(PLAIN), id: "video", originalVideoWidth: 1000, originalVideoHeight: 1000,
+            ...options.view};
+        const point = makeNode(view, {x, y}).node;
+        point.in.cameraLOSNode.in = {cameraNode: options.camera ?? camera};
+        const manual = {
+            overlayView: view, in: {...point.in, cameraLOSNode: {...point.in.cameraLOSNode, getValueFrame: makeLOS}},
+            useCameraLens: options.useCameraLens, pointsXY: [[x, y]], ensureOverlayGeometryReady: () => true,
+            usePointB: true, keyframes: [{frame: 0, x, y, bPoint: {x: 500, y: 500, edited: true}}],
+            rayForVideoXY: CNodeTrackingOverlay.prototype.rayForVideoXY,
+        };
+        NodeMan.get = id => id === "trackingOverlay" ? manual : null;
+        return [CNodeTrackingOverlay.prototype.getValueFrame.call(manual, 0), point.getValueFrame(0)];
+    }
+
+    beforeEach(() => { Globals.fisheye = {...fisheye}; });
+    afterEach(() => {
+        delete Globals.fisheye;
+        delete Globals.panoramic;
+        delete NodeMan.get;
+    });
+
+    test("manual, A/B and point tracking use the measured 45 degree ray", () => {
+        const pair = paired(750, 500);
+        for (const los of pair) expect(los.heading.distanceTo(expected(RIGHT))).toBeLessThan(1e-12);
+        expect(pair[0].angularSize.minDeg).toBeCloseTo(45 * .9, 10);
+        expect(pair[0].angularSize.maxDeg).toBeCloseTo(45 * 1.1, 10);
+    });
+
+    test("circle offset, crop, camera roll and rotated source pixels", () => {
+        Object.assign(Globals.fisheye, {centerX: 10, centerY: -5, circlePct: 150, roll: 90});
+        // Shown 1200 x 1000. Centre (700,550), radius 750. A rightward
+        // ray at 45 degrees lands 375 shown pixels above the centre.
+        const view = {originalVideoWidth: 1000, originalVideoHeight: 1200, videoData: {effectiveRotation: 90}};
+        const pair = paired(700 * 1000 / 1200, 175 * 1200 / 1000, {view});
+        for (const los of pair) expect(los.heading.distanceTo(expected(RIGHT))).toBeLessThan(1e-12);
+    });
+
+    test("masked pixels cannot count as bearings or angular sizes", () => {
+        for (const los of paired(0, 0)) {
+            expect(los.unobserved).toBe(true);
+            expect(los.angularSize).toBeNull();
+        }
+    });
+
+    test.each(["Manual Track", "Point Track"])("Use Range bridges lens-masked %s frames", choice => {
+        const view = {...makeView(PLAIN), id: "video", originalVideoWidth: 1000, originalVideoHeight: 1000};
+        const pointsXY = [[750, 500], [0, 0], [750, 500]];
+        const {node: point} = makeNode(view, {x: 750, y: 500});
+        point.frames = pointsXY.length;
+        point.in.cameraLOSNode = {in: {cameraNode: camera}, getValueFrame: makeLOS};
+        const trackedPositions = new Map(pointsXY.map(([x, y], f) => [f, {x, y}]));
+        getObjectTracker.mockReturnValue({trackedPositions, getInterpolatedPosition: f => trackedPositions.get(f)});
+        const manual = {
+            frames: point.frames, pointsXY, overlayView: view, in: point.in,
+            ensureOverlayGeometryReady: () => true,
+            getValueFrame: CNodeTrackingOverlay.prototype.getValueFrame,
+            rayForVideoXY: CNodeTrackingOverlay.prototype.rayForVideoXY,
+            unobservedSpans: CNodeTrackingOverlay.prototype.unobservedSpans,
+        };
+        NodeMan.get = id => id === "trackingOverlay" ? manual : null;
+        const inputs = {"Manual Track": manual, "Point Track": point};
+        const LOS = {choice, inputs, frames: point.frames, v: f => inputs[choice].getValueFrame(f)};
+        const rangeTrack = {array: pointsXY.map(() => ({misbRow: {21: 1000}}))};
+        const traverse = {in: {LOS, rangeTrack}, source: {column: 21}, show: () => {}};
+        expect(LOS.v(1).unobserved).toBe(true);
+        CNodeLOSTraverseUseRange.prototype.recalculate.call(traverse);
+        const positions = traverse.array.map(p => p.position);
+        expect(positions[0].distanceTo(positions[1])).toBeLessThan(1e-9);
+        expect(positions[1].distanceTo(positions[2])).toBeLessThan(1e-9);
+
+        // Re-evaluate the very same points after recalibrating the lens.
+        Globals.fisheye.showCircle = false;
+        expect(LOS.v(1).unobserved).toBeFalsy();
+        CNodeLOSTraverseUseRange.prototype.recalculate.call(traverse);
+        expect(traverse.array[1].position.distanceTo(positions[0])).toBeGreaterThan(100);
+    });
+
+    test("a rectangular panorama uses the clip's field, including the pole limit", () => {
+        Globals.panoramic = {enabled: true, hfov: 360};
+        for (const los of paired(750, 500)) expect(los.heading.distanceTo(RIGHT)).toBeLessThan(1e-12);
+        for (const los of paired(500, 250)) expect(los.heading.distanceTo(expected(UP))).toBeLessThan(1e-12);
+    });
+
+    test("an unrelated camera or explicit display-only choice keeps the pinhole", () => {
+        for (const options of [{useCameraLens: false}, {camera: {...camera, videoIndex: 2}},
+            {camera: {...camera, id: "mainCamera"}}]) {
+            for (const los of paired(750, 500, options)) {
+                expect(los.heading.angleTo(HEADING)).toBeCloseTo(Math.atan(.5 * Math.tan(Math.PI / 12)), 10);
+            }
+        }
+    });
 });

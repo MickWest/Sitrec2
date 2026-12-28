@@ -9,12 +9,15 @@
 import fs from "fs";
 import vm from "vm";
 import {transformSync} from "@babel/core";
-import {PerspectiveCamera} from "three";
+import {PerspectiveCamera, Vector3} from "three";
 import {CManager} from "../src/CManager";
 import {setNodeMan, setSit} from "../src/Globals";
 import {LLAToECEF} from "../src/LLA-ECEF-ENU";
 import {getLocalSouthVector, getLocalUpVector, pointOnSphereBelow} from "../src/SphericalMath";
-import {closestIntersectionTime, trackBoundingBox} from "../src/trackUtils";
+import {closestIntersectionTime, getDistanceBetweenTracks, trackBoundingBox} from "../src/trackUtils";
+import {CNodeMISBDataTrack} from "../src/nodes/CNodeMISBData";
+
+jest.mock("json-stringify-pretty-compact", () => ({__esModule: true, default: JSON.stringify}));
 
 // The named methods of one class in a source file, as a prototype object.
 function classMethods(file, className, methodNames, context) {
@@ -152,6 +155,46 @@ describe("trackBoundingBox", () => {
 });
 
 describe("closestIntersectionTime", () => {
+    function linearTrack(times, x) {
+        const fixes = times.map(t => new Vector3(6379137, x(t), 0));
+        return {misb: times.map(() => []), frames: times.length, getTime: i => T0 + 1000 * times[i],
+            getIndexAtTime: CNodeMISBDataTrack.prototype.getIndexAtTime,
+            getPositionAtTime: CNodeMISBDataTrack.prototype.getPositionAtTime,
+            getPosition: i => fixes[i].clone(), p: i => fixes[i].clone(), validPoint: () => true};
+    }
+
+    test("the camera and import time use the crossing between two sparse fixes", () => {
+        const a = linearTrack([0, 10, 20], t => 100 * (t - 7));
+        const b = linearTrack([0, 10, 20], t => -100 * (t - 7));
+        const time = closestIntersectionTime(a, b);
+        expect(time).toBe(T0 + 7000);
+        expect(getDistanceBetweenTracks(a, b, time)).toBeCloseTo(0, 10);
+        importTrack("a", a);
+        importTrack("b", b);
+        expect(GlobalDateTimeNode.setStartDateTime).toHaveBeenCalledWith(time);
+    });
+
+    test("unequal cadences include fractional seconds and both overlap endpoints", () => {
+        const a = linearTrack([0, 4, 10, 20], t => 100 * t);
+        for (const [crossing, answer] of [[7.125, 7.125], [0, 1], [25, 17]]) {
+            const b = linearTrack([1, 8.5, 17], t => 100 * (2 * crossing - t));
+            expect(closestIntersectionTime(a, b)).toBe(T0 + answer * 1000);
+        }
+        expect(closestIntersectionTime(a, linearTrack([20, 30], t => t))).toBeNull();
+    });
+
+    test("missing fixes, equal times and out-of-order records follow the displayed trajectory", () => {
+        const a = linearTrack([0, 10, 5, 5, 15, 20], t => 100 * (t - 6));
+        a.array = a.misb.map((_, f) => ({position: a.getPosition(f)}));
+        a.array[2].position.y = -250;
+        a.array[1] = {};
+        a.validPoint = f => !!a.array[f].position;
+        a.getPosition = f => a.array[f].position?.clone();
+        const b = linearTrack([0, 20], () => 0);
+        expect(closestIntersectionTime(a, b)).toBe(T0 + 6000);
+        expect(getDistanceBetweenTracks(a, b, T0 + 6000)).toBeCloseTo(0, 10);
+    });
+
     test("finds the time of closest approach within the overlap", () => {
         expect(closestIntersectionTime(misbTrack(T0, 40, -100, 60), misbTrack(T0, 40, -99.97, 60, {lonRate: -0.001})))
             .toBe(T0 + 15000);

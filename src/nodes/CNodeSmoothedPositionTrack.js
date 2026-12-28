@@ -8,7 +8,7 @@ import {CatmullRomCurve3} from "three";
 import {TimedSpline} from "../TimedSpline";
 import {filterTrackJitter} from "../TrackJitterFilter";
 import {MISB} from "../MISBFields";
-import {misbFrameClock, videoForMISB} from "../MISBVideoTiming";
+import {misbFrameClock, misbTimeOffsetFrames, videoForMISB} from "../MISBVideoTiming";
 import {getLocalUpVector} from "../SphericalMath";
 import {bindControllerUndo} from "../ControllerUndo";
 import {CCachedCurveSampler} from "../CachedCurveSampler";
@@ -236,6 +236,7 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
         this._constant = false;
         this.lazyInterpolated = false;   // clear when the source is no longer lazy
 
+        this.in.source.ensureRecalculated?.();
         assert(!this.in.source._needsRecalculate,
             "CNodeSmoothedPositionTrack(" + this.id + "): direct lazy source " + this.in.source.id + " not supported; use a switch or materialize first");
         // A MISB array is baked on its original clock. Manual and start-time
@@ -245,8 +246,11 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
         this.sourceArray = source.getTimeOffsetFrames?.() ? undefined : source.array;
         if (!this.sourceArray) {
             this.sourceArray = Array.from({length: source.frames}, (_, i) => {
-                if (!this.copyData) return {position: source.p(i)};
                 const original = source.v(i);
+                if (!this.copyData) {
+                    const position = (original.position ?? original).clone();
+                    return original.bad ? {position, bad: true} : {position};
+                }
                 return {...original, position: original.position?.clone() ?? source.p(i)};
             });
         }
@@ -261,18 +265,13 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
             const startMS = resolved?.fixedStartTime ?? GlobalDateTimeNode.getStartTimeValue();
             const msPerFrame = (Sit.simSpeed ?? 1) * 1000 / Sit.fps;
 
-            // Account for time offsets that CNodeTrackFromMISB applies
-            const manualOffset = dataTrack.timeOffset ?? 0;
-            const startTimeOffset = (typeof dataTrack.getTrackStartTimeOffsetSeconds === 'function')
-                ? dataTrack.getTrackStartTimeOffsetSeconds() : 0;
-            const totalOffsetFrames = (manualOffset + startTimeOffset) * Sit.fps;
-
             // Follow the source track's clock selection. Sync KLV positions and
             // angles must both use PES timing; UTC can drift relative to video.
             // Identity matching keeps an unrelated video from retiming a UTC track.
             const view = videoForMISB(NodeMan, dataTrack.misb);
             const usePES = resolved?.pairingInfo?.mode === "pts"
                 && resolved.pairingInfo.misbNode === dataTrack && view?.videoData?.framePTSus?.length >= 2;
+            const totalOffsetFrames = misbTimeOffsetFrames(dataTrack, Sit, usePES);
             const ptsAt = usePES ? misbFrameClock(view, Sit) : null;
             const sparseTime = i => usePES ? dataTrack.getRecordPTSms(i)
                 : (dataTrack.getTime(i) - startMS) / msPerFrame - totalOffsetFrames;
@@ -539,8 +538,9 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
                 ...{position: pos}
             }
         } else {
-            // just a bit quicker to not copy the data if we don't have to
-            return {position: pos}
+            // A finite fallback may be useful for display, but must
+            // remain marked when the smoothed path is exported.
+            return this.sourceArray[frame]?.bad ? {position: pos, bad: true} : {position: pos};
         }
 
     }

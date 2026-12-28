@@ -11,7 +11,8 @@ jest.mock("../../src/assert", () => ({
 jest.mock("../../src/Globals", () => ({
     Globals: {exportTagNumber: 0},
     NodeMan: {},
-    Sit: {frames: 0}
+    Sit: {frames: 0},
+    Units: {speed: {toM: 1, abbrev: "m/s"}}
 }));
 
 jest.mock("../../src/utils", () => ({
@@ -43,6 +44,26 @@ jest.mock("../../src/CEventManager", () => ({
 
 const {Sit} = require("../../src/Globals");
 const {CNodeTrackingOverlay, CNodeVideoTrackKeyframeB} = require("../../src/nodes/CNodeTrackingOverlay.js");
+
+test("Point B speed uses scene elapsed time, including changes to the simulation speed", () => {
+    Object.assign(Sit, {fps: 30, simSpeed: 30});
+    const overlay = Object.assign(Object.create(CNodeTrackingOverlay.prototype), {
+        usePointB: true, updateCurve: jest.fn(), formatDistance: String,
+        sizeSolution: jest.fn(() => [0, 30].map(frame => ({frame, range: 10, position: new Vector3(frame, 0, 0)}))),
+    });
+    try {
+        overlay.updateSizeSolution();
+        expect(overlay.sizeSpeedText).toBe("1.0 m/s");
+        Sit.simSpeed = 1;
+        overlay.recalculate();
+        expect(overlay.sizeSpeedText).toBe("30.0 m/s");
+        overlay.recalculate();
+        expect(overlay.sizeSolution).toHaveBeenCalledTimes(2);
+    } finally {
+        delete Sit.fps;
+        delete Sit.simSpeed;
+    }
+});
 
 test("analysis receives only placed B angular measurements, independent of assumed physical size", () => {
     const overlay = {
@@ -209,5 +230,80 @@ describe("Point B counts as a measurement only once it has moved", () => {
         expect(b.x).toBe(130);
         // ...but the user never touched B, so it is still not a measurement.
         expect(b.edited).toBe(false);
+    });
+});
+
+jest.mock("../../src/nodes/CNodeTrack", () => ({CNodeTrack: class {}}));
+const {CNodeLOSTraversePerspective} = require("../../src/nodes/CNodeLOSTraversePerspective");
+
+describe("Perspective traverse from three measured rays", () => {
+    const origin = new Vector3(6378137, 0, 0);
+    // The start distance is a slant range, including for an off-axis mark.
+    function solve(point, sensor = () => origin, times = [0, 1, 2]) {
+        const LOS = {
+            frames: 5,
+            keyframes: times.map(frame => ({frame})),
+            curveType: "Perspective",
+            v: f => ({position: sensor(f), heading: point(f).clone().sub(sensor(f)).normalize()}),
+        };
+        const node = {in: {LOS, startDist: {v: () => point(times[0]).distanceTo(sensor(times[0]))}}};
+        CNodeLOSTraversePerspective.prototype.recalculate.call(node);
+        return node;
+    }
+
+    test("constant depth preserves 0, 400, 800 px at focal length 1000", () => {
+        const point = f => origin.clone().add(new Vector3(400 * f, 0, 1000));
+        const result = solve(point);
+        expect(result.perspectiveMissRadians).toBeCloseTo(0, 10);
+        result.array.forEach(({position, bad}, f) => {
+            const p = position.clone().sub(origin);
+            expect(bad).toBe(false);
+            expect(1000 * p.x / p.z).toBeCloseTo(f * 400, 7);
+            expect(p.z).toBeCloseTo(1000, 7);
+        });
+    });
+
+    test("pure vertical motion preserves the nonlinear image curve and linear world track", () => {
+        const frames = Sit.frames;
+        Sit.frames = 5;
+        const point = f => origin.clone().add(new Vector3(0, 225 * f, 1000 + 250 * f));
+        const overlay = {
+            curveType: "Perspective",
+            keyframes: [0, 2, 4].map(frame => ({frame, x: 20, y: 225 * frame / (1 + .25 * frame)})),
+        };
+        try {
+            CNodeTrackingOverlay.prototype.updateCurve.call(overlay);
+            const result = solve(point, () => origin, [0, 2, 4]);
+            result.array.forEach(({position}, f) => {
+                expect(position.distanceTo(point(f))).toBeLessThan(1e-7);
+                expect(overlay.pointsXY[f][1]).toBeCloseTo(225 * f / (1 + .25 * f), 8);
+            });
+        } finally {
+            Sit.frames = frames;
+        }
+    });
+
+    test("moving sensor, off-axis start, unequal and fractional sample times", () => {
+        const point = f => origin.clone().add(new Vector3(500 + 40 * f, 24 * f, 1800 - 5 * f));
+        const sensor = f => origin.clone().add(new Vector3(f * f, -7 * f, 8 * f));
+        const result = solve(point, sensor, [.125, 1.25, 3.875]);
+        result.array.forEach(({position, bad}, f) => {
+            expect(bad).toBe(false);
+            expect(position.distanceTo(point(f))).toBeLessThan(1e-6);
+        });
+    });
+
+    test("parallel or reversing rays do not provide a positive range solution", () => {
+        for (const x of [[0, 0, 0], [0, 10, -10]]) {
+            const result = solve(f => origin.clone().add(new Vector3(x[f] ?? 0, 0, 1000)));
+            expect(result.perspectiveMissRadians).toBeNull();
+            expect(result.array.every(p => p.bad && Number.isFinite(p.position.length()))).toBe(true);
+        }
+    });
+
+    test("non-collinear picks report the middle-ray miss", () => {
+        const result = solve(f => origin.clone().add(new Vector3(100 * f, f === 1 ? 25 : 0, 1000)));
+        expect(result.perspectiveMissRadians).toBeGreaterThan(.01);
+        expect(result.array[1].bad).toBe(true);
     });
 });

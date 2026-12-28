@@ -5,7 +5,7 @@ import {ServiceAvailability} from "./ServiceAvailability";
 import {identifyServiceFromUrl} from "./TileUsageTracker";
 import {asyncOperationRegistry} from "./AsyncOperationRegistry";
 import {meanSeaLevelOffset} from "./EGM96Geoid";
-import {sampleElevationTile} from "./ElevationSampling";
+import {elevationGridScale, sampleElevationTile} from "./ElevationSampling";
 import {recordTileFailure} from "./diagnostics/DiagnosticEvents";
 
 export class QuadTreeMapElevation extends QuadTreeMap {
@@ -140,11 +140,11 @@ export class QuadTreeMapElevation extends QuadTreeMap {
                                 !loadedAncestor.isLoadingElevation) {
                                 
                                 // Ancestor elevation is now loaded, extract data
-                                const dataSize = 256;
-                                const ancestorData = tile.buildElevationFromAncestor(loadedAncestor, dataSize);
+                                const ancestorData = tile.buildElevationFromAncestor(loadedAncestor);
                                 if (ancestorData) {
                                     tile.elevation = ancestorData.elevation;
                                     tile.shape = ancestorData.shape;
+                                    tile.elevationRegistration = ancestorData.elevationRegistration;
                                     tile.usingParentData = true;
                                     tile.elevationLoadFailed = false;
                                     tile.isLoadingElevation = false;
@@ -156,6 +156,7 @@ export class QuadTreeMapElevation extends QuadTreeMap {
                                     }
                                 } else {
                                     // Fallback to zero elevation if extraction failed
+                                    const dataSize = 256;
                                     const elevation = new Float32Array(dataSize * dataSize);
                                     tile.elevation = elevation;
                                     tile.shape = [dataSize, dataSize];
@@ -207,11 +208,11 @@ export class QuadTreeMapElevation extends QuadTreeMap {
                 // Ancestor is loaded, try to extract elevation from it
                 if (ancestorTile && ancestorTile.elevation && !ancestorTile.elevationLoadFailed) {
                     // Extract elevation from ancestor tile
-                    const dataSize = 256;
-                    const ancestorData = tile.buildElevationFromAncestor(ancestorTile, dataSize);
+                    const ancestorData = tile.buildElevationFromAncestor(ancestorTile);
                     if (ancestorData) {
                         tile.elevation = ancestorData.elevation;
                         tile.shape = ancestorData.shape;
+                        tile.elevationRegistration = ancestorData.elevationRegistration;
                         tile.usingParentData = true; // Mark as using ancestor data
                         tile.elevationLoadFailed = false;
                         tile.isLoadingElevation = false;
@@ -540,7 +541,7 @@ export class QuadTreeMapElevation extends QuadTreeMap {
         const tile = this.getTile(intX, intY, zoom)
         if (tile && tile.elevation) {
             const elevation = sampleElevationTile(tile, x - tile.x, y - tile.y);
-            return elevation * this.options.zScale;
+            return elevation * (this.options.zScale ?? 1);
         }
         return meanSeaLevelOffset(lat, lon)  // default to geoid sea level if elevation data not loaded
     }
@@ -556,7 +557,7 @@ export class QuadTreeMapElevation extends QuadTreeMap {
         const tile = this.getTile(intX, intY, zoom)
         if (tile && tile.elevation) {
             const elevation = sampleElevationTile(tile, x - tile.x, y - tile.y);
-            return {elevation: elevation * this.options.zScale, tileZ: zoom, tileX: intX, tileY: intY};
+            return {elevation: elevation * (this.options.zScale ?? 1), tileZ: zoom, tileX: intX, tileY: intY};
         }
         return {elevation: meanSeaLevelOffset(lat, lon), tileZ: -1, tileX: -1, tileY: -1};
     }
@@ -674,6 +675,7 @@ export class QuadTreeMapElevation extends QuadTreeMap {
         const n = Math.round(Math.sqrt(e.length));
         if (n < 2) return 0;
 
+        const intervals = elevationGridScale(n, tile.elevationRegistration);
         // Ground extent of the tile from its geographic corners. Post spacing
         // uses a deliberately LOW Earth radius (≈1% under the true meridian /
         // parallel radii anywhere on the ellipsoid) and the cosine of the
@@ -688,10 +690,10 @@ export class QuadTreeMapElevation extends QuadTreeMap {
         const cosMin = Math.max(Math.cos(Math.max(Math.abs(lat0), Math.abs(lat1)) * toRad), 1e-6);
         const cosMax = Math.max(Math.cos(Math.min(Math.abs(lat0), Math.abs(lat1)) * toRad), 1e-6);
         // EW row spacing scales with cos(lat) in both projections → min at cosMin.
-        const sx = Math.abs(lon1 - lon0) * toRad * R_LOW * cosMin / (n - 1);
+        const sx = Math.abs(lon1 - lon0) * toRad * R_LOW * cosMin / intervals;
         // NS: plate-carrée rows are uniform (factor < 1 just adds margin);
         // mercator row spacing ∝ cos(lat), so min/avg ≥ cosMin/cosMax.
-        const sy = Math.abs(lat0 - lat1) * toRad * R_LOW * (cosMin / cosMax) / (n - 1);
+        const sy = Math.abs(lat0 - lat1) * toRad * R_LOW * (cosMin / cosMax) / intervals;
 
         // Clamp floor: at or below the geoid height anywhere on the tile
         // (sampled at corners + center, minus a margin for interior

@@ -21,6 +21,22 @@ function makeTrack(simSpeed, frames = 121, fps = 30) {
 }
 
 describe("estimateWindFromConstantAirspeed", () => {
+    test.each([
+        ["stationary", () => 0],
+        ["steady straight flight", f => f * 3],
+        ["two eastward speeds of 90 and 93 m/s", f => f * 3 + Math.max(0, f - 60) * 0.1],
+    ])("refuses an unconstrained wind for %s", (_, east) => {
+        setSit({frames: 121, fps: 30, simSpeed: 1, lat: 0, lon: 0});
+        const track = {fps: 30, p: f => new Vector3(6378137, east(f), 0)};
+        for (const seed of [1, 2]) expect(estimateWindFromConstantAirspeed(track, {seed})).toBeNull();
+    });
+
+    test("tiny transverse jitter on a straight track does not constrain a wind", () => {
+        setSit({frames: 121, fps: 30, simSpeed: 1, lat: 0, lon: 0});
+        const track = {fps: 30, p: f => new Vector3(6378137, f * 3 + 0.1 * Math.cos(f), 0.0001 * Math.sin(f))};
+        expect(estimateWindFromConstantAirspeed(track)).toBeNull();
+    });
+
     test("recovers the ground-truth wind bearing and speed", () => {
         setSit({frames: 121, fps: 30, simSpeed: 1, lat: 0, lon: 0});
         const r = estimateWindFromConstantAirspeed(makeTrack(1));

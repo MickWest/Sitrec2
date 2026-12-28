@@ -1,11 +1,12 @@
 /** @jest-environment jsdom */
 // Show > Celestial > Labels > Label Opacity: the value that the night sky node saves, and
 // the canvas alpha that the sky overlay draws the celestial names with.
-import {Group, Matrix4, PerspectiveCamera, Sphere, Vector3} from "three";
+import {Group, Matrix4, PerspectiveCamera, Quaternion, Raycaster, Vector3} from "three";
 import {CNodeDisplayNightSky} from "../src/nodes/CNodeDisplayNightSky";
 import {CNodeDisplaySkyOverlay} from "../src/nodes/CNodeDisplaySkyOverlay";
 import {raDec2Celestial} from "../src/CelestialMath";
-import {setSit} from "../src/Globals";
+import {mouseMethods} from "../src/nodes/CNodeView3DMouse";
+import {Globals, NodeMan, setNodeMan, setSit} from "../src/Globals";
 import {par} from "../src/par";
 import en from "../src/i18n/en";
 import GUI from "../src/js/lil-gui.esm";
@@ -15,8 +16,7 @@ import "../src/lil-gui-extras";
 // camera looks at it, so every kind of name is inside the view.
 const RA = 1.0, DEC = 0.5;
 const DATE = new Date("2024-01-01T00:00:00Z");
-// The Earth test needs a sphere. This one is not on any line of sight.
-const NO_EARTH = new Sphere(new Vector3(1e12, 0, 0), 1);
+const NO_EARTH = false;
 
 // A night sky node as the constructor leaves it, without the scene and the menus.
 function sky() {
@@ -208,12 +208,85 @@ test("Earth hides planet names in the sky view but leaves video annotations alon
     const {overlay, drawn} = overlayAt(1);
     overlay.onlyLabelPlanets = true;
     const direction = overlay.nightSky.planets.planetSprites.Jupiter.equatorial.clone().normalize();
-    const earth = new Sphere(new Vector3(), 1);
-    const draw = (sphere, distance) => overlay.renderStarNames(overlay.overlayView.camera, sphere,
+    const draw = (testGlobe, distance) => overlay.renderStarNames(overlay.overlayView.camera, testGlobe,
         direction.clone().multiplyScalar(distance), DATE);
-    draw(earth, -2);
+    draw(true, -7e6);
     expect(drawn).toHaveLength(0);
-    draw(earth, 2);
-    draw(null, -2);
+    draw(true, 7e6);
+    draw(false, -7e6);
     expect(drawn.map(label => label.text)).toEqual(["Jupiter", "Jupiter"]);
+});
+
+test.each([-2, 2])("equatorial limb hides the same names and picks at elevation %d°", elevation => {
+    const {overlay, drawn, satellite} = overlayAt(1);
+    const {camera} = overlay.overlayView;
+    const oldNodeMan = NodeMan;
+    const polar = Globals.polarRadius;
+    try {
+        Globals.polarRadius = 6356752.314245;
+        setNodeMan({get: () => overlay.nightSky});
+        const angle = elevation * Math.PI / 180;
+        const direction = new Vector3(Math.sin(angle), Math.cos(angle), 0);
+        const eye = new Vector3(Globals.equatorRadius + 10, 0, 0);
+        const view = {
+            ...mouseMethods, camera, raycaster: new Raycaster(), widthPx: 800, heightPx: 600,
+            div: {getBoundingClientRect: () => ({left: 0, top: 0, width: 800, height: 600})},
+        };
+        const pick = () => view.findClosestCelestialObject({x: 0, y: 0}, 400, 300)?.type;
+        const planet = overlay.nightSky.planets.planetSprites.Jupiter;
+        planet.equatorial.copy(direction).multiplyScalar(100);
+        planet.sprite = {visible: true, scale: {x: 1}};
+        overlay.onlyLabelPlanets = true;
+        overlay.nightSky.starField = null;
+        satellite.visible = false;
+        camera.lookAt(direction);
+        camera.updateMatrixWorld(true);
+        overlay.renderStarNames(camera, true, eye, DATE);
+        expect(drawn.map(d => d.text)).toEqual(elevation < 0 ? [] : ["Jupiter"]);
+        camera.position.copy(eye);
+        expect(pick()).toBe(elevation < 0 ? undefined : "planet");
+
+        planet.sprite.visible = false;
+        satellite.visible = true;
+        camera.far = 2e6;
+        camera.updateProjectionMatrix();
+        for (const distance of [100, 900000]) {
+            // The shorter sight line ends before the entry point even looking down.
+            const visible = elevation > 0 || distance === 100;
+            satellite.ecef.copy(eye).addScaledVector(direction, distance);
+            overlay.renderSatelliteNames(camera, true);
+            expect(satellite.visibleInLook).toBe(visible);
+            expect(pick()).toBe(visible ? "satellite" : undefined);
+        }
+    } finally {
+        Globals.polarRadius = polar;
+        setNodeMan(oldNodeMan);
+    }
+});
+
+test("the polar limb follows the active globe for stars, constellations and catalog objects", () => {
+    const {overlay, drawn} = overlayAt(1);
+    const {camera} = overlay.overlayView;
+    const eye = new Vector3(0, 0, Globals.equatorRadius + 10);
+    const angle = 2 * Math.PI / 180;
+    const direction = new Vector3(Math.cos(angle), 0, -Math.sin(angle));
+    const rotation = new Quaternion().setFromUnitVectors(raDec2Celestial(RA, DEC, 1), direction);
+    overlay.nightSky.celestialSphere.matrix.makeRotationFromQuaternion(rotation);
+    camera.lookAt(direction);
+    camera.updateMatrixWorld(true);
+    const polar = Globals.polarRadius;
+    try {
+        // The eye is about 21 km higher over the ellipsoid than over the sphere.
+        for (const b of [Globals.equatorRadius, 6356752.314245]) {
+            Globals.polarRadius = b;
+            const visible = b < Globals.equatorRadius;
+            drawn.length = 0;
+            overlay.renderStarNames(camera, true, eye, DATE);
+            overlay.renderConstellationNames(camera, true, eye, DATE);
+            expect(drawn.map(d => d.text)).toEqual(visible ? ["Vega", "Jupiter", "Lyra"] : []);
+            expect(overlay.projectCatalogPosition(RA, DEC, camera, true, eye, DATE) !== null).toBe(visible);
+        }
+    } finally {
+        Globals.polarRadius = polar;
+    }
 });

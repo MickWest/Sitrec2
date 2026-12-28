@@ -108,7 +108,7 @@ export class CNodeContrail extends CNode3DGroup {
         if (frame < 0 && this.in.dataTrack && typeof this.in.dataTrack.getTime === 'function') {
             const dataTrack = this.in.dataTrack;
             const msStart = GlobalDateTimeNode.getStartTimeValue();
-            const targetTimeMs = msStart + (frame / Sit.fps) * 1000;
+            const targetTimeMs = msStart + frame * (Sit.simSpeed ?? 1) * 1000 / Sit.fps;
 
             if (targetTimeMs < dataTrack.getTime(0)) return null;
 
@@ -167,7 +167,7 @@ export class CNodeContrail extends CNode3DGroup {
                     const north = getLocalNorthVector(pos);
                     return east.multiplyScalar(uv.u)
                         .add(north.multiplyScalar(uv.v))
-                        .divideScalar(Sit.fps);
+                        .multiplyScalar((Sit.simSpeed ?? 1) / Sit.fps);
                 }
             }
         }
@@ -176,7 +176,7 @@ export class CNodeContrail extends CNode3DGroup {
     }
 
     rebuildRibbon(frame) {
-        const fps = Sit.fps;
+        const framesPerSecond = Sit.fps / (Sit.simSpeed ?? 1);
         const hasWind = !!(this.in.wind || (this.in.windField && this.in.windField.windU));
 
         // Collect sample points with elapsed time and original track altitude
@@ -185,7 +185,7 @@ export class CNodeContrail extends CNode3DGroup {
         const step = Math.max(0.1, this.sampleInterval);
 
         for (let t = maxOffset; t >= 0; t -= step) {
-            const sampleFrame = frame - t * fps;
+            const sampleFrame = frame - t * framesPerSecond;
             const pos = this.getPositionAtFrame(sampleFrame);
             if (!pos) continue;
 
@@ -195,7 +195,7 @@ export class CNodeContrail extends CNode3DGroup {
             // Apply wind drift computed at this point's location (not a shared reference)
             if (hasWind) {
                 const windPerFrame = this._windAt(pos, frame, trackAlt);
-                if (windPerFrame) pos.add(windPerFrame.multiplyScalar(t * fps));
+                if (windPerFrame) pos.add(windPerFrame.multiplyScalar(t * framesPerSecond));
             }
 
             samples.push({pos, elapsed: t, trackAlt});

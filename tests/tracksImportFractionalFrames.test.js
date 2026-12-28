@@ -5,7 +5,11 @@
 // matched a stepped frame, so they were silently dropped.
 
 import {PerspectiveCamera, Vector3} from "three";
-import {CNodeControllerAzElZoom, CNodeControllerCustomAzEl} from "../src/nodes/CNodeControllerPTZUI";
+import {
+    CNodeControllerAzElZoom, CNodeControllerCustomAzEl, CNodeControllerCustomHeading,
+} from "../src/nodes/CNodeControllerPTZUI";
+import {Sit} from "../src/Globals";
+import {ExpandKeyframes} from "../src/utils";
 import {MQ9TrackingSimulation} from "../src/MQ9TrackingSimulation";
 
 jest.mock("../src/nodes/CNodeController", () => ({CNodeController: class {
@@ -58,6 +62,73 @@ describe("Custom Az/El at a fractional frame", () => {
         controller.apply(99.6, {});
         controller.apply(-0.5, {});
         expect(applied).toEqual([{az: 9.9, el: 29.9}, {az: 0, el: 20}]);
+    });
+});
+
+describe("imported compass angles", () => {
+    const frames = Sit.frames;
+    afterEach(() => { Sit.frames = frames; });
+
+    function read(rows, smooth = 1) {
+        const inputs = {azSmooth: {v0: smooth}, elSmooth: {v0: smooth}, headingSmooth: {v0: smooth}};
+        const aim = Object.assign(Object.create(CNodeControllerCustomAzEl.prototype), {
+            in: inputs, frames: Sit.frames, azFile: rows, azCol: 1, elFile: rows, elCol: 2,
+        });
+        const heading = Object.assign(Object.create(CNodeControllerCustomHeading.prototype), {
+            in: inputs, frames: Sit.frames, headingFile: rows, headingCol: 3,
+        });
+        aim.recalculate();
+        heading.recalculate();
+        return {aim, heading};
+    }
+
+    test("azimuth and heading cross north on the short arc, including when smoothed", () => {
+        Sit.frames = 3;
+        const {aim, heading} = read([[0, 359, -20, 1], [2, 1, 10, 359]], 3);
+        expect(aim.azArray[1]).toBeCloseTo(0, 10);
+        expect(aim.elArray[1]).toBeCloseTo(-5, 10);
+        expect(heading.getValueFrame(1)).toBeCloseTo(0, 10);
+        expect(heading.getValueFrame(2)).toBeCloseTo(359, 10);
+    });
+
+    test("smoothing already sampled headings through north stays near north", () => {
+        Sit.frames = 3;
+        const {aim, heading} = read([[0, 359, 0, 1], [1, 0, 0, 0], [2, 1, 0, 359]], 3);
+        expect(aim.azArray[1]).toBeCloseTo(0, 10);
+        expect(heading.getValueFrame(1)).toBeCloseTo(0, 10);
+    });
+
+    test("extrapolate a delayed first angle without altering other imported columns", () => {
+        Sit.frames = 7;
+        const rows = Object.freeze([[2, 359, 20, 1], [4, 1, 40, 359]]);
+        const {aim, heading} = read(rows);
+        expect(aim.elArray).toEqual([0, 10, 20, 30, 40, 50, 60]);
+        expect(aim.azArray[0]).toBeCloseTo(-3, 10);
+        expect(heading.getValueFrame(0)).toBeCloseTo(3, 10);
+        expect(heading.getValueFrame(6)).toBeCloseTo(357, 10);
+    });
+
+    test.each([[1, 2], [2, 1]])("delayed angle columns expand independently in order %i, %i", (a, b) => {
+        const rows = Object.freeze([[2, 3, 4], [4, 5, 6]]);
+        for (const column of [a, b]) {
+            const values = ExpandKeyframes(rows, 5, 0, column, false, false, column === 1);
+            expect(values).toEqual(Array.from({length: 5}, (_, f) => f + column));
+            expect(ExpandKeyframes([rows[0]], 5, 0, column)).toEqual(new Array(5).fill(2 + column));
+        }
+    });
+
+    test("a lone delayed azimuth and elevation row holds through the whole track", () => {
+        Sit.frames = 5;
+        const {aim} = read([[2, 3, 4, 5]]);
+        expect(aim.azArray).toEqual(new Array(5).fill(3));
+        expect(aim.elArray).toEqual(new Array(5).fill(4));
+    });
+
+    test("the final one-frame interval supplies the extrapolation rate", () => {
+        Sit.frames = 4;
+        const {aim, heading} = read([[0, 358, 0, 2], [1, 359, 0, 1], [2, 0, 0, 359]]);
+        expect(aim.azArray[3]).toBeCloseTo(1, 10);
+        expect(heading.getValueFrame(3)).toBeCloseTo(357, 10);
     });
 });
 

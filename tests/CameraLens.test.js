@@ -192,6 +192,37 @@ describe("custom polynomial lens", () => {
         expect(v.reason).toMatch(/monotone/);
     });
 
+    test("inverse stays on the increasing branch near a custom lens corner", () => {
+        const lens = makeLens({type: "custom", focalPx: 1000, refSize: [1600, 1200],
+            distortion: [0.3, 0, -0.25]});
+        expect(validateLens(lens).ok).toBe(true);
+        for (const [x, y] of [[1599, 1199], [1600, 1200], [0, 0], [800, 600]]) {
+            const px = rayToPixel(lens, lensToRay(lens, x, y));
+            expect(px[0]).toBeCloseTo(x, 7);
+            expect(px[1]).toBeCloseTo(y, 7);
+        }
+        const beyond = lensMaxTheta(lens) + 0.01;
+        expect(rayToPixel(lens, [Math.sin(beyond), 0, Math.cos(beyond)])).toBeNull();
+    });
+
+    test("zoom cannot map a corner through the rear axis to the principal point", () => {
+        const lens = makeLens({type: "custom", focalPx: 1000, refSize: [1600, 1200]});
+        expect(validateLens(lens).ok).toBe(true);
+        // For theta = rho the corner radius is exactly pi at this scale.
+        expect(lensToRay(lens, 1600, 1200, null, 1 / Math.PI)).toBeNull();
+        expect(rayToPixel(lens, [0, 0, -1])).toBeNull();
+        expect(rayToPixel(lens, [0, 0, 1])).toEqual([800, 600]);
+    });
+
+    test("a narrow reversal between the old sample points invalidates a custom lens", () => {
+        // d(theta)/d(rho) = (1 - rho²/a)(1 - rho²/b).
+        const a = 0.501 ** 2, b = 0.503 ** 2;
+        const lens = makeLens({type: "custom", focalPx: 1000, refSize: [1600, 1200],
+            distortion: [-(1 / a + 1 / b) / 3, 1 / (5 * a * b), 0]});
+        expect(validateLens(lens).ok).toBe(false);
+        expect(lensMaxRho(lens)).toBeCloseTo(0.501, 9);
+    });
+
     test("a sane fitted curve validates", () => {
         expect(validateLens(makeLens({type: "custom", focalPx: 914, refSize: SIZE, distortion: D}), SIZE).ok).toBe(true);
     });

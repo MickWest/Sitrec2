@@ -2676,6 +2676,7 @@ async function setupFunctions() {
     // to code values like the number of frame, fps, etc
     NodeFactory.create("Watch", {id: "frames", ob: "Sit", watchID: "frames"})
     NodeFactory.create("Watch", {id: "fps", ob: "Sit", watchID: "fps"})
+    NodeFactory.create("Watch", {id: "simSpeed", ob: "Sit", watchID: "simSpeed"})
 
     let urlData;
     if (urlParams.get("data")) {

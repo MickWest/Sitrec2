@@ -2,6 +2,7 @@ import {Raycaster, Vector3} from "three";
 import {Globals, NodeMan} from "./Globals";
 import {ECEFToLLAVD_radii, wgs84} from "./LLA-ECEF-ENU";
 import {meanSeaLevelOffset} from "./EGM96Geoid";
+import {rayEllipsoidRoots} from "./RaySphere";
 import * as LAYER from "./LayerMasks";
 
 // Intersections with a subtree, nearest first, skipping anything the renderer is
@@ -66,16 +67,8 @@ function gatherDisplayed(object, raycaster, intersects) {
 //      hit FIRST wins, so orbit / pan / zoom anchors on the rooftop the user
 //      is looking at rather than the terrain hidden behind it. Without a
 //      building hit this is just the terrain mesh, as before.
-//   2. A sphere matching the geocentric ellipsoid radius at the CAMERA'S
-//      OWN latitude. NOT Globals.equatorRadius — at mid-latitudes the
-//      WGS84 equatorial-radius sphere sits several kilometres above the
-//      real ground, so a camera near street level is mathematically
-//      INSIDE it. From inside a sphere, Three.js's Ray.intersectSphere
-//      returns the far exit point ~12,700 km away through the opposite
-//      side of the planet, which then poisons orbit/zoom anchors and any
-//      other "where is the ground here?" query. The geocentric ellipsoid
-//      radius at the camera's latitude keeps the sphere right at local
-//      ground level so a cleanly forward-going ray hits the near side.
+//   2. The near intersection with the active globe, which also supports
+//      spherical Earth mode. The opposite side is never a ground anchor.
 //   3. Returns null if neither hit succeeds (terrain miss + ray going
 //      away from the local ground, e.g. looking up at the sky).
 //
@@ -159,44 +152,15 @@ export function raycastLocalGround(raycaster, camera = undefined) {
     return point === null ? null : {point, isTerrain: false};
 }
 
-/**
- * Where a ray meets a sphere at the local ground radius — the last-resort surface.
- *
- * The radius is the geocentric ellipsoid radius at the RAY ORIGIN'S OWN latitude, not
- * Globals.equatorRadius. At mid-latitudes the WGS84 equatorial-radius sphere sits several
- * kilometres above the real ground, so a camera near street level is mathematically INSIDE it,
- * and from inside a sphere Three.js's Ray.intersectSphere returns the far exit point ~12,700 km
- * away through the opposite side of the planet — which then poisons every anchor derived from it.
- *
- * @param {Vector3} origin
- * @param {Vector3} direction  must be normalised
- * @returns {Vector3|null} null when the ray goes away from the local ground (e.g. up at the sky)
- */
+// Last-resort surface for picks when the terrain mesh is missing.
 export function ellipsoidAlongRay(origin, direction) {
-    const camLen = origin.length();
-    if (camLen < 1) return null;
-
-    const sinLat = origin.z / camLen;
-    const cosLatSq = 1 - sinLat * sinLat;
-    const a = wgs84.RADIUS;
-    const b = wgs84.POLAR_RADIUS;
-    const groundRadius = 1 / Math.sqrt(cosLatSq / (a * a) + (sinLat * sinLat) / (b * b));
-
-    const B = origin.dot(direction);
-    const C = camLen * camLen - groundRadius * groundRadius;
-    const disc = B * B - C;
-    if (disc < 0) return null;
-
-    // Only the near root is meaningful. The far root is the exit on the
-    // opposite side of the planet — never a valid ground anchor.
-    const t0 = -B - Math.sqrt(disc);
-    if (t0 <= 0) return null;
-
-    return new Vector3(
-        origin.x + direction.x * t0,
-        origin.y + direction.y * t0,
-        origin.z + direction.z * t0,
-    );
+    const a = Globals.equatorRadius ?? wgs84.RADIUS;
+    const b = Globals.polarRadius ?? wgs84.POLAR_RADIUS;
+    // From on or inside the globe a forward root can be the far-side exit.
+    if ((origin.x / a) ** 2 + (origin.y / a) ** 2 + (origin.z / b) ** 2 <= 1 + 8 * Number.EPSILON) return null;
+    const roots = {};
+    if (!rayEllipsoidRoots(origin, direction, a, b, roots) || roots.near <= 0) return null;
+    return origin.clone().addScaledVector(direction, roots.near);
 }
 
 // One sample of the served ground surface under an ECEF point: signed
@@ -448,7 +412,7 @@ export function raycastGroundElevationFast(origin, direction, maxDistance = 1000
 }
 
 // Exact mesh-raycast fallback for rays the elevation marcher gives up on —
-// same terrain-mesh + local-sphere preference order as raycastLocalGround.
+// same terrain-mesh + ellipsoid preference order as raycastLocalGround.
 let fallbackRaycaster = null;
 function raycastGroundMeshFallback(origin, direction) {
     if (!fallbackRaycaster) {

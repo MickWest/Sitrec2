@@ -18,34 +18,48 @@ const fixed = (v, d) => {
 };
 
 /**
- * One sample per whole second of sitch time: the frame nearest k·fps for k = 0, 1, 2, …
- * while that frame lies inside the track. Each entry is {frame, timeMS, lat, lon, altMSL},
- * or null for a second at which the track has no finite position — a constant-altitude
- * traverse, for one, has none where the line of sight never comes down to that altitude.
- * The clip's last partial second is not sampled, so a 20 s clip gives 20 points (0–19 s).
+ * Select the nearest real pose to each UTC second after the first pose.
+ * Keep its actual timestamp. Below one pose per second export every pose
+ * once, without inventing positions across gaps. A failed step between two
+ * sampled poses still breaks the track even if it missed all whole seconds.
  */
 export function sampleTrackAtOneHertz(track, {frames, fps, frameToMS}) {
     const samples = [];
     if (!(fps > 0) || !(frames > 0)) return samples;
-    for (let second = 0; ; second++) {
-        const frame = Math.round(second * fps);
-        if (frame >= frames) break;
-        samples.push(sampleFrame(track, frame, frameToMS));
+    const start = frameToMS(0);
+    const end = frameToMS(frames - 1);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return samples;
+    const sparse = end - start > (frames - 1) * 1000;
+    let target = start;
+    let interrupted = false;
+    let time = start;
+    for (let frame = 0; frame < frames; frame++) {
+        const next = frame + 1 < frames ? frameToMS(frame + 1) : Infinity;
+        const value = track.v(frame);
+        const position = value?.position ?? value;
+        const valid = !value?.bad && Number.isFinite(position?.x)
+            && Number.isFinite(position?.y) && Number.isFinite(position?.z);
+        // A tie belongs to the later frame, like Math.round(k * fps).
+        if (sparse || (target <= end && target - time < next - target)) {
+            const point = valid ? sampleFrame(position, frame, time) : null;
+            if (point && sparse) point.sparse = true;
+            if (point && interrupted && samples.at(-1)) point.breakBefore = true;
+            samples.push(point);
+            interrupted = false;
+            target += 1000;
+        } else if (!valid) {
+            interrupted = true;
+        }
+        time = next;
+        if (!sparse && target > end) break;
     }
     return samples;
 }
 
-function sampleFrame(track, frame, frameToMS) {
-    const value = track.v(frame);
-    const position = value?.position ?? value;
-    if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y)
-        || !Number.isFinite(position.z)) {
-        return null;
-    }
+function sampleFrame(position, frame, timeMS) {
     const lla = ECEFToLLAVD_radii(position);
     // KML "absolute" altitude is MSL (the EGM96 geoid); the track is HAE.
     const altMSL = lla.z - meanSeaLevelOffset(lla.x, lla.y);
-    const timeMS = frameToMS(frame);
     if (!Number.isFinite(altMSL) || !Number.isFinite(timeMS)) return null;
     return {frame, timeMS, lat: lla.x, lon: lla.y, altMSL};
 }
@@ -70,27 +84,41 @@ function splitRuns(samples) {
     const runs = [];
     let run = [];
     for (const sample of samples) {
-        if (sample) {
-            run.push(sample);
-        } else if (run.length) {
+        if ((!sample || sample.breakBefore) && run.length) {
             runs.push(run);
             run = [];
         }
+        if (sample) run.push(sample);
     }
     if (run.length) runs.push(run);
     return runs;
 }
 
 // Child order is the order the KML schema requires: altitudeMode, when, gx:coord.
-function gxTrackXML(run, indent) {
+function gxTrackXML(run, indent, perFrame) {
     const whens = run.map(sample => `${indent}\t<when>${new Date(sample.timeMS).toISOString()}</when>`);
-    const coords = run.map(sample => `${indent}\t<gx:coord>${fixed(sample.lon, 8)} `
-        + `${fixed(sample.lat, 8)} ${fixed(sample.altMSL, 3)}</gx:coord>`);
-    return `${indent}<gx:Track>
+    // Per-frame KML preserves its original precision and drop lines.
+    const coords = run.map(({lon, lat, altMSL}) => {
+        const text = perFrame ? `${lon} ${lat} ${altMSL}` : `${fixed(lon, 8)} ${fixed(lat, 8)} ${fixed(altMSL, 3)}`;
+        return `${indent}\t<gx:coord>${text}</gx:coord>`;
+    });
+    const extrude = perFrame ? `\n${indent}\t<extrude>1</extrude>` : "";
+    return `${indent}<gx:Track>${extrude}
 ${indent}\t<altitudeMode>absolute</altitudeMode>
 ${whens.join("\n")}
 ${coords.join("\n")}
 ${indent}</gx:Track>`;
+}
+
+export function trackGeometryXML(samples, {perFrame = false} = {}) {
+    const runs = splitRuns(samples);
+    if (runs.length === 0) return "";
+    return runs.length === 1
+        ? gxTrackXML(runs[0], "\t\t", perFrame)
+        : `\t\t<gx:MultiTrack>
+\t\t\t<gx:interpolate>0</gx:interpolate>
+${runs.map(run => gxTrackXML(run, "\t\t\t", perFrame)).join("\n")}
+\t\t</gx:MultiTrack>`;
 }
 
 /**
@@ -100,14 +128,8 @@ ${indent}</gx:Track>`;
  * the seconds where the track had no position. `color` is a KML aabbggrr string.
  */
 export function trackPlacemarkXML(samples, {name, color = "ff00ffff"}) {
-    const runs = splitRuns(samples);
-    if (runs.length === 0) return "";
-    const geometry = runs.length === 1
-        ? gxTrackXML(runs[0], "\t\t")
-        : `\t\t<gx:MultiTrack>
-\t\t\t<gx:interpolate>0</gx:interpolate>
-${runs.map(run => gxTrackXML(run, "\t\t\t")).join("\n")}
-\t\t</gx:MultiTrack>`;
+    const geometry = trackGeometryXML(samples);
+    if (!geometry) return "";
     return `\t<Placemark>
 \t\t<name>${escapeXML(name)}</name>
 \t\t<Style>
@@ -123,7 +145,7 @@ ${geometry}
 
 /**
  * One line for the balloon and the console: the points written, the seconds they span,
- * and the seconds that had no position; a sentence when none had one; "" for no samples.
+ * and the samples that had no position; a sentence when none had one; "" for no samples.
  */
 export function describeTrackSamples(samples) {
     if (!samples.length) return "";
@@ -131,6 +153,11 @@ export function describeTrackSamples(samples) {
     if (!valid.length) return "The track had no position on any sampled frame, so none was written.";
     const span = (valid[valid.length - 1].timeMS - valid[0].timeMS) / 1000;
     const gaps = samples.length - valid.length;
-    return `${valid.length} point${valid.length === 1 ? "" : "s"} at 1 Hz over ${fixed(span, 1)} s`
-        + (gaps ? `, ${gaps} second${gaps === 1 ? "" : "s"} with no position` : "");
+    const sparse = valid[0].sparse;
+    const cadence = sparse ? "at source cadence" : "at 1 Hz";
+    const unit = sparse ? "pose" : "sample";
+    const breaks = valid.filter(sample => sample.breakBefore).length;
+    return `${valid.length} point${valid.length === 1 ? "" : "s"} ${cadence} over ${fixed(span, 1)} s`
+        + (gaps ? `, ${gaps} ${unit}${gaps === 1 ? "" : "s"} with no position` : "")
+        + (breaks ? `, ${breaks} gap${breaks === 1 ? "" : "s"} between samples` : "");
 }

@@ -1,12 +1,11 @@
 // CTLEData format handling: legacy TLE/3LE and OMM CSV.
 //
-// The TLE format cannot express catalog numbers above 99999, and the catalog
-// passed that limit on 2026-07-11. CelesTrak and Space-Track omit those objects
-// from TLE feeds entirely, so Sitrec reads OMM CSV to see them. These fixtures
-// are real records taken from the CelesTrak Starlink supplemental feed.
+// The five-digit decimal TLE field ends at 99999. Alpha-5 extends it for
+// some larger numbers. OMM can also carry numbers beyond the Alpha-5 range.
 
 import { strict as assert } from "assert";
 import * as satellite from "satellite.js";
+import {tleChecksum} from "../src/TLEGrammar";
 import { CTLEData, splitCSVRow } from "../src/TLEUtils";
 
 const CSV_HEADER =
@@ -25,7 +24,7 @@ const TLE_44714 =
     "1 44714C 19074B   26213.84215278  .00070034  00000+0  87542-3 0  2133\n" +
     "2 44714  53.1482 209.0596 0006193  11.4990 228.7997 15.59139723    19";
 
-// 6-digit catalog number — cannot appear in any TLE file.
+// Six decimal digits, also representable by the Alpha-5 field A0001.
 const CSV_100001 =
     "STARLINK-38128,2026-160A,2026-08-01T21:58:42.000010,15.78550636,.0003536,69.9997," +
     "335.2935,278.4489,188.6863,0,C,100001,213,1,-.39129E-3,-.68108E-3,0,0.360,SpaceX-E";
@@ -299,5 +298,34 @@ describe("CTLEData — OMM CSV", () => {
         assert.equal(d.format, "omm-csv");
         assert.equal(d.satData.length, 0);
         assert.ok(d.loadError);
+    });
+});
+
+describe("TLE catalogue identity", () => {
+    const pair = (id, day = 216) => {
+        const lines = [
+            "1 " + id + "U 19074A   23" + day + ".03168702  .00031895  00000-0  21481-2 0  9995",
+            "2 " + id + "  53.0546 125.3135 0001151  98.9698 261.1421 15.06441263205939",
+        ];
+        return lines.map(line => line.slice(0, 68) + tleChecksum(line.slice(0, 68))).join("\n");
+    };
+    test.each([false, true])("named Alpha-5 identities stay distinct, collapsed spacing=%s", collapsed => {
+        const rows = ["TWIN",pair("A0012"),"TWIN",pair("A0013"),"RENAMED",pair("A0012",217)].join("\n");
+        const data = new CTLEData(collapsed ? rows.replace(/ +/g, " ") : rows);
+        expect(data.satData).toHaveLength(2);
+        expect(data.noradIndex.get(100012).satrecs).toHaveLength(2);
+        expect(data.noradIndex.get(100013).satrecs).toHaveLength(1);
+        expect(data.noradIndex.get(100012).name).toBe("TWIN");
+    });
+    test("unnamed epochs select one identity by decoded catalogue number", () => {
+        const data = new CTLEData([pair("44713"),pair("44713",217),pair("A0012")].join("\n"));
+        expect(data.satData).toHaveLength(2);
+        expect(data.noradIndex.get(44713).satrecs.map(r => r.epochdays)).toEqual([216.03168702,217.03168702]);
+        expect(data.noradIndex.get(100012).satrecs).toHaveLength(1);
+    });
+    test("mixed OMM and Alpha-5 use a shared identity", () => {
+        const data = new CTLEData([CSV_HEADER, CSV_100001, "Second name", pair("A0001")].join("\n"));
+        expect(data.satData).toHaveLength(1);
+        expect(data.noradIndex.get(100001).satrecs).toHaveLength(2);
     });
 });

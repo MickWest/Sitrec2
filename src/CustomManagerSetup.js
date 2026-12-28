@@ -1473,7 +1473,7 @@ export const setupMethods = {
             par.windStatus = "Fitting wind…";
             const result = estimateWindFromConstantAirspeed(track);
             if (!result) {
-                par.windStatus = "Fit failed: not enough samples";
+                par.windStatus = "Camera wind unchanged. Need at least four samples across a turn.";
                 return;
             }
 
@@ -1499,7 +1499,7 @@ export const setupMethods = {
 
             const unit = this._windNode?.windSpeedUnit?.() ?? {abbrev: "kt", fromKnots: 1};
             par.windStatus = `Camera wind: ${localWind.from}° / ${windSpeedText(localWind.knots, unit)}`
-                + ` (σ=${(result.finalCostKnots * unit.fromKnots).toFixed(1)} ${unit.abbrev})`;
+                + ` (airspeed scatter ${(result.finalCostKnots * unit.fromKnots).toFixed(1)} ${unit.abbrev})`;
         };
         const estimateWind = windFolder.add({fitLocalFromConstantCamera}, "fitLocalFromConstantCamera")
             .name(t("custom.wind.estimateLabel"));

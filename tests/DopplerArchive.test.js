@@ -3,6 +3,7 @@ import {FlightArchive,readArchiveTrack,scanFlightArchive,traceFix} from "../src/
 import {newEvent} from "../src/doppler/DopplerSearch";
 import {archivePairs,silenceChecker} from "../src/doppler/DopplerArchiveSearch";
 import {ARCHIVE_DEFAULTS} from "../src/doppler/DopplerArchiveOptions";
+import {closestApproaches,observerTrack,prepareTrack,toECEF} from "../src/doppler/DopplerModel";
 
 function tar(files) {
     const parts=[];
@@ -62,6 +63,38 @@ test("silence uses the event type filter unless all-aircraft checking is selecte
     const options={...ARCHIVE_DEFAULTS,sampleStep:5};
     expect(await silenceChecker(dataset,[newEvent()],settings,options)(candidate)).toBe(true);
     expect(await silenceChecker(dataset,[newEvent()],settings,{...options,silenceAllAircraft:true})(candidate)).toBe(false);
+});
+
+test.each([5,30])("silence checks delayed arrivals across %i s archive buckets",async sampleStep=>{
+    const timestamp=1800000000,options={...ARCHIVE_DEFAULTS,sampleStep,types:{}};
+    const settings={silence:[[34,36]],silenceRadiusM:4000,soundSpeed:343,maxGap:30};
+    const candidate={lat:37,lon:-122,altitudeM:0,recordingStart:timestamp,events:[{rangeM:4000}]};
+    for(const times of [[0,14,25,29],[0,14,25,29,31]]) {
+        const data={icao:"east",timestamp,trace:times.map(t=>
+            [t,37,-122+(t-25)*.001,10000,173,90,0,0,{},"adsb_icao",3430/.3048])};
+        const archive=new FlightArchive([file(tar([["trace_full_east.json",data]]),"Archive.tar")]);
+        const dataset=await scanFlightArchive(archive,[newEvent()],options);
+        const track=prepareTrack(await readArchiveTrack(dataset,0));
+        const [pass]=closestApproaches(observerTrack(track,toECEF(37,-122,0),343));
+        expect(pass.arrival-timestamp).toBeCloseTo(34.997,3);
+        expect(pass.range).toBeCloseTo(3430,2);
+        expect(await silenceChecker(dataset,[newEvent()],settings,options)(candidate)).toBe(false);
+        // The same track is allowed if silence covers emission but not reception.
+        const earlier={...settings,silence:[[24,26]]};
+        expect(await silenceChecker(dataset,[newEvent()],earlier,options)(candidate)).toBe(true);
+    }
+});
+
+test("a silence-window approach can fall between two distant but connected fixes",async()=>{
+    const options={...ARCHIVE_DEFAULTS,sampleStep:5,types:{}};
+    const data={icao:"fast",timestamp:100000,trace:[0,29].map(t=>
+        [t,37,-122+(t-14.5)*.003,5000,518,90,0,0,{},"adsb_icao",1500/.3048])};
+    const archive=new FlightArchive([file(tar([["trace_full_fast.json",data]]),"Archive.tar")]);
+    const dataset=await scanFlightArchive(archive,[newEvent()],options);
+    const settings={silence:[[18,20]],silenceRadiusM:1800,soundSpeed:343,maxGap:30};
+    const candidate={lat:37,lon:-122,altitudeM:0,recordingStart:100000,events:[{rangeM:1800}]};
+    expect(await silenceChecker(dataset,[newEvent()],settings,options)(candidate)).toBe(false);
+    expect(await silenceChecker(dataset,[newEvent()],{...settings,maxGap:20},options)(candidate)).toBe(true);
 });
 
 test("archive pairing uses source geometry and delayed-event timing across the whole selected area",async()=>{

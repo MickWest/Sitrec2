@@ -7,6 +7,31 @@ import {horizontalTurnBank} from "../src/trackUtils";
 
 beforeAll(() => setSit({fps: 30, simSpeed: 1}));
 
+test.each([.5, 1, 2])("axial tilt resolves one g of lateral acceleration at %sx scene speed", simSpeed => {
+    const frames = 6, fps = 30;
+    setSit({frames, fps, simSpeed});
+    try {
+        const origin = new Vector3(6379137, 0, 0);
+        const track = {frames, p(f) {
+            const t = (Math.min(f, frames - 1) - 2) * simSpeed / fps;
+            return origin.clone().add(new Vector3(0, .5 * 9.81 * t * t, 100 * t));
+        }};
+        for (const [mode, sign] of [["axialPush", 1], ["axialPull", -1]]) {
+            for (const zeroG of [false, true]) {
+                const object = new Object3D();
+                object.position.copy(origin);
+                const controller = Object.assign(Object.create(CNodeControllerObjectTilt.prototype), {
+                    frames, fps, inputs: {track}, smoothedTrack: track, tiltType: mode + (zeroG ? "ZeroG" : ""),
+                });
+                controller.applyBanking(2, {_object: object, getUpVector: getLocalUpVector});
+                const axis = new Vector3(0, 1, 0).applyQuaternion(object.quaternion);
+                expect(axis.y).toBeCloseTo(sign * (zeroG ? 1 : Math.SQRT1_2), 7);
+                expect(axis.x).toBeCloseTo(zeroG ? 0 : Math.SQRT1_2, 7);
+            }
+        }
+    } finally { setSit({fps: 30, simSpeed: 1}); }
+});
+
 test("cresting a straight hill gives zero bank, and turns on the hill retain their sign and magnitude", () => {
     const pos = LLAToECEF(34, -118, 100), up = getLocalUpVector(pos);
     const east = getLocalEastVector(pos), north = up.clone().cross(east);

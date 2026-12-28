@@ -115,11 +115,11 @@ export class CNodeImageAnalysis extends CNodeImageView {
 
         this.normalize = true;
         gui.add(this,"normalize").onChange(v => {this.recalculate()}).listen()
-            .tooltip("Scale each profile so that its lowest value is 0 and its highest value is 100.")
+            .tooltip("Scale each profile from 0 to 100. A constant channel has zero contrast.")
 
         this.relative = false;
         gui.add(this,"relative").onChange(v => {this.recalculate()}).listen()
-            .tooltip("Divide each profile by its value at the first column, so it shows brightness relative to that edge of the region.")
+            .tooltip("Divide each profile by its first value. A channel with a zero first value has no relative profile.")
 
         this.centerLine = false;
         gui.add(this,"centerLine").onChange(v => {this.recalculate()}).listen()
@@ -309,10 +309,10 @@ export class CNodeImageAnalysis extends CNodeImageView {
             this.graph.inputs.compare1.inputs.source.array = this.columns[1]
             this.graph.inputs.compare2.inputs.source.array =  this.columns[2]
             this.graph.inputs.compare3.inputs.source.array =  this.columns[3]
-            this.graph.inputs.compare.frames = this.red?numColumns:0
-            this.graph.inputs.compare1.frames = this.green?numColumns:0
-            this.graph.inputs.compare2.frames = this.blue?numColumns:0
-            this.graph.inputs.compare3.frames = this.grey?numColumns:0
+            this.graph.inputs.compare.frames = this.red ? this.columns[0].length : 0
+            this.graph.inputs.compare1.frames = this.green ? this.columns[1].length : 0
+            this.graph.inputs.compare2.frames = this.blue ? this.columns[2].length : 0
+            this.graph.inputs.compare3.frames = this.grey ? this.columns[3].length : 0
 
             this.graph.editor.max.x = numColumns
             this.graph.editor.dirty = true;
@@ -327,150 +327,76 @@ export class CNodeImageAnalysis extends CNodeImageView {
     calculateColumnSums(A,B,C,D,normalize=true, relative=false)
     {
 
-        const AB = B.clone().sub(A)
-        const DC = C.clone().sub(D)
+        const {width, height} = this.image;
+        const point = p => [
+            Math.min(width - 1, Math.max(0, this.c2ix(p.x))),
+            Math.min(height - 1, Math.max(0, this.c2iy(p.y))),
+        ];
+        const [a, b, c, d] = [A, B, C, D].map(point);
+        const steps = (from, to) => Math.max(Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1]));
+        const lerpPixel = (from, to, t) => [
+            Math.round(from[0] + t * (to[0] - from[0])),
+            Math.round(from[1] + t * (to[1] - from[1])),
+        ];
 
-        // Step along AB using Bresenhams
-        // and use the same steps along the bottom
+        // Sample the two edges at the same fraction. The longer edge sets
+        // the resolution so a widening region does not skip its far pixels.
+        const across = Math.max(steps(a, b), steps(d, c));
+        this.columns = [[], [], [], []];
+        this.pixels = [];
+        for (let column = 0; column <= across; column++) {
+            const t = across ? column / across : 0;
+            const top = lerpPixel(a, b, t);
+            const bottom = lerpPixel(d, c, t);
+            const down = steps(top, bottom);
+            const pixels = [];
+            this.pixels.push(pixels);
+            let r = 0, g = 0, blue = 0;
+            for (let row = 0; row <= down; row++) {
+                const v = this.centerLine ? 0.5 : down ? row / down : 0;
+                const x = Math.round(top[0] + v * (bottom[0] - top[0]));
+                const y = Math.round(top[1] + v * (bottom[1] - top[1]));
+                const i = 4 * (x + y * width);
+                r += this.pixelData[i];
+                g += this.pixelData[i + 1];
+                blue += this.pixelData[i + 2];
+                pixels.push(this.pixelData[i], this.pixelData[i+1], this.pixelData[i+2], this.pixelData[i+3]);
+            }
+            const count = down + 1;
+            this.columns[0].push(r / count);
+            this.columns[1].push(g / count);
+            this.columns[2].push(blue / count);
+            this.columns[3].push((r + g + blue) / (3 * count));
+        }
 
-        //  first need to convert the corners canvas pixels to image pixels
-        var x0 = this.c2ix(A.x)
-        var y0 = this.c2iy(A.y)
-        var x1 = this.c2ix(B.x)
-        var y1 = this.c2iy(B.y)
-        var x3 = this.c2ix(D.x)
-        var y3 = this.c2iy(D.y)
-
-        function bresenhamStep(x0, y0, x1, y1, callback) {
-            var dx = Math.abs(x1 - x0);
-            var dy = Math.abs(y1 - y0);
-            var sx = (x0 < x1) ? 1 : -1;
-            var sy = (y0 < y1) ? 1 : -1;
-            var err = dx - dy;
-            var x = 0
-            var y = 0
-
-            while (true) {
-                callback(x, y)
-                if ((x + x0 === x1) && (y + y0 === y1)) break;
-                var e2 = 2 * err;
-                if (e2 > -dy) {
-                    err -= dy;
-                    x += sx;
+        const smoothAmount = this.in.smooth.v0;
+        for (const channel of this.columns) {
+            if (smoothAmount && this.useFilter) {
+                const smooth = RollingAverage(channel, smoothAmount);
+                for (let i = 0; i < channel.length; i++) channel[i] -= smooth[i];
+            }
+            if (relative) {
+                const start = channel[0];
+                if (start === 0) {
+                    // A missing ratio is not a zero brightness measurement.
+                    channel.length = 0;
+                    continue;
                 }
-                if (e2 < dx) {
-                    err += dx;
-                    y += sy;
+                for (let i = 0; i < channel.length; i++) channel[i] = channel[i] / start * (normalize ? 1 : 50);
+            }
+            if (normalize) {
+                let min = Infinity, max = -Infinity;
+                for (const value of channel) {
+                    min = Math.min(min, value);
+                    max = Math.max(max, value);
+                }
+                for (let i = 0; i < channel.length; i++) {
+                    const scaled = max === min ? 0 : (channel[i] - min) / (max - min);
+                    channel[i] = 100 * (this.square ? scaled * scaled : scaled);
                 }
             }
         }
-
-        // x,y is a unique point on the lines relative to A (x0) or D (x3)
-
-        this.columns = new Array(4)
-        for (var i = 0; i < 4; i++) this.columns[i] = []
-        var colIndex = 0;
-
-        // pixels is an array of columns
-        // a column has four numbers per pixel
-        // so the width of the image is the number of columns
-        // the height should, in theory, be the length one column (/4)
-        // but variations in Bresenham's start and end points might alter this
-        // so check
-        this.pixels = []
-
-
-        bresenhamStep(x0, y0, x1, y1, (x, y) => {
-            this.pixels[colIndex]=[] // add an empty array
-            //     this.ctx.beginPath()
-            //     this.ctx.moveTo(x0 + x, y0 + y)
-            //     this.ctx.lineTo(x3 + x, y3 + y)
-            //     this.ctx.stroke()
-            for (var i = 0; i < 4; i++) this.columns[i][colIndex] = 0
-            var xTop = x0 + x;
-            var yTop = y0 + y
-
-            var xBot = x3 + x
-            var yBot = y3 + y
-            var yMid = Math.floor((yTop+yBot)/2)
-            var xMid = Math.floor((xTop+xBot)/2)
-            var count = 0;
-
-            var pixel
-            if (this.centerLine) {
-                pixel = 4 * ((xMid) + (yMid) * this.image.width)
-            }
-
-            bresenhamStep(xTop, yTop, xBot, yBot, (xp, yp) => {
-                // now get the image pixel from xp,yp
-                // and add it's R+G+B value to the x column
-
-                if (!this.centerLine)
-                    pixel = 4 * ((xTop + xp) + (yTop + yp) * this.image.width)
-
-                var red = this.pixelData[pixel]
-                var green = this.pixelData[pixel + 1]
-                var blue = this.pixelData[pixel + 2]
-                var alpha = this.pixelData[pixel + 3]
-                var grey = (red + green + blue) / 3
-                this.columns[0][colIndex] += red
-                this.columns[1][colIndex] += green
-                this.columns[2][colIndex] += blue
-                this.columns[3][colIndex] += grey
-                count++;
-                this.pixels[colIndex].push(red, green, blue, alpha)
-            })
-
-            //    console.log(column +": "+this.columns[column])
-            this.columns.forEach(c => c[colIndex] /= count)
-            //      this.columns[column] = Math.random() * 400
-            colIndex++;
-        })
-
-        var i
-
-        var smoothAmount = this.in.smooth.v0;
-
-        if (smoothAmount && this.useFilter) {
-            this.columns.forEach(c => {
-                var smooth = RollingAverage(c, smoothAmount)
-                for (i = 0; i < colIndex; i++) {
-                    c[i] -= smooth[i]
-                }
-            })
-        }
-
-        if (relative) {
-            this.columns.forEach(c => {
-                var start = c[0]
-                for (i = 0; i < colIndex; i++) {
-                    c[i] = (c[i] / start) * (normalize?1:50)
-                }
-            })
-        }
-
-        if (normalize) {
-            this.columns.forEach(c => {
-                var minV = 1000000000
-                var maxV = -1000000000
-                for (i = 0; i < colIndex; i++) {
-                    var v = c[i]
-                    if (v > maxV) maxV = v;
-                    if (v < minV) minV = v
-                }
-                for (i = 0; i < colIndex; i++) {
-                    c[i] -= minV;
-                    c[i] *= 100 / (maxV - minV)
-                    if (this.square)
-                        c[i] = c[i] * c[i] / 100
-                }
-            })
-        }
-
-
-
-
-        return colIndex;
+        return this.pixels.length;
     }
 
     // given a set of column sums, find the one that deviates most from the mean standard deviation

@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+import {Vector2} from "three";
 import {CNodeImageAnalysis} from "../src/nodes/CNodeImageAnalysis";
 import {getInteractionRouter} from "../src/InteractionRouter";
 import {UndoManager} from "../src/Globals";
@@ -88,4 +89,38 @@ test.each([1, 2])("a box drag analyzes the selected pixels at pixel ratio %s", r
     expect(view.makeImageFromPixels).toHaveBeenCalled();
     expect(getInteractionRouter(document).session).toBeNull();
     expect(UndoManager.add).toHaveBeenCalledTimes(1);
+});
+
+describe("image profiles", () => {
+    function profile({cx = 18, ax = 2, relative = false, normalize = false, centerLine = false} = {}) {
+        const width = 20;
+        const pixelData = new Uint8ClampedArray(width * width * 4);
+        for (let i = 0; i < width * width; i++) pixelData.set([10 * (i % width), 42, 0, 255], i * 4);
+        const node = Object.assign(Object.create(CNodeImageAnalysis.prototype), {
+            image: {width,height:width}, pixelData, in: {smooth: {v0:0}}, widthPx:width, heightPx:width, centerLine,
+        });
+        const corners = [[ax,2],[10,2],[cx,10],[ax,10]].map(([x,y]) => new Vector2(x,y));
+        node.calculateColumnSums(...corners, normalize, relative);
+        return node;
+    }
+    test("a skewed selection follows both edges and still samples a rectangle identically", () => {
+        expect(profile().columns[0].at(-1)).toBe(140);
+        expect(profile({centerLine:true}).columns[0].at(-1)).toBe(140);
+        expect(profile({cx:10}).columns[0].at(-1)).toBe(100);
+    });
+    test("out-of-bounds corners cannot read a neighboring image row", () => {
+        const node = profile({ax:-5,cx:21});
+        expect(node.columns[0][0]).toBe(0);
+        expect(node.pixels.at(-1).at(-4)).toBe(190);
+        expect(node.columns.flat().every(Number.isFinite)).toBe(true);
+    });
+    test("undefined ratios are omitted and a constant normalized channel has zero contrast", () => {
+        const relative = profile({ax:0,relative:true});
+        expect(relative.columns[0]).toEqual([]);
+        expect(relative.columns[1].every(x=>x===50)).toBe(true);
+        expect(relative.columns[2]).toEqual([]);
+        const normal = profile({normalize:true});
+        expect(normal.columns[1]).toEqual(normal.columns[0].map(()=>0));
+        expect(normal.columns.flat().every(Number.isFinite)).toBe(true);
+    });
 });

@@ -78,3 +78,10 @@ describe("traversePathPlacemarkXML", () => {
         expect(traversePathPlacemarkXML([null, p(34), null], "x")).toBe("");
     });
 });
+
+test("a failed traverse step breaks the camera path even with a finite fallback", () => {
+    const track = {v: f => ({position: LLAToECEF(34, f, 100), bad: f === 2})};
+    const points = sampleTraversePath(track, 5);
+    expect(points[2]).toBeNull();
+    expect(traversePathPlacemarkXML(points, "path").match(/<LineString>/g)).toHaveLength(2);
+});

@@ -1,10 +1,12 @@
-jest.mock("../src/raycastGround", () => ({raycastGroundElevationFast: () => null}));
+jest.mock("../src/raycastGround", () => ({raycastGroundElevationFast: () => null, raycastLocalGround: () => null}));
 jest.mock("../src/EGM96Geoid", () => ({meanSeaLevelOffset: () => 25, ensureGeoidLoaded: async () => {}}));
 
 import {PerspectiveCamera, Vector3} from "three";
 import {execFileSync} from "child_process";
 import path from "path";
-import {setSit} from "../src/Globals";
+import {ViewMan} from "../src/CViewManager";
+import {sampleSitMapCamera} from "../src/SitMap";
+import {setNodeMan, setSit} from "../src/Globals";
 import {buildMISBExportRecords} from "../src/MISBExportMetadata";
 import {getCameraKMLPose} from "../src/ExportCameraKML";
 import {LLAToECEF} from "../src/LLA-ECEF-ENU";
@@ -90,3 +92,44 @@ test("the TS format is offered only with H.264 and has its own extension", () =>
     expect(Object.values(getFilteredVideoFormatOptions({h264: false, vp8: true}))).not.toContain("misb-ts-h264");
     expect(getVideoExtension("misb-ts-h264")).toBe("ts");
 });
+
+
+test.each([[1, 0], [1, 90], [-1, 0], [-1, 90], [-1, 37]])(
+    "vertical camera retains all image axes through KML pose, MISB and SitMap (sign %i, twist %i°)", (sign, twist) => {
+        setSit({lat: 0, lon: 0, frames: 1, fps: 30});
+        setNodeMan({exists: () => false});
+        const camera = new PerspectiveCamera(24, 16 / 9);
+        camera.position.set(6379137, 0, 0);
+        camera.up.set(0, 0, 1);
+        camera.lookAt(camera.position.clone().add(new Vector3(sign, 0, 0)));
+        camera.rotateZ(twist * Math.PI / 180);
+        camera.updateMatrixWorld(true);
+
+        const pose = getCameraKMLPose({camera});
+        const records = buildMISBExportRecords({
+            timestamp: 1700000000123456, pose, vfov: 24, aspect: 16 / 9, cameraName: "Camera",
+        });
+        const [row] = decode(records.camera);
+        const getView = jest.spyOn(ViewMan, "get").mockReturnValue({camera});
+        let map;
+        try {
+            map = sampleSitMapCamera();
+        } finally {
+            getView.mockRestore();
+        }
+
+        for (const [sensorAz, sensorEl, sensorRoll] of [
+            [pose.heading, pose.tilt - 90, pose.roll],
+            [row[18], row[19], row[20]],
+            [map.heading, map.elevation, map.roll],
+        ]) {
+            const matrix = misbSensorMatrix(camera.position, {
+                platformHeading: 0, platformPitch: 0, platformRoll: 0, sensorAz, sensorEl, sensorRoll,
+            });
+            for (const index of [0, 1, 2]) {
+                const expected = new Vector3().setFromMatrixColumn(camera.matrixWorld, index);
+                if (index === 2) expected.negate();
+                expect(new Vector3().setFromMatrixColumn(matrix, index).distanceTo(expected)).toBeLessThan(1e-7);
+            }
+        }
+    });

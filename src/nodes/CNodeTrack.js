@@ -1,17 +1,36 @@
-import {CNodeEmptyArray} from "./CNodeArray";
+import {CNodeEmptyArray, exportPositionLLA} from "./CNodeArray";
 import {assert} from "../assert";
 import {GlobalDateTimeNode, NodeMan, Sit} from "../Globals";
 import {ECEFToLLAVD_radii, LLAToECEF} from "../LLA-ECEF-ENU";
 import {EventManager} from "../CEventManager";
-import {getAzElFromPositionAndForward, getLocalUpVector, pointOnSphereBelow} from "../SphericalMath";
+import {getAzElFromPositionAndForward} from "../SphericalMath";
 import {showError} from "../showError";
 import {MISB} from "../MISBUtils";
 import {saveAs} from "file-saver";
-import {degrees} from "../utils";
+import {extractRoll} from "../CameraRoll";
 import {meanSeaLevelOffset} from "../EGM96Geoid";
 import {clampTerrainElevationHAE, terrainCacheMatchesLocation} from "./trackElevationUtils";
 import {raycastGroundElevationFast} from "../raycastGround";
 import {ecefDisplacementToENU, headingSpeedFromENU, METERS_PER_FOOT} from "../TrackExportMath";
+
+// Follow the same source-time fraction as the position. Use a finite
+// full-range angle when present. A missing endpoint cannot define a slope.
+function telemetryField(frame, column, wrap = 0, fullColumn) {
+    const read = row => Number.isFinite(row?.[fullColumn]) ? row[fullColumn] : row?.[column];
+    const a = read(frame.misbRow);
+    const b = read(frame.misbNextRow);
+    const t = frame.misbFraction;
+    if (!Number.isFinite(t) || t === 0 || !frame.misbNextRow) return a ?? "";
+    if (t === 1) return b ?? "";
+    if (a == null || a === "" || b == null || b === "") return "";
+    let delta = b - a;
+    if (wrap && Math.abs(delta) > 180) delta -= Math.sign(delta) * 360;
+    const value = Number(a) + t * delta;
+    if (!Number.isFinite(value)) return "";
+    if (wrap === 360) return ((value % 360) + 360) % 360;
+    if (wrap === 180) return ((value % 360) + 540) % 360 - 180;
+    return value;
+}
 
 export class CNodeTrack extends CNodeEmptyArray {
     constructor(v) {
@@ -275,26 +294,10 @@ export class CNodeTrack extends CNodeEmptyArray {
             const frameData = this.v(f);
             const timeMS = GlobalDateTimeNode.frameToMS(f);
 
-            let lla;
-            let altReference = "HAE";
-            if (frameData.lla) {
-                lla = frameData.lla.slice();
-                altReference = frameData.altReference ?? "HAE";
-            } else if (frameData.position) {
-                const llaVec = ECEFToLLAVD_radii(frameData.position);
-                lla = [llaVec.x, llaVec.y, llaVec.z];
-            } else {
-                lla = ["", "", ""];
-            }
-
-            // MISB SensorTrueAltitude is MSL.
-            if (lla[0] !== "" && lla[1] !== "" && lla[2] !== "" && altReference === "HAE") {
-                lla[2] -= meanSeaLevelOffset(lla[0], lla[1]);
-            }
-
-            const misbRow = frameData.misbRow;
-            let vFOV = frameData.vFOV ?? (misbRow ? misbRow[MISB.SensorVerticalFieldofView] : null) ?? "";
-            let hFOV = misbRow ? (misbRow[MISB.SensorHorizontalFieldofView] ?? "") : "";
+            const lla = exportPositionLLA(frameData, true) ?? ["", "", ""];
+            const vf = telemetryField(frameData, MISB.SensorVerticalFieldofView);
+            let vFOV = frameData.misbNextRow && vf !== "" ? vf : frameData.vFOV ?? vf;
+            let hFOV = telemetryField(frameData, MISB.SensorHorizontalFieldofView);
 
             if (vFOV === "" && lookCamera && lookCamera.camera) {
                 vFOV = lookCamera.camera.fov;
@@ -304,28 +307,24 @@ export class CNodeTrack extends CNodeEmptyArray {
                 hFOV = hFovRad * 180 / Math.PI;
             }
 
-            let platformHeading = misbRow ? (misbRow[MISB.PlatformHeadingAngle] ?? "") : "";
-            let platformPitch = misbRow ? (misbRow[MISB.PlatformPitchAngle] ?? "") : "";
-            let platformRoll = misbRow ? (misbRow[MISB.PlatformRollAngle] ?? "") : "";
+            let platformHeading = telemetryField(frameData, MISB.PlatformHeadingAngle, 360);
+            let platformPitch = telemetryField(frameData, MISB.PlatformPitchAngle, 0, MISB.PlatformPitchAngleFull);
+            let platformRoll = telemetryField(frameData, MISB.PlatformRollAngle, 180, MISB.PlatformRollAngleFull);
 
-            let sensorAz = misbRow ? (misbRow[MISB.SensorRelativeAzimuthAngle] ?? "") : "";
-            let sensorEl = misbRow ? (misbRow[MISB.SensorRelativeElevationAngle] ?? "") : "";
-            let sensorRoll = misbRow ? (misbRow[MISB.SensorRelativeRollAngle] ?? "") : "";
+            let sensorAz = telemetryField(frameData, MISB.SensorRelativeAzimuthAngle, 360);
+            let sensorEl = telemetryField(frameData, MISB.SensorRelativeElevationAngle);
+            let sensorRoll = telemetryField(frameData, MISB.SensorRelativeRollAngle, 360);
 
             // heading must be a boresight VECTOR here (CNodeJetTrack frames
             // carry a numeric heading in degrees — not usable as a forward)
             if (frameData.heading?.isVector3 && frameData.position) {
                 const [az, el] = getAzElFromPositionAndForward(frameData.position, frameData.heading);
-                 sensorAz = az;
+                sensorAz = az;
                 sensorEl = el;
                 sensorRoll = 0; // default to 0 if the frame has no up vector (i.e. no orientation)
 
                 if (frameData.up && frameData.right) {
-                    const localUp = getLocalUpVector(frameData.position);
-                    const rightProjection = localUp.clone().cross(frameData.heading).normalize();
-                    const cosRoll = frameData.up.dot(localUp);
-                    const sinRoll = frameData.up.dot(rightProjection);
-                    sensorRoll = degrees(Math.atan2(sinRoll, cosRoll));
+                    sensorRoll = extractRoll(frameData.position, frameData.heading, frameData.up);
 
                     // clamp to 0 if very close
                     sensorRoll = Math.abs(sensorRoll) < 1e-6 ? 0 : sensorRoll;
@@ -497,6 +496,7 @@ export class CNodeTrackFromLLAArray extends CNodeTrack {
     setArray(array) {
         this.array = array;
         this.frames = this.array.length;
+        if (this.showCap && this.altitudeMode === "relativeToGround") this.recalculate();
     }
 
     recalculate() {
@@ -512,32 +512,28 @@ export class CNodeTrackFromLLAArray extends CNodeTrack {
             // get the terrain
             const terrainNode = NodeMan.get("TerrainModel", false);
             if (terrainNode !== undefined) {
-               // average all the LLA frames to get the center
-                let lat = 0;
-                let lon = 0;
-                let alt = 0;
-                for (let f = 0; f < this.frames; f++) {
-                    const v = this.array[f];
-                    lat += v[0];
-                    lon += v[1];
-                    alt += v[2];
+                // Closed rings repeat their first vertex. Average the unique
+                // corners, wrapping longitudes across the antimeridian.
+                const first = this.array[0], last = this.array[this.frames - 1];
+                const closed = this.frames > 1 && first[0] === last[0] && first[1] === last[1];
+                const count = this.frames - (closed ? 1 : 0);
+                let lat = 0, sinLon = 0, cosLon = 0;
+                for (let f = 0; f < count; f++) {
+                    const [latitude, longitude] = this.array[f];
+                    lat += latitude;
+                    sinLon += Math.sin(longitude * Math.PI / 180);
+                    cosLon += Math.cos(longitude * Math.PI / 180);
                 }
-                lat /= this.frames;
-                lon /= this.frames;
-                alt /= this.frames;
-
-                // get the center of the track
-                const center = LLAToECEF(lat, lon, alt);
+                const lon = Math.atan2(sinLon, cosLon) * 180 / Math.PI;
+                const center = LLAToECEF(lat / count, lon, 0);
 
                 // Use elevation map lookup (not raycast) because terrain mesh geometry
                 // updates asynchronously via recalculateCurve(), so raycast can hit
                 // stale mesh positions when elevationChanged fires.
                 this.centerGroundPoint = terrainNode.getPointBelow(center, 0, false);
 
-                // get MSL point below the center (i.e. point on WGS84 sphere
-                this.centerMSLPoint = pointOnSphereBelow(center);
-                this.centerElevation = this.centerGroundPoint.distanceTo(this.centerMSLPoint);
-
+                // Signed HAE keeps below-ellipsoid terrain below the surface.
+                this.centerElevation = ECEFToLLAVD_radii(this.centerGroundPoint).z;
             }
         }
 
@@ -549,7 +545,7 @@ export class CNodeTrackFromLLAArray extends CNodeTrack {
         const lon = v[1];
         let alt = v[2];
         // Convert MSL altitude to HAE if needed (h = H + N)
-        if (this.altitudeReference === "MSL") {
+        if (this.altitudeMode === "absolute" && this.altitudeReference === "MSL") {
             alt += meanSeaLevelOffset(lat, lon);
         }
         let pos = LLAToECEF(lat, lon, alt);

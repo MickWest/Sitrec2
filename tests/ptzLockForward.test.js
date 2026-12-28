@@ -153,3 +153,24 @@ test("an independent lens ignores the primary video and FOV nodes in both direct
     expect(other.videoAspect).not.toHaveBeenCalled();
     expect(base.setValue).not.toHaveBeenCalled();
 });
+
+test.each([
+    [1, 0, 0], [-1, 0, 90], [-1, 0, 0],
+    [1, .05, 27], [-1, .05, 35], [1, .1, 27], [-1, .1, 35],
+])("manual PTZ sync preserves vertical orientation (sign %i, offset %f°, up heading %f°)", (sign, offset, twist) => {
+    const pos = new Vector3(6379137, 0, 0);
+    const a = offset * Math.PI / 180, b = twist * Math.PI / 180;
+    camera.position.copy(pos);
+    camera.up.set(0, Math.sin(b), Math.cos(b));
+    camera.lookAt(pos.clone().addScaledVector(new Vector3(sign * Math.cos(a), Math.sin(a), 0), 10000));
+    const original = camera.quaternion.clone();
+    ptz.lockForward = false;
+    ptz.syncFromCamera(camera);
+    expect(ptz.satellite).toBe(offset < .08);
+    expect(1 - Math.abs(applyAt(pos).dot(original))).toBeLessThan(1e-12);
+    if (ptz.satellite) {
+        // The same orientation must also survive reconstructing from the saved sliders.
+        ptz._satQuatDirty = true;
+        expect(1 - Math.abs(applyAt(pos).dot(original))).toBeLessThan(1e-12);
+    }
+});

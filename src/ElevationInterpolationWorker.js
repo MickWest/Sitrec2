@@ -8,6 +8,8 @@
  * prevents blocking the main thread during terrain tile recalculation.
  */
 
+import {sampleElevationTile} from "./ElevationSampling";
+
 /**
  * Convert LLA (Latitude, Longitude, Altitude) to ECEF (Earth-Centered Earth-Fixed)
  * This is imported from LLA-ECEF-ENU in the main thread, but we need a copy here
@@ -80,8 +82,8 @@ self.onmessage = function(event) {
 
             // Elevation data
             elevationData,
-            elevationSize,
-            elevationZoom,
+            elevationRegistration,
+            elevationShape,
 
             // Tile information
             tileX,
@@ -101,6 +103,8 @@ self.onmessage = function(event) {
             // Geoid correction corners (WGS84 height of MSL at tile corners)
             geoidCorners,
         } = event.data;
+
+        const elevationTile = {elevation: elevationData, shape: elevationShape, elevationRegistration};
 
         // Initialize output arrays
         const vertexPositions = new Float32Array(positionCount * 3);
@@ -123,46 +127,12 @@ self.onmessage = function(event) {
             const lat = latLonData[i * 2];
             const lon = latLonData[i * 2 + 1];
 
-            // Map vertex position to elevation data coordinates
-            let elevationLocalX, elevationLocalY;
-
-            if (elevationZoom === tileZ) {
-                // Same zoom level - direct mapping
-                elevationLocalX = xTileFraction * (elevationSize - 1);
-                elevationLocalY = yTileFraction * (elevationSize - 1);
-            } else {
-                // Lower zoom level (parent tile) - map to the specific portion of the parent
-                const parentOffsetX = (tileOffsetX + xTileFraction) * tileFractionX;
-                const parentOffsetY = (tileOffsetY + yTileFraction) * tileFractionY;
-                elevationLocalX = parentOffsetX * (elevationSize - 1);
-                elevationLocalY = parentOffsetY * (elevationSize - 1);
-            }
-
-            // Get the four surrounding elevation data points for bilinear interpolation
-            const x0 = Math.floor(elevationLocalX);
-            const x1 = Math.min(elevationSize - 1, x0 + 1);
-            const y0 = Math.floor(elevationLocalY);
-            const y1 = Math.min(elevationSize - 1, y0 + 1);
-
-            // Get the fractional parts for interpolation
-            const fx = elevationLocalX - x0;
-            const fy = elevationLocalY - y0;
-
-            // Sample the four corner elevation values
-            const e00 = elevationData[y0 * elevationSize + x0];
-            const e01 = elevationData[y0 * elevationSize + x1];
-            const e10 = elevationData[y1 * elevationSize + x0];
-            const e11 = elevationData[y1 * elevationSize + x1];
-
-            // Bilinear interpolation
-            const e0 = e00 + (e01 - e00) * fx;
-            const e1 = e10 + (e11 - e10) * fx;
-            let elevation = e0 + (e1 - e0) * fy;
+            let elevation = sampleElevationTile(elevationTile,
+                (tileOffsetX + xTileFraction) * tileFractionX,
+                (tileOffsetY + yTileFraction) * tileFractionY);
 
             // Apply z-scale if available
-            if (zScale) {
-                elevation *= zScale;
-            }
+            elevation *= zScale ?? 1;
 
             // Clamp to geoid sea level to avoid z-fighting with ocean tiles
             if (geoidCorners) {

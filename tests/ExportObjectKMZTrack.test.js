@@ -129,7 +129,7 @@ describe("kmlColorFromHex", () => {
 describe("describeTrackSamples", () => {
     test("counts the points, the span and the gaps", () => {
         expect(describeTrackSamples([sample(0), sample(1), null, sample(3)]))
-            .toBe("3 points at 1 Hz over 3.0 s, 1 second with no position");
+            .toBe("3 points at 1 Hz over 3.0 s, 1 sample with no position");
         expect(describeTrackSamples([sample(0)])).toBe("1 point at 1 Hz over 0.0 s");
         expect(describeTrackSamples([null, null]))
             .toBe("The track had no position on any sampled frame, so none was written.");
@@ -146,4 +146,36 @@ describe("colladaSafeId", () => {
         expect(colladaSafeId("")).toBe("_");
         expect(colladaSafeId("a.b-c_d")).toBe("a.b-c_d");
     });
+});
+
+test.each([6, 2])("one physical second per KMZ sample at %i poses per second", rate => {
+    const track = {v: f => ({position: LLAToECEF(34, -118, 1000 + f)})};
+    const samples = sampleTrackAtOneHertz(track, {frames: 3 * rate + 1, fps: 30, frameToMS: clock(rate)});
+    expect(samples.map(s => s.timeMS - T0)).toEqual([0,1000,2000,3000]);
+    expect(samples.map(s => s.frame)).toEqual([0,rate,2*rate,3*rate]);
+});
+
+test("sparse scenes export each real pose once with actual elapsed time", () => {
+    const track = {v: () => LLAToECEF(34, -118, 1000)};
+    const samples = sampleTrackAtOneHertz(track, {frames: 3, fps: 30, frameToMS: clock(.25)});
+    expect(samples.map(s => s.timeMS - T0)).toEqual([0,4000,8000]);
+    expect(describeTrackSamples(samples)).toContain("8.0 s");
+    expect(describeTrackSamples(samples)).not.toContain("1 Hz");
+});
+
+test.each([5, 10])("a finite infeasible sample at frame %i splits KMZ runs, even between clock ticks", failed => {
+    const track = {v: f => ({position: LLAToECEF(34, -118, 1000 + f), bad: f === failed})};
+    const samples = sampleTrackAtOneHertz(track, {frames: 31, fps: 10, frameToMS: clock(10)});
+    const xml = trackPlacemarkXML(samples, {name:"Check"});
+    expect(xml.match(/<gx:Track>/g)).toHaveLength(2);
+    expect(xml).toContain("<gx:interpolate>0</gx:interpolate>");
+    expect(samples.some(s => s?.frame === failed)).toBe(false);
+});
+
+
+test("nearest pose keeps its own UTC stamp at a non-integer source rate", () => {
+    const track = {v: () => LLAToECEF(34, -118, 1000)};
+    const samples = sampleTrackAtOneHertz(track, {frames: 16, fps: 30, frameToMS: clock(7.5)});
+    expect(samples.map(s => s.frame)).toEqual([0, 8, 15]);
+    expect(samples.map(s => s.timeMS - T0)).toEqual([0, 1067, 2000]);
 });

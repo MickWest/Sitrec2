@@ -1,17 +1,13 @@
+import {elevationGridFraction, sampleElevationTile} from "./ElevationSampling";
+
 // Measure the height detail lost by a regular triangular terrain mesh against
 // the elevation samples it actually uses. Flat water and planar slopes need
 // no extra tiles merely because the imagery has more pixels than mesh cells.
 export function terrainMeshHeightError(data, size, segments, x0 = 0, y0 = 0, fraction = 1,
-    scale = 1, seaLevel = 0) {
-    const sample = (u, v) => {
-        const x = Math.max(0, Math.min(size - 1, (x0 + u * fraction) * (size - 1)));
-        const y = Math.max(0, Math.min(size - 1, (y0 + v * fraction) * (size - 1)));
-        const ix = Math.min(size - 2, Math.floor(x)), iy = Math.min(size - 2, Math.floor(y));
-        const fx = x - ix, fy = y - iy, i = iy * size + ix;
-        const a = data[i] * (1 - fx) + data[i + 1] * fx;
-        const b = data[i + size] * (1 - fx) + data[i + size + 1] * fx;
-        return Math.max(seaLevel, (a * (1 - fy) + b * fy) * scale);
-    };
+    scale = 1, seaLevel = 0, registration = "posts") {
+    const tile = {elevation: data, shape: [size, size], elevationRegistration: registration};
+    const sample = (u, v) => Math.max(seaLevel,
+        sampleElevationTile(tile, x0 + u * fraction, y0 + v * fraction) * scale);
     if (size < 2 || !(segments > 0)) return 0;
     const mesh = new Float64Array((segments + 1) ** 2);
     for (let y = 0; y <= segments; y++) for (let x = 0; x <= segments; x++) {
@@ -19,8 +15,10 @@ export function terrainMeshHeightError(data, size, segments, x0 = 0, y0 = 0, fra
     }
     const coordinates = start => {
         const values = new Set([0, 1]);
-        const first = start * (size - 1), span = fraction * (size - 1);
-        for (let i = Math.ceil(first); i <= Math.floor(first + span); i++) values.add((i - first) / span);
+        for (let i = 0; i < size; i++) {
+            const u = (elevationGridFraction(i, size, registration) - start) / fraction;
+            if (u > 0 && u < 1) values.add(u);
+        }
         for (let i = 1; i < segments; i++) values.add(i / segments);
         return [...values];
     };

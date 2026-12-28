@@ -1,3 +1,4 @@
+import {refreshTrackingLens} from "./VideoTrackingLens";
 import {cameraId, cameraNode, projectionIndex} from "./CameraContext";
 // FisheyeProjection.js — fisheye (allsky) rendering for the look view.
 //
@@ -902,6 +903,7 @@ export function applyFisheyeState(index = 1) {
             restoreSceneState();
         }
     }
+    refreshTrackingLens(index);
     updateCameraFOVControls();
     setRenderOne(true);
 }

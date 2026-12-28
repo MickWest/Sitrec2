@@ -272,7 +272,7 @@ export class CNodeCloudLayers extends CNode {
     // longer matches the table (an edited wind track or wind setting).
     ensureWindTable(layer, derived, f) {
         const frames = Math.max(1, Math.floor(Sit?.frames ?? 1));
-        const fps = Sit?.fps > 0 ? Sit.fps : 30;
+        const fps = (Sit?.fps > 0 ? Sit.fps : 30) / (Sit?.simSpeed ?? 1);
         const key = `${frames}|${fps}|${layer.wind.mode}|${derived.anchorLat}|${derived.anchorLon}|${layer.baseAltitude}|${layer.thickness}`;
         let table = derived.windTable;
         let stale = !table || derived.windKey !== key;
@@ -307,7 +307,7 @@ export class CNodeCloudLayers extends CNode {
         if (!this.hasVisibleLayers || this.visibleLayers.length === 0) return null;
         const state = this._renderState;
         const frame = Number.isFinite(par.frame) ? par.frame : 0;
-        const fps = Sit?.fps > 0 ? Sit.fps : 30;
+        const fps = (Sit?.fps > 0 ? Sit.fps : 30) / (Sit?.simSpeed ?? 1);
         state.quality = this.quality;
         state.radii.a = Globals.equatorRadius ?? WGS84_A;
         state.radii.b = Globals.polarRadius ?? WGS84_B;

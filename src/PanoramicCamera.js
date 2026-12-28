@@ -1,3 +1,4 @@
+import {refreshTrackingLens} from "./VideoTrackingLens";
 import {cameraId, cameraNode, lookViewForCamera, projectionIndex} from "./CameraContext";
 import {Color, HalfFloatType, LinearFilter, LinearSRGBColorSpace, ShaderMaterial, Vector2, Vector4, WebGLRenderTarget} from "three";
 import {Globals, guiMenus, NodeMan, setRenderOne} from "./Globals";
@@ -38,6 +39,7 @@ export function applyPanoramicState(index = 1) {
         fisheye.enabled = false;
         applyFisheyeState(index);
     }
+    refreshTrackingLens(index);
     updateCameraFOVControls();
     setRenderOne(true);
 }

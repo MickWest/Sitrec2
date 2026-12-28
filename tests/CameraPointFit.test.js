@@ -252,6 +252,26 @@ describe("locks", () => {
         expect(res.freeParams).toEqual(["az", "el", "fov"]);
     });
 
+    test("early convergence still refines and scores the pose at the final Huber threshold", () => {
+        const position = [R_EARTH, 0, 0];
+        const offsets = [[0, -180, 900], [120, -90, 700], [-40, 0, 670], [35, 60, 500], [80, 400, 1200]];
+        const points = synthesise(makeState(position, 0, 0, 0, 32),
+            offsets.map(v => v.map((x, i) => x + position[i])));
+        points.at(-1).px[0] += 40;
+        const spec = {points, imageSize: SIZE, localFrame,
+            initial: {position, azDeg: 0, elDeg: 0, rollDeg: 0, vfovDeg: 32},
+            free: {position: false, az: true, el: true, roll: false, fov: false}};
+        const tight = fitCameraToPoints({...spec, options: {huberDeltaInit: 3}});
+        expect(tight.ok).toBe(true);
+        expect(tight.robust).toBeCloseTo(228.316, 3);
+        for (const options of [{}, {maxRestarts: 0}]) {
+            const fit = fitCameraToPoints({...spec, options});
+            expect(fit.ok).toBe(true);
+            expect(fit.robust).toBeCloseTo(tight.robust, 6);
+            expect(fit.azDeg).toBeCloseTo(tight.azDeg, 6);
+        }
+    });
+
     test("a locked roll stays exactly where it started", () => {
         const truth = makeState(CAM_POS, 62, -3.5, 12, VFOV);
         const points = synthesise(truth, GOOD_POINTS, VFOV);
@@ -264,6 +284,24 @@ describe("locks", () => {
         // exact rather than approximately honoured.
         expect(res.rollDeg).toBe(0);
         expect(res.rms).toBeGreaterThan(1);
+    });
+
+    test.each([
+        ["az", "azDeg"], ["el", "elDeg"], ["roll", "rollDeg"], ["fov", "vfovDeg"],
+    ])("alternate seeds honor a conflicting %s lock and report the applied error", (lock, field) => {
+        // The generating FOV is one of the focal scan trials. A trial must
+        // never sneak the truth through a lock and report a perfect fit.
+        const truth = makeState(CAM_POS, 62, -3.5, 3, 0.1 * 1500 ** 0.8);
+        const points = synthesise(truth, GOOD_POINTS);
+        const initial = {position: CAM_POS, azDeg: 66, elDeg: -5.5, rollDeg: 0, vfovDeg: 45};
+        const free = {position: false, az: true, el: true, roll: true, fov: true, [lock]: false};
+        const spec = {points, imageSize: SIZE, initial, free, localFrame};
+        const fit = fitCameraToPoints(spec);
+        expect(fit.ok).toBe(true);
+        expect(fit[field]).toBeCloseTo(initial[field], 10);
+        expect(fit.rms).toBeGreaterThan(1);
+        const applied = evaluateCamera({...spec, state: {...fit, [field]: initial[field]}});
+        expect(fit.rms).toBeCloseTo(applied.rms, 8);
     });
 
     test("two points are enough when only az and el are free", () => {

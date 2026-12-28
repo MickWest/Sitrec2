@@ -125,8 +125,9 @@ test("raw fixes respect start overrides, manual offset, simulation speed and inc
     const track = {frames:5, timeOffset:1, getTrackStartTimeOffsetSeconds:()=>.5,
         getTime:i => Date.parse(scene.startTime) + 1000 * i,
         getPosition:i => new Vector3(i,0,400+i)};
-    const points = pathPoints(track, {raw:true,frames:[0,5]}, scene);
-    expect(points.map(p => [p.frame,p.p.z,p.ground.z])).toEqual([[0,403,0],[5,404,0]]);
+    // 1.5 seconds of UTC correspond to 7.5 frames at 2x.
+    const points = pathPoints(track, {raw:true,frames:[0,7.5]}, scene);
+    expect(points.map(p => [p.frame,p.p.z,p.ground.z])).toEqual([[2.5,402,0],[7.5,403,0]]);
     const p = pathPoints({p:f=>new Vector3(0,f,10)}, {}, {frames:10000});
     expect(p).toHaveLength(513);
     expect(p.at(-1).p.y).toBe(9999);

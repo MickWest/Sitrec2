@@ -43,6 +43,7 @@ test.each([true, false])("sparse spline follows source PES timing with uneven vi
 
 test("sparse PES spline applies fractional manual and track start offsets on the video clock", () => {
     const {smooth, data} = sparseClockFixture();
+    setSit({frames: 101, fps: 30, simSpeed: 2});
     data.timeOffset = 1 / 30;
     data.getTrackStartTimeOffsetSeconds = () => 0.5 / 30;
     expect(smooth.p(0).x).toBeCloseTo(10, 9);
@@ -140,13 +141,14 @@ test("the timed smoother follows a frame-relative track's fixed start on a clock
     const {smooth, data}=sparseClockFixture("uts");
     smooth.method="timed";
     smooth.in.source.fixedStartTime=data.getTime(0);
+    // 50 ms is one frame at 1.5x and halfway between the first two fixes.
     data.timeOffset=.05;
     setSit({frames:101, fps:30, simSpeed:1.5});
-    expect(smooth.p(0).x).toBeCloseTo(7.5,9);
+    expect(smooth.p(0).x).toBeCloseTo(5,9);
     setGlobalDateTimeNode({getStartTimeValue:()=>data.getTime(1)+5000});
     smooth.recalculate();
-    expect(smooth.p(0).x).toBeCloseTo(7.5,9);
-    expect(smooth.p(1).x).toBeCloseTo(12.5,9);
+    expect(smooth.p(0).x).toBeCloseTo(5,9);
+    expect(smooth.p(1).x).toBeCloseTo(10,9);
 });
 
 test("duplicate timestamps are discarded without changing or propagating bad rows", () => {
@@ -203,4 +205,22 @@ test.each(["pts", "uts"])("optional jitter reduction uses seconds on the %s cloc
     expect(smooth.jitterSeconds).toBe(1);
     expect(smooth.p(3).x).toBeCloseTo(filtered,9);
     expect(data.array[1].position.x).toBe(13);
+});
+
+test.each([false, true])("invalid traverse flags survive the switch and smoothing, copyData=%s", copyData => {
+    const raw = source();
+    raw.array[45].bad = true;
+    const selector = new CNodeSwitch({id: "selected", inputs: {raw}, default: "raw"});
+    const output = new CNodeSmoothedPositionTrack({id: "traverse", source: selector, method: "moving", window: 4, copyData});
+    expect(output.v(45).bad).toBe(true);
+    expect(output.v(46).bad).toBeFalsy();
+    expect(output.p(45).isVector3).toBe(true);
+});
+
+test("one-frame sliding smoothing preserves every position including the final interval", () => {
+    const raw = new CNodeArray({id: "quadratic", array: Array.from({length: 10},
+        (_, f) => ({position: new Vector3(f ** 2, 0, 0)}))});
+    const smoothed = new CNodeSmoothedPositionTrack({id: "smooth", source: raw, method: "sliding", window: 1});
+    expect(smoothed.p(9).x).toBe(81);
+    for (let f = 0; f < 10; f++) expect(smoothed.p(f).x).toBe(f ** 2);
 });

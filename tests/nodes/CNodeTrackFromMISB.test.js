@@ -14,14 +14,19 @@ jest.mock("../../src/EGM96Geoid", () => {
     };
 });
 
+import {CNodeLOSTraverseStraightLine} from "../../src/nodes/CNodeLOSTraverseStraightLine";
 import {CNode} from "../../src/nodes/CNode";
 import {CNodeManager} from "../../src/nodes/CNodeManager";
 import {CNodeTrackFromMISB} from "../../src/nodes/CNodeTrackFromMISB";
 import {CNodeMISBDataTrack} from "../../src/nodes/CNodeMISBData";
+import {CNodeArray} from "../../src/nodes/CNodeArray";
+import {CNodeArrayFromMISBColumn} from "../../src/nodes/CNodeArrayFromMISBColumn";
+import {CNodeLazyMISBFlightTrack} from "../../src/nodes/CNodeLazyMISBFlightTrack";
+import {parseMISB1CSV} from "../../src/MISBUtils";
 import {CNodeDisplayTrack} from "../../src/nodes/CNodeDisplayTrack";
 import {sortTransparent} from "../../src/rendering/TransparentSort";
 import {CNodeTrack, CNodeTrackFromLLAArray} from "../../src/nodes/CNodeTrack";
-import {Color, Group} from "three";
+import {Color, Group, Vector3} from "three";
 import {MISB, MISBFields} from "../../src/MISBFields";
 import {setGlobalDateTimeNode, setNodeMan, setSit} from "../../src/Globals";
 import {LLAToECEF, ECEFToLLAVD_radii} from "../../src/LLA-ECEF-ENU";
@@ -31,6 +36,8 @@ class TestDateTimeNode extends CNode {
         super({id: "dateTimeStart"});
         this.startTimeMs = startTimeMs;
     }
+
+    frameToMS(f) { return this.startTimeMs + f * 500; }
 
     getStartTimeValue() {
         return this.startTimeMs;
@@ -277,6 +284,26 @@ describe("CNodeTrackFromMISB timing source selection", () => {
         expect(track.array[2].lla[1]).toBeCloseTo(2, 6);
     });
 
+    test("fractional shifts use the paired video clock at 2x and interpolate between real PTS", () => {
+        setSit({frames: 4, fps: 1, simSpeed: 2, lat: 10, lon: 1, isCustom: true, name: "custom"});
+        const rows = [0,1,3,6].map(s => {
+            const row = makeMISBRow(1_000_000 + 10000 * s, 10, 1 + s / 1000);
+            row[MISB.PlatformHeadingAngle] = 10 * s;
+            return row;
+        });
+        rows.pesPTSus = [0, 1_000_000, 3_000_000, 6_000_000];
+        const data = new TestMISBDataNode(rows, {hasRecordPTS: true});
+        data.timeOffset = .5;
+        const track = new CNodeTrackFromMISB({id: "track", misb: data});
+        const heading = new CNodeArrayFromMISBColumn({
+            id: "heading", misb: track, columnIndex: MISB.PlatformHeadingAngle, degrees: true,
+        });
+        expect(track.getTimeOffsetFrames()).toBe(.5);
+        expect(track.v(1).lla[1]).toBeCloseTo(1.002, 10);
+        expect(heading.v(1)).toBeCloseTo(20);
+        expect(heading.v(3)).toBeCloseTo(60);
+    });
+
     test("preserves PES PTS pairing when MISB records have per-record PTS", () => {
         const start = 1_000_000;
         const misb = [
@@ -347,4 +374,194 @@ describe("CNodeTrackFromMISB frame clock", () => {
         expect(track.array[301].misbNextRow).toBe(misb[101]);
         expect(track.array[301].misbFraction).toBeCloseTo(1 / 3, 9);
     });
+});
+
+describe("observed fixes and the clock shared by position and attitude", () => {
+    const epoch = Date.UTC(2026, 0, 1);
+    beforeEach(() => {
+        setNodeMan(new CNodeManager());
+        setSit({frames: 9, fps: 2, simSpeed: 1, lat: 10, lon: 1, isCustom: true, name: "custom"});
+        setGlobalDateTimeNode(new TestDateTimeNode(epoch));
+    });
+
+    const rowsFor = altitudes => altitudes.map((alt, i) => {
+        const row = makeMISBRow(epoch + 1000 * i, 10, 1, alt);
+        row[MISB.PlatformHeadingAngle] = 10 * i;
+        return row;
+    });
+    const angles = track => new CNodeArrayFromMISBColumn({
+        id: "heading", misb: track, columnIndex: MISB.PlatformHeadingAngle, degrees: true,
+    });
+    test.each([false, true])("filter toggle refreshes repaired and rejected heights (HAE %s)", altitudeIsHAE => {
+        const rows = rowsFor([100, 500, 100]);
+        const data = new CNodeMISBDataTrack({id: "source", misb: rows, altitudeIsHAE});
+        data.altitudeOffset = 12;
+        const track = new CNodeTrackFromMISB({id: "raw", misb: data});
+        const original = track.v(2).lla[2];
+        expect(original).toBeCloseTo(data.getAltHAE(1));
+        data.filterEnabled = true;
+        data.recalculateCascade();
+        expect(data.altitudeFixedSlots.has(1)).toBe(true);
+        expect(track.v(2).lla[2]).toBeCloseTo(original - 400);
+        expect(track.v(2).lla[2]).toBeCloseTo(data.getAltHAE(1));
+        data.tryAltitudeFirst = false;
+        data.recalculateCascade();
+        expect(data.filteredSlots.has(1)).toBe(true);
+        expect(track.v(2).misbRow).toBe(rows[0]);
+        expect(track.v(2).misbNextRow).toBe(rows[2]);
+        expect(track.v(2).lla[2]).toBeCloseTo(original - 400);
+        data.filterEnabled = false;
+        data.recalculateCascade();
+        expect(track.v(2).lla[2]).toBeCloseTo(original);
+        expect(rows[1][MISB.SensorTrueAltitude]).toBe(500);
+    });
+
+    test("a missing fix does not displace the measured position or direction before a gap", () => {
+        const rows = rowsFor([100, 100, null, 100, 100]);
+        rows.forEach((row,i) => {
+            row[MISB.SensorLongitude] = 1 + Math.min(i, 3) / 1000;
+            row[MISB.PlatformHeadingAngle] = [0,10,200,30,30][i];
+        });
+        const data = new CNodeMISBDataTrack({id:"source", misb:rows});
+        const track = new CNodeTrackFromMISB({id:"raw", misb:data});
+        expect(track.v(2).lla[1]).toBeCloseTo(1.001, 10);
+        expect(track.v(4).lla[1]).toBeCloseTo(1.002, 10);
+        expect(track.v(6).lla[1]).toBeCloseTo(1.003, 10);
+        expect(angles(track).array).toEqual([0,5,10,15,20,25,30,30,30]);
+    });
+
+    test("blank CSV altitude is missing, a recorded zero is valid even as the only fix", () => {
+        const rows = parseMISB1CSV([
+            ["UnixTimeStamp", "SensorLatitude", "SensorLongitude", "SensorTrueAltitude"],
+            ...["", "0", ""].map((h, i) => [String(epoch + 1000*i), "10", "1", h]),
+        ]);
+        const data = new CNodeMISBDataTrack({id:"source", misb:rows});
+        expect(rows.map((_,i) => data.isValid(i))).toEqual([false, true, false]);
+        const track = new CNodeTrackFromMISB({id:"raw", misb:data});
+        expect(track.getDataFrameSpan()).toEqual({first:1.5, last:2.5});
+        expect(track.v(0).position.distanceTo(data.getPosition(1))).toBeLessThan(1e-6);
+        expect(track.v(8).misbRow).toBe(rows[1]);
+    });
+
+    test.each([MISB.SensorLatitude, MISB.SensorLongitude, MISB.UnixTimeStamp])(
+        "blank position or time in column %i stays distinct from a real zero", column => {
+            const rows = rowsFor([100,100,100,100]);
+            rows.derivedTrack = "target";
+            rows[0][column] = 0;
+            rows[1][column] = null;
+            rows[2][column] = "   ";
+            const data = new CNodeMISBDataTrack({id: "sparse", misb: rows});
+            for (const check of ["isValid", "_isValidBasic"]) {
+                expect(rows.map((_, i) => data[check](i))).toEqual([true, false, false, true]);
+            }
+        }
+    );
+
+    test("out-of-order fixes and duplicate times retain the last valid fix without changing the file", () => {
+        const rows = rowsFor([100, 200, 300, 400]);
+        rows[2][MISB.UnixTimeStamp] = epoch + 1000;
+        const reordered = [rows[3], rows[1], rows[0], rows[2]];
+        const data = new CNodeMISBDataTrack({id: "source", misb: reordered, altitudeIsHAE: true});
+        const track = new CNodeTrackFromMISB({id: "raw", misb: data});
+        expect(track.v(2).misbRow).toBe(rows[2]);
+        expect(track.v(4).lla[2]).toBeCloseTo(350);
+        expect(data.misb.map(row => row[MISB.SensorTrueAltitude])).toEqual([400,200,100,300]);
+    });
+
+    test.each([1, -1])("crosses the antimeridian by the short route in direction %i", sign => {
+        const rows = rowsFor([100,100]);
+        rows[0][MISB.SensorLongitude] = 179.999 * sign;
+        rows[1][MISB.SensorLongitude] = -179.999 * sign;
+        const data = new CNodeMISBDataTrack({id:"source", misb:rows});
+        const track = new CNodeTrackFromMISB({id:"raw", misb:data});
+        expect(Math.abs(track.v(1).lla[1])).toBeCloseTo(180, 8);
+        expect(track.p(0).distanceTo(track.p(1))).toBeLessThan(110);
+        expect(track.p(1).distanceTo(track.p(2))).toBeLessThan(110);
+    });
+
+    test("per-frame arrays apply the node's value modifier even without an ECEF field", () => {
+        const values = new CNodeArray({id: "scalar", array: [35, 45]});
+        values.modify = x => x * 2;
+        expect(values.exportArray(true).csv).toContain(`0,${epoch},70\n`);
+        const places = new CNodeArray({id: "places", array: [{lla: [10, 20, 30]}, {lla: [40, 50, 60]}]});
+        places.modify = ({lla: [lat, lon, alt]}) => ({lla: [lat, lon, alt + 12]});
+        expect(places.exportArray(true).csv).toContain(`0,${epoch},10,20,42\n`);
+    });
+
+    test.each([.25, 1, 2])("per-frame exports use the displayed UTC shift of %s s, source export stays raw", seconds => {
+        const rows = rowsFor([100,100,100]);
+        rows.forEach((row,i) => { row[MISB.SensorLongitude] += i * .001; });
+        const data = new CNodeMISBDataTrack({id:"source", misb:rows});
+        const track = new CNodeTrackFromMISB({id:"raw", misb:data});
+        const source = data.exportMISBCSV(true).csv;
+        data.timeOffset = seconds;
+        const first = exportData => exportData.csv.split("\n")[1].split(",").map(Number);
+        const plain = first(track.exportTrackCSV(true));
+        const misb = first(track.exportMISBCompliantCSV(true));
+        expect(plain[3]).toBeCloseTo(1 + seconds * .001, 8);
+        expect(misb[2]).toBeCloseTo(plain[3], 10);
+        expect(misb[6]).toBeCloseTo(seconds * 10, 6);
+        expect(data.exportMISBCSV(true).csv).toEqual(source);
+    });
+
+    test("fractional UTC shift uses the same two fixes for angles and position", () => {
+        const rows = rowsFor([100,100,100]);
+        rows.forEach((row,i) => { row[MISB.SensorLongitude] += i * .001; });
+        const data = new CNodeMISBDataTrack({id:"source", misb:rows});
+        const track = new CNodeTrackFromMISB({id:"raw", misb:data});
+        data.timeOffset = .25;
+        const heading = angles(track);
+        expect(track.v(0).lla[1]).toBeCloseTo(1.00025, 10);
+        expect(heading.v(0)).toBeCloseTo(2.5);
+        expect(heading.v(2)).toBeCloseTo(12.5);
+        data.timeOffset = -.25;
+        heading.recalculate();
+        expect(heading.v(2)).toBeCloseTo(7.5);
+    });
+
+    test("at 2x, a one-second shift advances 15 frames on UTC tracks including lazy flight", () => {
+        setSit({frames:61, fps:30, simSpeed:2, lat:10, lon:1, isCustom:true, name:"custom"});
+        const rows = rowsFor([100,100,100,100,100]);
+        rows.forEach((row,i) => { row[MISB.SensorLongitude] += i * .001; });
+        const data = new CNodeMISBDataTrack({id:"source", misb:rows});
+        data.timeOffset = .4;
+        data.getTrackStartTimeOffsetSeconds = () => .6;
+        const track = new CNodeTrackFromMISB({id:"raw", misb:data});
+        expect(track.getTimeOffsetFrames()).toBe(15);
+        expect(track.p(0).distanceTo(data.getPosition(1))).toBeLessThan(1e-6);
+        expect(angles(track).v(0)).toBeCloseTo(10);
+        const lazy = new CNodeLazyMISBFlightTrack({id:"lazy", misb:data});
+        expect(lazy.p(0).distanceTo(data.getPosition(1))).toBeLessThan(1e-6);
+    });
+});
+
+test.each([true, false])("ground-relative polygon across longitude wrap preserves signed height, cap=%s", showCap => {
+    const nodes = new CNodeManager();
+    setNodeMan(nodes);
+    setSit({frames: 4, fps: 1, simSpeed: 1, lat: 10, lon: 180});
+    const ground = jest.fn((position, offset) => {
+        const {x, y} = ECEFToLLAVD_radii(position);
+        return LLAToECEF(x, y, (Math.abs(y) > 179 ? -30 : 200) + offset);
+    });
+    nodes.add("TerrainModel", {getPointBelow: ground});
+    const track = new CNodeTrackFromLLAArray({id: "polygon", altitudeMode: "relativeToGround", altitudeReference: "MSL", showCap});
+    track.setArray([[10,179.9,10],[10,-179.9,10],[11,-179.9,10],[11,179.9,10],[10,179.9,10]]);
+    track.recalculate();
+    for (let f=0; f<track.frames; f++) expect(ECEFToLLAVD_radii(track.p(f)).z).toBeCloseTo(-20, 5);
+    if (showCap) {
+        const center = ECEFToLLAVD_radii(ground.mock.calls[0][0]);
+        expect(Math.abs(center.y)).toBeCloseTo(180, 6);
+        expect(center.x).toBeCloseTo(10.5, 6);
+    }
+});
+
+test("a backward intersection on the straight line path cannot masquerade as a solved step", () => {
+    setSit({lat:0,lon:0,frames:2,fps:1,simSpeed:1});
+    const node = {in:{
+        LOS: {frames:2, v:f => ({position:new Vector3(6378137,0,0), heading:new Vector3(0,f?-1:1,0)})},
+        startDist:{v:()=>1000}, lineHeading:{v:()=>0},
+    }};
+    CNodeLOSTraverseStraightLine.prototype.recalculate.call(node);
+    expect(node.array[1].position.y).toBeCloseTo(-1000);
+    expect(node.array[1].bad).toBe(true);
 });

@@ -427,34 +427,17 @@ export class CNodeControllerObjectTilt extends CNodeController {
                     case "axialpush":
                     case "axialpull":
                     case "axialpullzerog":
-                    case "axialpushzerog":
-                        // In Lazarian thrust, the vertical axis is aligned in the net force vector,
-                        // including gravity.
-                        // so a saucer tilts in the direction it is going in
-                        // like a helicopter
-
-                        if (f > this.frames - 4)
-                            f = this.frames - 4;
-
-                        // object.quaternion.identity()
-                        object.updateMatrix()
-                        object.updateMatrixWorld()
-
-                        var accelerationDir = trackAcceleration(this.smoothedTrack, f)
-
-                        if (this.tiltType === "axialPull")
-                            accelerationDir.negate()
-
-                        if (this.tiltType === "axialPull" || this.tiltType === "axialPush") {
-                            const localDown = getLocalUpVector(pos).negate()
-                            const gravity = localDown.multiplyScalar(9.81 / this.fps / this.fps) // 9.81 is per second, so divide by fps^2 to get per frame
-                            accelerationDir.sub(gravity) // add in a force opposite gravity
+                    case "axialpushzerog": {
+                        // Push leans toward the acceleration, pull away from it.
+                        // Both gravity modes add the same upward support in m/s².
+                        const axis = trackAcceleration(this.smoothedTrack, f);
+                        if (tiltType.startsWith("axialpull")) axis.negate();
+                        if (!tiltType.endsWith("zerog")) axis.addScaledVector(getLocalUpVector(pos), 9.81);
+                        if (axis.lengthSq() > 1e-12) {
+                            this.pointBottomAt(object, pos, object.position.clone().add(axis));
                         }
-
-                        this.pointBottomAt(object, pos, pos.clone().add(accelerationDir))
-
-
                         break;
+                    }
                     case "bottompointing":
                         this.pointBottomAt(object, pos, next)
                         break;

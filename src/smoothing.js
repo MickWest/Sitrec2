@@ -280,46 +280,32 @@ export function SavitzkyGolay(data, window, polyOrder = 2, iterations = 1, edgeO
     return working;
 }
 
-// Sliding average
+// Slide a fixed-width average from the first complete window to the last.
+// Fractional window settings take the same ceil(window) samples as before,
+// normalized by the number actually used.
 export function SlidingAverageX(data, window, iterations = 1) {
-    for (var i = 0; i < iterations; i++) {
-        var output = new Array()
-        const n = data.length;
-        // conversion from strings would typically be when data is a CSV column or similar.
-        if (typeof data[0] !== 'number') {
-            data = data.map(x => parseFloat(x))
-        }
+    const n = data.length;
+    if (!n) return [];
+    const W = Math.max(1, Math.min(n, Math.ceil(window)));
+    if (typeof data[0] !== "number") data = data.map(x => parseFloat(x));
+    if (W === 1 || iterations <= 0) return data.slice();
 
-        // Prefix sums: prefix[k] = data[0] + ... + data[k-1].
-        // Every sample in a frame's window shares the same fractional offset
-        // (frac of the window start `a`), so the sum of the window's interpolated
-        // samples decomposes into two integer range sums:
-        //   sum = (1-frac) * S(x0 .. x0+W-1) + frac * S(x0+1 .. x0+W)
-        // This is O(n) instead of the O(n * window) inner loop it replaces,
-        // with identical results up to float summation order.
-        // W = ceil(window) matches the original inner loop `for (w=0; w<window; w++)`,
-        // which ran ceil(window) samples for a fractional window (the sum is still
-        // divided by the fractional `window`, as before). Integer windows: W === window.
-        const W = Math.ceil(window);
-        const prefix = new Float64Array(n + 1);
-        for (let k = 0; k < n; k++) {
-            prefix[k + 1] = prefix[k] + data[k];
-        }
-
-        // data is index 0..len
-        // the window start out starting at the current value,
-        // and slides backwards until it ends up starting at at len-window
-        for (var f = 0; f < n; f++) {
-            let a = f - (f / (n - 1) * window);
-            const x0 = Math.floor(a);
-            const frac = a - x0;
-            const sum = (1 - frac) * (prefix[x0 + W] - prefix[x0])
-                      + frac * (prefix[x0 + W + 1] - prefix[x0 + 1]);
-            output.push(sum / window)
+    const prefix = new Float64Array(n + 1);
+    for (let i = 0; i < iterations; i++) {
+        for (let k = 0; k < n; k++) prefix[k + 1] = prefix[k] + data[k];
+        const output = new Array(n);
+        for (let f = 0; f < n; f++) {
+            const start = f * (n - W) / (n - 1);
+            const lo = Math.floor(start), frac = start - lo;
+            // Interpolating between adjacent window sums only changes
+            // their two outer samples. The final window ends exactly at n.
+            let sum = prefix[lo + W] - prefix[lo];
+            if (frac > 0) sum += frac * (data[lo + W] - data[lo]);
+            output[f] = sum / W;
         }
         data = output;
     }
-    return output;
+    return data;
 }
 
 // given an array and a sample window size, then return a same sized array
@@ -418,6 +404,7 @@ export function RollingAverageDegrees(data, window, iterations = 1) {
 // then recalculate the values based on that derivative
 // (i.e. given positions, calculate speed, smooth speed, then recalculate positions)
 export function smoothDerivative(data, window, iterations) {
+    if (data.length < 2 || window <= 1 || iterations <= 0) return data.slice();
     const derivatives = []
     const len = data.length;
     for (var i = 0; i < len - 1; i++) {

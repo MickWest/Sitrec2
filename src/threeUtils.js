@@ -1,5 +1,6 @@
 // Utlity functions to make vectors, 2 or 3 size.
 import {Color, Matrix4, Vector2, Vector3} from "three";
+import {raySphereRoots} from "./RaySphere";
 
 
 export function V2(x = 0, y = 0) {
@@ -93,63 +94,16 @@ export function intersectEllipse(ray, sphere, minorRadius, axis, target0, target
 
 }
 
-// https://www.codeproject.com/Articles/19799/Simple-Ray-Tracing-in-C-Part-II-Triangles-Intersec
+// For a tangent or a ray starting inside, both outputs hold the single hit.
 export function intersectSphere2(ray, sphere, target0, target1) {
-
-    const vx = ray.direction.x
-    const vy = ray.direction.y
-    const vz = ray.direction.z
-
-    const px = ray.origin.x
-    const py = ray.origin.y
-    const pz = ray.origin.z
-
-    const cx = sphere.center.x
-    const cy = sphere.center.y
-    const cz = sphere.center.z
-
-    const radius = sphere.radius;
-
-    const A = (vx * vx + vy * vy + vz * vz);
-    const B = 2.0 * (px * vx + py * vy + pz * vz - vx * cx - vy * cy - vz * cz);
-
-    const C = px * px - 2 * px * cx + cx * cx + py * py - 2 * py * cy + cy * cy +
-        pz * pz - 2 * pz * cz + cz * cz - radius * radius;
-    const D = B * B - 4 * A * C;
-
-    if (D >= 0) {
-        let t1 = (-B - Math.sqrt(D)) / (2.0 * A);
-
-        let t2 = (-B + Math.sqrt(D)) / (2.0 * A);
-        if (t1 > t2) {
-            const t = t1;
-            t1 = t2
-            t2 = t;
-        }
-        if (target0 !== undefined) {
-            // if target0 is behind the origin, then we don't want to return it
-            if (t1 < 0) {
-                if (t2 < 0) {
-                    return false;
-                }
-                // if t1 is behind and t2 is in front, so just use t2
-                t1 = t2;
-            }
-
-            // same FP ops as target0.copy(origin).add(direction.clone().multiplyScalar(t1)),
-            // written out to avoid a Vector3 allocation per call (this runs
-            // ~20x per frame in the constant-speed traverse binary search)
-            target0.set(px + vx * t1, py + vy * t1, pz + vz * t1)
-
-            if (target1 !== undefined && t2 !== t1) {
-                target1.set(px + vx * t2, py + vy * t2, pz + vz * t2)
-            }
-        }
-        return true;
-    } else {
-        return false;
-    }
-
+    const {x, y, z} = ray.origin;
+    const {x: dx, y: dy, z: dz} = ray.direction;
+    const {center, radius} = sphere;
+    const hits = {};
+    if (!raySphereRoots(center.x - x, center.y - y, center.z - z, dx, dy, dz, radius, hits)) return false;
+    target0?.set(x + dx * hits.near, y + dy * hits.near, z + dz * hits.near);
+    target1?.set(x + dx * hits.far, y + dy * hits.far, z + dz * hits.far);
+    return true;
 }
 
 export function V3(x = 0, y = 0, z = 0) {

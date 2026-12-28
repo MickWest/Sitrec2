@@ -13,7 +13,8 @@ import {FixedWingModel} from "../FixedWingModel";
 import {QuadcopterModel} from "../QuadcopterModel";
 import {fixedWingById, quadcopterById, classifyFixedWing, classifyQuadcopter} from "../VehicleModels";
 import {abFrameRange} from "../TraverseAnalysisData";
-import {guiMenus, setRenderOne, Sit} from "../Globals";
+import {guiMenus, setRenderOne} from "../Globals";
+import {physicsObservationWindow} from "../LOSFitSampling";
 import {t} from "../i18n";
 
 // Registry of available physics models
@@ -28,12 +29,12 @@ export function getPhysicsModelNames() {
 }
 
 // Tooltips for the read-only rows of the "Physics Fit Results" folder.
-const START_RANGE_TIP = "Solved distance from the camera along the first LOS in the A-B range.";
+const START_RANGE_TIP = "Solved distance from the camera along the first observed LOS in the A-B range.";
 const HEADING_TIP = "Solved start heading, in degrees (0 = north, 90 = east), in the local east-north-up frame " +
     "at the camera's first position.";
 const CLIMB_TIP = "Solved vertical speed. The model holds it constant. Positive = climbing.";
 const SKY_LANTERN_PARAM_TIPS = {
-    initialRange: "Solved distance, in meters, from the camera along the first LOS in the A-B range.",
+    initialRange: "Solved distance, in meters, from the camera along the first observed LOS in the A-B range.",
     windE: "Solved east component of the wind at the start altitude, in m/s.",
     windN: "Solved north component of the wind at the start altitude, in m/s.",
     shearPerM: "Solved fractional change of wind speed per meter of altitude change.",
@@ -221,7 +222,7 @@ export class CNodeLOSFitPhysics extends CNodeTrack {
             this.array = unpackFitPositions(result.positions, dataset.count, originLat, originLon,
                 frame0, frames);
             this.frames = frames;
-            this._fitFrames = dataset.count;   // fitted A-B window length (for GUI durations)
+            this._fitDurationSec = physicsObservationWindow(dataset).durationSec;
 
             // When the make/model dropdown is AUTO, name the nearest real
             // airframe/drone the solved trajectory is most like (from its
@@ -229,7 +230,7 @@ export class CNodeLOSFitPhysics extends CNodeTrack {
             this._classified = null;
             if (this._autoModel) {
                 const s = result.params.solved;
-                const T = dataset.count > 1 ? dataset.times[dataset.count - 1] - dataset.times[0] : 1;
+                const T = this._fitDurationSec;
                 if (model instanceof FixedWingModel) {
                     const classified = classifyFixedWing(Math.hypot(s.tas, s.climb), s.climb);
                     this._classified = classified.compatible ? classified.model : null;
@@ -343,9 +344,7 @@ export class CNodeLOSFitPhysics extends CNodeTrack {
             // change over the clip (it can spin up from hover), so show both the
             // starting speed and the peak.
             const heading = ((solved.headingDeg % 360) + 360) % 360;
-            const nFit = this._fitFrames ?? this.frames;
-            const T = nFit > 1
-                ? (nFit - 1) * (Sit.simSpeed ?? 1) / Sit.fps : 1;
+            const T = this._fitDurationSec;
             const peak = Math.max(Math.abs(solved.speed), Math.abs(solved.speed + solved.accel * T));
             this.guiDisplay._range = solved.initialRange.toFixed(0) + " m";
             this.guiDisplay._heading = heading.toFixed(1) + "°";
@@ -359,7 +358,7 @@ export class CNodeLOSFitPhysics extends CNodeTrack {
             this.guiFolder.add(this.guiDisplay, "_speed").name("Start Speed").disable()
                 .tooltip("Solved speed at the start of the fit.");
             this.guiFolder.add(this.guiDisplay, "_peak").name("Peak Speed").disable()
-                .tooltip("The higher of the speeds at the start and at the end of the fit. The model changes the speed linearly.");
+                .tooltip("The higher of the speeds at the first and last observations. The model changes the speed linearly.");
             this.guiFolder.add(this.guiDisplay, "_climb").name("Climb").disable().tooltip(CLIMB_TIP);
         } else {
             // Generic dump of all solved parameters as strings

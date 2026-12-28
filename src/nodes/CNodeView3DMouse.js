@@ -22,15 +22,14 @@ import {
     Synth3DManager,
     TrackManager,
 } from "../Globals";
-import {Sphere, Vector3} from "three";
+import {Vector3} from "three";
 import {par} from "../par";
 import {DRAG, getMousePosition, screenToNDC} from "../mouseMoveView";
 import {mouseInViewOnly, mouseInRenderedView, ndcToView, setRaycasterFromView, viewToClient, withDisplayedCamera} from "../ViewUtils";
-import {DebugArrowAB} from "../threeExt";
+import {DebugArrowAB, rayIntersectsEllipsoid} from "../threeExt";
 import {intersectContextObjects} from "../ContextObjectPicking";
 import {FeatureManager} from "../CFeatureManager";
-import {wgs84} from "../LLA-ECEF-ENU";
-import {intersectSphere2, V3} from "../threeUtils";
+import {V3} from "../threeUtils";
 import {GlobalScene, LocalFrame} from "../LocalFrame";
 import {ViewMan} from "../CViewManager";
 import {earthCenterECEF, XYZ2EA, XYZJ2PR} from "../SphericalMath";
@@ -969,12 +968,6 @@ export const mouseMethods = {
         console.log(`Checking celestial objects:`);
         console.log(`  Ray direction (from origin): (${rayDirection.x.toFixed(4)}, ${rayDirection.y.toFixed(4)}, ${rayDirection.z.toFixed(4)})`);
 
-        // Earth occlusion: ray from actual camera position toward celestial object
-        // If the ray hits the Earth sphere, the object is behind the Earth and shouldn't be selectable
-        const earthGlobe = new Sphere(new Vector3(0, 0, 0), wgs84.POLAR_RADIUS);
-        const earthHitTemp = new Vector3();
-        const occlusionRay = { origin: savedCameraPos, direction: new Vector3() };
-
         // Check planets (using pixel-based distance from edge)
         const maxEdgeDistance = 20;
         let closestEdgeDistance = maxEdgeDistance;
@@ -999,8 +992,7 @@ export const mouseMethods = {
                 }
 
                 // Skip planets occluded by the Earth
-                occlusionRay.direction.copy(planetWorldPos).normalize();
-                if (intersectSphere2(occlusionRay, earthGlobe, earthHitTemp)) continue;
+                if (rayIntersectsEllipsoid(savedCameraPos, planetWorldPos.clone().normalize())) continue;
 
                 // Project center to NDC
                 const pos = planetWorldPos.clone().project(this.camera);
@@ -1075,11 +1067,7 @@ export const mouseMethods = {
                 if (pixelDistance >= closestSatDistance) continue;
 
                 // Skip satellites occluded by the Earth (Earth hit is closer than the satellite)
-                const camToSat = satPos.clone().sub(this.camera.position);
-                occlusionRay.direction.copy(camToSat).normalize();
-                if (intersectSphere2(occlusionRay, earthGlobe, earthHitTemp)) {
-                    if (earthHitTemp.distanceTo(this.camera.position) < camToSat.length()) continue;
-                }
+                if (isPointOccludedByGlobe(savedCameraPos, satPos)) continue;
 
                 closestSatDistance = pixelDistance;
                 closestObject = {
@@ -1122,8 +1110,7 @@ export const mouseMethods = {
                 pos.applyMatrix4(nightSkyNode.celestialSphere.matrix);
 
                 // Skip stars occluded by the Earth
-                occlusionRay.direction.copy(pos).normalize();
-                if (intersectSphere2(occlusionRay, earthGlobe, earthHitTemp)) continue;
+                if (rayIntersectsEllipsoid(savedCameraPos, pos.clone().normalize())) continue;
 
                 pos.project(this.camera);
                 

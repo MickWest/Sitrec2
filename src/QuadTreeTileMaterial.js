@@ -15,6 +15,7 @@ import {
     MeshStandardMaterial,
     NearestFilter,
 } from "three";
+import {elevationGridFraction, elevationGridScale, sampleElevationTile} from "./ElevationSampling";
 import {LLAToECEF} from "./LLA-ECEF-ENU";
 import {tileLoadHint} from "./errorHints";
 import {recordTileFailure} from "./diagnostics/DiagnosticEvents";
@@ -722,10 +723,11 @@ export const materialMethods = {
      * Create elevation data from ancestor tile's elevation by extracting and resampling the appropriate region
      * This handles cases where the ancestor is multiple zoom levels away (not just immediate parent)
      * @param {QuadTreeTile} ancestorTile - The ancestor tile at maxZoom to extract elevation from
-     * @param {number} dataSize - The size of the output elevation array (typically 256)
-     * @returns {Object} Object with {elevation: Float32Array, shape: [width, height]} or null if failed
+     * @param {number} [dataSize] - Set when filling an existing grid
+     * @param {string} [elevationRegistration] - Sample registration for the output
+     * @returns {Object} Elevation data, shape and registration or null if failed
      */
-    buildElevationFromAncestor(ancestorTile, dataSize = 256) {
+    buildElevationFromAncestor(ancestorTile, dataSize, elevationRegistration = "posts") {
         if (!ancestorTile || !ancestorTile.elevation || !ancestorTile.shape) {
             console.warn(`Cannot build elevation from ancestor for tile ${this.key()}: ancestor data not available`);
             return null;
@@ -745,54 +747,20 @@ export const materialMethods = {
         const relativeX = this.x - (ancestorTile.x * scale);
         const relativeY = this.y - (ancestorTile.y * scale);
 
-        // Get ancestor elevation data dimensions
-        const [ancestorWidth, ancestorHeight] = ancestorTile.shape;
-
-        // Calculate the region within the ancestor elevation data
-        const regionStartX = Math.floor((relativeX / scale) * ancestorWidth);
-        const regionStartY = Math.floor((relativeY / scale) * ancestorHeight);
-        const regionWidth = Math.ceil(ancestorWidth / scale);
-        const regionHeight = Math.ceil(ancestorHeight / scale);
-
-        // Create output elevation array
+        // Keep all parent breakpoints and both edges. At 2x or higher zoom,
+        // N area pixels have their centers on the child's 1/N grid, which
+        // needs N+1 posts. Missing PNG pixels use the explicit center grid.
+        dataSize ??= elevationGridScale(ancestorTile.shape[0], ancestorTile.elevationRegistration) + 1;
         const elevation = new Float32Array(dataSize * dataSize);
-
-        // Resample the ancestor elevation data to the output size
-        // Use bilinear interpolation for smoother results
         for (let y = 0; y < dataSize; y++) {
+            const v = (relativeY + elevationGridFraction(y, dataSize, elevationRegistration)) / scale;
             for (let x = 0; x < dataSize; x++) {
-                // Map output coordinates to ancestor region coordinates
-                const srcX = regionStartX + (x / dataSize) * regionWidth;
-                const srcY = regionStartY + (y / dataSize) * regionHeight;
-
-                // Bilinear interpolation
-                const x0 = Math.floor(srcX);
-                const x1 = Math.min(x0 + 1, ancestorWidth - 1);
-                const y0 = Math.floor(srcY);
-                const y1 = Math.min(y0 + 1, ancestorHeight - 1);
-
-                const fx = srcX - x0;
-                const fy = srcY - y0;
-
-                // Get the four surrounding elevation values
-                const e00 = ancestorTile.elevation[y0 * ancestorWidth + x0];
-                const e10 = ancestorTile.elevation[y0 * ancestorWidth + x1];
-                const e01 = ancestorTile.elevation[y1 * ancestorWidth + x0];
-                const e11 = ancestorTile.elevation[y1 * ancestorWidth + x1];
-
-                // Bilinear interpolation
-                const e0 = e00 * (1 - fx) + e10 * fx;
-                const e1 = e01 * (1 - fx) + e11 * fx;
-                const e = e0 * (1 - fy) + e1 * fy;
-
-                elevation[y * dataSize + x] = e;
+                const u = (relativeX + elevationGridFraction(x, dataSize, elevationRegistration)) / scale;
+                elevation[y * dataSize + x] = sampleElevationTile(ancestorTile, u, v);
             }
         }
 
-        return {
-            elevation: elevation,
-            shape: [dataSize, dataSize]
-        };
+        return {elevation, shape: [dataSize, dataSize], elevationRegistration};
     },
 
     // Instance-safe wrapper around clearMaterialCacheImpl (kept as a method so
@@ -961,46 +929,12 @@ export const materialMethods = {
                 const xTileFraction = x / (textureSize - 1);
                 const yTileFraction = y / (textureSize - 1);
 
-                // Get elevation data coordinates, accounting for tile fraction and offset
-                let elevationLocalX, elevationLocalY;
-
-                if (elevationZoom === this.z) {
-                    // Same zoom level - direct mapping
-                    elevationLocalX = xTileFraction * (elevationSize - 1);
-                    elevationLocalY = yTileFraction * (elevationSize - 1);
-                } else {
-                    // Lower zoom level (parent tile) - map to the specific portion of the parent
-                    const parentOffsetX = (tileOffsetX + xTileFraction) * tileFractionX;
-                    const parentOffsetY = (tileOffsetY + yTileFraction) * tileFractionY;
-                    elevationLocalX = parentOffsetX * (elevationSize - 1);
-                    elevationLocalY = parentOffsetY * (elevationSize - 1);
-                }
-
-                // Get the four surrounding elevation data points for interpolation
-                const x0 = Math.floor(elevationLocalX);
-                const x1 = Math.min(elevationSize - 1, x0 + 1);
-                const y0 = Math.floor(elevationLocalY);
-                const y1 = Math.min(elevationSize - 1, y0 + 1);
-
-                // Get the fractional parts for interpolation
-                const fx = elevationLocalX - x0;
-                const fy = elevationLocalY - y0;
-
-                // Sample the four corner elevation values
-                const e00 = elevationTile.elevation[y0 * elevationSize + x0];
-                const e01 = elevationTile.elevation[y0 * elevationSize + x1];
-                const e10 = elevationTile.elevation[y1 * elevationSize + x0];
-                const e11 = elevationTile.elevation[y1 * elevationSize + x1];
-
-                // Bilinear interpolation
-                const e0 = e00 + (e01 - e00) * fx;
-                const e1 = e10 + (e11 - e10) * fx;
-                let elevation = e0 + (e1 - e0) * fy;
+                let elevation = sampleElevationTile(elevationTile,
+                    (tileOffsetX + xTileFraction) * tileFractionX,
+                    (tileOffsetY + yTileFraction) * tileFractionY);
 
                 // Apply z-scale if available
-                if (this.map.elevationMap.options.zScale) {
-                    elevation *= this.map.elevationMap.options.zScale;
-                }
+                elevation *= this.map.elevationMap.options.zScale ?? 1;
 
                 heightmap[index] = elevation;
                 minElevation = Math.min(minElevation, elevation);

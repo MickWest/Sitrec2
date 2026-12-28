@@ -5,6 +5,24 @@ import {ECEFToLLAVD_radii, LLAToECEF} from "../LLA-ECEF-ENU";
 import {escapeXML, roundIfClose} from "../utils";
 import {saveAs} from "file-saver";
 import {meanSeaLevelOffset} from "../EGM96Geoid";
+import {trackGeometryXML} from "../ExportObjectKMZ";
+
+// A smoother can keep the source LLA as metadata even after moving the
+// evaluated ECEF point. Only use that metadata when no position is supplied.
+export function exportPositionLLA(frame, msl = false) {
+    if (!frame || frame.bad) return null;
+    const position = frame.position ?? (frame.isVector3 ? frame : null);
+    if (position) {
+        if (![position.x, position.y, position.z].every(Number.isFinite)) return null;
+        const {x, y, z} = ECEFToLLAVD_radii(position);
+        const height = msl || frame.altReference === "MSL" ? z - meanSeaLevelOffset(x, y) : z;
+        return [x, y, height];
+    }
+    if (!frame.lla) return null;
+    const [lat, lon, alt] = frame.lla;
+    if (![lat, lon, alt].every(Number.isFinite)) return null;
+    return [lat, lon, msl && frame.altReference !== "MSL" ? alt - meanSeaLevelOffset(lat, lon) : alt];
+}
 
 export class CNodeArray extends CNode {
     constructor(v) {
@@ -75,37 +93,18 @@ export class CNodeArray extends CNode {
             for (let f = 0; f < frameCount; f++) {
                 // if it's not an object, then just export the value
                 const time = GlobalDateTimeNode.frameToMS(f)
-                let value = this.array[f];
+                const value = this.v(f);
                 assert (value !== undefined, "CNodeArray exportArray found undefined value at frame " + f);
 
                 csv += f + "," + time + "," + value + "\n";
             }
         } else {
-            // if it's an object, assume we want to export LLA, with Alt in meters
-            // might need to convert from feet to meters
-            // however I need to verify that's actually used
+            // Evaluate the same offset and modifiers the display uses.
             csv = "Frame,Time,Lat,Lon,Alt(m)\n"
             for (let f = 0; f < frameCount; f++) {
-                let pos = this.array[f].lla
-                let LLAm = []
-                if (pos === undefined) {
-                    // don't have an LLA, so convert from ECEF
-                    // this gives us altitude in meters
-                    const posECEF = this.array[f].position
-                    const posLLA = ECEFToLLAVD_radii(posECEF);
-                    LLAm = [posLLA.x, posLLA.y, posLLA.z]
-                } else {
-                    // LLA should be in meters
-   //                 LLAm = [pos[0], pos[1], f2m(pos[2])]
-                    LLAm = [pos[0], pos[1], pos[2]]
-  //                  debugger;
-                }
-
-                // Round altitude to nearest integer if within epsilon
-                LLAm[2] = roundIfClose(LLAm[2], 1e-6);
-
-                const time = GlobalDateTimeNode.frameToMS(f)
-                csv += f + "," + time + "," + (LLAm[0]) + "," + (LLAm[1]) + "," + LLAm[2] + "\n"
+                const lla = exportPositionLLA(this.v(f));
+                if (lla) lla[2] = roundIfClose(lla[2], 1e-6);
+                csv += [f, GlobalDateTimeNode.frameToMS(f), ...(lla ?? ["", "", ""])].join(",") + "\n";
             }
         }
 
@@ -148,7 +147,12 @@ export class CNodeArray extends CNode {
         // Document>Placemark but NOT for Folder>Placemark, where it deliberately leaves
         // the name unset for back-compat — so a Folder-rooted export re-imports as
         // "Unnamed Track". Document is also the conventional KML root container.
-        let kml = `<?xml version="1.0" encoding="UTF-8"?>
+        const samples = [];
+        for (let f = 0; f < this.frames; f++) {
+            const lla = exportPositionLLA(this.v(f), true);
+            samples.push(lla && {timeMS: GlobalDateTimeNode.frameToMS(f), lat: lla[0], lon: lla[1], altMSL: lla[2]});
+        }
+        const kml = `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2">
 <Document>
 <name>${trackNameXML}</name>
@@ -158,47 +162,7 @@ export class CNodeArray extends CNode {
 <LineStyle><color>ff0000ff</color><width>4</width></LineStyle>
 <IconStyle><Icon><href>http://maps.google.com/mapfiles/kml/shapes/airports.png</href></Icon></IconStyle>
 </Style>
-<gx:Track>
-<altitudeMode>absolute</altitudeMode>
-<extrude>1</extrude>
-`;
-        const whenLines = [];
-        const coordLines = [];
-
-        for (let f = 0; f < this.frames; f++) {
-            const timeMS = GlobalDateTimeNode.frameToMS(f);
-            const dateStr = new Date(timeMS).toISOString();
-            whenLines.push(`<when>${dateStr}</when>`);
-
-            const frameData = this.v(f);
-            let lat, lon, alt;
-            let altReference = "HAE";
-            if (frameData.lla) {
-                [lat, lon, alt] = frameData.lla;
-                altReference = frameData.altReference ?? "HAE";
-            } else if (frameData.position) {
-                const llaVec = ECEFToLLAVD_radii(frameData.position);
-                lat = llaVec.x;
-                lon = llaVec.y;
-                alt = llaVec.z;
-            } else {
-                lat = 0;
-                lon = 0;
-                alt = 0;
-            }
-
-            // KML "absolute" altitude is measured from the EGM96 geoid (MSL) per
-            // OGC KML 2.2/2.3 — Google Earth reads it as height above sea level.
-            // Convert HAE frames to MSL (H = h - N), mirroring exportMISBCompliantCSV.
-            if (altReference === "HAE") {
-                alt -= meanSeaLevelOffset(lat, lon);
-            }
-            coordLines.push(`<gx:coord>${lon} ${lat} ${alt}</gx:coord>`);
-        }
-
-        kml += whenLines.join("\n") + "\n";
-        kml += coordLines.join("\n") + "\n";
-        kml += `</gx:Track>
+${trackGeometryXML(samples, {perFrame: true})}
 </Placemark>
 </Document>
 </kml>`;

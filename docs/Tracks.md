@@ -85,6 +85,8 @@ To use a second track from another file, select it in **Target → Target Track*
 
 When one file holds two aircraft tracks, Sitrec sets up the pair (see [Camera and Target from One File](#camera-and-target-from-one-file)). It finds the time of closest approach between the two tracks and re-times the sitch so it starts there, moves the main view over the closest approach, and sets the **Camera Heading** to **To Target** so the camera points at the second track. A MISB file with a frame-center track, a STANAG file and a BOT file do not re-time the sitch to a closest approach, because Sitrec does not treat their tracks as separate aircraft.
 
+Sitrec estimates closest approach by moving each object at constant velocity along a straight segment in Earth-centered coordinates between each pair of valid fixes. The closest approach can occur between recorded timestamps. Long gaps or turns between fixes make that estimate less reliable.
+
 Sitrec re-times the sitch only when the two tracks overlap in time. If they have no time in common (for example, one track ends before the other starts, or ends at the same moment the other starts), the start time of the sitch does not change and the main view is not moved to a closest approach.
 
 ![Two aircraft tracks at the Lake Michigan shore: the camera track UAL267 and the target track DAL2474, with red lines of sight from one to the other and cyan frustum lines](docimages/tracks-two-aircraft-lakemichigan.jpg)

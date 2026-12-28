@@ -47,6 +47,32 @@ function sampleGroundVelocities(track, startFrame, endFrame, frameStep) {
     return samples;
 }
 
+// Equal airspeeds constrain the circle center only along differences of
+// ground velocities. If those differences lie on a line, a whole family of
+// winds has the same fit. Measure spread along both principal axes in m/s.
+function hasVelocitySpread(samples) {
+    let east = 0, north = 0;
+    for (const {e, n} of samples) {
+        east += e;
+        north += n;
+    }
+    east /= samples.length;
+    north /= samples.length;
+    let ee = 0, en = 0, nn = 0;
+    for (const {e, n} of samples) {
+        ee += (e - east) ** 2;
+        en += (e - east) * (n - north);
+        nn += (n - north) ** 2;
+    }
+    const major = (ee + nn + Math.hypot(ee - nn, 2 * en)) / 2;
+    if (!(major > 0)) return false;
+    const minor = (ee * nn - en * en) / major;
+    // Practical guard against a nearly straight track or tiny jitter.
+    // Require 0.05 m/s RMS and 1% of the major-axis spread on the weak
+    // axis. This is a geometry check, not an estimate of wind uncertainty.
+    return minor >= Math.max(samples.length * 0.05 ** 2, major * 0.01 ** 2);
+}
+
 // Standard deviation of |groundV - windV| across all samples — lower is
 // flatter (closer to constant airspeed).
 function airspeedStdDev(samples, fromDeg, speedMs) {
@@ -144,7 +170,7 @@ export function estimateWindFromConstantAirspeed(track, options = {}) {
     if (endFrame - startFrame < 4) return null;
 
     const samples = sampleGroundVelocities(track, startFrame, endFrame, frameStep);
-    if (samples.length < 4) return null;
+    if (samples.length < 4 || !hasVelocitySpread(samples)) return null;
 
     let maxSpeed = -Infinity;
     let minSpeed = Infinity;

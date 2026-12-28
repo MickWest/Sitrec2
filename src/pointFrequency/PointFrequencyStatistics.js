@@ -115,6 +115,170 @@ export function irregularTransform(samples, positions, re, im) {
     }
 }
 
+// A real tone has two mirror lobes. Within a Hann main lobe of Nyquist
+// these overlap, so doubling a padded bin can almost double the true peak.
+// Fit the strongest local sinusoid by weighted explained energy, then remove
+// only its reflected lobe before converting to one-sided amplitudes.
+// Demodulation by (-1)^n moves Nyquist to zero. Center the window so that
+// sine and cosine are orthogonal and its transform W is real and even.
+function correctNyquistLobe(re, im, amplitude, count, weight) {
+    const size = re.length, end = size / 2;
+    const step = 2 * Math.PI / size, center = (count - 1) / 2;
+    const width = Math.ceil(2 * size / (count - 1));
+    const W = new Float64Array(2 * width + 1);
+    // Centered Hann = 1/2 + 1/2 cos(2pi*x/(count-1)).
+    const rect = x => Math.abs(x) < 1e-12 ? count : Math.sin(count * x / 2) / Math.sin(x / 2);
+    const shift = 2 * Math.PI / (count - 1);
+    for (let j = 0; j < W.length; j++) {
+        const x = j * step;
+        W[j] = .5 * rect(x) + .25 * (rect(x + shift) + rect(x - shift));
+    }
+
+    const u = new Float64Array(width + 1), v = new Float64Array(width + 1);
+    let best = 0, energy = -1, a = 0, b = 0;
+    for (let j = 0; j <= width; j++) {
+        const c = Math.cos(j * step * center), s = Math.sin(j * step * center);
+        u[j] = re[end - j] * c + im[end - j] * s;
+        v[j] = im[end - j] * c - re[end - j] * s;
+        const cosAmp = 2 * u[j] / (weight + W[2 * j]);
+        // At Nyquist only the alternating cosine can be measured.
+        const sinAmp = j === 0 ? 0 : 2 * v[j] / (weight - W[2 * j]);
+        const explained = cosAmp * u[j] + sinAmp * v[j];
+        if (explained > energy) {
+            best = j; energy = explained; a = cosAmp; b = sinAmp;
+        }
+    }
+    // Keep the original undoubled endpoint. Only interior bins include
+    // both a positive-frequency estimate and an unwanted reflected term.
+    for (let j = 1; j <= width; j++) {
+        const mirror = W[j + best] / 2;
+        amplitude[end - j] = 2 * Math.hypot(u[j] - a * mirror, v[j] + b * mirror) / weight;
+    }
+}
+
+// A nonuniform clock has no exact Nyquist reflection, but small timing
+// errors still leave two overlapping lobes. Measure that overlap at the
+// actual sample times instead of assuming it is either zero or perfect.
+function correctIrregularLobe(positions, samples, re, im, amplitude, weight) {
+    const count = positions.length, end = re.length / 2, step = Math.PI / end;
+    const width = Math.ceil(2 * re.length / (count - 1)), center = (count - 1) / 2;
+
+    // A periodic clock error (e.g. 33,34,33 ms) can mix a strong interior
+    // tone into the weak quadrature at the edge. Include the strongest
+    // well-separated interior peak in the fit, along with a straight line.
+    let peak = width;
+    for (let k = width + 1; k < end - 2 * width; k++) {
+        if (amplitude[k] > amplitude[peak]) peak = k;
+    }
+    let edge = 0;
+    for (let j = 0; j <= width; j++) edge = Math.max(edge, amplitude[end - j]);
+    const fitTone = peak > width && peak < end - 2 * width - 1 && amplitude[peak] > .1 * edge;
+    const left = amplitude[peak - 1], right = amplitude[peak + 1];
+    const curvature = 2 * amplitude[peak] - left - right;
+    const omega = step * (peak + (curvature > 0 ? .5 * (right - left) / curvature : 0));
+
+    // Weighted inner products of each nuisance term with the others, the
+    // data, and the cosine/sine pair for each candidate frequency.
+    const n = fitTone ? 4 : 2, firstPair = n + 1;
+    const rows = Array.from({length: n}, () => new Float64Array(firstPair + 2 * (width + 1)));
+    const wr = new Float64Array(2 * width + 1), wi = new Float64Array(wr.length);
+    const basis = [1, 0, 0, 0];
+    for (let i = 0; i < count; i++) {
+        const p = positions[i], w = .5 - .5 * Math.cos(2 * Math.PI * p / (count - 1));
+        basis[1] = (p - center) / count;
+        if (fitTone) {
+            basis[2] = Math.cos(omega * p);
+            basis[3] = Math.sin(omega * p);
+        }
+        for (let r = 0; r < n; r++) {
+            for (let k = 0; k < n; k++) rows[r][k] += w * basis[r] * basis[k];
+            rows[r][n] += samples[i] * basis[r]; // samples already include w
+        }
+
+        // X[end-j] has frequency pi - j*step. Its mirror contribution
+        // from end-k uses the window at 2*pi - (j+k)*step. A single phase
+        // rotation advances both sums through this short band of bins.
+        const c = Math.cos(step * p), s = Math.sin(step * p);
+        let x = Math.cos(Math.PI * p), y = -Math.sin(Math.PI * p);
+        let a = w * (x * x - y * y), b = 2 * w * x * y;
+        for (let j = 0; j < wr.length; j++) {
+            wr[j] += a;
+            wi[j] += b;
+            const next = c * a - s * b;
+            b = s * a + c * b;
+            a = next;
+            if (j > width) continue;
+            const pair = firstPair + 2 * j;
+            for (let r = 0; r < n; r++) {
+                rows[r][pair] += w * basis[r] * x;
+                rows[r][pair + 1] += w * basis[r] * y;
+            }
+            const nextX = c * x - s * y;
+            y = s * x + c * y;
+            x = nextX;
+        }
+    }
+    // Eliminate the nuisance terms once for all candidate bins.
+    for (let r = 0; r < n; r++) {
+        if (rows[r][r] < 1e-10 * weight) continue;
+        for (let k = r + 1; k < n; k++) {
+            const scale = rows[k][r] / rows[r][r];
+            for (let m = r; m < rows[k].length; m++) rows[k][m] -= scale * rows[r][m];
+        }
+    }
+
+    let best = 0, energy = -1, a = 0, b = 0;
+    for (let j = 0; j <= width; j++) {
+        // The window at twice the trial frequency gives the three entries
+        // of the cosine/sine Gram matrix via the double-angle identities.
+        let u = re[end - j], v = im[end - j];
+        let xx = (weight + wr[2 * j]) / 2, yy = (weight - wr[2 * j]) / 2, xy = wi[2 * j] / 2;
+        const pair = firstPair + 2 * j;
+        for (let r = 0; r < n; r++) {
+            const row = rows[r], norm = row[r];
+            if (norm < 1e-10 * weight) continue;
+            const x = row[pair], y = row[pair + 1];
+            u -= row[n] * x / norm;
+            v -= row[n] * y / norm;
+            xx -= x * x / norm;
+            yy -= y * y / norm;
+            xy -= x * y / norm;
+        }
+        // Rotate onto the principal axes. Limit the ratio of noise gains
+        // to about 32. Very small jitter should not turn a numerically
+        // measurable quadrature into a large spurious amplitude.
+        const axis = .5 * Math.atan2(2 * xy, xx - yy), ca = Math.cos(axis), sa = Math.sin(axis);
+        const gap = Math.hypot(2 * xy, xx - yy);
+        const major = (xx + yy + gap) / 2, minor = (xx + yy - gap) / 2;
+        if (major < 1e-10 * weight) continue;
+        const strong = (ca * u + sa * v) / major;
+        const weak = minor < .001 * major ? 0 : (ca * v - sa * u) / minor;
+        const explained = major * strong ** 2 + minor * weak ** 2;
+        if (explained > energy) {
+            best = j; energy = explained;
+            a = ca * strong - sa * weak;
+            b = sa * strong + ca * weak;
+        }
+    }
+
+    // Remove the fitted background leakage and reflected lobe. Irregular
+    // sampling can carry both quadratures even at the mean-rate endpoint.
+    const chosen = firstPair + 2 * best;
+    for (let j = 0; j <= width; j++) {
+        let u = re[end - j], v = im[end - j];
+        const pair = firstPair + 2 * j;
+        for (let r = 0; r < n; r++) {
+            const row = rows[r], norm = row[r];
+            if (norm < 1e-10 * weight) continue;
+            const factor = (row[n] - a * row[chosen] - b * row[chosen + 1]) / norm;
+            u -= factor * row[pair];
+            v -= factor * row[pair + 1];
+        }
+        const x = wr[j + best], y = wi[j + best];
+        amplitude[end - j] = Math.hypot(2 * u - a * x - b * y, 2 * v - a * y + b * x) / weight;
+    }
+}
+
 // times (seconds) are given only for irregular frame timing. Each sample is
 // then placed at its real time, in units of the mean frame step 1/fps.
 // minPeakHz is the lowest frequency the peak search considers. Slow brightness
@@ -154,6 +318,11 @@ export function amplitudeSpectrum(values, fps, times = null, {minPeakHz = 0} = {
     for (let i = 0; i < frequencies.length; i++) {
         frequencies[i] = i * fps / size;
         amplitude[i] = Math.hypot(re[i], im[i]) * (i === 0 || i === size / 2 ? 1 : 2) / weight;
+    }
+    if (!positions || positions.every((p, i) => Math.abs(p - i) < 1e-8)) {
+        correctNyquistLobe(re, im, amplitude, count, weight);
+    } else {
+        correctIrregularLobe(positions, samples, re, im, amplitude, weight);
     }
     const nyquist = fps / 2, peakFloor = Math.max(0, Number(minPeakHz) || 0);
     const peakFloorAboveNyquist = peakFloor >= nyquist;
@@ -200,7 +369,12 @@ export function frequencySampling(source, indices) {
         const delta = times[i] - times[i - 1];
         if (!(delta > 0)) throw new Error('The selected range has frames out of time order');
         minStep = Math.min(minStep, delta); maxStep = Math.max(maxStep, delta);
-        if (Math.abs(delta - step) > Math.max(2, step * .01)) irregular = true;
+        // A sequence of small interval errors can still move a fast tone
+        // through multiple cycles. Bound drift from the uniform grid too.
+        const tolerance = Math.max(2, step * .01);
+        if (Math.abs(delta - step) > tolerance || Math.abs(times[i] - times[0] - i * step) > tolerance) {
+            irregular = true;
+        }
     }
     return {fps: 1e6 / step, times: times.map(time => (time - times[0]) / 1e6),
         irregular, minFps: 1e6 / maxStep, maxFps: 1e6 / minStep};

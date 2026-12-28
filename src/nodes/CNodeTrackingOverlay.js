@@ -20,7 +20,8 @@ import {
     endpointRangeFromAngularSize,
     speedBetween,
 } from "../AngularSizeMath";
-import {videoPixelRay} from "../VideoPixelRay";
+import {unobservedLensSpans, videoPixelRay} from "../VideoPixelRay";
+import {refreshTrackingLens, videoTrackingLens} from "../VideoTrackingLens";
 
 /*
     the intent of a tracking overlay is to track point on a video
@@ -360,6 +361,13 @@ export class CNodeVideoTrackKeyframeB extends CDraggableCircle {
 }
 
 
+// A placed Perspective mark takes precedence over the fixed-pinhole
+// preview, including at fractional frames. Use it for both rays and masks.
+function trackingPixel(overlay, f) {
+    const pick = overlay.curveType === "Perspective" ? overlay.keyframes.find(k => k.frame === f) : null;
+    return pick ? [pick.x, pick.y] : overlay.pointsXY[f];
+}
+
 export class CNodeTrackingOverlay extends CNodeActiveOverlay {
     constructor(v) {
         super(v);
@@ -398,6 +406,14 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
             NodeMan.recalculateAllRootFirst();
         })
             .tooltip(t("trackingOverlay.limitAB.tooltip"))
+
+        this.useCameraLens = true;
+        this.manualTrackingFolder.add(this, "useCameraLens").listen()
+            .name(t("trackingOverlay.useCameraLens.label", {defaultValue: "Use Camera Lens"}))
+            .tooltip(t("trackingOverlay.useCameraLens.tooltip", {
+                defaultValue: "Use the matched camera's fisheye or panorama calibration for Manual Tracking and Point Track. Turn off for ordinary rectilinear footage when the lens changes only the display.",
+            }))
+            .onChange(() => refreshTrackingLens(this.in.cameraLOSNode.in.cameraNode.cameraIndex ?? 1, true));
 
         this.curveType = "Spline2";
         this.smoothingKind = "manualTracking";
@@ -564,6 +580,7 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
             return;
         }
 
+        const savedDistance = startDistNode.value;
         const minDistNM = 0.00;
         const maxDistNM = 200;
 
@@ -573,10 +590,11 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
             startDistNode.value = distNM;
             startDistNode.recalculate();
             traverseNode.recalculate();
+            if (traverseNode.perspectiveMissRadians === null) return Infinity;
             const Ta = this.keyframes[0].frame;
-            const Tc = this.keyframes[this.keyframes.length - 1].frame;
-            const P_A = traverseNode.getValueFrame(Ta).position;
-            const P_C = traverseNode.getValueFrame(Tc).position;
+            const Tc = this.keyframes[2].frame;
+            const P_A = traverseNode.getValue(Ta).position;
+            const P_C = traverseNode.getValue(Tc).position;
 
             if (!useAirSpeed) {
                 return P_A.distanceTo(P_C);
@@ -607,7 +625,12 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
         }
 
         const optimalDistNM = (a + b) / 2;
-        startDistNode.setValue(optimalDistNM);
+        // A fixed camera admits arbitrarily small speeds as the whole
+        // trajectory shrinks to the camera. Keep the chosen scale when
+        // there is no finite interior solution.
+        const valid = optimalDistNM > minDistNM + tol && optimalDistNM < maxDistNM - tol
+            && Number.isFinite(calcTraverseDistance(optimalDistNM));
+        startDistNode.setValue(valid ? optimalDistNM : savedDistance);
         startDistNode.guiEntry.updateDisplay();
         NodeMan.recalculateAllRootFirst();
     }
@@ -677,11 +700,11 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
 
             const los = this.in.cameraLOSNode.getValueFrame(k.frame);
             const vFOV = extractFOV(this.in.fovNode.getValueFrame(k.frame));
-            if (!Number.isFinite(vFOV) || vFOV <= 0) continue;
 
             const dirA = this.rayForVideoXY(los, vFOV, k.x, k.y);
             const dirB = this.rayForVideoXY(los, vFOV, b.x, b.y);
 
+            if (!dirA || !dirB) continue;
             const theta = angleBetween(dirA.toArray(), dirB.toArray());
             const range = endpointRangeFromAngularSize(theta, sizeM);
             // B dragged onto A gives a zero angle and an infinite range.
@@ -706,6 +729,7 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
     updateSizeSolution() {
         const solution = this.sizeSolution();
         this._sizeSolution = solution;
+        this._sizeSecondsPerFrame = (Sit.simSpeed ?? 1) / Sit.fps;
 
         if (solution.length === 0) {
             this.sizeRangeText = "—";
@@ -723,7 +747,7 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
 
         const first = solution[0];
         const last = solution[solution.length - 1];
-        const dt = (last.frame - first.frame) / Sit.fps;
+        const dt = (last.frame - first.frame) * this._sizeSecondsPerFrame;
         const speed = speedBetween(first.position.toArray(), last.position.toArray(), dt);
 
         this.sizeSpeedText = Number.isFinite(speed)
@@ -811,6 +835,7 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
             startDistNode.value = distM / Units.big.toM;
             startDistNode.recalculate();
             traverseNode.recalculate();
+            if (traverseNode.perspectiveMissRadians === null) return NaN;
             return traverseNode.getValue(frame).position.distanceTo(cameraPos);
         };
 
@@ -944,13 +969,18 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
 
     // Unit direction of the ray through original-video pixel (vx, vy), for a camera
     // LOS carrying orthonormal heading/up/right and a vertical FOV in degrees.
-    // A true rectilinear pinhole, computed entirely in original-video pixel space;
-    // see VideoPixelRay.js for why, and for the Euler construction it replaced.
-    // Point Track (CNodeAutoTrackLOS) uses the same function.
+    // Point Track (CNodeAutoTrackLOS) uses this same video calibration.
     rayForVideoXY(los, vFOVDegrees, vx, vy) {
         return videoPixelRay(los, vFOVDegrees, vx, vy,
             this.overlayView.originalVideoWidth, this.overlayView.originalVideoHeight,
-            this.overlayView.videoData?.effectiveRotation ?? 0);
+            this.overlayView.videoData?.effectiveRotation ?? 0,
+            videoTrackingLens(this.overlayView, this.in?.cameraLOSNode, this.useCameraLens));
+    }
+
+    unobservedSpans() {
+        const lens = videoTrackingLens(this.overlayView, this.in.cameraLOSNode, this.useCameraLens);
+        if (!lens || !this.ensureOverlayGeometryReady()) return [];
+        return unobservedLensSpans(this.overlayView, lens, this.frames, f => trackingPixel(this, f));
     }
 
     getValueFrame(f) {
@@ -967,7 +997,7 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
         const vFOV = extractFOV(fovNode.getValueFrame(f));
 
         // x and y are in original video coordinates, which are pixels
-        const [vx, vy] = this.pointsXY[f];
+        const [vx, vy] = trackingPixel(this, f);
 
         // Only deliberately placed B handles are size observations. Do not use
         // abSize (a physical-size assumption) or interpolate missing B points.
@@ -975,12 +1005,14 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
         if (key) {
             const a = this.rayForVideoXY(los, vFOV, key.x, key.y);
             const b = this.rayForVideoXY(los, vFOV, key.bPoint.x, key.bPoint.y);
-            const degrees = angleBetween(a.toArray(), b.toArray()) * 180 / Math.PI;
+            const degrees = a && b ? angleBetween(a.toArray(), b.toArray()) * 180 / Math.PI : 0;
             // Explicit provisional measurement bounds, editable in analysis.
             los.angularSize = degrees > 0 ? {minDeg: degrees * .9, maxDeg: degrees * 1.1,
                 source: "Placed A/B points; provisional ±10% bounds", sourceTime: f} : null;
         } else los.angularSize = null;
-        los.heading = this.rayForVideoXY(los, vFOV, vx, vy);
+        const heading = this.rayForVideoXY(los, vFOV, vx, vy);
+        if (!heading) return {...los, unobserved: true, angularSize: null};
+        los.heading = heading;
 
         // up and right are no longer valid
         // could update them, but they are not used.
@@ -996,6 +1028,11 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
 
     recalculate() {
         this.updateCurve();
+        // Clock edits run a cascade too. Avoid recomputing every camera
+        // sightline on each pointer move during a drag.
+        if (this.usePointB && this._sizeSecondsPerFrame !== (Sit.simSpeed ?? 1) / Sit.fps) {
+            this.updateSizeSolution();
+        }
     }
 
     // Public accessor for the interpolated track point (original-video pixels) at frame f.
@@ -1180,8 +1217,8 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
             //   - uA, vA: initial screen position at keyframe A
             //   - a1, b1: linear velocity terms in screen space (before perspective division)
             //   - d: perspective depth rate - how fast the object approaches/recedes from camera
-            //        d > 0 means object is approaching (denominator decreases, object grows)
-            //        d < 0 means object is receding (denominator increases, object shrinks)
+            //        d > 0 means object is receding (denominator increases, object shrinks)
+            //        d < 0 means object is approaching (denominator decreases, object grows)
             //        d = 0 degenerates to linear motion (no perspective effect)
             //
             // The denominator (1 + d * tau) represents the relative depth change over time.
@@ -1193,20 +1230,15 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
             const tauB = Tb - Ta;
             const tauC = Tc - Ta;
 
-            // d = [(uC - uA)/τC - (uB - uA)/τB] / (uB - uC)
-            const denominator = uB - uC;
-            let d, a1, b1;
-
-            if (Math.abs(denominator) < 1e-10) {
-                // Degenerate case: uB ≈ uC, fall back to linear
-                d = 0;
-                a1 = (uB - uA) / tauB;
-                b1 = (vB - vA) / tauB;
-            } else {
-                d = ((uC - uA) / tauC - (uB - uA) / tauB) / denominator;
-                a1 = (uB - uA) / tauB + uB * d;
-                b1 = (vB - vA) / tauB + vB * d;
-            }
+            // Fit the shared depth rate using both pixel axes. A vertical
+            // track can constrain it just as well as a horizontal track.
+            const dx = uB - uC, dy = vB - vC;
+            const denominator = dx * dx + dy * dy;
+            const rateX = (uC - uA) / tauC - (uB - uA) / tauB;
+            const rateY = (vC - vA) / tauC - (vB - vA) / tauB;
+            const d = denominator > 1e-20 ? (dx * rateX + dy * rateY) / denominator : 0;
+            const a1 = (uB - uA) / tauB + uB * d;
+            const b1 = (vB - vA) / tauB + vB * d;
 
             const minDenom = 0.01;
             let tauEdge, xEdge, yEdge, dxEdge, dyEdge;
@@ -1235,6 +1267,13 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
                         (uA + a1 * tau) / denom,
                         (vA + b1 * tau) / denom
                     ];
+                }
+            }
+            // A noisy pick or a moving camera may not fit a single image
+            // curve. Preserve the original observations in that case too.
+            for (const k of this.keyframes.slice(0, 3)) {
+                if (Number.isInteger(k.frame) && k.frame >= 0 && k.frame < this.frames) {
+                    this.pointsXY[k.frame] = [k.x, k.y];
                 }
             }
         } else {
@@ -1857,6 +1896,7 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
         return {
             ...super.modSerialize(),
             curveType: this.curveType,
+            useCameraLens: this.useCameraLens,
             usePointB: this.usePointB,
             frameSpace: useSource ? "source" : "virtual",
             keyframes: this.keyframes.map(k => {
@@ -1886,6 +1926,7 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
     modDeserialize(v) {
         this.draggable = [];
      //   super.modDeserialize(v);
+        this.useCameraLens = v.useCameraLens ?? true;
         if (v.curveType !== undefined) {
             this.curveType = v.curveType;
         }
