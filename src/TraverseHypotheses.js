@@ -283,6 +283,19 @@ export function computeSaddle(dataset, slowProfile, slowOpts = {}) {
         windowMetrics,
     };
 }
+// Terrain constrains the path between measurements, including interior gaps.
+// Extrapolation before takeoff or after landing is only for display. Keep the
+// same sample positions for hypothesis grading, family screens and the cache.
+export function trackGroundFrames(dataset, samples = 48) {
+    const {first, last} = physicsObservationWindow(dataset);
+    if (!dataset.n || dataset.unobserved?.[first] || dataset.excluded?.has(first)) return [];
+    const step = Math.max(1, Math.floor((last - first) / samples) || 1);
+    const frames = [];
+    for (let f = first; f < last; f += step) frames.push(f);
+    frames.push(last);
+    return frames;
+}
+
 // signedAGL(ecefPoint, enuZ) -> metres above local ground. INJECTED, because
 // the real implementation reaches getPointBelow/calculateAltitude in threeExt
 // and therefore the loaded scene.
@@ -290,11 +303,12 @@ export function computeSaddle(dataset, slowProfile, slowOpts = {}) {
 // The ENU height is passed alongside the ECEF point so a flat-plane probe can
 // answer directly (enuZ - groundZ) instead of converting back out of ECEF; the
 // scene-backed probe ignores it. See flatTerrainProbes().
-export function trackGroundStats(track, n, originLat, originLon, signedAGL, samples = 48) {
-    if (!track || n < 1 || typeof signedAGL !== "function") return null;
-    const ecef = unpackTrackToECEF(track, n, originLat, originLon);
-    const step = Math.max(1, Math.floor((n - 1) / samples) || 1);
-    let minAGL = Infinity, maxAGL = -Infinity, below = 0, tested = 0;
+export function trackGroundStats(track, frames, originLat, originLon, signedAGL, samples = 48) {
+    // A frame count still means an uninterrupted track for standalone callers.
+    if (typeof frames === "number") frames = trackGroundFrames({n: frames}, samples);
+    if (!track || !frames.length || typeof signedAGL !== "function") return null;
+    const ecef = unpackTrackToECEF(track, track.length / 3, originLat, originLon);
+    let minAGL = Infinity, maxAGL = -Infinity, below = 0, startAGL, endAGL;
     // Frozen ground TRACE: the local terrain level directly under each
     // sampled track point ([x, y, zGround] metres, ENU). At the same
     // horizontal location the geodetic-altitude difference IS the local-z
@@ -303,21 +317,20 @@ export function trackGroundStats(track, n, originLat, originLon, signedAGL, samp
     // burial is visible against the LOCAL terrain, which a single flat
     // minimum plane cannot show on sloped ground.
     const trace = [];
-    for (let f = 0; f < n; f += step) {
+    for (const f of frames) {
         const agl = signedAGL(ecef[f].position, track[f * 3 + 2]);
+        if (f === frames[0]) startAGL = agl;
+        if (f === frames[frames.length - 1]) endAGL = agl;
         if (agl < minAGL) minAGL = agl;
         if (agl > maxAGL) maxAGL = agl;
         if (agl < -UNDERGROUND_TOL) below++;
-        tested++;
         if (Number.isFinite(agl)) {
             trace.push(track[f * 3], track[f * 3 + 1], track[f * 3 + 2] - agl);
         }
     }
     return {
-        minAGL, maxAGL,
-        startAGL: signedAGL(ecef[0].position, track[2]),
-        endAGL: signedAGL(ecef[n - 1].position, track[(n - 1) * 3 + 2]),
-        fracBelow: tested ? below / tested : 0,
+        minAGL, maxAGL, startAGL, endAGL,
+        fracBelow: below / frames.length,
         trace: Float64Array.from(trace),
     };
 }
@@ -1518,10 +1531,11 @@ export function buildHypotheses({dataset, sweep, ca, horizontalSpeed, plausible,
     // infinity, astronomical bodies, or satellite identifications.
     {
         const mode = groundMode;
+        const frames = trackGroundFrames(dataset);
         for (const h of list) {
             if (!h.track || h.atInfinity || h.identity) continue;
             if (h.params && (h.params.object !== undefined || h.params.satellite !== undefined)) continue;
-            const stats = trackGroundStats(h.track, h.track.length / 3, originLat, originLon, signedAGL);
+            const stats = trackGroundStats(h.track, frames, originLat, originLon, signedAGL);
             if (!stats) continue;
             h.groundStats = stats;
             // Even ground-native solvers use an idealized curved shell sampled

@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import {installLookViews} from "../src/LookViews";
+import {videoTrackingLens} from "../src/VideoTrackingLens";
 import {ViewMan} from "../src/CViewManager";
 import {createLookCamera} from "../src/LookCamera";
 import {Globals, NodeMan, guiMenus} from "../src/Globals";
@@ -103,6 +104,29 @@ describe("Camera submenus", () => {
         bar.destroy();
         hideRightSidebar();
         style.remove();
+    });
+
+    test("relinking equal-size videos refreshes cached size and both tracks with the new lens", () => {
+        nodes.video = {id: "video", originalVideoWidth: 1000, originalVideoHeight: 1000};
+        nodes.video2 = {...nodes.video, id: "video2"};
+        const cameraLOSNode = {in: {cameraNode: primary}};
+        const lens = () => videoTrackingLens(nodes.video, cameraLOSNode)?.kind ?? "pinhole";
+        const manual = nodes.trackingOverlay = {in: {cameraLOSNode}, keyframes: [{frame: 0}],
+            updateSizeSolution: jest.fn(lens), recalculateCascade: jest.fn(lens)};
+        const auto = nodes.autoTrackLOS = {in: {cameraLOSNode}, hasTrackData: () => true,
+            recalculateCascade: jest.fn(lens)};
+        Globals.fisheye = {enabled: true};
+        try {
+            expect(lens()).toBe("radial");
+            system.referenceVideo = 2;
+            system.referenceVideo = 2; // unchanged
+            system.referenceVideo = 1;
+            for (const refresh of [manual.updateSizeSolution, manual.recalculateCascade, auto.recalculateCascade]) {
+                expect(refresh.mock.results.map(r => r.value)).toEqual(["pinhole", "radial"]);
+            }
+        } finally {
+            delete Globals.fisheye;
+        }
     });
 
     test("a checked camera panel follows its camera and hides while no pane shows it", () => {

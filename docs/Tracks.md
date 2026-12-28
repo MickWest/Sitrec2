@@ -416,6 +416,10 @@ against the accuracy you need. The original data stays available.
 
 Only controls for the selected method are shown. On an imported track,
 **spline** and **timed** use the recorded fixes without a frame-based window.
+Sitrec orders valid fixes by time. If several fixes have the same timestamp,
+the last valid row in the file supplies the position and any recorded ground
+speed. The raw track and closest approach calculation use the same rule.
+The original row order stays intact.
 
 | Parameter | Range (default) | Description |
 |-----------|-----------------|-------------|
@@ -500,6 +504,11 @@ Some formats (frame numbers, seconds from zero) don't have absolute times. For t
 - Sitrec uses the [chrono-node](https://github.com/wanasit/chrono) library to parse flexible date/time input
 
 ### Time Offset
+
+When the camera uses a recorded MISB field of view, playback and the per-frame
+CSV export interpolate the zoom angle between fixes at the adjusted time.
+Outside that interval they hold the first or last recorded field of view,
+even if the position continues to move.
 
 Every track loaded from a file has a **Time offset (sec)** slider (-600 to +600 seconds) in its folder in the Tracks menu, for fine-tuning synchronization. A positive value moves the track earlier: each frame shows the position recorded that many seconds later. For a larger difference, change the Start Time (see [Time, Frames and Syncing](TimeAndSync.md)). The slider is useful when:
 

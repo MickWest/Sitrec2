@@ -12,7 +12,7 @@ jest.mock("../../src/Globals", () => ({
     Globals: {exportTagNumber: 0},
     NodeMan: {},
     Sit: {frames: 0},
-    Units: {speed: {toM: 1, abbrev: "m/s"}}
+    Units: {speed: {toM: 1, abbrev: "m/s"}, big: {toM: 1852}}
 }));
 
 jest.mock("../../src/utils", () => ({
@@ -42,7 +42,7 @@ jest.mock("../../src/CEventManager", () => ({
     }
 }));
 
-const {Sit} = require("../../src/Globals");
+const {NodeMan, Sit, Units} = require("../../src/Globals");
 const {CNodeTrackingOverlay, CNodeVideoTrackKeyframeB} = require("../../src/nodes/CNodeTrackingOverlay.js");
 
 test("Point B speed uses scene elapsed time, including changes to the simulation speed", () => {
@@ -305,5 +305,89 @@ describe("Perspective traverse from three measured rays", () => {
         const result = solve(f => origin.clone().add(new Vector3(100 * f, f === 1 ? 25 : 0, 1000)));
         expect(result.perspectiveMissRadians).toBeGreaterThan(.01);
         expect(result.array[1].bad).toBe(true);
+    });
+});
+
+describe("Perspective range controls with a moving observer", () => {
+    const cameras = [new Vector3(-100, 0, 0), new Vector3(0, 200, 0), new Vector3(-100, 400, 0)];
+    const target = new Vector3(0, 1000, 0);
+    const trueStart = target.distanceTo(cameras[0]);
+
+    function controls({wind = new Vector3(), times = [0, 1, 2]} = {}) {
+        const getValueFrame = frame => {
+            const t = frame - times[0];
+            const position = new Vector3(-100 * (t - 1) ** 2, 200 * t, 0);
+            const point = target.clone().addScaledVector(wind, t);
+            return {position, heading: point.sub(position).normalize()};
+        };
+        const overlay = Object.assign(Object.create(CNodeTrackingOverlay.prototype), {
+            keyframes: times.map(frame => ({frame})), curveType: "Perspective",
+            getValueFrame, updateSizeSolution: jest.fn(),
+        });
+        const LOS = {frames: 3, getObject: () => overlay, v: getValueFrame};
+        const startDistance = {value: 3, guiEntry: {updateDisplay: jest.fn()},
+            setValue(value) { this.value = value; }, v() { return this.value * Units.big.toM; }};
+        const traverse = {in: {LOS, startDist: startDistance}};
+        const nodes = {startDistance, LOSTraversePerspective: traverse, targetWind: {getValueFrame: () => wind}};
+        NodeMan.get = key => nodes[key];
+        NodeMan.recalculateAllRootFirst = jest.fn(() => CNodeLOSTraversePerspective.prototype.recalculate.call(traverse));
+        return {overlay, startDistance, traverse};
+    }
+
+    afterEach(() => {
+        delete NodeMan.get;
+        delete NodeMan.recalculateAllRootFirst;
+    });
+
+    test.each([false, true])("finds a finite speed minimum below the first search trials, air=%s", useAir => {
+        const wind = useAir ? new Vector3(5, 0, 0) : new Vector3();
+        const {overlay, startDistance, traverse} = controls({wind});
+        CNodeLOSTraversePerspective.prototype.recalculate.call(traverse);
+        expect(traverse.perspectiveMissRadians).toBeNull(); // Even 3 NM puts C behind its camera.
+        overlay.minimizeTraverseSpeed(useAir);
+        expect(startDistance.v()).toBeCloseTo(trueStart, 6);
+        expect(NodeMan.recalculateAllRootFirst).toHaveBeenCalledTimes(1);
+        traverse.array.forEach(({position, bad}, i) => {
+            expect(bad).toBe(false);
+            expect(position.distanceTo(target.clone().addScaledVector(wind, i))).toBeLessThan(1e-6);
+        });
+    });
+
+    test.each([0, 1, 2])("a size measurement at mark %i recovers the start range", i => {
+        const times = [.125, 1.125, 2.125];
+        const {overlay, startDistance} = controls({times});
+        overlay._sizeSolution = [{frame: times[i], range: target.distanceTo(cameras[i]), cameraPosition: cameras[i]}];
+        overlay.setStartDistanceFromSize();
+        expect(startDistance.v()).toBeCloseTo(trueStart, 6);
+        expect(NodeMan.recalculateAllRootFirst).toHaveBeenCalledTimes(1);
+    });
+
+    test("no scale change when the only ground-speed minimum is at the camera", () => {
+        const {overlay, startDistance} = controls();
+        overlay.getValueFrame = frame => ({
+            position: new Vector3(4461900, 2256100, 3936030),
+            heading: new Vector3(frame * .1, 1000, 100).normalize(),
+        });
+        overlay.minimizeTraverseSpeed(false);
+        expect(startDistance.value).toBe(3);
+        expect(NodeMan.recalculateAllRootFirst).not.toHaveBeenCalled();
+    });
+
+    test.each([
+        ["a negative start range at C", {frame: 2, range: 5000, cameraPosition: cameras[2]}],
+        ["two possible starts at a later mark", {frame: 3, range: 30, cameraPosition: target}],
+    ])("leaves the setting alone for %s", (_reason, measurement) => {
+        const {overlay, startDistance} = controls();
+        if (measurement.frame > 2) overlay.keyframes.push({frame: measurement.frame});
+        overlay._sizeSolution = [measurement];
+        const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+        try {
+            overlay.setStartDistanceFromSize();
+            expect(warn).toHaveBeenCalledWith(expect.stringContaining("no unique positive start distance"));
+            expect(startDistance.value).toBe(3);
+            expect(NodeMan.recalculateAllRootFirst).not.toHaveBeenCalled();
+        } finally {
+            warn.mockRestore();
+        }
     });
 });

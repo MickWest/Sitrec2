@@ -17,7 +17,10 @@ jest.mock('../../src/CObjectTracking', () => ({getObjectTracker: jest.fn()}));
 
 const {assert} = require('../../src/assert');
 const {getObjectTracker} = require('../../src/CObjectTracking');
+const {CNodeLOSTraverse} = require('../../src/nodes/CNodeLOSTraverse');
 const {CNodeLOSTraverseUseRange} = require('../../src/nodes/CNodeLOSTraverseUseRange');
+const {sampleTraversePath, traversePathPlacemarkXML} = require('../../src/ExportCameraKML');
+const {sampleTrackAtOneHertz} = require('../../src/ExportObjectKMZ');
 const {CNodeAutoTrackLOS} = require('../../src/nodes/CNodeAutoTrackLOS');
 const {CNodeTrackingOverlay} = require('../../src/nodes/CNodeTrackingOverlay');
 
@@ -263,9 +266,8 @@ describe("tracking through the source camera lens", () => {
         }
     });
 
-    test.each(["Manual Track", "Point Track"])("Use Range bridges lens-masked %s frames", choice => {
+    function maskedTraverse(choice, pointsXY) {
         const view = {...makeView(PLAIN), id: "video", originalVideoWidth: 1000, originalVideoHeight: 1000};
-        const pointsXY = [[750, 500], [0, 0], [750, 500]];
         const {node: point} = makeNode(view, {x: 750, y: 500});
         point.frames = pointsXY.length;
         point.in.cameraLOSNode = {in: {cameraNode: camera}, getValueFrame: makeLOS};
@@ -282,7 +284,12 @@ describe("tracking through the source camera lens", () => {
         const inputs = {"Manual Track": manual, "Point Track": point};
         const LOS = {choice, inputs, frames: point.frames, v: f => inputs[choice].getValueFrame(f)};
         const rangeTrack = {array: pointsXY.map(() => ({misbRow: {21: 1000}}))};
-        const traverse = {in: {LOS, rangeTrack}, source: {column: 21}, show: () => {}};
+        return {in: {LOS, rangeTrack, startDist: {v: () => 1000}}, source: {column: 21}, show: () => {}};
+    }
+
+    test.each(["Manual Track", "Point Track"])("Use Range bridges lens-masked %s frames", choice => {
+        const traverse = maskedTraverse(choice, [[750, 500], [0, 0], [750, 500]]);
+        const {LOS} = traverse.in;
         expect(LOS.v(1).unobserved).toBe(true);
         CNodeLOSTraverseUseRange.prototype.recalculate.call(traverse);
         const positions = traverse.array.map(p => p.position);
@@ -294,6 +301,24 @@ describe("tracking through the source camera lens", () => {
         expect(LOS.v(1).unobserved).toBeFalsy();
         CNodeLOSTraverseUseRange.prototype.recalculate.call(traverse);
         expect(traverse.array[1].position.distanceTo(positions[0])).toBeGreaterThan(100);
+    });
+
+    test.each(["Manual Track", "Point Track"])("wholly masked %s cannot export a camera or object path", choice => {
+        const traverse = maskedTraverse(choice, [[0, 0], [1, 1], [2, 2]]);
+        traverse.in.LOS.inputs[choice].in.cameraLOSNode.getValueFrame = f =>
+            ({...makeLOS(), position: new Vector3(6378137, 10 * f, 0)});
+        const track = {v: f => traverse.array[f]};
+        for (const method of [CNodeLOSTraverse, CNodeLOSTraverseUseRange]) {
+            method.prototype.recalculate.call(traverse);
+            expect(traverse.array).toHaveLength(3);
+            for (const sample of traverse.array) {
+                expect(sample.position.toArray().every(Number.isFinite)).toBe(true);
+                expect(sample.bad).toBe(true);
+            }
+            expect(traversePathPlacemarkXML(sampleTraversePath(track, 3), "Masked")).toBe("");
+            expect(sampleTrackAtOneHertz(track, {frames: 3, fps: 1, frameToMS: f => f * 1000}))
+                .toEqual([null, null, null]);
+        }
     });
 
     test("a rectangular panorama uses the clip's field, including the pole limit", () => {

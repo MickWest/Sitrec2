@@ -151,11 +151,12 @@ test("the timed smoother follows a frame-relative track's fixed start on a clock
     expect(smooth.p(1).x).toBeCloseTo(10,9);
 });
 
-test("duplicate timestamps are discarded without changing or propagating bad rows", () => {
+test("duplicate video timestamps use the last valid fix without changing source rows", () => {
     const {smooth,data}=sparseClockFixture();
     smooth.method="timed";
     data.getRecordPTSms=i=>[0,0,200][i];
-    expect(smooth.p(2).x).toBeCloseTo(15,9);
+    expect(smooth.p(0).x).toBe(10);
+    expect(smooth.p(2).x).toBeCloseTo(17.5,9);
     expect(data.array[1].position.x).toBe(10);
 });
 

@@ -209,31 +209,47 @@ export function windTracerDisplacement(theta, times) {
         return (b >= 0 ? 1 : -1) * vTerm * Math.sqrt(Math.abs(b));
     };
 
-    let dz = 0, accE = 0, accN = 0, prevE = 0, prevN = 0;
-    for (let i = 0; i < n; i++) {
-        if (i) {
-            // RK4 on the single vertical state. The dynamics are smooth and
-            // non-stiff (that is the whole point of working in dz rather than
-            // in a force balance that cancels to one part in fifty), so one
-            // step per sample is ample.
-            const t0 = times[i - 1], h = times[i] - t0;
+    // The strided search can skip a whole cooling transition in a hidden
+    // span. Integrate height and wind together at least 20 times per shortest
+    // allowed cooling time (5 s), without adding any LOS observations.
+    const maxStep = 0.25;
+    // Very sparse timestamps must not trigger an unbounded loop. After
+    // 40 cooling times lift is below roundoff. For a cold envelope,
+    // sqrt(1 + dz/H) falls at vTerm/(2H) from at most sqrt(2) to zero.
+    // Past that bound height is fixed and wind is linear in time.
+    const settledBy = Math.max(0, tOut + 40 * tau) + 2 * Math.SQRT2 * H_EFF / vTerm;
+    let dz = 0, accE = 0, accN = 0, prevE = 1, prevN = 1;
+    for (let i = 1; i < n; i++) {
+        const start = times[i - 1] - times[0], end = times[i] - times[0];
+        if (!Number.isFinite(end) || end < start) throw new Error("Invalid wind tracer time interval");
+        const dt = Math.min(end, settledBy) - start;
+        const steps = Math.max(1, Math.ceil(dt / maxStep));
+        const h = dt / steps;
+        for (let j = 0; dt > 0 && j < steps; j++) {
+            const t0 = start + j * h;
             const k1 = wOf(t0, dz);
             const k2 = wOf(t0 + h / 2, dz + h * k1 / 2);
             const k3 = wOf(t0 + h / 2, dz + h * k2 / 2);
             const k4 = wOf(t0 + h, dz + h * k3);
             dz += h * (k1 + 2 * k2 + 2 * k3 + k4) / 6;
+
+            let mult = 1 + shear * dz;
+            if (mult < MULT_MIN) mult = MULT_MIN;
+            if (mult > MULT_MAX) mult = MULT_MAX;
+            const s = (t0 + h) / T;
+            const vE = mult * (1 + chE * s), vN = mult * (1 + chN * s);
+            accE += 0.5 * (vE + prevE) * h;
+            accN += 0.5 * (vN + prevN) * h;
+            prevE = vE; prevN = vN;
         }
-        let mult = 1 + shear * dz;
-        if (mult < MULT_MIN) mult = MULT_MIN;
-        if (mult > MULT_MAX) mult = MULT_MAX;
-        const s = (times[i] - times[0]) / T;
-        const vE = mult * (1 + chE * s), vN = mult * (1 + chN * s);
-        if (i) {
-            const dt = times[i] - times[i - 1];
-            accE += 0.5 * (vE + prevE) * dt;
-            accN += 0.5 * (vN + prevN) * dt;
+        if (end > settledBy) {
+            dz = -H_EFF;
+            const from = Math.max(start, settledBy);
+            const mult = Math.max(MULT_MIN, Math.min(MULT_MAX, 1 + shear * dz));
+            const sMid = .5 * (from / T + end / T);
+            accE += mult * (1 + chE * sMid) * (end - from);
+            accN += mult * (1 + chN * sMid) * (end - from);
         }
-        prevE = vE; prevN = vN;
         out[i * 3] = wE * accE;
         out[i * 3 + 1] = wN * accN;
         out[i * 3 + 2] = dz;
@@ -710,7 +726,7 @@ function nelderMead(f, x0, scale, maxIter = 1200, tol = 1e-10) {
  * solve is O(N * M) per evaluation and the wind rose alone is ~2000 of them,
  * so a 30 fps clip is resampled to a few Hz for the search; the reported
  * trajectory and residuals are always computed at full resolution afterwards.
- * The displacement shape is analytic, so nothing is lost but time.
+ * The displacement integrator bounds its own step between these samples.
  */
 function strideDataset(dataset, stride) {
     if (stride <= 1) return dataset;

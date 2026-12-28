@@ -1,6 +1,6 @@
 import {
     defaultWindTracerParams, fitWindTracer, makeOperatorBasis, makeWindTracerContext, solveWindTracerAnchor,
-    WIND_TRACER_PARAMS,
+    windTracerDisplacement, WIND_TRACER_PARAMS,
 } from "../src/WindTracerFit";
 
 function sightlines(n, bearing, step = 1) {
@@ -95,6 +95,51 @@ test("the wind model retains the physical clip clock with hidden endpoints", () 
     // Its integral already includes 5 s of motion at the first measurement.
     expect(fit.positions[30] - fit.positions[0]).toBeCloseTo(5 * 5 + 2.5 * 5 ** 2 / (2 * 50), 8);
     expect(fit.positions[300] - fit.positions[0]).toBeCloseTo(6.25 * 50, 8);
+});
+
+test("a strided search integrates flame-out, cooling and shear through a two-minute gap", () => {
+    const count = 240 * 30 + 1;
+    const times = Float64Array.from({length: count}, (_, i) => i / 30);
+    const theta = [5, 0, .0005, 1, 2.4, 95, 10, 0, 0];
+    const truth = windTracerDisplacement(theta, times);
+    const sparse = windTracerDisplacement(theta, [0, 60, 180, 240]);
+    expect(sparse.at(-1)).toBeCloseTo(truth.at(-1), 1);
+    expect(sparse.at(-3)).toBeCloseTo(truth.at(-3), 1);
+
+    const observed = Uint8Array.from(times, t => t <= 60 || t >= 180);
+    const data = {count, times, observed};
+    for (const field of ["sensorPos", "losDir", "camRight", "camUp"]) data[field] = new Float64Array(count * 3);
+    for (let i = 0; i < count; i++) {
+        if (!observed[i]) continue;
+        const k = 3 * i, sx = 50 * (times[i] - 120);
+        const x = truth[k] - sx, y = 5000, z = truth[k + 2] - 1000;
+        const r = Math.hypot(x, y, z), h = Math.hypot(x, y);
+        data.sensorPos[k] = sx;
+        data.losDir.set([x / r, y / r, z / r], k);
+        data.camRight.set([y / h, -x / h, 0], k);
+        data.camUp.set([-x * z / (r * h), -y * z / (r * h), h / r], k);
+    }
+    const paramLocks = Object.fromEntries(WIND_TRACER_PARAMS.map((p, i) => [p.name, theta[i]]));
+    delete paramLocks.tOut;
+    const fit = fitWindTracer(data, {paramLocks, paramOverrides: {tOut: 95}});
+    expect(fit.activeCount).toBe(3602);
+    expect(fit.params.tOut).toBeCloseTo(95, 2);
+    expect(fit.params.errDeg).toBeLessThan(1e-5);
+});
+
+test("very long sparse time spans reach equilibrium and retain the accumulated shear", () => {
+    // A cold envelope with vTerm = 2 and shear = 1/H has a horizontal
+    // multiplier (1 - t/H)^2 until the .25 clamp at t = H/2. Its integral
+    // for T >= H/2 is .25*T + H/6, including the initial transient.
+    const H = 10000, T = 1e9;
+    const positions = windTracerDisplacement([5, 3, 1 / H, 0, 2, 600, 5, 0, 0], [0, T, 2 * T]);
+    for (const i of [1, 2]) {
+        const drift = .25 * i * T + H / 6;
+        expect(positions[3 * i]).toBeCloseTo(5 * drift, 3);
+        expect(positions[3 * i + 1]).toBeCloseTo(3 * drift, 3);
+        expect(positions[3 * i + 2]).toBe(-H);
+    }
+    expect(() => windTracerDisplacement(defaultWindTracerParams(), [0, Infinity])).toThrow("time interval");
 });
 
 test("a single observation does not define a pointing period", () => {

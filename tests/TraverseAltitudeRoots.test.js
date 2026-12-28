@@ -40,6 +40,28 @@ test.each([a, b])("constant altitude retains either selected range branch (polar
     for (const r of constantAltitude({altitude: {v0: height}})) expect(r).toBeCloseTo(near, 4);
 });
 
+test.each([.005, .002, 0, -.002, -.005])("a grazing ray at %f degrees retains a midlatitude anchor", angle => {
+    // At 45° N the geodetic 10 km surface differs slightly from the ellipsoid
+    // with both axes increased by 10 km. Aim east across its near and far limbs.
+    const n = a / Math.sqrt(1 - (1 - b * b / (a * a)) / 2);
+    const target = new Vector3(n + 10000, 0, n * b * b / (a * a) + 10000).multiplyScalar(Math.SQRT1_2);
+    const up = new Vector3(1, 0, 1).normalize();
+    const heading = new Vector3(0, 1, 0).addScaledVector(up, Math.tan(angle * Math.PI / 180)).normalize();
+    const los = {position: target.clone().addScaledVector(heading, -35000), heading};
+    // Also move both ends east at the same latitude. This checks the shell
+    // independently of the repeated-ray case.
+    const east = p => p.clone().applyAxisAngle(new Vector3(0, 0, 1), angle === 0 ? 0 : 1e-6);
+    const moved = {position: east(los.position), heading: east(heading)};
+    const track = Object.assign(Object.create(CNodeLOSTraverseConstantAltitude.prototype), {
+        fps: 30, in: {LOS: {frames: 3, v: f => f === 2 ? moved : los, v0: los}, startDist: {v: () => 35000}},
+    });
+    track.recalculate();
+    for (const [f, sample] of track.array.entries()) {
+        expect(sample.bad).toBeFalsy();
+        expect(sample.position.distanceTo(f === 2 ? east(target) : target)).toBeLessThan(.0001);
+    }
+});
+
 test("an impossible altitude marks the finite fallback as bad in the live traverse", () => {
     const position = new Vector3(a + 1000, 0, 0);
     const los = [{position, heading: new Vector3(-1, 0, 0)}, {position, heading: new Vector3(0, 1, 0)}];

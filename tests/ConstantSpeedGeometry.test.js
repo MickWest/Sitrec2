@@ -79,6 +79,35 @@ test("the preferred compass heading can select the approaching root", () => {
     expect(motion.y).toBeCloseTo(-1, 8);
 });
 
+test.each([
+    {speed: 0, airSpeed: false, hidden: [0, 1, 0], ranges: [1000, 1000, 1000]},
+    {speed: 10, airSpeed: false, hidden: [0, 1, 0, 0], ranges: [1000, 1010, 1020, 1030]},
+    // Three seconds in the air at -10 m/s and wind drift of +2, +3 and +4 m.
+    {speed: -10, airSpeed: true, hidden: [1, 0, 1, 1, 0, 0, 1],
+        ranges: [1000, 1000, 993, 986, 979, 974, 974]},
+    {speed: 10, airSpeed: true, hidden: [1, 1, 1], ranges: null},
+])("measured anchors survive masked frames at $speed m/s, airspeed $airSpeed", ({speed, airSpeed, hidden, ranges}) => {
+    const frames = hidden.length;
+    setSit({fps: 2, simSpeed: 2, frames, lat: 0, lon: 0});
+    const position = v(6378137, 0, 0);
+    const bearing = v(0, 1, 1).normalize();
+    const ray = f => ({position, heading: hidden[f] ? v(0, 0, 1) : bearing, unobserved: !!hidden[f]});
+    const windVectorAt = f => bearing.clone().multiplyScalar(f);
+    const node = {fps: 2, airSpeed, in: {LOS: {frames, v: ray}, startDist: {v: () => 1000},
+        speed: {v: () => speed}, wind: {windVectorAt}}};
+    CNodeLOSTraverseConstantSpeed.prototype.recalculate.call(node);
+    const xyz = fn => hidden.flatMap((_, f) => fn(f).toArray());
+    const {track, badFrames} = traverseConstSpeed({fps: 1, n: frames, unobserved: hidden,
+        S: xyz(() => position), D: xyz(f => ray(f).heading), W: xyz(windVectorAt)}, 1000, speed, {airSpeed});
+    expect(badFrames).toBe(ranges ? 0 : frames);
+    for (const [f, result] of node.array.entries()) {
+        expect(!!result.bad).toBe(!ranges);
+        const expected = position.clone().addScaledVector(bearing, ranges?.[f] ?? 0);
+        expect(result.position.distanceTo(expected)).toBeLessThan(1e-8);
+        expect(v().fromArray(track, 3 * f).distanceTo(expected)).toBeLessThan(1e-8);
+    }
+});
+
 test("a single forward hit updates both outputs, and a backward hit always misses", () => {
     const sphere = new Sphere(v(), 1);
     const ray = new Ray(v(), v(2, 0, 0));

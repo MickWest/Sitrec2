@@ -8,6 +8,7 @@ import {showError} from "../showError";
 import {MISB} from "../MISBUtils";
 import {saveAs} from "file-saver";
 import {extractRoll} from "../CameraRoll";
+import {sampleMISBFOV} from "../FOVUtils";
 import {meanSeaLevelOffset} from "../EGM96Geoid";
 import {clampTerrainElevationHAE, terrainCacheMatchesLocation} from "./trackElevationUtils";
 import {raycastGroundElevationFast} from "../raycastGround";
@@ -295,9 +296,8 @@ export class CNodeTrack extends CNodeEmptyArray {
             const timeMS = GlobalDateTimeNode.frameToMS(f);
 
             const lla = exportPositionLLA(frameData, true) ?? ["", "", ""];
-            const vf = telemetryField(frameData, MISB.SensorVerticalFieldofView);
-            let vFOV = frameData.misbNextRow && vf !== "" ? vf : frameData.vFOV ?? vf;
-            let hFOV = telemetryField(frameData, MISB.SensorHorizontalFieldofView);
+            let vFOV = sampleMISBFOV(frameData) ?? frameData.vFOV ?? "";
+            let hFOV = sampleMISBFOV(frameData, MISB.SensorHorizontalFieldofView) ?? "";
 
             if (vFOV === "" && lookCamera && lookCamera.camera) {
                 vFOV = lookCamera.camera.fov;

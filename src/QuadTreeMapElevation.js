@@ -522,7 +522,7 @@ export class QuadTreeMapElevation extends QuadTreeMap {
     // i.e. the coordinates on the 2D grid source texture
     // TODO - altitude map might be different format to the source texture
     // even different coordinate system. So this might not work.
-    getElevationInterpolated(lat, lon, desiredZoom = null) {
+    getElevationInterpolated(lat, lon, desiredZoom = null, zScale = this.options.zScale ?? 1) {
 //    const {x, y} = this.options.mapProjection.geo2TileFraction([lat, lon], this.zoom)
 
         // new, we have multiple zoom levels, so we we need to calculate the zoom level
@@ -541,7 +541,7 @@ export class QuadTreeMapElevation extends QuadTreeMap {
         const tile = this.getTile(intX, intY, zoom)
         if (tile && tile.elevation) {
             const elevation = sampleElevationTile(tile, x - tile.x, y - tile.y);
-            return elevation * (this.options.zScale ?? 1);
+            return elevation * zScale;
         }
         return meanSeaLevelOffset(lat, lon)  // default to geoid sea level if elevation data not loaded
     }

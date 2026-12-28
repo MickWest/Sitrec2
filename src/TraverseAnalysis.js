@@ -740,30 +740,45 @@ export function compareWindVectorSeries(required, observed, options = {}) {
  * could not be maintained (no ray-sphere intersection).
  */
 export function traverseConstSpeed(dataset, startDist, speedMs, options = {}) {
-    const {n, fps, S, D, W} = dataset;
+    const {n, fps, S, D, W, unobserved} = dataset;
     const airSpeed = options.airSpeed ?? true;
     const track = new Float64Array(n * 3);
     const perFrameMotion = Math.abs(speedMs) / fps;
     const movingAway = speedMs > 0;
     let badFrames = 0;
     const roots = {};
-    let px = S[0] + D[0] * startDist,
-        py = S[1] + D[1] * startDist,
-        pz = S[2] + D[2] * startDist;
-    track[0] = px; track[1] = py; track[2] = pz;
-    for (let f = 1; f < n; f++) {
+    let anchor = 0;
+    while (anchor < n && unobserved?.[anchor]) anchor++;
+    if (anchor === n) {
+        track.set(S);
+        return {track, badFrames: n};
+    }
+    const a = anchor * 3;
+    let px = S[a] + D[a] * startDist,
+        py = S[a + 1] + D[a + 1] * startDist,
+        pz = S[a + 2] + D[a + 2] * startDist;
+    track[a] = px; track[a + 1] = py; track[a + 2] = pz;
+    for (let f = anchor + 1; f < n; f++) {
+        if (unobserved?.[f]) continue;
         const b = f * 3;
         const ox = S[b], oy = S[b + 1], oz = S[b + 2];
         const dx = D[b], dy = D[b + 1], dz = D[b + 2];
-        // Wind translates the center of the reachable sphere, not its radius.
-        const mx = px - ox + (airSpeed ? W[b] : 0);
-        const my = py - oy + (airSpeed ? W[b + 1] : 0);
-        const mz = pz - oz + (airSpeed ? W[b + 2] : 0);
-        if (!raySphereRoots(mx, my, mz, dx, dy, dz, perFrameMotion, roots, 1e-8)) badFrames++;
+        // As in the live node, advance between measured rays. Count the
+        // elapsed steps and all wind displacements, including hidden frames.
+        let mx = px - ox, my = py - oy, mz = pz - oz;
+        if (airSpeed) {
+            for (let g = (anchor + 1) * 3; g <= b; g += 3) {
+                mx += W[g]; my += W[g + 1]; mz += W[g + 2];
+            }
+        }
+        const radius = perFrameMotion * (f - anchor);
+        if (!raySphereRoots(mx, my, mz, dx, dy, dz, radius, roots, 1e-8)) badFrames++;
         const t = movingAway ? roots.far : roots.near;
         px = ox + t * dx; py = oy + t * dy; pz = oz + t * dz;
         track[b] = px; track[b + 1] = py; track[b + 2] = pz;
+        anchor = f;
     }
+    if (unobserved) bridgeHiddenFrames(track, unobserved);
     return {track, badFrames};
 }
 

@@ -1,4 +1,5 @@
 import {misbTimeOffsetFrames} from "../MISBVideoTiming";
+import {orderTrackFixes} from "../TrackFixes";
 import {CatmullRomCurve3} from "three";
 import {GlobalDateTimeNode, Sit} from "../Globals";
 import {V3} from "../threeUtils";
@@ -42,14 +43,14 @@ export class CNodeLazyMISBFlightTrack extends CNodeTrackFromMISB {
 
         // Gather valid sparse ECEF samples and their *raw* track-frame numbers
         // (no time offset here — applied once in getValue()).
-        this._pts = [];
-        this._frameOf = [];
+        const valid = [];
         const len = misb.misb.length;
         for (let i = 0; i < len; i++) {
-            if (!misb.isValid(i)) continue;
-            this._pts.push(misb.getPosition(i));
-            this._frameOf.push((misb.getTime(i) - startMS) / msPerFrame);
+            if (misb.isValid(i) && Number.isFinite(misb.getTime(i))) valid.push(i);
         }
+        orderTrackFixes(valid, i => misb.getTime(i));
+        this._pts = valid.map(i => misb.getPosition(i));
+        this._frameOf = valid.map(i => (misb.getTime(i) - startMS) / msPerFrame);
 
         if (this._pts.length >= 2) {
             this._curve = new CatmullRomCurve3(this._pts);

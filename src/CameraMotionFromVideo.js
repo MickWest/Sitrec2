@@ -20,7 +20,7 @@ import {addVideoAnalysisResolutionMenu, beginVideoAnalysis} from './VideoAnalysi
 import {NodeMan, Sit, guiMenus, setRenderOne, Globals} from "./Globals";
 import {par} from "./par";
 import {loadOpenCV, getCV} from "./openCVLoader";
-import {CNodeCameraMotionTrack} from "./nodes/CNodeCameraMotionTrack";
+import {cameraMotionTrackMod, CNodeCameraMotionTrack} from "./nodes/CNodeCameraMotionTrack";
 import {CNodeControllerCameraMotionOrientation} from "./nodes/CNodeControllerCameraMotionOrientation";
 import {CNodeDisplayTrack} from "./nodes/CNodeDisplayTrack";
 import {altitudeHAE, getLocalUpVector} from "./SphericalMath";
@@ -668,32 +668,36 @@ function subsampleVectors(vectors, maxN) {
 
 let folder = null;
 let analyzeItem = null;
+const params = {...DEFAULTS, visualize: false};
+const configuredSitches = new WeakSet();
+
+// Reject data from a different clip or a re-encode with a new frame count.
+function matchesVideo(data) {
+    if (!Array.isArray(data)) return false;
+    const expected = getVideo()?.videoData?.frames ?? Sit.frames;
+    return !expected || data.length === expected;
+}
 
 export function setupCameraMotionMenu() {
-    if (!guiMenus.video) return;
-    if (folder) return;            // idempotent
-    if (!NodeMan.exists("video")) return;
+    if (!guiMenus.video || !NodeMan.exists("video") || configuredSitches.has(Sit)) return;
+    configuredSitches.add(Sit);
 
+    // The controls survive a sitch change. Seed them before looking for
+    // cached motion, which can arrive either side of the node mods pass.
+    Object.assign(params, DEFAULTS, {depression: realLOSDepressionDeg()});
+    const saved = cameraMotionTrackMod(Sit.mods?.cameraMotionTrack ?? {});
+    for (const key of ["signE", "signN", "swapEN", "climbGain", "metersPerPixel"]) {
+        params[key] = saved[key] ?? DEFAULTS[key];
+    }
+    if (!folder) createCameraMotionMenu();
+    restoreCachedPath(Sit);
+}
+
+function createCameraMotionMenu() {
     folder = guiMenus.video.addFolder("Camera Motion (Background)").close()
         .tooltip("Work out how the camera moved from the motion of the background in the video, and build a flight path from it.\n"
             + "Made for a camera that looks down at the ground or at clouds.");
     addVideoAnalysisResolutionMenu(folder, () => getVideo()?.videoData);
-
-    const params = {
-        metersPerPixel: DEFAULTS.metersPerPixel,
-        autoScale: DEFAULTS.autoScale,
-        backgroundAlt: DEFAULTS.backgroundAlt,
-        smoothing: DEFAULTS.smoothing,
-        signE: DEFAULTS.signE,
-        signN: DEFAULTS.signN,
-        swapEN: DEFAULTS.swapEN,
-        climbGain: DEFAULTS.climbGain,
-        driveLookCamera: DEFAULTS.driveLookCamera,
-        lookOrientation: DEFAULTS.lookOrientation,
-        depression: realLOSDepressionDeg(),
-        rollSign: DEFAULTS.rollSign,
-        visualize: false,
-    };
 
     // Live optical-flow overlay on the video (green = inliers / background, red = outliers).
     folder.add(params, "visualize").name("Visualize motion").listen().onChange(async (v) => {
@@ -716,7 +720,7 @@ export function setupCameraMotionMenu() {
     // below. Off: use the manual m/px slider. Either way changes only need a rebuild, not re-analyze.
     const rebuildIfData = () => {
         const data = Globals.cameraMotionData ?? loadMotionCache();
-        if (data) buildPathNodes(data, { ...DEFAULTS, ...params });
+        if (matchesVideo(data)) buildPathNodes(data, params);
         setRenderOne(true);
     };
     folder.add(params, "autoScale").name("Auto scale (FOV/alt)").listen().onChange(rebuildIfData)
@@ -734,7 +738,7 @@ export function setupCameraMotionMenu() {
     // per-frame motion at the new width and flags the camera-motion track to
     // recalculate — no need to re-read the video. (Raw is kept in-session only;
     // after a reload, re-run the analysis to change the width.)
-    folder.add(params, "smoothing", 1, 21, 1).name("Smoothing window").onChange(() => {
+    folder.add(params, "smoothing", 1, 21, 1).name("Smoothing window").listen().onChange(() => {
         if (!Globals.cameraMotionRaw) return;
         Globals.cameraMotionData = smoothMotion(Globals.cameraMotionRaw, params.smoothing);
         saveMotionCache(Globals.cameraMotionData);
@@ -746,16 +750,16 @@ export function setupCameraMotionMenu() {
     }).tooltip("Width, in frames, of the moving average applied to the per-frame motion. "
         + "An even width fully cancels a 2-frame pattern, such as from interlaced video.\n"
         + "It applies at once after an analysis in this session. After a page reload, run Analyze & Build Path again to change it.");
-    folder.add(params, "signE", { "East +": 1, "East -": -1 }).name("dx -> East sign")
+    folder.add(params, "signE", { "East +": 1, "East -": -1 }).name("dx -> East sign").listen()
         .tooltip("Sign that turns the background's left-right image motion (dx) into East-West camera motion. "
             + "Change it if the path goes the wrong way East-West.\nPress Rebuild Path to apply it.");
-    folder.add(params, "signN", { "North +": 1, "North -": -1 }).name("dy -> North sign")
+    folder.add(params, "signN", { "North +": 1, "North -": -1 }).name("dy -> North sign").listen()
         .tooltip("Sign that turns the background's up-down image motion (dy) into North-South camera motion. "
             + "Change it if the path goes the wrong way North-South.\nPress Rebuild Path to apply it.");
-    folder.add(params, "swapEN").name("Swap dx/dy")
+    folder.add(params, "swapEN").name("Swap dx/dy").listen()
         .tooltip("Swap the two image axes: left-right motion then drives North-South, and up-down motion drives East-West.\n"
             + "Press Rebuild Path to apply it.");
-    folder.add(params, "climbGain", 0, 3, 0.1).name("Altitude from zoom")
+    folder.add(params, "climbGain", 0, 3, 0.1).name("Altitude from zoom").listen()
         .tooltip("How much a change in the background's size changes the camera altitude. "
             + "0 = constant altitude. Above 0, a background that shrinks in the frame makes the camera climb.\n"
             + "Press Rebuild Path to apply it.");
@@ -827,21 +831,13 @@ export function setupCameraMotionMenu() {
             + "Areas that stay dark (for example redaction blocks) and a box at the frame center (the reticle) are ignored.\n"
             + "Adds Camera Motion Path as a choice in Camera > Location > Position. The motion is saved in this browser for this video.");
 
-    // Motion data is per-frame; reject data whose length doesn't match the current video so a
-    // path from a previous sitch / a re-encoded video can't be anchored to the wrong frames.
-    const matchesVideo = (data) => {
-        if (!Array.isArray(data)) return false;
-        const expected = getVideo()?.videoData?.frames ?? Sit.frames;
-        return !expected || data.length === expected;
-    };
-
     // Re-tune signs/scale without re-running the CV, if we already have motion data.
     const rebuild = {
         rebuild: () => {
             const data = Globals.cameraMotionData ?? loadMotionCache();
             if (!data || !matchesVideo(data)) return;
             Globals.cameraMotionData = data;
-            buildPathNodes(data, { ...DEFAULTS, ...params });
+            buildPathNodes(data, params);
         },
         clear: () => {
             clearPathNodes();
@@ -869,16 +865,18 @@ export function setupCameraMotionMenu() {
         if (node.children) node.children.forEach(permAll);
     };
     permAll(folder);
+}
 
+function restoreCachedPath(sitch) {
     // If a previous analysis was cached for this video, restore the path automatically.
     // The video filename and frame count (used in the cache key) may not be populated at setup
     // time, so retry a few times until they resolve.
     const tryRestore = (attempt) => {
-        if (NodeMan.exists("cameraMotionTrack")) return;
+        if (sitch !== Sit || NodeMan.exists("cameraMotionTrack")) return;
         const cached = loadMotionCache();
         if (cached && matchesVideo(cached)) {
             Globals.cameraMotionData = cached;
-            try { buildPathNodes(cached, { ...DEFAULTS, ...params }); setRenderOne(true); } catch (e) { /* ignore */ }
+            try { buildPathNodes(cached, params); setRenderOne(true); } catch (e) { /* ignore */ }
         } else if (!cached && attempt < 5) {
             setTimeout(() => tryRestore(attempt + 1), 1500);
         }

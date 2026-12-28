@@ -210,14 +210,14 @@ class QuadTreeMapTexture extends QuadTreeMap {
 
     // interpolate the elevation at a lat/lon
     // does not handle interpolating between tiles (i.e. crossing tile boundaries)
-    getElevationInterpolated(lat, lon, desiredZoom = null) {
+    getElevationInterpolated(lat, lon, desiredZoom = null, zScale) {
 
         if (!this.elevationMap) {
             console.warn("No elevation map available for interpolation");
             return meanSeaLevelOffset(lat, lon); // default to geoid sea level if no elevation map
         }
 
-        return this.elevationMap.getElevationInterpolated(lat, lon, desiredZoom);
+        return this.elevationMap.getElevationInterpolated(lat, lon, desiredZoom, zScale);
     }
 
     getElevationWithTileInfo(lat, lon, desiredZoom = null) {

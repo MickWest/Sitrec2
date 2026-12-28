@@ -18,6 +18,8 @@ import {CNodeLOSTraverseStraightLine} from "../../src/nodes/CNodeLOSTraverseStra
 import {CNode} from "../../src/nodes/CNode";
 import {CNodeManager} from "../../src/nodes/CNodeManager";
 import {CNodeTrackFromMISB} from "../../src/nodes/CNodeTrackFromMISB";
+import {CNodeSmoothedPositionTrack} from "../../src/nodes/CNodeSmoothedPositionTrack";
+import {extractFOV} from "../../src/FOVUtils";
 import {CNodeMISBDataTrack} from "../../src/nodes/CNodeMISBData";
 import {CNodeArray} from "../../src/nodes/CNodeArray";
 import {CNodeArrayFromMISBColumn} from "../../src/nodes/CNodeArrayFromMISBColumn";
@@ -467,6 +469,45 @@ describe("observed fixes and the clock shared by position and attitude", () => {
         expect(track.v(4).lla[2]).toBeCloseTo(350);
         expect(data.misb.map(row => row[MISB.SensorTrueAltitude])).toEqual([400,200,100,300]);
     });
+
+    test.each(["timed", "spline"])("%s keeps position and heading from the same last valid fix", method => {
+        const rows = rowsFor([100, 200, 300, 400, null]);
+        rows.forEach((row, i) => {
+            row[MISB.UnixTimeStamp] = epoch + [0, 1, 1, 2, 1][i] * 1000;
+            row[MISB.PlatformHeadingAngle] = 10 * (i + 1);
+        });
+        const data = new CNodeMISBDataTrack({id: "source", misb: [rows[3], rows[1], rows[0], rows[2], rows[4]],
+            altitudeIsHAE: true});
+        const raw = new CNodeTrackFromMISB({id: "raw", misb: data});
+        const lazy = new CNodeLazyMISBFlightTrack({id: "lazy", misb: data});
+        const visible = new CNodeSmoothedPositionTrack({id: "visible", source: raw, method, dataTrack: data, copyData: true});
+        for (const [f, i] of [[0, 0], [2, 2], [4, 3]]) {
+            const expected = LLAToECEF(10, 1, rows[i][MISB.SensorTrueAltitude]);
+            expect(data.getPositionAtTime(epoch + 500 * f).distanceTo(expected)).toBeLessThan(1e-6);
+            for (const track of [raw, visible, lazy]) expect(track.p(f).distanceTo(expected)).toBeLessThan(1e-6);
+        }
+        expect(visible.v(2).misbRow[MISB.PlatformHeadingAngle]).toBe(30);
+        expect(data.misb.map(row => row[MISB.SensorTrueAltitude])).toEqual([400, 200, 100, 300, null]);
+    });
+
+    test.each([[-1, 30], [0, 30], [.25, 25], [.5, 20], [1, 10], [2, 10]])(
+        "live and exported FOV agree at a track offset of %s seconds", (seconds, expected) => {
+            const rows = rowsFor([100, 100]);
+            rows.forEach((row, i) => {
+                row[MISB.SensorVerticalFieldofView] = [30, 10][i];
+                row[MISB.SensorHorizontalFieldofView] = [60, 20][i];
+            });
+            const data = new CNodeMISBDataTrack({id: "source", misb: rows});
+            const track = new CNodeTrackFromMISB({id: "raw", misb: data});
+            data.timeOffset = seconds;
+            const frame = track.v(0);
+            const csv = track.exportMISBCompliantCSV(true).csv.split("\n")[1].split(",").map(Number);
+            expect(extractFOV(frame)).toBeCloseTo(expected, 8);
+            expect(frame.vFOV).toBeCloseTo(expected, 8);
+            expect(csv[5]).toBeCloseTo(expected, 8);
+            expect(csv[4]).toBeCloseTo(2 * expected, 8);
+            expect(rows.map(row => row[MISB.SensorVerticalFieldofView])).toEqual([30, 10]);
+        });
 
     test.each([1, -1])("crosses the antimeridian by the short route in direction %i", sign => {
         const rows = rowsFor([100,100]);

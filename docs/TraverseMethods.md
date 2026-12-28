@@ -23,8 +23,8 @@ A **traverse** finds a 3D position for each frame by combining a Line of Sight (
 
 Sitrec offers two families of traverse:
 
-- **Sequential traverses** walk the frames in order from frame 0. In Constant Ground Speed and Constant Air Speed, each frame depends on the previous frame, so errors compound. Most of the others use only that frame's ray and values set at frame 0.
-- **Global fits** use every LOS ray in the In/Out range to determine the whole trajectory, so no start distance is needed. Some take other inputs, such as Target Speed or target wind. Most solve all frames in one step; the Kalman Smoother still propagates state frame to frame, but its CV seed and backward pass make every output point depend on all frames.
+- **Sequential traverses** walk the clip in time order. In Constant Ground Speed and Constant Air Speed, each measured position depends on the previous one, so errors compound. Most of the others use only the current ray and values set at frame 0.
+- **Global fits** use the measured rays in the In/Out range to determine the whole trajectory without a start distance. Some take other inputs, such as Target Speed or target wind. Most solve all frames in one step. The Kalman Smoother propagates state frame to frame, then uses a backward pass to incorporate later observations.
 
 ---
 
@@ -37,15 +37,15 @@ Sitrec offers two families of traverse:
 | **Target Object** (default) | Target track, Target Smooth Window | Uses the selected target track itself (smoothed), not a traverse along the LOS. The Custom sitch's default. | That the target track is right | Anything the target track does not already contain |
 | **Use Range** | Range Source | Applies a loaded MISB range column, in metres, along the current LOS. Appears when range data is loaded. | The selected range belongs to the observed target and has the correct units | Range calibration or target identity. Ground Range is applied directly, without conversion to slant range |
 | **Constant Distance** | Start Distance (**Tgt Start Dist**) | Places the target at Tgt Start Dist along every LOS ray. | The range | Anything. Range is your input. Implied size and camera-relative motion scale with it; target speed and acceleration in world coordinates also depend on camera motion |
-| **Constant Ground Speed** | Start Distance, Target Speed | Finds the point on each LOS ray that holds a fixed 3D speed from the previous frame. The vertical part of the motion counts toward the speed. | The speed, the start range, and that every earlier frame was right | The speed (you supplied it) or the range. Errors compound forward and never self-correct |
+| **Constant Ground Speed** | Start Distance, Target Speed | Finds a point on each measured ray at the specified 3D speed from the previous observation. Vertical motion counts toward speed. | Speed, starting range and earlier positions | Speed or range. Errors compound forward |
 | **Constant Air Speed** | Start Distance, Target Speed, Wind | Same as ground speed, but subtracts wind to maintain constant airspeed. | All of the above **plus** that the wind field is right at the target's unknown altitude | The same — and wind error and range error are confounded, so you cannot separate them from sightlines alone |
 | **Straight Line** | Start Distance, Heading | Moves in a fixed compass heading. Each frame intersects the LOS ray with a vertical plane aligned to that heading. | Motion that is straight when seen from above, on a heading you supply. Altitude is free | The heading, or that the path was straight. The path stays on every ray, so the residual stays near zero and does not test straightness. Curvature in the true path shows up as false changes in speed and altitude along the plane |
 | **Fixed Line** | Start Distance, Heading, Speed | Moves at a fixed speed in a fixed heading, ignoring the LOS after the first frame. Legacy sitches only (not in the Custom sitch menu). | Speed and heading | Anything — after frame 0 the path does not use the LOS |
-| **Constant Altitude** | Start Distance | Intersects each LOS ray with a sphere (or WGS84 ellipsoid) at the constant geodetic altitude where the first LOS reaches Tgt Start Dist. | The altitude (or start range) — **and that your altitude datum is right** | The altitude. Near-tangent sightlines give discontinuous jumps. Ignores terrain |
+| **Constant Altitude** | Start Distance | Intersects each ray with a sphere or ellipsoid through the first point at Tgt Start Dist. | Starting range and altitude datum | Exact geodetic height on an ellipsoid. Near-tangent rays are sensitive to small changes. Ignores terrain |
 | **Starting Altitude** | Start Altitude (**Tgt Start Altitude**), Vertical Speed (**Tgt Vert Spd**) | Like Constant Altitude but takes an explicit altitude value from a GUI slider rather than deriving it from start distance. Optional vertical speed for climb/descent. | As above | As above |
 | **Windblown Object (on first LOS)** | Start Distance, Wind | Places the target at the start distance on the first LOS, then drifts it by the wind vector each frame. Ignores subsequent LOS rays. | That the object is a passive wind tracer, that the wind is right, and the start range | Anything about the object. This is a forward simulation, not a fit — later sightlines are never consulted. The residual shows how well they agree with it; they do not affect the path |
 | **Close to Target** | Target track | Finds the closest point on each LOS ray to a separately defined target position. | That a separately-known target track exists | Anything independent — it is a diagnostic of angular error against a track you already had |
-| **Perspective** | Start Distance, 3 keyframes | Derives a depth-velocity model from three screen-space keyframes, then linearly interpolates two 3D endpoints. Models perspective-induced apparent acceleration. | Perfectly linear 3D motion, three keyframes, and a correct FOV | Non-linear motion. Extremely sensitive to where you place the keyframe pixels |
+| **Perspective** | Start Distance, 3 keyframes | Uses three world-space sightlines and the times between marks to find a straight path at constant velocity. | Correct camera poses and lens, three accurate marks, constant velocity | A unique range from apparent acceleration alone. Sensitive to small errors in the middle mark |
 | **Const Air AB** | (derived from Constant Air Speed) | Interpolates a straight line between the first and last frame of the Constant Air Speed traverse. Useful for comparison. | As Constant Air Speed | Anything — it is a comparison aid |
 
 ### Global Fits
@@ -63,7 +63,7 @@ The method's Fit Diagnostics folder (e.g. "Constant Velocity Fit Diagnostics") r
 | Method | Min Frames | Key Parameters | What It Does | You must assume | It does NOT establish |
 |--------|-----------|---------------|--------------|-----------------|-----------------------|
 | **Constant Velocity** ⚠ | 2 (3 for a determined fit) | (none) | Fits a straight-line trajectory P(t) = P0 + V*t that minimizes perpendicular distance to all LOS rays. | Straight-line motion at constant velocity, and enough parallax to pin range | **The range.** Below 3 frames the system is underdetermined and fits exactly regardless of the truth |
-| **Constant Acceleration** ⚠ | 3 (5 for a determined fit) | (none) | Fits a parabolic trajectory P(t) = P0 + V*t + 0.5*A*t^2: one constant acceleration vector, so a parabolic path: a straight-line speed change, a ballistic arc, or a curve whose heading changes the way a parabola's does. A constant-rate turn at constant speed (a circular arc) rotates its acceleration vector and is not constant acceleration; it fits CA only over a short arc. | Constant acceleration | The range (same collapse family). Below 5 frames the system is underdetermined and fits exactly regardless of the truth |
+| **Constant Acceleration** ⚠ | 5 measured frames and rank 9 | (none) | Fits a parabolic trajectory P(t) = P0 + V*t + 0.5*A*t^2. A circular turn changes the acceleration direction and fits this model only over a short arc. | A constant acceleration vector | Accurate range. Weak geometry can still give a poor estimate |
 | **Kalman Smoother** ⚠ | 2 (via the CV seed) | Process Noise, Measurement Noise | Runs a Kalman filter forward then backward (RTS smoother). Every point benefits from all measurements past and future. Tunable noise balance. | A constant-velocity process between frames; the noise settings are *tuning knobs*, not calibrated variances | The range (it is seeded from the CV fit). **Its covariance comes from the tuning settings; it is not a calibrated uncertainty** |
 | **Monte Carlo 1** ⚠ | 2 | Num Trials, LOS Uncertainty (deg), Polynomial Order (**MC Num Trials**, **MC LOS Uncertainty (deg)**, **MC Polynomial Order**) | Randomly samples points along perturbed LOS rays (using a CV fit for focused per-frame range estimates), fits polynomials, and keeps the best trial. Outlier frames can be left out of the sampled points. | Polynomial motion of the order you chose, and that your LOS Uncertainty matches the real pointing error | The range (CV-seeded). **This is not a posterior** — it keeps the single best trial, so the spread of trials is a function of your guessed uncertainty, not of the data |
 | **Monte Carlo 2** ⚠ | 2 | Num Trials, LOS Uncertainty (deg), Polynomial Order | Least-squares variant: perturbs all frames each trial and fits an overdetermined polynomial, giving more stable results at higher polynomial orders. | As above | As above |
@@ -83,9 +83,8 @@ In/Out range (Alt+I / Alt+O) when one is set, and holds its endpoint
 positions outside it, so no motion is claimed there. The
 traverse analysis gallery fits the same range, so a fit applied from the
 gallery reproduces the same solution. Setting In/Out re-fits the selected
-method immediately. The sequential traverses (Constant Ground/Air Speed,
-Constant Altitude, etc.) are not fits — they walk the rays from frame 0 and
-always cover the whole clip.
+method immediately. Sequential traverses such as Constant Ground Speed,
+Constant Air Speed and Constant Altitude still cover the whole clip.
 
 At least ten selected frames are required by **Analyze**. A current live-node
 compatibility limitation remains for a very short In/Out range: Global Fit methods
@@ -132,15 +131,15 @@ The Custom sitch builds it with only `startDist` (**Tgt Start Dist**), so the di
 
 #### Constant Ground Speed / Constant Air Speed
 
-For frame 0, places the target at `startDist` along the first LOS. For subsequent frames:
+Sitrec starts at `startDist` on the first measured ray. For each later observation it follows these steps.
 
-1. Construct a sphere centered on the previous position with radius = desired per-frame motion (speed / fps).
-2. Intersect the current LOS ray with this sphere.
-3. Pick an intersection by the sign of Target Speed: positive takes the far intersection (moving away from the camera), negative takes the near one (moving toward it). The choice does not change during the clip.
+1. Multiply the speed by the elapsed scene time since the previous observation. This distance gives the radius of a sphere centered on the previous position.
+2. For **Constant Air Speed**, move the center by the accumulated wind displacement over the same interval.
+3. Solve the quadratic equation for the forward intersections of the current ray with the sphere. With two intersections, a positive Target Speed selects the farther one and a negative speed selects the nearer one. A configured preferred heading can select between the two.
 
-Uses binary search on the sphere radius to handle the discrete geometry. When the sphere doesn't intersect the ray (e.g., the target would need to move faster than the specified speed to stay on the LOS), falls back to the closest point on the ray.
+If the ray misses, Sitrec shows the closest point on the forward ray and flags the sample as invalid.
 
-**Air speed** mode subtracts the wind vector from the displacement before comparing to the speed threshold.
+Hidden or lens-masked points contribute elapsed time but no bearing. Sitrec fills a gap with a straight segment between the two solved positions and holds the nearest position beyond either end. This assumes straight motion across the gap. A track with no measured bearings has no valid path to export. This last rule also applies to **Use Range** and **Constant Distance**.
 
 Both modes hold 3D speed, so the vertical part of the motion counts. This is not the horizontal ground speed that [ADS-B](Glossary.md#data-formats-and-sources) reports when the target climbs or descends: 100 m/s horizontal plus a 20 m/s climb is a 3D speed of 102 m/s.
 
@@ -148,7 +147,7 @@ Both modes hold 3D speed, so the vertical part of the motion counts. This is not
 
 **Parameters**:
 - *Target Speed*: meters/second (displayed in sitch-appropriate units)
-- *Start Distance*: distance along the first LOS ray
+- *Start Distance*: distance along the first measured LOS ray
 
 #### Straight Line
 
@@ -183,7 +182,7 @@ Intersects each LOS ray with a surface of constant altitude. The two modes choos
 1. **Start Distance mode** derives the altitude from where the first LOS ray places the target at `startDist`, then chooses the forward intersection closest to the previous track point. This preserves a far-side starting point when the ray stays fixed.
 2. **Altitude mode** uses an explicit altitude value (from GUI or sitch data) and picks the nearest forward intersection.
 
-On a spherical earth model, this intersects with a sphere of radius `earthRadius + altitude`. On the WGS84 ellipsoid model (when equator and polar radii differ), it approximates constant geodetic altitude with an ellipsoid of semi-axes `a + alt` and `b + alt` and solves the quadratic ray-ellipsoid intersection.
+On a sphere, the radius is `earthRadius + altitude`. On WGS84, Sitrec approximates constant geodetic altitude with an ellipsoid of semi-axes `a + alt` and `b + alt`. In Start Distance mode it scales both axes together to put the starting point exactly on that surface. Near the horizon, even a small height discrepancy can shift the intersection by hundreds of meters.
 
 Optional `verticalSpeed` adds a linear altitude change over time (climb or descent). Only Starting Altitude has it wired (**Tgt Vert Spd**).
 
@@ -201,13 +200,13 @@ For each frame, finds the closest point on the LOS ray to a separately specified
 
 #### Perspective
 
-A specialized model for objects moving linearly in 3D that appear to accelerate or decelerate due to perspective projection. To use it, set **LOS Source** to **Camera + Object Track**, set **Curve Type** to **Perspective** in the **Manual Tracking** folder, and place three keyframes. Choosing that curve type also selects this method. From the keyframes' screen-space x-positions it derives:
+Use this method when a target moving at constant velocity appears to speed up or slow down in the image. Set **LOS Source** to **Camera + Object Track** and **Curve Type** to **Perspective** in **Manual Tracking**. Place three marks. Sitrec uses the first three in time order, A, B and C. With fewer than three marks it displays a constant-distance preview.
 
-1. A depth-velocity ratio relating apparent motion to true 3D motion.
-2. Two 3D endpoints (at the first and last keyframe).
-3. Linear interpolation between them.
+Each mark defines a ray in world space from the camera position at that time. Both pixel coordinates, the lens and camera motion matter. The start distance puts A on the first ray. The solver chooses a range on the last ray so that the position at B's time comes as close as possible to B's ray. For example, if B is one third of the way through the interval, the target must be one third of the way from A to C.
 
-**Limits**: Assumes perfectly linear 3D motion. With fewer than three keyframes, or with another curve type or LOS Source, this method gives the Constant Distance path with no warning. With more than three, it builds the path from the first three in frame order and ignores the rest, also with no warning. Intended for scenes where perspective effects dominate apparent motion.
+All three ranges must be positive. With a moving camera, increasing A's range can decrease C's range. Speed minimization keeps the target in front of each camera. A size measurement at A sets the start distance directly. A later measurement changes the start distance only if exactly one valid solution matches the measured range.
+
+**Limits** — The solver requires an exact constant-velocity path to within numerical precision. An unmeasured mark, parallel B and C rays, an impossible range or a middle-ray miss above 10⁻⁸ radians invalidates the solution. Even a small pointing error in a hand-placed mark can exceed this tolerance. A preview can still appear on screen. Invalid points leave gaps in CSV, KML and KMZ exports.
 
 ---
 
@@ -264,12 +263,11 @@ and above. A failed run did not finish, collapsed onto the camera, or had a
 median range error above 50%. Sitrec labels conditioning poor when log10(rcond)
 is below −2.5, and marginal when it is below −2. These values separate failed
 and good runs imperfectly, so a label states a risk, not proof for one clip.
-Each live Global Fit method (CV, Constant
-Acceleration, Kalman Smoother, Monte Carlo 1/2) shows it in its own **Fit
-Diagnostics** folder in the Traverse menu (e.g. **Constant Velocity Fit Diagnostics**), along with whether the fitted
-track actually sits on/behind the camera; the traverse-analysis gallery
-attaches the same metadata to its linear-fit tiles and records it in the
-report provenance.
+The **Fit Diagnostics** folders for Constant Velocity, Kalman Smoother and
+Monte Carlo 1/2 show this CV diagnostic and flag tracks on or behind the
+camera. Constant Acceleration checks the rank and reciprocal condition
+number of its own nine columns. The CV benchmark rates above apply to
+the six-column CV model.
 
 ![A map with a red band of sightlines from the label N2983Z, through the label N410WN, to the bottom edge, a green label reading 0.11 NM at the N2983Z end, and the Traverse menu with the Constant Velocity Fit Diagnostics folder open, reading POOR and ON/BEHIND the camera](docimages/traverse-methods-collapse.jpg)
 *A collapsed Global Fit: Constant Velocity, from two aircraft tracks in the test data. The simulated camera is on N2983Z (thin green line) and points at N410WN (thin blue line), which climbs and turns. Each thin line shows more of the flight than this clip covers, so the sightlines use only a short part of it. The red band is the sightlines. They start at the camera and continue past the object. The object that the camera points at is at the label N410WN. The fitted track is at the camera end of the band: at this scale you cannot tell it from the camera path. The green label is the distance from the camera to the traverse on this frame, **0.11 NM**. The folder opens by itself. It reads **POOR** and **ON/BEHIND the camera**, and the menu cuts off the end of each row. The altitude labels and the camera frustum are turned off here.*
@@ -318,11 +316,11 @@ Substituting the linear model and stacking all frames builds a 6x6 normal equati
 
 **Time normalization**: Raw timestamps can span thousands of seconds. Without normalization, the t^2 columns grow to O(T^4) in the normal equations, making the 9x9 system numerically singular. The algorithm normalizes time to tau = (t - t0) / T_span, keeping all columns O(1). After solving, it un-scales: V_physical = V_scaled / T_span, A_physical = A_scaled / T_span^2.
 
-**Minimum data**: the code attempts a solve with 3 frames, but nine unknowns need at least 5 frames (two constraints per ray) before the system can be determined. As with CV, that count is necessary, not sufficient.
+**Minimum data** — Each measured ray supplies at most two independent constraints. The solver requires at least five measured frames and rank nine before applying range penalties. If the observations fail either check, **Fit Diagnostics** reports **NO FIT**. The display uses a 5 km placeholder along each ray. These positions are invalid for export and provide no range estimate.
 
 **When to use**: When CV residuals are large, suggesting the target is maneuvering. CA captures one constant acceleration vector, which is any parabolic path: a steady speed change along a fixed heading, a ballistic arc, or a curve whose heading changes the way a parabola's does. It does not capture a constant-rate turn at constant speed (a circular arc, in the horizontal or the vertical plane), because that rotates the acceleration vector with the flight path; such a turn fits CA only over a short arc. Compare CV and CA residuals to judge whether the added complexity is justified.
 
-**Limits**: Only captures constant acceleration. Targets that change their acceleration profile (e.g., turn then straighten) will show residuals at the transition. With fewer than 5 frames the system is underdetermined and the fit is exact regardless of the truth.
+**Limits** — A target that turns and then straightens can show large residuals at the transition. Even a full-rank fit can give an unreliable range if small changes in the bearings cause large changes in the result.
 
 #### Kalman Smoother (RTS)
 

@@ -120,7 +120,7 @@ import {
     buildHypotheses as buildCoreHypotheses, clipFrameDate,
     DRONE_CONTROL_KNOTS, ORDER_NAMES, UNDERGROUND_TOL, GROUND_CONTACT_TOL, VIZ,
     toNM, toKt, nm1, kt1, losAngularRateSeries,
-    sliceAnalysisDataset, syncRangeProfile, computeSaddle, trackGroundStats,
+    sliceAnalysisDataset, syncRangeProfile, computeSaddle, trackGroundFrames, trackGroundStats,
     groundContactViolation, datasetForSolvedModelWind, pinLabel, splitBoundPins,
     physicsBoundSubtitle, lanternHypothesis,
 } from "./TraverseHypotheses";
@@ -533,6 +533,7 @@ function resampleTerrainDependencies(records) {
 function captureTerrainDependencies(dataset, hypotheses, originLat, originLon, samples = 48) {
     const records = [terrainDependencySample("local-ground",
         localGroundProbeECEF(dataset, originLat, originLon))];
+    const frames = trackGroundFrames(dataset, samples);
     for (let hi = 0; hi < (hypotheses || []).length; hi++) {
         const h = hypotheses[hi];
         if (!h?.track || h.atInfinity || h.identity) continue;
@@ -540,10 +541,7 @@ function captureTerrainDependencies(dataset, hypotheses, originLat, originLon, s
         const n = h.track.length / 3;
         if (!(n >= 1)) continue;
         const ecef = unpackTrackToECEF(h.track, n, originLat, originLon);
-        const step = Math.max(1, Math.floor((n - 1) / samples) || 1);
-        const frames = new Set([0, n - 1]);
-        for (let f = 0; f < n; f += step) frames.add(f);
-        for (const f of Array.from(frames).sort((a, b) => a - b)) {
+        for (const f of frames) {
             records.push(terrainDependencySample(
                 `${h.key || hi}:${hi}:${f}`, ecef[f].position));
         }
@@ -2074,10 +2072,11 @@ function terrainElevationIsLoading() {
  * scene. A headless caller gets the kinematic half only, and says so.
  */
 function makeFamilyScreen(dataset, originLat, originLon) {
+    const frames = trackGroundFrames(dataset);
     return (member) => {
         const kinematic = kinematicFamilyScreen(member);
         if (!kinematic.ok) return kinematic;
-        const stats = trackGroundStats(member.track, dataset.n, originLat, originLon, signedAGL);
+        const stats = trackGroundStats(member.track, frames, originLat, originLon, signedAGL);
         if (stats && stats.minAGL < -UNDERGROUND_TOL) {
             return {ok: false, reason: "passes below the sampled terrain"};
         }

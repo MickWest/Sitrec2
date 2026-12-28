@@ -6,6 +6,7 @@ import {GlobalDateTimeNode, guiMenus, markSitchDirty, NodeMan, setRenderOne, Sit
 import {RollingAveragePolyEdge, SavitzkyGolay, SlidingAverage} from "../smoothing";
 import {CatmullRomCurve3} from "three";
 import {TimedSpline} from "../TimedSpline";
+import {orderTrackFixes} from "../TrackFixes";
 import {filterTrackJitter} from "../TrackJitterFilter";
 import {MISB} from "../MISBFields";
 import {misbFrameClock, misbTimeOffsetFrames, videoForMISB} from "../MISBVideoTiming";
@@ -295,23 +296,26 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
                 && Array.isArray(dataTrack.array)
                 && dataTrack.array.length === numPoints;
 
-            const sparsePositions = [];
-            const sparseTimes = [];
-            const unitsPerSecond = usePES ? 1000 : 1000 / msPerFrame;
-            const speeds = this.method === "timed" && this.jitterSeconds > 0 && this.useGroundSpeed &&
-                this.hasGroundSpeed ? [] : undefined;
+            // Order indices once so position and optional speed always come
+            // from the same row as the raw track, even after a repeated fix.
+            const valid = [];
+            const times = new Array(numPoints);
             for (let i = 0; i < numPoints; i++) {
-                // Baked positions belong to the source. Keep parallel speed
-                // samples aligned even when dropping an invalid position.
-                const pos = canUseBaked ? dataTrack.array[i]?.position?.clone() :
-                    dataTrack.isValid(i) ? dataTrack.getPosition(i) : undefined;
-                if (!pos) continue;
-                sparsePositions.push(pos);
-                sparseTimes.push(sparseTime(i));
-                if (speeds) {
+                if (!(canUseBaked ? dataTrack.array[i]?.position : dataTrack.isValid(i))) continue;
+                times[i] = sparseTime(i);
+                if (Number.isFinite(times[i])) valid.push(i);
+            }
+            orderTrackFixes(valid, i => times[i]);
+            const sparsePositions = valid.map(i => canUseBaked
+                ? dataTrack.array[i].position.clone() : dataTrack.getPosition(i));
+            const sparseTimes = valid.map(i => times[i]);
+            const unitsPerSecond = usePES ? 1000 : 1000 / msPerFrame;
+            let speeds;
+            if (this.method === "timed" && this.jitterSeconds > 0 && this.useGroundSpeed && this.hasGroundSpeed) {
+                speeds = valid.map(i => {
                     const speed = dataTrack.misb[i]?.[MISB.PlatformGroundSpeed];
-                    speeds.push(Number.isFinite(speed) ? speed / unitsPerSecond : undefined);
-                }
+                    return Number.isFinite(speed) ? speed / unitsPerSecond : undefined;
+                });
             }
 
             this.bakeSpline(sparsePositions, sparseTimes, frameTime, unitsPerSecond, speeds);
@@ -447,16 +451,7 @@ export class CNodeSmoothedPositionTrack extends CNodeTrack {
 
     bakeSpline(points, times, frameTime = f => f, timeUnitsPerSecond = 0, speeds) {
         this.jitterShift = "0 m";
-        // Missing, duplicated or backwards timestamps do not define a moving
-        // interval. Compact the local arrays without changing the input track.
-        let n = 0;
-        for (let i = 0; i < times.length; i++) {
-            if (!Number.isFinite(times[i]) || (n && times[i] <= times[n - 1])) continue;
-            points[n] = points[i];
-            if (speeds) speeds[n] = speeds[i];
-            times[n++] = times[i];
-        }
-        points.length = times.length = n;
+        const n = times.length;
         if (n < 2) {
             this.spline = undefined;
             this.array = Array.from({length: this.frames}, (_, f) => ({position: this.in.source.p(f)}));

@@ -4,6 +4,7 @@ import {degrees} from "./utils";
 import {getLocalUpVector, getLocalNorthVector} from "./SphericalMath";
 import {V3} from "./threeUtils";
 import {trackMotion, trackTangent} from "./TrackMotion";
+import {orderTrackFixes} from "./TrackFixes";
 
 // Clockwise from local north. During a hold, use the nearest non-zero
 // displacement so visiting the frame directly gives the same heading.
@@ -124,14 +125,7 @@ function timedFixes(track) {
             fixes.push({time, position});
         }
     }
-    if (fixes.some((p, i) => i && p.time < fixes[i - 1].time)) fixes.sort((a, b) => a.time - b.time);
-    let count = 0;
-    for (const fix of fixes) {
-        if (count && fix.time === fixes[count - 1].time) count--;
-        fixes[count++] = fix;
-    }
-    fixes.length = count;
-    return fixes;
+    return orderTrackFixes(fixes, fix => fix.time);
 }
 
 function interpolateFix(a, b, time) {

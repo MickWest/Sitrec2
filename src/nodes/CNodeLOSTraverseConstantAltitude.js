@@ -30,8 +30,7 @@ export class CNodeLOSTraverseConstantAltitude extends CNodeTrack {
             showError("Radius deprecated, generally we assume fixed wgs84 radius")
             earthRadius = (this.in.radius.v0)
         }
-        var startRadius = earthRadius;
-        var targetAltitude; // geodetic altitude for ellipsoid mode
+        let shellA, shellB;
 
         // Sequential traverses anchor on the clip's FIRST ray (TraverseMethods.md):
         // Sit.aFrame/bFrame are playback In/Out loop markers (shipped GoFast sets
@@ -42,17 +41,25 @@ export class CNodeLOSTraverseConstantAltitude extends CNodeTrack {
         let anchorPosition = null;
 
         if (this.in.altitude !== undefined) {
-            targetAltitude = this.in.altitude.v0;
-            startRadius = earthRadius + targetAltitude;
+            const h = this.in.altitude.v0;
+            shellA = (isEllipsoid ? Globals.equatorRadius : earthRadius) + h;
+            shellB = isEllipsoid ? Globals.polarRadius + h : shellA;
         } else if (this.in.startDist !== undefined) {
             const los = this.in.LOS.v(anchorFrame);
             anchorPosition = los.position.clone()
                 .add(los.heading.clone().multiplyScalar(this.in.startDist.v(0)));
             if (isEllipsoid) {
-                const lla = ECEFToLLA_radii(anchorPosition.x, anchorPosition.y, anchorPosition.z);
-                targetAltitude = lla[2];
+                const {x, y, z} = anchorPosition;
+                const h = ECEFToLLA_radii(x, y, z)[2];
+                // Adding h to both axes approximates constant geodetic height.
+                // Scale this shell through the chosen anchor. Even a centimetre
+                // of height error can move a grazing hit hundreds of metres.
+                const a = Globals.equatorRadius + h, b = Globals.polarRadius + h;
+                const scale = Math.hypot(x / a, y / a, z / b);
+                shellA = a * scale;
+                shellB = b * scale;
             } else {
-                startRadius = anchorPosition.length();
+                shellA = shellB = anchorPosition.length();
             }
         }
 
@@ -77,17 +84,24 @@ export class CNodeLOSTraverseConstantAltitude extends CNodeTrack {
                 // exactly the analyzed anchor point (startDist along ray A)
                 position = anchorPosition.clone();
             } else {
-                // Approximate the geodetic altitude shell by adding h to both axes.
-                const a = (isEllipsoid ? Globals.equatorRadius + targetAltitude : startRadius) + altOff[f];
-                const b = isEllipsoid ? Globals.polarRadius + targetAltitude + altOff[f] : a;
+                const a = shellA + altOff[f], b = shellB + altOff[f];
                 if (rayEllipsoidRoots(los.position, los.heading, a, b, roots) && roots.far > 0) {
                     // An explicit range can select the far side of the shell.
                     // Keep the solution closest to the preceding track point.
                     // A prescribed altitude alone still takes the nearest hit.
                     let t = roots.near > 0 ? roots.near : roots.far;
                     if (anchorPosition && roots.count === 2) {
-                        const previousT = position.clone().sub(los.position).dot(los.heading) / los.heading.lengthSq();
-                        if (previousT > (roots.near + roots.far) / 2) t = roots.far;
+                        const offset = position.clone().sub(los.position);
+                        const previousT = offset.dot(los.heading) / los.heading.lengthSq();
+                        // At tangency roundoff can split one hit into two. A valid
+                        // previous point still on this ray and shell is already
+                        // the closest solution, to within ECEF rounding.
+                        if (previousT > 0 && altOff[f] === altOff[f - 1] && !this.array[f - 1].bad &&
+                            offset.addScaledVector(los.heading, -previousT).lengthSq() < 1e-16) {
+                            t = previousT;
+                        } else if (previousT > (roots.near + roots.far) / 2) {
+                            t = roots.far;
+                        }
                     }
                     position = los.position.clone().addScaledVector(los.heading, t);
                 } else {

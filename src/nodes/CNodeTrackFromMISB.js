@@ -1,4 +1,6 @@
 import {getTrackGroundPoint} from "../TrackGround";
+import {orderTrackFixes} from "../TrackFixes";
+import {sampleMISBFOV} from "../FOVUtils";
 import {misbFrameClock, misbTimeOffsetFrames, videoForMISB} from "../MISBVideoTiming";
 import {interpolate} from "../utils";
 import {GlobalDateTimeNode, Globals, NodeMan, Sit} from "../Globals";
@@ -382,7 +384,7 @@ export class CNodeTrackFromMISB extends CNodeTrack {
         // patch the fov values in the misb column, overwriting any ilegal or missing values
 
         // EXTRACT as not changing
-        let validFOV = this.patchColumn(misb, MISB.SensorVerticalFieldofView,
+        const validFOV = this.patchColumn(misb, MISB.SensorVerticalFieldofView,
             (n) => {return !isNaN(n) && n > 0 && n < 180;}
         )
 
@@ -526,10 +528,6 @@ export class CNodeTrackFromMISB extends CNodeTrack {
 
         const ptsAt = usePESPTS ? misbFrameClock(videoView, Sit) : null;
 
-        // per-slot FOV conversion cache (see the validFOV block below)
-        let fovSlot = -1;
-        let fovValue = undefined;
-
         // The time span the data actually covers, as frame numbers of this array:
         // fractional, inclusive, half a frame wider each side, and NOT limited to the
         // array, as the data can start before frame 0 or end after the last frame.
@@ -552,18 +550,8 @@ export class CNodeTrackFromMISB extends CNodeTrack {
             assert(false, "Track has no valid position samples");
             return;
         }
-        // Preserve original row indices for angle and timestamp lookups.
-        // Sorting only the index leaves raw files and their other columns intact.
-        if (valid.some((i, j) => j && lookupTimes[i] < lookupTimes[valid[j - 1]])) {
-            valid.sort((a, b) => lookupTimes[a] - lookupTimes[b]);
-        }
-        // For equal timestamps the last valid fix wins.
-        let count = 0;
-        for (const i of valid) {
-            if (count && lookupTimes[valid[count - 1]] === lookupTimes[i]) count--;
-            valid[count++] = i;
-        }
-        valid.length = count;
+        orderTrackFixes(valid, i => lookupTimes[i]);
+        const count = valid.length;
 
         if (dataFirstMS <= dataLastMS && !usePESPTS) {
             // the exact inverse of the wall-clock msNow below
@@ -690,43 +678,6 @@ export class CNodeTrackFromMISB extends CNodeTrack {
             // minumum data that is needed (no clone need as it's done in the expanded LLAToECEF)
             const product = {position: pos, lla:[lat,lon,alt]}
 
-            // // uniterpolated extra fields
-            // const extraFields = [
-            //     "focal_len",
-            //     "heading",
-            //     "pitch",
-            //     "roll",
-            //     "gHeading",
-            //     "gPitch",
-            //     "gRoll",
-            // ]
-
-            // only copy the vFov if it's actually there
-            // need this check for drag-and-drop
-            // (converted per slot, not per frame — the slot advances every
-            // few frames, so caching the Number() conversion is exact)
-            if (validFOV) {
-                if (slot !== fovSlot) {
-                    fovSlot = slot;
-                    fovValue = undefined;
-                    const misbFOV = misb.misb[slot][MISB.SensorVerticalFieldofView]
-                    if (misbFOV !== undefined) {
-                        const misbFOVNumber = Number(misbFOV)
-                        // use only valid FOV values
-                        if (!isNaN(misbFOVNumber) && misbFOVNumber > 0 && misbFOVNumber < 180) {
-                            fovValue = misbFOVNumber;
-                        } else {
-                            assert(0, "CNodeTrackFromMISB:recalculate(): invalid FOV value: " + misbFOV)
-                        }
-                    }
-                }
-                if (fovValue !== undefined) {
-                    product["vFOV"] = fovValue;
-                }
-            }
-
-            // (interpolated LLA for exporting is already in the product literal above)
-
             // we store a reference to the misb row for later use
             // so we can extract other data from it as needed
             product["misbRow"] = misb.misb[slot];
@@ -736,6 +687,7 @@ export class CNodeTrackFromMISB extends CNodeTrack {
             // quantising the row to the first frame that reached it.
             product["misbNextRow"] = misb.misb[nextSlot];
             product["misbFraction"] = fraction;
+            if (validFOV) product.vFOV = sampleMISBFOV(product);
 
 
             return product;

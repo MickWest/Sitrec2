@@ -12,7 +12,7 @@ import {hiddenRunAt} from "./PointTrackHidden";
 // The hidden sections of the LOS that `losNode` gives now, as sorted
 // [{start, end}] (both ends inclusive), or [] when it can have none. Follows
 // switch nodes (CNodeSwitch: `choice` names the input in use) to the node that
-// makes the LOS. Cheap: it reads no LOS values.
+// makes the LOS. A calibrated lens can require a scan of the video picks.
 export function unobservedSpans(losNode) {
     let node = losNode;
     for (let depth = 0; node && depth < 8; depth++) {
@@ -22,6 +22,24 @@ export function unobservedSpans(losNode) {
         node = next;
     }
     return [];
+}
+
+// Fill a single inclusive run after solving its observed neighbors. A track
+// with no observations keeps finite display positions, but none can be exported.
+export function bridgeUnobservedRun(array, start, end) {
+    const before = array[start - 1]?.position;
+    const after = array[end + 1]?.position;
+    for (let f = start; f <= end; f++) {
+        if (!array[f]?.position) continue;
+        if (!before && !after) {
+            array[f] = {...array[f], bad: true};
+            continue;
+        }
+        const position = before && after
+            ? before.clone().lerp(after, (f - start + 1) / (end - start + 2))
+            : (before ?? after).clone();
+        array[f] = {...array[f], position};
+    }
 }
 
 // Replace the positions of `array` ([{position: Vector3, ...}], one entry per
@@ -38,17 +56,7 @@ export function bridgeUnobservedFrames(array, losNode) {
         const run = hiddenRunAt(spans, f);
         if (!run) continue;
         const end = Math.min(run.end, n - 1);
-        const before = run.start - 1 >= 0 ? array[run.start - 1]?.position : null;
-        const after = end + 1 < n ? array[end + 1]?.position : null;
-        if (before || after) {
-            for (let g = Math.max(0, run.start); g <= end; g++) {
-                if (!array[g]?.position) continue;
-                const position = before && after
-                    ? before.clone().lerp(after, (g - run.start + 1) / (end - run.start + 2))
-                    : (before ?? after).clone();
-                array[g] = {...array[g], position};
-            }
-        }
+        bridgeUnobservedRun(array, Math.max(0, run.start), end);
         f = end;
     }
     return array;

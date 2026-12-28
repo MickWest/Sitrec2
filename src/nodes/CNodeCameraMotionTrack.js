@@ -2,6 +2,13 @@ import {CNodeTrack} from "./CNodeTrack";
 import {Sit} from "../Globals";
 import {getLocalEastVector, getLocalNorthVector, altitudeHAE, setAltitudeHAE} from "../SphericalMath";
 
+// Old saves applied their explicit East sign to a west-pointing basis.
+// The track and the controls that rebuild it must read the same axes.
+export function cameraMotionTrackMod(v) {
+    const legacy = (v.eastAxisVersion ?? 1) < 2 && (v.signE === 1 || v.signE === -1);
+    return legacy ? {...v, signE: -v.signE, eastAxisVersion: 2} : v;
+}
+
 // CNodeCameraMotionTrack
 //
 // A camera flight path recovered from video-background egomotion (visual odometry).
@@ -53,10 +60,7 @@ export class CNodeCameraMotionTrack extends CNodeTrack {
     }
 
     modDeserialize(v) {
-        // Old saves applied their explicit East sign to a west-pointing
-        // basis. Preserve their geographic path, including swapped axes.
-        const legacy = (v.eastAxisVersion ?? 1) < 2 && (v.signE === 1 || v.signE === -1);
-        super.modDeserialize(legacy ? {...v, signE: -v.signE} : v);
+        super.modDeserialize(cameraMotionTrackMod(v));
     }
 
     setMotion(motion, metersPerPixel) {

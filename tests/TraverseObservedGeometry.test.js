@@ -4,6 +4,7 @@ import {
 } from "../src/TraverseAnalysis";
 import {aircraftIntegrationFrames, losFitCostFrames} from "../src/LOSFitSampling";
 import {aircraftKernelCostF64, buildAircraftKernel} from "../src/gpu/AircraftCostKernel";
+import {buildHypotheses, flatTerrainProbes, trackGroundFrames, trackGroundStats} from "../src/TraverseHypotheses";
 
 function scene(n) {
     return {n, fps: 1, S: new Float64Array(3 * n), D: new Float64Array(3 * n),
@@ -59,6 +60,48 @@ function aircraftScene() {
     ds.D.set([1, 0, 0], 0);
     return ds;
 }
+
+test.each([
+    [30, 120, 4, "Starts on ground"],
+    [0, 90, -4, "Ends on ground"],
+])("terrain checks for %s..%s ignore extrapolation at climb %s m/s", (first, last, climb, groundMode) => {
+    const dataset = scene(121);
+    dataset.unobserved.fill(1, 0, first);
+    dataset.unobserved.fill(1, last + 1);
+    dataset.D[3 * first + 1] = 1;
+    const params = [2000, 90, 80, 0, 0, climb];
+    // Move the observer vertically so the landing is exactly on the plane.
+    if (climb < 0) dataset.S[2] = -simulateAircraft(dataset, params)[3 * last + 2];
+    const track = simulateAircraft(dataset, params);
+    const terrain = flatTerrainProbes(0);
+    const whole = trackGroundStats(track, dataset.n, 0, 0, terrain.signedAGL);
+    expect(whole.minAGL).toBeLessThan(-100);
+    expect(whole.fracBelow).toBeGreaterThan(.05);
+
+    const [candidate] = buildHypotheses({dataset, groundMode, ...terrain, originLat: 0, originLon: 0,
+        include: new Set(["aircraft"]), aircraft: {track, params: {startDist: 2000, tas: 80, climb}}});
+    expect(candidate.groundStats.minAGL).toBeCloseTo(0, 8);
+    expect(candidate.groundStats.startAGL).toBeCloseTo(track[3 * first + 2], 8);
+    expect(candidate.groundStats.endAGL).toBeCloseTo(track[3 * last + 2], 8);
+    expect(candidate.underground).toBeUndefined();
+    expect(candidate.groundMismatch).toBeUndefined();
+});
+
+test("terrain still constrains a hidden crossing between observations, including the last endpoint", () => {
+    const dataset = scene(121);
+    dataset.unobserved.fill(1);
+    dataset.unobserved[4] = dataset.unobserved[119] = 0;
+    const track = new Float64Array(dataset.n * 3);
+    for (let f = 40; f <= 60; f++) track[3 * f + 2] = -90;
+    const frames = trackGroundFrames(dataset);
+    expect(frames[0]).toBe(4);
+    expect(frames.at(-1)).toBe(119);
+    const stats = trackGroundStats(track, frames, 0, 0, flatTerrainProbes().signedAGL);
+    expect(stats.minAGL).toBe(-90);
+    expect(stats.fracBelow).toBeGreaterThan(.05);
+    expect(stats.startAGL).toBe(0);
+    expect(stats.endAGL).toBe(0);
+});
 
 test.each([false, true])("aircraft uses the same observed anchor for cost, GPU and replay, fitWind=%s", fitWind => {
     const ds = aircraftScene();

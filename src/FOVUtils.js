@@ -8,6 +8,19 @@
 import {MISB} from "./MISBFields";
 import {assert} from "./assert";
 
+// Positions may continue past the recorded track. Hold the nearest optical
+// setting there, since extending a zoom rate can give a negative field of view.
+export function sampleMISBFOV(frame, column = MISB.SensorVerticalFieldofView) {
+    const a = Number(frame.misbRow?.[column]);
+    const b = Number(frame.misbNextRow?.[column]);
+    const hasA = a > 0 && a <= 180;
+    const hasB = b > 0 && b <= 180;
+    const t = frame.misbFraction;
+    if (!Number.isFinite(t) || t <= 0) return hasA ? a : undefined;
+    if (t >= 1) return hasB ? b : undefined;
+    if (hasA && hasB) return a + t * (b - a);
+}
+
 /**
  * Normalise whatever a FOV source node yields into a vertical FOV in degrees.
  *
@@ -22,9 +35,7 @@ export function extractFOV(value) {
     if (typeof value === "number") {
         return value;
     } else if (value.misbRow !== undefined) {
-        // Note: some tracks have both misbRow and vFOV
-        // in that case, we'll ignore the vFOV and just use the MISB row
-        return value.misbRow[MISB.SensorVerticalFieldofView];
+        return sampleMISBFOV(value) ?? value.vFOV;
     } else if (value.vFOV !== undefined) {
         // it's a track with a vFOV member
         return  value.vFOV;

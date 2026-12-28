@@ -5,6 +5,7 @@ import {Globals, GlobalURLParams, guiMenus, markSitchDirty, NodeMan, setRenderOn
 import {cameraId, cameraNode, videoForCamera} from "./CameraContext";
 import {EventManager} from "./CEventManager";
 import {videoViews} from "./VideoTiming";
+import {refreshTrackingLens} from "./VideoTrackingLens";
 import {createLookCamera, watchCameraSources} from "./LookCamera";
 import {CNodeView3D} from "./nodes/CNodeView3D";
 import {CNodeDisplaySkyOverlay} from "./nodes/CNodeDisplaySkyOverlay";
@@ -118,16 +119,21 @@ class LookSystem {
     }
 
     setReferenceVideo(camera, index) {
+        const previous = camera.videoIndex ?? camera.cameraIndex ?? 1;
         camera.videoIndex = index;
         const video = videoForCamera(camera.cameraIndex);
-        if (!video) return;
-        for (const name of ["fitCameraPoints", "matchSkyline"]) {
-            const overlay = cameraNode(name, camera.cameraIndex);
-            if (!overlay || overlay.overlayView === video) continue;
-            overlay.setOverlayView(video);
+        if (video) {
+            for (const name of ["fitCameraPoints", "matchSkyline"]) {
+                const overlay = cameraNode(name, camera.cameraIndex);
+                if (!overlay || overlay.overlayView === video) continue;
+                overlay.setOverlayView(video);
+            }
+            cameraNode("ptzAngles", camera.cameraIndex)?.followVideoAspect();
+            NodeMan.get(camera.id + "_Frustum", false)?.recalculate();
         }
-        cameraNode("ptzAngles", camera.cameraIndex)?.followVideoAspect();
-        NodeMan.get(camera.id + "_Frustum", false)?.recalculate();
+        // Relinking can remove or restore calibration for the tracked clip,
+        // even when both videos have identical dimensions.
+        if (previous !== index) refreshTrackingLens(camera.cameraIndex ?? 1);
     }
 
     // An import is initially in one video pane. UTC sync can later move that

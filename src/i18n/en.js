@@ -4624,7 +4624,7 @@ const en = {
         },
         setStartDistanceFromSize: {
             label: "Set Start Dist from Size",
-            tooltip: "Set Start Distance to the size-derived range at the first measured keyframe.\n\nIn Perspective mode this is all the calibration needed: the three keyframe positions already fix every depth ratio, leaving the start distance as the only free parameter.",
+            tooltip: "Use the size measurement at the first keyframe to set Start Distance.\n\nIf the first measurement is later, Perspective uses the camera motion and the first three sightlines to solve for Start Distance. If there is no unique positive solution, the value stays unchanged.",
         },
     },
 

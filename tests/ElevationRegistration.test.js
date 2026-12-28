@@ -8,9 +8,10 @@ jest.mock("../src/EGM96Geoid", () => ({
 }));
 
 import {BufferAttribute, BufferGeometry, Vector3} from "three";
-import {Globals} from "../src/Globals";
+import {Globals, setSit, Sit} from "../src/Globals";
 import {QuadTreeTile} from "../src/QuadTreeTile";
 import {QuadTreeMapElevation} from "../src/QuadTreeMapElevation";
+import {QuadTreeMapTexture} from "../src/QuadTreeMapTexture";
 import {CTileMappingGoogleMapsCompatible, CTileMappingGoogleCRS84Quad} from "../src/WMSUtils";
 import {sampleElevationTile} from "../src/ElevationSampling";
 import {terrainMeshHeightError} from "../src/TerrainGeometryError";
@@ -59,7 +60,6 @@ async function compareAtStep(source, mapProjection, child, expected, zScale = 1)
     expect(mesh).toBeCloseTo(query, 6);
     const fraction = child ? .5 : 1;
     const colors = tile.generateHeightmapFromTileData(source, source.shape[0], tile.x, 0, fraction, fraction, 1, 17);
-    expect(colors.heightmap[i]).toBeCloseTo(query, 6);
     // Include both ends of each axis in this tile, independently of which
     // adjacent tile a geographic lookup would select on the seam.
     for (const [x, y] of [[0, 0], [16, 16], [4, 16], [16, 7]]) {
@@ -68,7 +68,9 @@ async function compareAtStep(source, mapProjection, child, expected, zScale = 1)
         const u = (tile.x + x / 16) * fraction, v = y / 16 * fraction;
         const height = sampleElevationTile(source, u, v) * zScale;
         expect(point.length() - Globals.equatorRadius).toBeCloseTo(height, 6);
-        expect(colors.heightmap[index]).toBeCloseTo(height, 5);
+        // Color samples lie half a texel inside the tile and retain source heights.
+        const cu = (tile.x + (x + .5) / 17) * fraction, cv = (y + .5) / 17 * fraction;
+        expect(colors.heightmap[index]).toBeCloseTo(sampleElevationTile(source, cu, cv), 4);
     }
     geometry.dispose();
 }
@@ -76,7 +78,7 @@ async function compareAtStep(source, mapProjection, child, expected, zScale = 1)
 test.each([
     ["raw", 256, 200], ["raw", 257, 200], ["Terrarium", 256, 150],
     ["Mapbox", 256, 150], ["GeoTIFF", 256, 125], ["GeoTIFF", 257, 200],
-])("%s %i mesh, color and geographic query agree at a steep step", async (kind, size, expected) => {
+])("%s %i mesh and geographic query agree at a steep step", async (kind, size, expected) => {
     const source = sourceTile(kind, size);
     for (const projection of [new CTileMappingGoogleMapsCompatible(), new CTileMappingGoogleCRS84Quad()]) {
         for (const child of [false, true]) await compareAtStep(source, projection, child, expected);
@@ -123,10 +125,67 @@ test("the elevation worker uses the registered samples within a parent tile", ()
     }
 });
 
-test("a zero terrain scale flattens mesh, colors and query together", async () => {
+test("a zero terrain scale flattens the mesh and query together", async () => {
     const source = sourceTile("Terrarium");
     await compareAtStep(source, new CTileMappingGoogleMapsCompatible(), false, 0, 0);
     await compareAtStep(source, new CTileMappingGoogleCRS84Quad(), true, 0, 0);
+});
+
+function colorTile(source, scale) {
+    const mapProjection = new CTileMappingGoogleCRS84Quad();
+    const elevationMap = Object.assign(Object.create(QuadTreeMapElevation.prototype), {
+        maxZoom: 1, options: {mapProjection, zScale: scale},
+        getTile: (x, y, z) => x === 0 && y === 0 && z === 1 ? source : undefined,
+    });
+    const map = Object.assign(Object.create(QuadTreeMapTexture.prototype), {
+        options: {mapProjection}, elevationMap, terrainNode: {UI: {elevationScale: scale}},
+    });
+    return Object.assign(Object.create(QuadTreeTile.prototype), {
+        x: 0, y: 0, z: 1, map, getOceanSurfaceTexture: async () => null,
+    });
+}
+
+test("direct and interpolated pseudocolor textures preserve each PNG texel center", () => {
+    const source = sourceTile("Terrarium");
+    // Add a horizontal edge as well as the vertical edge at column 192.
+    source.elevation.fill(300, 64 * 256);
+    const tile = colorTile(source, 1);
+    const direct = tile.generateHeightmapFromTileData(source, 256, 0, 0, 1, 1, 1);
+    const interpolated = tile.generateHeightmapFromInterpolation();
+    for (const {heightmap} of [direct, interpolated]) {
+        expect(heightmap[63 * 256 + 191]).toBe(100);
+        expect(heightmap[63 * 256 + 192]).toBe(200);
+        expect(heightmap[64 * 256 + 191]).toBe(300);
+    }
+});
+
+test.each([0, 1, 2])("pseudocolor uses source heights at terrain scale %i", async scale => {
+    const source = sourceTile("Terrarium", 2);
+    source.elevation.set([-50, 200, -50, 200]);
+    const tile = colorTile(source, scale);
+    const direct = tile.generateHeightmapFromTileData(source, 2, 0, 0, 1, 1, 1, 2);
+    const interpolated = tile.generateHeightmapFromInterpolation(2);
+    const oldDocument = global.document;
+    const oldSit = Sit;
+    try {
+        setSit({lat: 0, lon: -90});
+        const ctx = {
+            createImageData: (w, h) => ({data: new Uint8ClampedArray(w * h * 4)}),
+            putImageData: jest.fn(),
+        };
+        global.document = {createElement: () => ({getContext: () => ctx})};
+        for (const heights of [direct, interpolated]) {
+            const result = await tile.heightmapToColorTexture(heights, 2);
+            expect(result).toMatchObject({bluePixels: 2, greenPixels: 2, whitePixels: 0});
+            const {data} = ctx.putImageData.mock.lastCall[0];
+            expect([...data.slice(0, 4)]).toEqual([0, 0, 255, 255]);
+            expect(data[5]).toBeGreaterThan(200);
+            result.texture.dispose();
+        }
+    } finally {
+        global.document = oldDocument;
+        setSit(oldSit);
+    }
 });
 
 test("a missing PNG sample uses its center in the parent but stays masked for flood queries", () => {

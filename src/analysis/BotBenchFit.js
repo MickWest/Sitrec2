@@ -1,6 +1,6 @@
 import {angularSizeFitEnabled} from "../AngularSize";
 /** Shared scene-independent BOTBench fitting, used by the browser and workers. */
-import {buildHypotheses as buildCoreHypotheses, flatTerrainProbes, trackGroundStats,
+import {buildHypotheses as buildCoreHypotheses, flatTerrainProbes, trackGroundFrames, trackGroundStats,
     UNDERGROUND_TOL} from "../TraverseHypotheses";
 import {kinematicFamilyScreen, runTraverseBattery} from "../TraverseBattery";
 import {KNOTS_TO_MS, METERS_PER_NM} from "../TraverseAnalysis";
@@ -33,10 +33,11 @@ function adaptiveRangeList(centerMeters, count = 44) {
  */
 function makeFlatFamilyScreen(dataset, originLat, originLon, groundZ) {
     const {signedAGL} = flatTerrainProbes(groundZ);
+    const frames = trackGroundFrames(dataset);
     return (member) => {
         const kinematic = kinematicFamilyScreen(member);
         if (!kinematic.ok) return kinematic;
-        const stats = trackGroundStats(member.track, dataset.n, originLat, originLon, signedAGL);
+        const stats = trackGroundStats(member.track, frames, originLat, originLon, signedAGL);
         if (stats && stats.minAGL < -UNDERGROUND_TOL) {
             return {ok: false, reason: "passes below the ground plane"};
         }

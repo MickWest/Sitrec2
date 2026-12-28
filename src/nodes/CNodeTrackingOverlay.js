@@ -22,6 +22,7 @@ import {
 } from "../AngularSizeMath";
 import {unobservedLensSpans, videoPixelRay} from "../VideoPixelRay";
 import {refreshTrackingLens, videoTrackingLens} from "../VideoTrackingLens";
+import {perspectiveModel} from "../PerspectiveTraverse";
 
 /*
     the intent of a tracking overlay is to track point on a video
@@ -580,57 +581,39 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
             return;
         }
 
-        const savedDistance = startDistNode.value;
-        const minDistNM = 0.00;
-        const maxDistNM = 200;
+        const los = traverseNode.in.LOS;
+        const model = perspectiveModel(los.getObject?.() ?? los);
+        if (!model) return;
 
-        const calcTraverseDistance = (distNM) => {
-            assert(!traverseNode._needsRecalculate,
-                "minimizeTraverseSpeed assumes traverse node is already materialized");
-            startDistNode.value = distNM;
-            startDistNode.recalculate();
-            traverseNode.recalculate();
-            if (traverseNode.perspectiveMissRadians === null) return Infinity;
-            const Ta = this.keyframes[0].frame;
-            const Tc = this.keyframes[2].frame;
-            const P_A = traverseNode.getValue(Ta).position;
-            const P_C = traverseNode.getValue(Tc).position;
-
-            if (!useAirSpeed) {
-                return P_A.distanceTo(P_C);
-            }
-
-            const groundDisplacement = P_C.clone().sub(P_A);
-            const numFrames = Tc - Ta;
-            const windPerFrame = windNode.getValueFrame(0, P_A);
-            const totalWindDisplacement = windPerFrame.clone().multiplyScalar(numFrames);
-            const airDisplacement = groundDisplacement.clone().sub(totalWindDisplacement);
-            return airDisplacement.length();
+        // Work in metres, with the existing upper limit in display units.
+        // Search only where all three points are in front of their cameras.
+        const lower = model.min, upper = Math.min(model.max, 200 * Units.big.toM);
+        if (lower >= upper) return;
+        const numFrames = this.keyframes[2].frame - this.keyframes[0].frame;
+        const displacement = range => {
+            const solution = model.solve(range);
+            if (!solution) return Infinity;
+            const {pointA, travel} = solution;
+            if (useAirSpeed) travel.addScaledVector(windNode.getValueFrame(0, pointA), -numFrames);
+            return travel.lengthSq();
         };
 
         const phi = (1 + Math.sqrt(5)) / 2;
-        let a = minDistNM, b = maxDistNM;
-        let c = b - (b - a) / phi;
-        let d = a + (b - a) / phi;
-        const tol = 0.0000001;
-
-        while (Math.abs(b - a) > tol) {
-            if (calcTraverseDistance(c) < calcTraverseDistance(d)) {
-                b = d;
-            } else {
-                a = c;
-            }
-            c = b - (b - a) / phi;
-            d = a + (b - a) / phi;
+        const tol = 1e-7;
+        let a = lower, b = upper;
+        while (b - a > tol) {
+            const c = b - (b - a) / phi;
+            const d = a + (b - a) / phi;
+            if (displacement(c) < displacement(d)) b = d;
+            else a = c;
         }
 
-        const optimalDistNM = (a + b) / 2;
+        const optimal = (a + b) / 2;
         // A fixed camera admits arbitrarily small speeds as the whole
         // trajectory shrinks to the camera. Keep the chosen scale when
         // there is no finite interior solution.
-        const valid = optimalDistNM > minDistNM + tol && optimalDistNM < maxDistNM - tol
-            && Number.isFinite(calcTraverseDistance(optimalDistNM));
-        startDistNode.setValue(valid ? optimalDistNM : savedDistance);
+        if (optimal <= lower + tol || optimal >= upper - tol || !Number.isFinite(displacement(optimal))) return;
+        startDistNode.setValue(optimal / Units.big.toM);
         startDistNode.guiEntry.updateDisplay();
         NodeMan.recalculateAllRootFirst();
     }
@@ -765,12 +748,8 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
         return (metres / Units.big.toM).toFixed(3) + " " + Units.big.abbrev;
     }
 
-    // Push the size-derived range at the first placed B into startDistance.
-    //
-    // In Perspective mode this is the whole calibration: the three screen positions
-    // already fix every depth RATIO through the depth-velocity ratio d, leaving
-    // startDistance as the single free parameter. One angular-size measurement
-    // determines it, and the traverse, the speed graph and Analysis all follow.
+    // A measurement at the first mark gives the start range directly.
+    // Other marks constrain it via the same moving-camera model as the traverse.
     setStartDistanceFromSize() {
         this.updateSizeSolution();
         const solution = this._sizeSolution;
@@ -803,78 +782,15 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
             return;
         }
 
-        // Measured somewhere other than the start, so the range cannot be used
-        // directly — it has to be carried back along the traverse's own depth model.
-        //
-        // Done by inverting the traverse numerically rather than re-deriving the
-        // depth-velocity ratio d, which would duplicate CNodeLOSTraversePerspective and
-        // could drift out of step with it. The range at a keyframe is proportional to
-        // startDistance — exactly so at the first and last, where the traverse meets
-        // its LOS — so a proportional step lands on the target, and the repeats mop up
-        // the camera motion at the interpolated middle keyframe.
         const traverseNode = NodeMan.get("LOSTraversePerspective", false);
-        if (!traverseNode || traverseNode._needsRecalculate) {
-            console.warn("setStartDistanceFromSize: the only placed Point B is at frame " +
-                measurement.frame + ", but the traverse starts at frame " + firstFrame +
-                ", and it cannot be back-solved from here. Place a B on the first keyframe.");
+        const los = traverseNode?.in.LOS;
+        const model = los && perspectiveModel(los.getObject?.() ?? los);
+        const startDist = model?.startRangeForMeasurement(measurement);
+        if (!(startDist > 0)) {
+            console.warn("setStartDistanceFromSize: no unique positive start distance for frame " +
+                measurement.frame + ". Place a Point B on the first keyframe instead.");
             return;
         }
-
-        // Both sides must refer to the same instant. Keyframes can sit on fractional
-        // frames — 163.002 in the patched-video workflow — so the traverse is read with
-        // getValue, which interpolates, rather than getValueFrame, which indexes the
-        // per-frame array and needs an integer. The camera position is the one the
-        // measurement itself used.
-        const frame = measurement.frame;
-        const cameraPos = measurement.cameraPosition;
-
-        // Cheap per-iteration recalculation of just these two nodes, as
-        // minimizeTraverseSpeed does; the full graph is recalculated once at the end.
-        const savedStartDist = startDistNode.value;
-        const traverseRangeFor = (distM) => {
-            startDistNode.value = distM / Units.big.toM;
-            startDistNode.recalculate();
-            traverseNode.recalculate();
-            if (traverseNode.perspectiveMissRadians === null) return NaN;
-            return traverseNode.getValue(frame).position.distanceTo(cameraPos);
-        };
-
-        // Iterate to a residual rather than to a fixed count. The relation is very
-        // nearly linear so this normally lands in one or two steps, but a camera that
-        // translates significantly relative to the range makes it non-linear, and
-        // stopping after a fixed number of steps there would silently accept a wrong
-        // scale. Well below any real measurement accuracy, well above float noise.
-        const TOLERANCE = 1e-6;
-        const MAX_ITERATIONS = 12;
-
-        let startDist = measurement.range;
-        let residual = Infinity;
-        let converged = false;
-
-        for (let i = 0; i < MAX_ITERATIONS; i++) {
-            const range = traverseRangeFor(startDist);
-            if (!(range > 0) || !Number.isFinite(range)) break;
-
-            residual = Math.abs(range - measurement.range) / measurement.range;
-            if (residual < TOLERANCE) {
-                converged = true;
-                break;
-            }
-            startDist *= measurement.range / range;
-        }
-
-        if (!converged) {
-            // Leave the traverse as it was rather than applying an unconverged scale.
-            startDistNode.value = savedStartDist;
-            startDistNode.recalculate();
-            traverseNode.recalculate();
-            console.warn("setStartDistanceFromSize: could not back-solve the start distance " +
-                "from the measurement at frame " + frame + " (residual " + residual +
-                " after " + MAX_ITERATIONS + " iterations). Start distance left unchanged — " +
-                "place a Point B on the first keyframe instead.");
-            return;
-        }
-
         apply(startDist);
     }
 
@@ -1201,9 +1117,10 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
                 }
             }
         } else if (this.curveType === "Perspective") {
-            // Perspective projection model for an object moving linearly in 3D space.
-            // When an object moves at constant velocity, its projected screen position
-            // follows a rational function (not linear) due to perspective division.
+            // Screen-space preview for constant velocity relative to a fixed
+            // pinhole camera. With camera motion or changing focal length this
+            // is only an interpolation. The 3D traverse and range controls
+            // solve the world rays at the three placed marks independently.
             //
             // Uses exactly 3 keyframes: A, B, C at times Ta, Tb, Tc
             //   - (uA, vA), (uB, vB), (uC, vC) are the screen coordinates at each keyframe

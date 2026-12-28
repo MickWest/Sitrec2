@@ -3,6 +3,8 @@ import path from 'node:path';
 import {parse} from '@babel/parser';
 import {Vector3} from 'three';
 import {misbFrameClock, misbTimeOffsetFrames, videoForMISB} from '../src/MISBVideoTiming';
+import {orderTrackFixes} from '../src/TrackFixes';
+import {sampleMISBFOV} from '../src/FOVUtils';
 
 // "Hide Outside Track Data": the methods are exercised on their own, extracted from the
 // source as in ObjectViewScale.test.js, so the browser-only dependencies of the two node
@@ -49,7 +51,7 @@ describe('track data span from recalculate', () => {
         const Sit = {lat: 0, lon: 0, simSpeed: 1, ...sit};
         const Track = extractMethods('CNodeTrackFromMISB.js', 'CNodeTrackFromMISB',
             ['recalculate', 'patchColumn', 'getTimeOffsetFrames', 'getDataFrameSpan'], {
-                Sit, MISB, Vector3, misbFrameClock, misbTimeOffsetFrames, videoForMISB,
+                Sit, MISB, Vector3, misbFrameClock, misbTimeOffsetFrames, videoForMISB, orderTrackFixes, sampleMISBFOV,
                 Globals: {equatorRadius: 6378137, polarRadius: 6356752.314245},
                 NodeMan: {get: id => id === 'video' ? video : undefined},
                 assert: (condition, message) => { if (!condition) throw new Error(message); },

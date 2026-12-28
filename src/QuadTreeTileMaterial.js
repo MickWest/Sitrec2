@@ -32,6 +32,23 @@ import {loadWaterMaskTexture, waterMaskAvailable} from "./WaterMaskTiles";
 import {findOSMWaterSource} from "./terrainSourceUtils";
 import {unpaintedTextureImage} from "./GroundPaintState";
 
+// A color texture spans the whole tile. Sample the centers of its texels,
+// including when the underlying elevation grid has posts on the edges.
+// Keep source heights for the palette even when the user flattens the mesh.
+function colorHeightmap(size, sample) {
+    const heightmap = new Float32Array(size * size);
+    let minElevation = Infinity, maxElevation = -Infinity;
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            const elevation = sample((x + .5) / size, (y + .5) / size);
+            heightmap[y * size + x] = elevation;
+            minElevation = Math.min(minElevation, elevation);
+            maxElevation = Math.max(maxElevation, elevation);
+        }
+    }
+    return {heightmap, minElevation, maxElevation};
+}
+
 // Crop a parent's or ancestor's water mask down to the region one child tile
 // covers, using the same fractional rectangle as the imagery crop beside it.
 //
@@ -917,70 +934,19 @@ export const materialMethods = {
 
     // Helper function to generate heightmap array from elevation tile data
     generateHeightmapFromTileData(elevationTile, elevationSize, tileOffsetX, tileOffsetY, tileFractionX, tileFractionY, elevationZoom, textureSize = 256) {
-        const heightmap = new Float32Array(textureSize * textureSize);
-        let minElevation = Infinity;
-        let maxElevation = -Infinity;
-
-        for (let y = 0; y < textureSize; y++) {
-            for (let x = 0; x < textureSize; x++) {
-                const index = y * textureSize + x;
-
-                // Calculate the fraction of the tile that this pixel represents
-                const xTileFraction = x / (textureSize - 1);
-                const yTileFraction = y / (textureSize - 1);
-
-                let elevation = sampleElevationTile(elevationTile,
-                    (tileOffsetX + xTileFraction) * tileFractionX,
-                    (tileOffsetY + yTileFraction) * tileFractionY);
-
-                // Apply z-scale if available
-                elevation *= this.map.elevationMap.options.zScale ?? 1;
-
-                heightmap[index] = elevation;
-                minElevation = Math.min(minElevation, elevation);
-                maxElevation = Math.max(maxElevation, elevation);
-            }
-        }
-
-        return {heightmap, minElevation, maxElevation};
+        return colorHeightmap(textureSize, (u, v) => sampleElevationTile(elevationTile,
+            (tileOffsetX + u) * tileFractionX, (tileOffsetY + v) * tileFractionY));
     },
 
     // Helper function to generate heightmap array using interpolated elevation data
     generateHeightmapFromInterpolation(textureSize = 256) {
-        const heightmap = new Float32Array(textureSize * textureSize);
-        let minElevation = Infinity;
-        let maxElevation = -Infinity;
-
-        for (let y = 0; y < textureSize; y++) {
-            for (let x = 0; x < textureSize; x++) {
-                const index = y * textureSize + x;
-
-                // Calculate the fraction of the tile that this pixel represents
-                const xTileFraction = x / (textureSize - 1);
-                const yTileFraction = y / (textureSize - 1);
-
-                // Get world tile coordinates
-                const xWorld = this.x + xTileFraction;
-                const yWorld = this.y + yTileFraction;
-
-                // Convert to lat/lon
-                const lat = this.map.options.mapProjection.getNorthLatitude(yWorld, this.z);
-                const lon = this.map.options.mapProjection.getLeftLongitude(xWorld, this.z);
-
-                // Get elevation using the interpolated method
-                let elevation = this.map.getElevationInterpolated(lat, lon, this.z);
-
-                // Clamp to geoid sea level
-                const seaLevel = meanSeaLevelOffset(lat, lon);
-                if (elevation < seaLevel) elevation = seaLevel;
-
-                heightmap[index] = elevation;
-                minElevation = Math.min(minElevation, elevation);
-                maxElevation = Math.max(maxElevation, elevation);
-            }
-        }
-
-        return {heightmap, minElevation, maxElevation};
+        const projection = this.map.options.mapProjection;
+        return colorHeightmap(textureSize, (u, v) => {
+            const lat = projection.getNorthLatitude(this.y + v, this.z);
+            const lon = projection.getLeftLongitude(this.x + u, this.z);
+            const elevation = this.map.getElevationInterpolated(lat, lon, this.z, 1);
+            return Math.max(elevation, meanSeaLevelOffset(lat, lon));
+        });
     },
 
     // Helper function to generate heightmap array with flat elevation (all zeros)
@@ -994,7 +960,7 @@ export const materialMethods = {
     async heightmapToColorTexture(heightmapData, textureSize = 256, testPatternColors = null, colorBands = null) {
         const {heightmap, minElevation, maxElevation} = heightmapData;
 
-        const elevationScale = this.map.terrainNode.UI.elevationScale
+        const elevationScale = this.map.terrainNode.UI.elevationScale ?? 1;
         // Create a canvas for the elevation color texture
         const canvas = document.createElement('canvas');
         canvas.width = textureSize;
@@ -1063,9 +1029,6 @@ export const materialMethods = {
 
         // Helper function to get color for a given elevation
         const getColorForElevation = (elevation) => {
-
-            // scale back to original
-            elevation /= elevationScale;
 
             // Handle special case for water level (use ocean texture if available)
             if (elevation <= 1 && oceanImageData) {
@@ -1164,9 +1127,7 @@ export const materialMethods = {
                     let colorModifier = 1.0; // Default: no modification
 
                     // Only apply surface normal modification if we have elevation variation
-                    if (maxElevation > minElevation) {
-                        // Calculate surface normal from heightmap gradients
-                        const scale = 1.0; // Scale factor for gradient calculation
+                    if (elevationScale && maxElevation > minElevation) {
 
                         // Get neighboring elevation values (with boundary checks)
                         const leftX = Math.max(0, x - 1);
@@ -1179,9 +1140,9 @@ export const materialMethods = {
                         const topElevation = heightmap[topY * textureSize + x];
                         const bottomElevation = heightmap[bottomY * textureSize + x];
 
-                        // Calculate gradients (dx, dy)
-                        const dx = (rightElevation - leftElevation) / (2.0 * scale);
-                        const dy = (bottomElevation - topElevation) / (2.0 * scale);
+                        // Shading follows the scaled relief while colors use source heights.
+                        const dx = (rightElevation - leftElevation) * elevationScale / 2;
+                        const dy = (bottomElevation - topElevation) * elevationScale / 2;
 
                         // Calculate surface normal (normalized)
                         const normalLength = Math.sqrt(dx * dx + dy * dy + 1.0);
