@@ -11,7 +11,7 @@ const pair = new RegExp(String.raw`(?<![\w.])(${number})[°º]?(\s*[,;/]\s*\+?|\
 
 // Named coordinate arrays include GeoJSON rings and API sites/landmarks. They can be
 // nested and use either axis order. Leave ordinary arrays such as pixel indices alone.
-const arrays = /(\b(?:coordinates?|coords|lla|latlong?|latlng|lonlat|sites|landmarks|gps(?:latitude|longitude)?|lat(?:itude)?s?|lon(?:gitude)?s?|lngs?)\b["']?\s*[:=]\s*)\[[\d\s.,eE+\-−"'\[\]]+\]/gi;
+const arrays = /(\b(?:coordinates?|coords|lla|latlong?|latlng|lonlat|sites|landmarks|waypoints|gps(?:latitude|longitude)?|lat(?:itude)?s?|lon(?:gitude)?s?|lngs?)\b["']?\s*[:=]\s*)\[[\d\s.,eE+\-−"'\[\]]+\]/gi;
 // A serialized Three.js LLA vector stores latitude in x and longitude in y.
 const vector = /\b(?:camera|target|origin)?lla\b["']?\s*[:=]\s*\{[^{}]*\}/gi;
 const xy = new RegExp(String.raw`(\b[xy]\b["']?\s*:\s*["']?)${number}`, "gi");
@@ -48,7 +48,42 @@ function stripPlain(text) {
         .replace(label, "$1" + hidden);
 }
 
+// handleAPICall logs a JSON object. The meaning of a value can depend on
+// the command or control path, which can appear after the value.
+const apiPrefix = "Handling API call: ";
+const positionControl = new RegExp(field, "i");
+
+function stripApiCoordinates(text) {
+    const index = text.indexOf(apiPrefix);
+    if (index < 0) return text;
+    const offset = index + apiPrefix.length;
+    let call;
+    try {
+        call = JSON.parse(text.slice(offset));
+    } catch {
+        // Other messages may quote the prefix. Still run the text filter below.
+        return text;
+    }
+    const args = call?.args;
+    if (!args || typeof args !== "object") return text;
+
+    if (call.fn === "createSynthOverlay" || call.fn === "updateSynthElement") {
+        const bounds = call.fn === "createSynthOverlay" ? args : args.patch;
+        for (const key of ["north", "south", "east", "west"]) {
+            if (bounds?.[key] != null) bounds[key] = hidden;
+        }
+    } else if (call.fn === "createWalker" && args.waypoints != null) {
+        // A waypoint can have a missing altitude or a whole-degree position.
+        args.waypoints = hidden;
+    } else if (typeof args.path === "string" && positionControl.test(args.path)) {
+        if (call.fn === "setMenuValue") args.value = hidden;
+        if (call.fn === "setParameterTrack") args.keys = hidden;
+    }
+    return text.slice(0, offset) + JSON.stringify(call);
+}
+
 export function stripLogCoordinates(text) {
+    text = stripApiCoordinates(text);
     // Map links and nested query strings may encode the keys, digits and punctuation.
     // Leave unrelated escapes (including spaces in file names) as they were.
     if (text.includes("%")) {

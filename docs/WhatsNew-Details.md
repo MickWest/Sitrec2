@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.230.1 (2026-12-28)
+
+### Security
+- **Help → Export Debug Log** now checks the command and control path in logged API calls because the value alone may not identify a coordinate. `stripApiCoordinates` masks overlay bounds, walker waypoints and the values or keyframes of recognized latitude and longitude controls. The text filter also recognizes numeric waypoint arrays. These checks apply to the default download and leave unrelated settings such as overlay width available for troubleshooting. (src/DebugLogCoordinates.js, tests/DebugLog.test.js)
+
 ## Version 2.230.0 (2026-12-28)
 
 ### New Features

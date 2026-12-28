@@ -40,6 +40,7 @@ test.each([
     '{"origin":[34,-118],"name":"California"}',
     '{"cameraLLA":{"x":34.125,"y":-118.75,"z":1200}}',
     '{"sites":[[34,-118,1200]],"landmarks":[[250,780,34,-118]]}',
+    '{"waypoints":[[34,-118],[35,-119,100]]}',
 ])("strips coordinates from %s", entry => {
     const result = stripLogCoordinates(entry);
     expect(result).toContain("[coordinates removed]");
@@ -53,6 +54,12 @@ test("retains rough places, file names, ordinary counts, times, angles and dimen
     expect(stripLogCoordinates(line)).toBe(line);
 });
 
+test("keeps ordinary API control values and dimensions in the log", () => {
+    const line = 'Handling API call: {"fn":"setMenuValue","args":{"path":"Width","value":1920}}';
+    expect(stripLogCoordinates(line)).toBe(line);
+    expect(stripLogCoordinates("Handling API call: invalid lat=34.125")).not.toContain("34.125");
+});
+
 test("default and explicit downloads filter previously captured entries, including error stacks", async () => {
     const originalDocument = global.document;
     const link = {click: jest.fn()};
@@ -64,6 +71,14 @@ test("default and explicit downloads filter previously captured entries, includi
         error.stack = "at fetch (https://example.org/map?lng=-118.75)";
         debugLog.capture("ERROR", [error]);
         debugLog.capture("LOG", ["Handling API call:", {fn:"gotoLLA", args:{lat:34.125, lon:-118.75, name:"California", alt:1200}}]);
+        const logCall = (fn, args) => debugLog.capture("LOG", ["Handling API call:", {fn, args}]);
+        logCall("createSynthOverlay", {north:36.4513, south:35.5612, west:-122.6781, east:-121.5241, width:900});
+        logCall("updateSynthElement", {type:"groundOverlay", patch:{east:-120.1123}});
+        logCall("createWalker", {waypoints:[[37,-118],[38,-119]]});
+        logCall("createWalker", {waypoints:[[39,-117,null],[40,-116,100]]});
+        logCall("setMenuValue", {menu:"camera", value:35.17123, path:"Manual Cam Lat"});
+        logCall("setMenuValue", {menu:"camera", path:"Manual Cam Lon", value:"-118.139"});
+        logCall("setParameterTrack", {path:"Camera/Manual Cam Lat", keys:[[0,34.1234],[10,34.2345]]});
         debugLog.capture("WARN", ["Target set to:", 34.125, -118.75]);
         const warn = jest.spyOn(console, "warn").mockImplementation((...args) => debugLog.capture("WARN", args));
         expect(parseSTANAGPositionString("36.418347 BAD_LON 460", "posHigh at track point 7")).toBeNull();
@@ -89,6 +104,13 @@ test("default and explicit downloads filter previously captured entries, includi
         expect(filtered).not.toMatch(/34\.125|-118\.75/);
         expect(filtered).toContain("California");
         expect(filtered).toContain('"alt":1200');
+        expect(filtered).toContain('"width":900');
+        expect(filtered).toContain("Manual Cam Lat");
+        for (const value of ["36.4513", "35.5612", "-122.6781", "-121.5241", "-120.1123",
+            "[37,-118]", "[38,-119]", "-117", "-116", "35.17123", "-118.139", "34.1234", "34.2345"]) {
+            expect(filtered).not.toContain(value);
+            expect(full).toContain(value);
+        }
         expect(filtered).toContain("WARN: Target set to:");
         expect(filtered).toContain("posHigh at track point 7");
         expect(filtered).not.toMatch(/36\.418347|BAD_LON/);

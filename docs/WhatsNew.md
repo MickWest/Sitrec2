@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.230.1 (2026-12-28)
+
+### Security
+- **Help → Export Debug Log** now hides more coordinates by default, including overlay boundaries, walker waypoints and values sent to latitude and longitude controls or their keyframes.
+
 ## Version 2.230.0 (2026-12-28)
 
 ### New Features
