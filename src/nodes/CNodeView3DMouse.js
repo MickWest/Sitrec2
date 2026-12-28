@@ -44,7 +44,7 @@ import {findRootTrack} from "../FindRootTrack";
 import {bestSat, elementSetErrorKm, isBeforeLaunch, satRecToDate} from "../TLEUtils";
 import {standardMagnitude} from "../SatelliteBrightness";
 import {raycastLocalGround} from "../raycastGround";
-import {isPointOccludedByGlobe} from "../GlobeOcclusion";
+import {isPointOccludedByGlobe, isSatelliteHiddenFromOverlay} from "../GlobeOcclusion";
 import {idForConsole} from "../UserObjects";
 // NOTE: ChangedPR / UIChangedAz intentionally NOT imported. They are used only
 // inside the legacy "GIMBAL SPECIFIC, NOT USED" dragMode>0 code path below.
@@ -1066,8 +1066,7 @@ export const mouseMethods = {
 
                 if (pixelDistance >= closestSatDistance) continue;
 
-                // Skip satellites occluded by the Earth (Earth hit is closer than the satellite)
-                if (isPointOccludedByGlobe(savedCameraPos, satPos)) continue;
+                if (isSatelliteHiddenFromOverlay(savedCameraPos, satPos)) continue;
 
                 closestSatDistance = pixelDistance;
                 closestObject = {

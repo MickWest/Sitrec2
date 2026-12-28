@@ -11,7 +11,7 @@ import {FileManager, GlobalDateTimeNode, Globals, guiShowHide, NodeMan, setRende
 import {lookViewForVideo} from "../CameraContext";
 import {applyAnnualAberration, raDec2Celestial} from "../CelestialMath";
 import {applyRefractionECI, refractionUniforms, refractionOptsFromUniforms} from "../atmosphere/refraction";
-import {isPointOccludedByGlobe} from "../GlobeOcclusion";
+import {isSatelliteHiddenFromOverlay} from "../GlobeOcclusion";
 import {V3} from "../threeUtils";
 import {MathUtils} from "three";
 import {calculateAltitude, rayIntersectsEllipsoid} from "../threeExt";
@@ -723,7 +723,7 @@ export class CNodeDisplaySkyOverlay extends CNodeViewUI {
                 }
             }
 
-            if (testGlobe && isPointOccludedByGlobe(cameraPos, satRender)) continue;
+            if (testGlobe && isSatelliteHiddenFromOverlay(cameraPos, satRender)) continue;
 
             if (isLookView && isInsideFrustum) {
                 sat.visibleInLook = true;

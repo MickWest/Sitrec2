@@ -1,4 +1,12 @@
 import {Globals} from "./Globals";
+import {wgs84} from "./LLA-ECEF-ENU";
+
+// Keep satellite names and mouse selection inclusive near the horizon. The
+// smaller polar sphere lets us show candidates just below the modeled limb.
+// Physical visibility calculations still use the scene's actual globe.
+export function isSatelliteHiddenFromOverlay(observer, apparentPosition) {
+    return isPointOccludedByGlobe(observer, apparentPosition, wgs84.POLAR_RADIUS, wgs84.POLAR_RADIUS);
+}
 
 // Test the finite sight line, not an infinite ray: the globe behind a near-side
 // ground point must not hide it. Coordinates are ECEF, with the polar axis at Z.

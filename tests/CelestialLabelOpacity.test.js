@@ -217,13 +217,18 @@ test("Earth hides planet names in the sky view but leaves video annotations alon
     expect(drawn.map(label => label.text)).toEqual(["Jupiter", "Jupiter"]);
 });
 
-test.each([-2, 2])("equatorial limb hides the same names and picks at elevation %d°", elevation => {
+test.each([
+    [-6, false, 6356752.314245],
+    [-2, true, 6356752.314245],
+    [-2, true, 6378137],
+    [2, true, 6356752.314245],
+])("equatorial elevation %d°, distant satellite visible %s, scene polar radius %d m", (elevation, distantVisible, radius) => {
     const {overlay, drawn, satellite} = overlayAt(1);
     const {camera} = overlay.overlayView;
     const oldNodeMan = NodeMan;
     const polar = Globals.polarRadius;
     try {
-        Globals.polarRadius = 6356752.314245;
+        Globals.polarRadius = radius;
         setNodeMan({get: () => overlay.nightSky});
         const angle = elevation * Math.PI / 180;
         const direction = new Vector3(Math.sin(angle), Math.cos(angle), 0);
@@ -251,8 +256,9 @@ test.each([-2, 2])("equatorial limb hides the same names and picks at elevation 
         camera.far = 2e6;
         camera.updateProjectionMatrix();
         for (const distance of [100, 900000]) {
-            // The shorter sight line ends before the entry point even looking down.
-            const visible = elevation > 0 || distance === 100;
+            // The polar sphere dips about 4.7° here. Keep the -2° candidate,
+            // but hide the distant -6° one. The short segment clears both.
+            const visible = distantVisible || distance === 100;
             satellite.ecef.copy(eye).addScaledVector(direction, distance);
             overlay.renderSatelliteNames(camera, true);
             expect(satellite.visibleInLook).toBe(visible);
