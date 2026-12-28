@@ -348,6 +348,13 @@ export function settleStateFn() {
     };
     if (!state.ready) return state;
 
+    // When a local tile is missing, the UI removes Local and rebuilds a
+    // perfectly stable Flat scene. It cannot stand in for the requested terrain.
+    if (state.elevationType === 'Flat' && !terrainUI.elevationSources?.Local &&
+        (window.Sit?.TerrainModel?.elevationType ?? terrainUI.props?.elevationType) === 'Local') {
+        state.terrainError = 'Local elevation fell back to Flat. Check the sitrec-terrain/elevation mirror on this preview.';
+    }
+
     state.pendingActions = globals.pendingActions ?? 0;
     state.deserializing = !!globals.deserializing;
     state.parsing = globals.parsing ?? 0;
@@ -650,11 +657,19 @@ export async function processSitch(context, sitch, onCompared) {
         result.settleMs = Date.now() - settleStart;
         result.settleTimedOut = settle.timedOut;
         result.note = `map=${settle.state.mapType || '?'} elev=${settle.state.elevationType || '?'} frame=${settle.state.frame}`;
+        result.activeVisibleTextureTiles = settle.state.activeVisibleTextureTiles;
+        result.visibleTileHash = settle.state.visibleTileHash;
 
         if (assertSeen) {
             result.status = 'fail';
             result.note = 'ASSERT: ' + assertSeen.slice(0, 200);
             result.cause = 'assertion failure during load';
+            result.consoleErrors = consoleErrors.slice(0, 20);
+            return result;
+        }
+
+        if (settle.state.terrainError) {
+            result.cause = settle.state.terrainError;
             result.consoleErrors = consoleErrors.slice(0, 20);
             return result;
         }

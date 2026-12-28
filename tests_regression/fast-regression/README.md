@@ -98,6 +98,12 @@ separate directory to keep reports and diff images for different previews.
    clock!) is cropped off**.
 6. Pixel-compare to the baseline with `pixelmatch`.
 
+For sitches saved with **Local** elevation, serve the same
+`sitrec-terrain/elevation/` tiles on each preview. If missing data causes
+Sitrec to switch to Flat, the runner reports an error before comparing or
+writing a baseline. The report includes the visible texture tile count and
+tile hash to help compare runs.
+
 ## Output (agent-friendly)
 
 `output/report.json` — machine-readable, one entry per sitch:
