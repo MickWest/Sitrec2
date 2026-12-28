@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.230.2 (2026-12-28)
+
+### Security
+- Translated labels, aliases and partial control names can conceal which API calls set coordinates. The default download filter, `stripApiCoordinates`, now masks non-null, non-boolean values in `setMenuValue` and all supplied keyframes in `setParameterTrack` regardless of the control path. It retains the path and individual boolean settings for troubleshooting. (src/DebugLogCoordinates.js, tests/DebugLog.test.js)
+
 ## Version 2.230.1 (2026-12-28)
 
 ### Security

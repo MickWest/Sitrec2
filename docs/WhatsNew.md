@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.230.2 (2026-12-28)
+
+### Security
+- To protect coordinates under translated or shortened labels, **Help → Export Debug Log** now hides menu command values and keyframes by default. Control names and individual on/off settings remain visible.
+
 ## Version 2.230.1 (2026-12-28)
 
 ### Security

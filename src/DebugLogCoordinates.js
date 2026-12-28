@@ -48,10 +48,9 @@ function stripPlain(text) {
         .replace(label, "$1" + hidden);
 }
 
-// handleAPICall logs a JSON object. The meaning of a value can depend on
-// the command or control path, which can appear after the value.
+// handleAPICall logs a JSON object. Use the command to identify fields
+// that can hold a position even when the field name gives no indication.
 const apiPrefix = "Handling API call: ";
-const positionControl = new RegExp(field, "i");
 
 function stripApiCoordinates(text) {
     const index = text.indexOf(apiPrefix);
@@ -75,9 +74,13 @@ function stripApiCoordinates(text) {
     } else if (call.fn === "createWalker" && args.waypoints != null) {
         // A waypoint can have a missing altitude or a whole-degree position.
         args.waypoints = hidden;
-    } else if (typeof args.path === "string" && positionControl.test(args.path)) {
-        if (call.fn === "setMenuValue") args.value = hidden;
-        if (call.fn === "setParameterTrack") args.keys = hidden;
+    } else if (call.fn === "setMenuValue" && args.value != null && typeof args.value !== "boolean") {
+        // A translated label, property alias or partial name can select a
+        // coordinate (including an overlay edge). The original controller
+        // may no longer exist at export time. Keep the path for diagnosis.
+        args.value = "[control value removed]";
+    } else if (call.fn === "setParameterTrack" && args.keys != null) {
+        args.keys = "[control keyframes removed]";
     }
     return text.slice(0, offset) + JSON.stringify(call);
 }

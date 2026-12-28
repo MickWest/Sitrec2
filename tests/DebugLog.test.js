@@ -54,11 +54,24 @@ test("retains rough places, file names, ordinary counts, times, angles and dimen
     expect(stripLogCoordinates(line)).toBe(line);
 });
 
-test("keeps ordinary API control values and dimensions in the log", () => {
-    const line = 'Handling API call: {"fn":"setMenuValue","args":{"path":"Width","value":1920}}';
+test("keeps API toggles and ordinary dimensions in the log", () => {
+    const line = 'Handling API call: {"fn":"setMenuValue","args":{"path":"Visible","value":true}}';
     expect(stripLogCoordinates(line)).toBe(line);
+    const overlay = 'Handling API call: {"fn":"createSynthOverlay","args":{"width":1920,"depth":1080}}';
+    expect(stripLogCoordinates(overlay)).toBe(overlay);
     expect(stripLogCoordinates("Handling API call: invalid lat=34.125")).not.toContain("34.125");
 });
+
+test.each(["North", "South", "East", "West", "Properties/North", "Oeste", "Nor", "Width"])(
+    "protects API control values independently of the logged path %s", path => {
+        const entry = (fn, args) => "Handling API call: " + JSON.stringify({fn, args:{path, ...args}});
+        const single = stripLogCoordinates(entry("setMenuValue", {value:41.12345}));
+        const track = stripLogCoordinates(entry("setParameterTrack", {keys:[[200,41.12345]]}));
+        for (const filtered of [single, track]) {
+            expect(filtered).toContain(path);
+            expect(filtered).not.toContain("41.12345");
+        }
+    });
 
 test("default and explicit downloads filter previously captured entries, including error stacks", async () => {
     const originalDocument = global.document;
@@ -78,6 +91,8 @@ test("default and explicit downloads filter previously captured entries, includi
         logCall("createWalker", {waypoints:[[39,-117,null],[40,-116,100]]});
         logCall("setMenuValue", {menu:"camera", value:35.17123, path:"Manual Cam Lat"});
         logCall("setMenuValue", {menu:"camera", path:"Manual Cam Lon", value:"-118.139"});
+        logCall("setMenuValue", {path:"Properties/West", value:-119.4432});
+        logCall("setParameterTrack", {path:"North", keys:[[200,36.3281]]});
         logCall("setParameterTrack", {path:"Camera/Manual Cam Lat", keys:[[0,34.1234],[10,34.2345]]});
         debugLog.capture("WARN", ["Target set to:", 34.125, -118.75]);
         const warn = jest.spyOn(console, "warn").mockImplementation((...args) => debugLog.capture("WARN", args));
@@ -107,7 +122,8 @@ test("default and explicit downloads filter previously captured entries, includi
         expect(filtered).toContain('"width":900');
         expect(filtered).toContain("Manual Cam Lat");
         for (const value of ["36.4513", "35.5612", "-122.6781", "-121.5241", "-120.1123",
-            "[37,-118]", "[38,-119]", "-117", "-116", "35.17123", "-118.139", "34.1234", "34.2345"]) {
+            "[37,-118]", "[38,-119]", "-117", "-116", "35.17123", "-118.139", "-119.4432", "36.3281",
+            "34.1234", "34.2345"]) {
             expect(filtered).not.toContain(value);
             expect(full).toContain(value);
         }
