@@ -39,8 +39,7 @@ class CFeatureManager extends CManager {
 
         // Edit mode state. A pin's "Edit:" menu IS its edit mode, matching the
         // building / clouds / overlay editing menus: while the menu is up the pin
-        // can be dragged around, and only Done, Escape, a double-click on the menu
-        // title, or dragging the menu off screen leaves edit mode.
+        // can be dragged around until the menu closes.
         this.editingFeature = null;
         this.editMenu = null;
         this.editView = null;
@@ -309,6 +308,11 @@ class CFeatureManager extends CManager {
         const points = [];
         if (!view || !view.camera) return points;
         if (!featureNode.featurePosition || !featureNode.group.visible) return points;
+        // Match renderLabels3D. A hidden pin must not take precedence over
+        // visible targets in the other pane, even at its saved label offset.
+        const mask = view.camera.layers.mask;
+        if (!(featureNode.groupNode.group.layers.mask & mask) || !(featureNode.layerMask & mask)
+            || !featureNode.shouldRender(mask)) return points;
 
         const positions = [
             featureNode.featurePosition,  // Arrow base
@@ -344,8 +348,7 @@ class CFeatureManager extends CManager {
      * Show the edit menu for a feature marker.
      * The menu is persistent (like the building / clouds / overlay "Edit:" menus):
      * while it is up we are in edit mode for that pin and it can be dragged around
-     * the ground. Clicking elsewhere does NOT close it - only Done, Escape, a
-     * double-click on the title, or dragging the menu off screen.
+     * the ground. A right-click elsewhere closes the menu.
      * @param {CNodeFeatureMarker} featureNode - The feature to edit
      * @param {number} clientX - Screen X coordinate for menu placement
      * @param {number} clientY - Screen Y coordinate for menu placement
@@ -363,6 +366,7 @@ class CFeatureManager extends CManager {
         if (!standaloneMenu) {
             return;
         }
+        standaloneMenu.dismissOnOutsideRightClick = () => standaloneMenu.destroy();
 
         // Add editable text field
         const editableData = {

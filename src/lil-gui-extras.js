@@ -5,6 +5,7 @@ import {Globals, setMouseOverGUI, Units} from "./Globals";
 import {Color} from "three";
 import {assert} from "./assert";
 import {ViewMan} from "./CViewManager";
+import {getInteractionRouter} from "./InteractionRouter";
 import {getEnv, getEnvBool} from "./envUtils";
 import Stats from "stats.js";
 import {
@@ -957,6 +958,10 @@ export class CGuiMenuBar {
         // Track the currently active context menu (dismissOnOutsideClick = true)
         // Only one context menu should be visible at a time
         this.activeContextMenu = null;
+        // Remember the exact click so a view can switch to another target
+        // without immediately reopening a background menu on the same click.
+        this.dismissedContextMenus = new WeakMap();
+        this._offContextClick = getInteractionRouter(document).onContextClick(e => this.dismissOutsideMenus(e));
 
         // create a div for the menu bar
         this.menuBar = document.createElement("div");
@@ -2825,6 +2830,7 @@ export class CGuiMenuBar {
     destroy(all = true) {
         this._cancelTitleDrag?.();
         if (all) document.removeEventListener("keydown", this._onDropdownEscape, true);
+        if (all) this._offContextClick();
         // Put torn-out folders back into their parents first, so the recursive
         // GUI.destroy() below cleans them up normally instead of leaving
         // orphaned floating containers / placeholder nodes behind.
@@ -3084,6 +3090,18 @@ export class CGuiMenuBar {
         }
     }
 
+    dismissOutsideMenus(event) {
+        const closed = [];
+        for (const menu of [this.activeContextMenu, ...this.persistentMenus]) {
+            if (!menu?.dismissOnOutsideRightClick || menu._standaloneContainer.style.display === "none") continue;
+            // The GUI can move out of its original container into a sidebar.
+            if (menu._standaloneContainer.contains(event.target) || menu.domElement.contains(event.target)) continue;
+            closed.push(menu);
+            menu.dismissOnOutsideRightClick();
+        }
+        if (closed.length) this.dismissedContextMenus.set(event, closed);
+    }
+
     // Create a standalone pop-up menu that can be dragged around
     // Returns a GUI object that behaves like the individual menus from the menu bar
     // but is not attached to the menu bar itself
@@ -3135,6 +3153,9 @@ export class CGuiMenuBar {
 
         // Mark if this is a persistent menu (doesn't dismiss on outside click)
         gui.isPersistent = !dismissOnOutsideClick;
+        if (dismissOnOutsideClick || panelSlot === "track" || panelSlot === "object") {
+            gui.dismissOnOutsideRightClick = () => gui.destroy();
+        }
 
         // If this is a persistent menu, close what it replaces and track it
         if (gui.isPersistent) {
@@ -3397,11 +3418,8 @@ export class CGuiMenuBar {
             }
             // Remove the outside click listener if it exists
             if (gui._outsideClickHandler) {
+                clearTimeout(gui._outsideClickTimer);
                 document.removeEventListener('click', gui._outsideClickHandler);
-            }
-            // Remove the outside contextmenu listener if it exists
-            if (gui._outsideContextMenuHandler) {
-                document.removeEventListener('contextmenu', gui._outsideContextMenuHandler);
             }
             // Forget it, and fall back to the persistent menu opened before it, if one is open
             if (gui.isPersistent) {
@@ -3473,18 +3491,9 @@ export class CGuiMenuBar {
                 }
             };
 
-            // Right-click handler: dismiss on outside right-click (allows new context menu to be created)
-            gui._outsideContextMenuHandler = (event) => {
-                if (isClickOutside(event) && containerDiv.parentElement) {
-                    gui.destroy();
-                    // Don't preventDefault - let the application handle the right-click to create new menu
-                }
-            };
-
             // Use setTimeout to avoid immediately triggering on the same click that created the menu
-            setTimeout(() => {
+            gui._outsideClickTimer = setTimeout(() => {
                 document.addEventListener('click', gui._outsideClickHandler);
-                document.addEventListener('contextmenu', gui._outsideContextMenuHandler);
             }, 100);
         }
 

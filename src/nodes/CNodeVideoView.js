@@ -1544,6 +1544,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
             contextMenu: (e) => {
                 // Show Video Adjustments as a context menu at click position
                 if (!Globals.menuBar || !guiMenus.video || !CustomManager) return;
+                if (Globals.menuBar.dismissedContextMenus?.has(e)) return;
                 const adjFolder = guiMenus.video.folders.find(
                     f => (f._title?.textContent || f.$title?.textContent) === 'Video Adjustments'
                 );
@@ -1552,6 +1553,7 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
                     "Video Adjustments", e.clientX, e.clientY, false
                 );
                 if (!menu) return;
+                menu.dismissOnOutsideRightClick = () => menu.destroy();
                 if (menu._escapeKeyHandler) {
                     document.removeEventListener('keydown', menu._escapeKeyHandler);
                     menu._escapeKeyHandler = null;

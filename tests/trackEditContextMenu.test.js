@@ -1,25 +1,25 @@
 /** @jest-environment jsdom */
-// Track edit mode is modal for right-click: a control point opens its point menu, anything else
-// opens the one edit menu, and the edit menu's items follow the playhead.
-import {Vector3} from "three";
+// Control points and tracks have edit actions. Bare ground exits the active editor.
+import {AlwaysDepth, BufferAttribute, Group, LessDepth, PerspectiveCamera, Vector3} from "three";
 
 window.matchMedia ??= () => ({matches: false, addEventListener() {}, removeEventListener() {}});
 jest.mock("../src/Globals", () => {
     const state = {isMobile: true};
     const custom = {showTrackEditingMenu: jest.fn(), showTrackMenu: jest.fn(), showNodeEditMenu: jest.fn(), showGroundContextMenu: jest.fn()};
-    const tracks = {objectForTrack: jest.fn(() => null)};
+    const tracks = {objectForTrack: jest.fn(() => null), iterate() {}};
+    const nodes = {iterate() {}, get: () => null, exists: jest.fn(() => false)};
     const inert = new Proxy({}, {get: (_, key) => key === "then" ? undefined : inert});
     return new Proxy({}, {get: (_, key) => key === "Globals" ? state
         : key === "CustomManager" ? custom : key === "Sit" ? {isCustom: true}
         : key === "TrackManager" ? tracks
-        : key === "NodeMan" ? {iterate() {}, get: () => null, exists: () => false}
+        : key === "NodeMan" ? nodes
         : () => inert});
 });
 jest.mock("../src/UndoManager", () => ({undoManager: {add: jest.fn()}}));
 jest.mock("../src/CViewManager", () => ({ViewMan: {iterateVisibleIncludingOverlays() {}, screenOffsetX: 0}}));
 jest.mock("../src/raycastGround", () => ({raycastLocalGround: jest.fn()}));
 
-const {Globals, CustomManager, TrackManager} = require("../src/Globals");
+const {Globals, CustomManager, TrackManager, NodeMan} = require("../src/Globals");
 const {par} = require("../src/par");
 const {raycastLocalGround} = require("../src/raycastGround");
 const ViewUtils = require("../src/ViewUtils");
@@ -175,6 +175,42 @@ describe("right-click routing in a 3D view", () => {
 
     const rightClick = () => view.onContextMenuInner({preventDefault() {}, stopPropagation() {}}, 50, 60);
 
+    test("a click that closes a panel can switch targets without reopening Ground or the same track", () => {
+        const folder = {};
+        const click = {preventDefault() {}, stopPropagation() {}};
+        Globals.menuBar.dismissedContextMenus = new WeakMap([[click, [{_mirrorSource: folder}]]]);
+        const open = jest.spyOn(view, "openPickedMenu").mockImplementation(() => {});
+        for (const pick of [{ground: true}, {track: {guiFolder: folder}}, null]) {
+            view.pickContextTarget.mockReturnValue(pick);
+            raycastLocalGround.mockReturnValue(null);
+            view.onContextMenuInner(click, 50, 60);
+        }
+        expect(open).not.toHaveBeenCalled();
+        const another = {track: {guiFolder: {}}};
+        view.pickContextTarget.mockReturnValue(another);
+        view.onContextMenuInner(click, 50, 60);
+        expect(open).toHaveBeenCalledWith(another, click, 50, 60);
+    });
+
+    test.each([
+        ["Main", false, false],
+        ["fixed Look", true, false],
+        ["Free Look", true, true],
+    ])("%s opens a track panel only on a context click", (_, isLookView, freeLook) => {
+        Globals.editingTrack = null;
+        Object.assign(view, {id: isLookView ? "lookView" : "mainView", isLookView, cameraNode: {freeLook}});
+        view.camera.updateMatrixWorld = jest.fn();
+        const inside = jest.spyOn(ViewUtils, "mouseInRenderedView").mockReturnValue(true);
+        try {
+            view.onMouseUp({button: 0}, 50, 60);
+            expect(view.showTrackMenu).not.toHaveBeenCalled();
+            rightClick();
+            expect(view.showTrackMenu).toHaveBeenCalledWith({trackID: "other"}, expect.anything());
+        } finally {
+            inside.mockRestore();
+        }
+    });
+
     test("Shift picks terrain through a track in edit mode, falling through over the sky", () => {
         editedTrack();
         Object.assign(view, {id: "lookView", visible: true, leftPx: 0, topPx: 0, widthPx: 100, heightPx: 100});
@@ -198,7 +234,7 @@ describe("right-click routing in a 3D view", () => {
         expect(view.showTrackMenu).not.toHaveBeenCalled();
     });
 
-    test("bare ground closes both scene panels and exits editing before offering Ground", () => {
+    test.each([true, false])("bare ground dismisses panels before offering Ground (tiles ready %s)", hasTiles => {
         const track = editedTrack();
         const panels = new Set();
         const add = _panelSlot => {
@@ -209,7 +245,8 @@ describe("right-click routing in a 3D view", () => {
         const objectPanel = add("object"), trackPanel = add("track"), other = add("unrelated");
         Globals.menuBar = {persistentMenus: panels};
         const ground = new Vector3(1, 2, 3);
-        view.pickContextTarget.mockReturnValue({ground: true, point: ground});
+        view.pickContextTarget.mockReturnValue(hasTiles ? {ground: true, point: ground} : null);
+        raycastLocalGround.mockReturnValue({point: ground});
         CustomManager.showGroundContextMenu.mockClear();
         rightClick();
         expect(track.setEditMode).toHaveBeenCalledWith(false);
@@ -241,9 +278,71 @@ describe("navigation picking", () => {
         expect(view.canOrbitPick()).toBe(false);
         view.cameraNode.freeLook = true;
         expect(view.canOrbitPick()).toBe(true);
+        view.focusTrackName = "focus";
+        NodeMan.exists.mockReturnValueOnce(true);
+        expect(view.canOrbitPick()).toBe(false);
         expect(view.contextHintsEnabled()).toBe(true);
         editedTrack();
         expect(view.contextHintsEnabled()).toBe(false);
+    });
+
+    test("a displayed orthographic matrix uses a linear track pivot", () => {
+        const camera = new PerspectiveCamera(90, 1, 0.1, 1000);
+        camera.projectionMatrix.makeOrthographic(-10, 10, 10, -10, 0.1, 1000);
+        const view = {...mouseMethods, camera, widthPx: 200, heightPx: 200, leftPx: 0, topPx: 0};
+        const points = [new Vector3(-5, 0, -10), new Vector3(5, 0, -30)];
+        const hit = view.checkTrackSegments(null, 2, i => points[i], 100, 100);
+        expect(hit.point.toArray()).toEqual([0, 0, -20]);
+    });
+
+    test("the highlight follows a bend and ends at the last visible point", () => {
+        const camera = new PerspectiveCamera(90, 1, 0.1, 1000);
+        const view = {...mouseMethods, camera, widthPx: 200, heightPx: 200, leftPx: 0, topPx: 0};
+        const points = [new Vector3(-5, 0, -10), new Vector3(0, 0, -10), new Vector3(0, 1, -10)];
+        const hit = view.checkTrackSegments(null, points.length, i => points[i], 90, 101);
+        expect(hit.path.map(p => [Math.round(p.x), Math.round(p.y)])).toEqual([
+            [60, 100], [90, 100], [100, 100], [100, 90],
+        ]);
+    });
+
+    test("an unmanaged display uses its own folder and respects visibility, layers and globe depth", () => {
+        const camera = new PerspectiveCamera(90, 1, 0.1, 1000);
+        camera.position.z = 100;
+        camera.updateMatrixWorld();
+        const view = {...mouseMethods, camera, widthPx: 200, heightPx: 200, leftPx: 0, topPx: 0};
+        const line = new Group();
+        line.geometry = {attributes: {
+            instanceStart: new BufferAttribute(new Float32Array([-5, 0, 0]), 3),
+            instanceEnd: new BufferAttribute(new Float32Array([5, 0, 0]), 3),
+        }};
+        line.material = {depthTest: true, depthFunc: LessDepth};
+        const display = {id: "cameraDisplayTrack", visible: true, group: new Group(),
+            trackLine: line, guiFolder: {_title: "Camera Track"}};
+        display.group.add(line);
+        display.group.position.set(0, 1, 90);
+        CustomManager._getDisplayTracks = () => [display];
+        CustomManager.showTracksIn = () => true;
+        Globals.equatorRadius = Globals.polarRadius = 80;
+        try {
+            const hit = view.findClosestTrack(100, 90);
+            expect(hit.guiFolder).toBe(display.guiFolder);
+            expect(hit.point.toArray()).toEqual([0, 1, 90]);
+            display.group.visible = false;
+            expect(view.findClosestTrack(100, 90)).toBeNull();
+            display.group.visible = true;
+            line.layers.set(1);
+            expect(view.findClosestTrack(100, 90)).toBeNull();
+            line.layers.set(0);
+            display.group.position.set(0, 0, -90);
+            expect(view.findClosestTrack(100, 100)).toBeNull();
+            line.material.depthFunc = AlwaysDepth;
+            expect(view.findClosestTrack(100, 100)?.display).toBe(display);
+        } finally {
+            delete CustomManager._getDisplayTracks;
+            delete CustomManager.showTracksIn;
+            delete Globals.equatorRadius;
+            delete Globals.polarRadius;
+        }
     });
 
     test("the pivot projects to the nearest pixel even for a receding track", () => {
@@ -277,7 +376,7 @@ test("bare surfaces clear hints and an active drag never picks for hover", () =>
     }
 });
 
-test("a plain click in fixed Look opens the highlighted target only", () => {
+test("a plain click in fixed Look still opens the highlighted object", () => {
     const inside = jest.spyOn(ViewUtils, "mouseInRenderedView").mockReturnValue(true);
     const pick = {objectID: "plane"};
     const view = {...mouseMethods, isLookView: true, mouseEnabled: true,

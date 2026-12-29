@@ -954,24 +954,27 @@ class CameraMapControls {
 
 	// Freeze the picked altitude for the gesture, even if the object moves.
 	pickedDragPlane() {
-		const up = getLocalUpVector(this.target);
-		const sight = this.target.clone().sub(this.camera.position).normalize();
-		// Looking along the plane makes its intersection unstable. At the
-		// horizon, slide across the screen at the picked distance instead.
-		const normal = Math.abs(up.dot(sight)) < 0.05 ? sight : up;
-		return new Plane().setFromNormalAndCoplanarPoint(normal, this.target);
+		return new Plane().setFromNormalAndCoplanarPoint(getLocalUpVector(this.target), this.target);
 	}
 
 	dragOnPickedPlane(plane) {
 		const raycaster = new Raycaster();
 		withDisplayedCamera(this.view, camera => {
-			const intersect = pointer => {
+			const rayAt = pointer => {
 				setRaycasterFromCamera(raycaster, viewToNDC(this.view, pointer.x, pointer.y), camera);
-				if (Math.abs(plane.normal.dot(raycaster.ray.direction)) < 0.01) return null;
-				return raycaster.ray.intersectPlane(plane, new Vector3());
+				return raycaster.ray;
 			};
-			const start = intersect(this.mouseStart);
-			const end = intersect(this.mouseEnd);
+			const from = rayAt(this.mouseStart).clone();
+			const to = rayAt(this.mouseEnd);
+			// Near the horizon a pixel can send a horizontal intersection
+			// kilometres away. Check BOTH rays on each move. Below ten degrees
+			// or on crossing, slide at the picked depth for the rest of the drag.
+			const a = plane.normal.dot(from.direction), b = plane.normal.dot(to.direction);
+			if (a * b <= 0 || Math.min(Math.abs(a), Math.abs(b)) < Math.sin(Math.PI / 18)) {
+				plane.setFromNormalAndCoplanarPoint(from.direction, this.target);
+			}
+			const start = from.intersectPlane(plane, new Vector3());
+			const end = to.intersectPlane(plane, new Vector3());
 			if (!start || !end) return;
 			this.camera.position.add(start.sub(end));
 			this.camera.updateMatrixWorld();

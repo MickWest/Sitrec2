@@ -45,8 +45,6 @@ export class CNodeDisplayTrack extends CNode3DGroup {
     constructor(v) {
         v.layers ??= LAYER.MASK_HELPERS;
         super(v);
-        // Pick tracks by screen distance after checking object rings, never as solid meshes.
-        this.group.userData.ignoreContextMenu = true;
         allowAnimationProperties(this, "visible", "extendToGround", "trackDisplayStep", "lineColor",
             "polyColor", "colorMode", "showInLook", "contrail", "contrailDuration", "contrailWidth",
             "contrailInitialWidth", "contrailRampDistance", "contrailSpread");
@@ -962,6 +960,9 @@ export class CNodeDisplayTrack extends CNode3DGroup {
         });
 
         this.trackLine = new Line2(this.trackGeometry, matLineTrack);
+        // Pick lines by screen distance, after object rings. The solid
+        // walls and roof of an extruded polygon remain direct targets.
+        this.trackLine.userData.ignoreContextMenu = true;
         if (storage) registerSoftwareLine(this.trackLine, "track", storage);
 
         // TrackManager restores the short names used in display IDs. Keep the
@@ -1174,6 +1175,7 @@ export class CNodeDisplayTrack extends CNode3DGroup {
         patchMaterialForLinearOutput(mat);
 
         this.trackWall = new THREE.Mesh(geometry, mat);
+        this.trackWall.userData.ignoreContextMenu = !this.showCap || polyOpacity <= 0;
         // Shift by midpoint
         this.trackWall.position.set(mid.x, mid.y, mid.z);
         this.group.add(this.trackWall);
@@ -1216,6 +1218,7 @@ export class CNodeDisplayTrack extends CNode3DGroup {
             depthFunc: this.depthFunc,
         });
         this.trackLines = new LineSegments2(sideLineGeom, lineMat);
+        this.trackLines.userData.ignoreContextMenu = true;
         // Same shift by midpoint
         this.trackLines.position.set(mid.x, mid.y, mid.z);
         this.group.add(this.trackLines);

@@ -665,7 +665,7 @@ test.each([
     } finally { widget.dispose(); }
 });
 
-test("the whole object ring wins before track picking from either side", () => {
+test.each(["object", "building", "polygon"])("the whole %s ring wins before track picking from either side", kind => {
     const camera = new OrthographicCamera(-50, 50, 50, -50, .1, 100);
     camera.position.z = 20;
     camera.updateMatrixWorld();
@@ -674,17 +674,35 @@ test("the whole object ring wins before track picking from either side", () => {
     scene.add(group);
     group.add(mesh);
     scene.updateMatrixWorld();
-    const node = {group, applyViewScale() {}};
+    const node = kind === "object" ? {group, applyViewScale() {}} : kind === "building"
+        ? {group, solidMesh: mesh} : {group, showCap: true, trackWall: mesh};
     const manager = {list: {}, iterate(callback) { callback("plane", node); }};
     const view = {camera, scene, raycaster: new Raycaster(), widthPx: 100, heightPx: 100,
         div: {getBoundingClientRect: () => ({left: 0, top: 0, width: 100, height: 100})},
         findObjectID: obj => obj === mesh ? "plane" : null};
     const pick = x => intersectContextObjects(view, x, 50, manager, () => true)[0];
+    const guide = new Group();
+    guide.userData.ignoreContextMenu = true;
+    const stroke = mesh.clone();
+    stroke.raycast = jest.fn();
+    guide.add(stroke);
+    scene.add(guide);
     try {
         for (const x of [39, 50, 61]) {
             expect(pick(x)?.ring).toMatchObject({x: 50, y: 50, radius: 11});
         }
         expect(pick(62)).toBeUndefined();
+        expect(stroke.raycast).not.toHaveBeenCalled();
+        const tiles = new Group();
+        const roof = mesh.clone();
+        roof.raycast = jest.fn();
+        tiles.add(roof);
+        scene.add(tiles);
+        manager.get = id => id === "buildings3DTiles" ? {group: tiles} : null;
+        intersectContextObjects(view, 50, 50, manager, () => true, {includeGround: false});
+        expect(roof.raycast).not.toHaveBeenCalled();
+        pick(50);
+        expect(roof.raycast).toHaveBeenCalledTimes(1);
         mesh.visible = false;
         expect(pick(59)).toBeUndefined();
     } finally {

@@ -56,6 +56,7 @@ export class InteractionRouter {
     constructor(doc) {
         this.document = doc;
         this.providers = new Set();
+        this.contextClickListeners = new Set();
         this.session = null;
         this.lastContextGesture = null;
         this.listeners = [];
@@ -101,6 +102,25 @@ export class InteractionRouter {
             this.cancelOwner(provider);
             this.providers.delete(provider);
         };
+    }
+
+    // Canvas gestures are resolved on release. Other UI can stop propagation
+    // of the native contextmenu, so observe that one in capture instead.
+    onContextClick(listener) {
+        const notify = e => {
+            if (e.type !== "contextmenu" || !this.ownsContextGesture(e)) listener(e);
+        };
+        this.contextClickListeners.add(notify);
+        this.document.addEventListener("contextmenu", notify, true);
+        return () => {
+            this.contextClickListeners.delete(notify);
+            this.document.removeEventListener("contextmenu", notify, true);
+        };
+    }
+
+    ownsContextGesture(e) {
+        return this.session || ((e.button === 2 || this.lastContextGesture?.controlClick)
+            && this.lastContextGesture?.target === e.target);
     }
 
     register(adapter) {
@@ -368,6 +388,7 @@ export class InteractionRouter {
             } else if (s.button === 2) {
                 this.lastContextGesture = {target: s.start.target, x: s.start.clientX, y: s.start.clientY};
                 if (reason === "released" && s.maxTravel <= CLICK_SLOP_PX) {
+                    for (const listener of this.contextClickListeners) listener(e);
                     this.openContextMenu(e, s.contextOwner, s.navigation ? s.owner : s.fallback);
                 }
             }
@@ -413,7 +434,7 @@ export class InteractionRouter {
     contextMenu(e) {
         const native = nativeTarget(e);
         if (native && !this.candidates(e, "contextMenu").some(c => c.allowNative)) return;
-        if (this.session || ((e.button === 2 || this.lastContextGesture?.controlClick) && this.lastContextGesture?.target === e.target)) {
+        if (this.ownsContextGesture(e)) {
             this.consume(e);
             return;
         }
@@ -430,6 +451,8 @@ export class InteractionRouter {
         this.hovered = null;
         this.clearCursor();
         this.listeners.splice(0).forEach(remove => remove());
+        for (const notify of this.contextClickListeners) this.document.removeEventListener("contextmenu", notify, true);
+        this.contextClickListeners.clear();
         this.providers.clear();
     }
 }
