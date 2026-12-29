@@ -177,6 +177,19 @@ export class CSitchBrowser {
         if (wasOnTemplates) this.show();
     }
 
+    // The picker stays mounted behind the login popup. Read member data
+    // without opening a new browser, changing its screen or rewriting the URL.
+    refreshAfterLogin() {
+        if (!this.overlay || !this._isLoggedIn()) return;
+        if (this.screen === "templates") {
+            // Keep the start screen even if the template request fails.
+            this.browseIfNoTemplates = false;
+            // A guest starts with Featured forced on. Browse should now offer All.
+            if (this.activeLabel === "Featured") this.activeLabel = null;
+        }
+        return this.fetchFromServer();
+    }
+
     // ==================== ADDRESS ====================
     // While the sitch browser shows because the user asked for it, the address is
     // "?action=browse". A reload then comes back to the sitch browser, not to the
@@ -773,7 +786,7 @@ export class CSitchBrowser {
             },
             onNewSitch: () => this._newSitch(),
             onBrowse: serverLists ? () => { this._setScreen("browse"); this.show(); } : null,
-            onLogin: canLogin ? () => { this.close(); this.fileManager.loginServer(); } : null,
+            onLogin: canLogin ? () => this.fileManager.loginServer() : null,
             onCancel: this.hideCancelButton ? null : () => this.close(),
         });
     }
@@ -956,10 +969,7 @@ export class CSitchBrowser {
                 border: "1px solid #8ab4f8", borderRadius: "6px", cursor: "pointer",
                 fontSize: "14px", fontWeight: "600", marginBottom: "8px",
             });
-            loginBtn.addEventListener("click", () => {
-                this.close();
-                this.fileManager.loginServer();
-            });
+            loginBtn.addEventListener("click", () => this.fileManager.loginServer());
             sidebar.appendChild(loginBtn);
         }
 

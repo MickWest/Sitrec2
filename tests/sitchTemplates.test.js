@@ -12,6 +12,9 @@ jest.mock('../src/showError', () => ({showConfirm: jest.fn(), showError: jest.fn
 jest.mock('../src/DragDropHandler', () => ({DragDropHandler: {}}));
 jest.mock('../src/WarGovUFOUtils', () => ({extractWarGovPRCode: text => text === 'PR050' ? text : null}));
 
+import fs from 'node:fs';
+import path from 'node:path';
+import {parse} from '@babel/parser';
 import {CSitchBrowser} from '../src/CSitchBrowser';
 import {forgetBundledTemplateIndex} from '../src/BundledTemplateFiles';
 import {Globals} from '../src/Globals';
@@ -45,7 +48,7 @@ let posts, fileManager, previousUserID, previousFetch;
 // Opens the browser with the real show(), and resolves when the overlay is up.
 // The default is the open() call of the start (index.js). `fromFileMenu` is
 // File > New Sitch from Template instead, and `fromFileOpen` is File > Server > Open.
-async function openBrowser({screen = 'templates', fromFileMenu = false, fromFileOpen = false,
+async function openBrowser({screen = 'templates', fromFileMenu = false, fromFileOpen = false, hideCancelButton = false,
                                globalTemplates = GLOBAL_TEMPLATES, metadata = OWN_METADATA,
                                ownSitches = OWN_SITCHES, postResult = async () => json({success: true}),
                                bundled = {format: 1, sitches: []}} = {}) {
@@ -67,7 +70,7 @@ async function openBrowser({screen = 'templates', fromFileMenu = false, fromFile
         browser.show = () => { show(); resolve(); };
         if (fromFileMenu) browser.openTemplateScreen();
         else if (fromFileOpen) browser.openBrowseScreen();
-        else browser.open({screen, browseIfNoTemplates: true});
+        else browser.open({screen, browseIfNoTemplates: true, hideCancelButton});
     });
     return browser;
 }
@@ -175,6 +178,170 @@ afterEach(() => {
     Globals.userID = previousUserID;
     global.fetch = previousFetch;
     jest.restoreAllMocks();
+});
+
+describe('returning from login', () => {
+    // Run the real file manager methods without loading the renderer or its workers.
+    const source = fs.readFileSync(path.join(__dirname, '../src/CFileManager.js'), 'utf8');
+    const manager = parse(source, {sourceType: 'module'}).program.body
+        .find(node => node.declaration?.id?.name === 'CFileManager').declaration;
+    const methods = manager.body.body.filter(node => ['loginServer', 'loginAttempt'].includes(node.key?.name))
+        .map(node => source.slice(node.start, node.end)).join('\n');
+    let check, popup, channel;
+    const nativeChannel = window.BroadcastChannel;
+    const focus = () => window.dispatchEvent(new Event('focus'));
+    const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    beforeEach(() => {
+        Globals.userID = 0;
+        popup = {closed: false};
+        channel = {close: jest.fn()};
+        window.BroadcastChannel = jest.fn(() => channel);
+        jest.spyOn(window, 'open').mockReturnValue(popup);
+        check = jest.fn().mockResolvedValue(undefined);
+        const Login = new Function('Globals', 'asyncCheckLogin', 'getEffectiveUserID', 'SITREC_SHARE_APP', 'showError', 't',
+            `return class {${methods}}`)(Globals, check, () => Globals.userID, 'https://example.test/', showError, key => key);
+        Object.assign(fileManager, {
+            loginServer: Login.prototype.loginServer, loginAttempt: Login.prototype.loginAttempt,
+            loginButton: {hide: jest.fn()}, addServerButtons: jest.fn(),
+        });
+    });
+    afterEach(() => {
+        fileManager._pendingLogin?.abort();
+        if (nativeChannel) window.BroadcastChannel = nativeChannel;
+        else delete window.BroadcastChannel;
+    });
+
+    async function startLogin(browser) {
+        fileManager.sitchBrowser = browser;
+        const refresh = jest.spyOn(browser, 'fetchFromServer');
+        button('Login').click();
+        await settle();
+        expect(browser.overlay?.isConnected).toBe(true);
+        return refresh;
+    }
+
+    test('the default template picker stays open and loads personal templates once', async () => {
+        const browser = await openBrowser({hideCancelButton: true});
+        const refresh = await startLogin(browser);
+        expect(onStartScreen()).toBe(true);
+        expect(window.open).toHaveBeenCalledTimes(1);
+        Globals.userID = USER;
+        focus();
+        await settle();
+        focus();
+        await settle();
+        expect(check).toHaveBeenCalledTimes(2);
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(fileManager.addServerButtons).toHaveBeenCalledWith({refreshSaves: false});
+        expect(fileManager.userSaves).toContain('Normal');
+        expect(cardNames('My Templates')).toEqual(['Alpha Local', 'Zulu Local']);
+        expect(button('Login')).toBeUndefined();
+        expect(button('Cancel')).toBeUndefined();
+        expect(address()).toBe('/');
+        button('Browse Sitches').click();
+        expect(browser.activeLabel).toBeNull();
+        expect(browser.filtered.some(item => item.name === 'Normal')).toBe(true);
+    });
+
+    test('a background login during a guest check waits for confirmation from the server', async () => {
+        const browser = await openBrowser();
+        const refresh = await startLogin(browser);
+        expect(window.BroadcastChannel).toHaveBeenCalledWith('sitrec-auth');
+        let finishGuest;
+        check.mockImplementationOnce(() => new Promise(resolve => { finishGuest = resolve; }))
+            .mockImplementationOnce(async () => { Globals.userID = USER; });
+        focus();
+        channel.onmessage({data: 'login'});
+        expect(check).toHaveBeenCalledTimes(2);
+        expect(refresh).not.toHaveBeenCalled();
+        popup.closed = true;
+        finishGuest();
+        await settle();
+        expect(check).toHaveBeenCalledTimes(3);
+        expect(channel.close).toHaveBeenCalledTimes(1);
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(cardNames('My Templates')).toHaveLength(2);
+    });
+
+    test('a blocked popup or failed check leaves Login available on the template screen', async () => {
+        const browser = await openBrowser();
+        window.open.mockReturnValueOnce(null);
+        const refresh = await startLogin(browser);
+        check.mockRejectedValueOnce(new Error('unavailable'));
+        button('Login').click();
+        await settle();
+        expect(showError).toHaveBeenCalledTimes(1);
+        expect(refresh).not.toHaveBeenCalled();
+        expect(onStartScreen()).toBe(true);
+        expect(button('Login')).toBeDefined();
+    });
+
+    test('Browse retains its search, view, label and original scene address', async () => {
+        setAddress(SITCH_ADDRESS);
+        const browser = await openBrowser({fromFileOpen: true});
+        browser._listLink.click();
+        const input = browser.overlay.querySelector('input[placeholder]');
+        input.value = 'Video';
+        input.dispatchEvent(new Event('input'));
+        const refresh = await startLogin(browser);
+        Globals.userID = USER;
+        focus();
+        await settle();
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(browser.screen).toBe('browse');
+        expect(browser.viewMode).toBe('list');
+        expect(browser.activeLabel).toBe('Featured');
+        expect(browser.overlay.querySelector('input[placeholder]').value).toBe('Video');
+        expect(button('Login')).toBeUndefined();
+        expect(address()).toBe('/sitrec/?action=browse');
+        button('Cancel').click();
+        expect(address()).toBe(SITCH_ADDRESS);
+    });
+
+    test('closing the popup leaves the guest picker usable and a retry follows the current screen', async () => {
+        const browser = await openBrowser();
+        const refresh = await startLogin(browser);
+        popup.closed = true;
+        focus();
+        await settle();
+        expect(onStartScreen()).toBe(true);
+        expect(refresh).not.toHaveBeenCalled();
+        popup.closed = false;
+        button('Login').click();
+        await settle();
+        button('Browse Sitches').click();
+        Globals.userID = USER;
+        focus();
+        await settle();
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(browser.screen).toBe('browse');
+        expect(button('Login')).toBeUndefined();
+        expect(address()).toBe('/?action=browse');
+    });
+
+    test('loading a template during login leaves the chosen scene open', async () => {
+        const browser = await openBrowser();
+        const refresh = await startLogin(browser);
+        card('Video').click();
+        Globals.userID = USER;
+        focus();
+        await settle();
+        expect(fileManager.loadSavedFile).toHaveBeenCalledTimes(1);
+        expect(browser.overlay).toBeNull();
+        expect(refresh).not.toHaveBeenCalled();
+        expect(fileManager.addServerButtons).toHaveBeenCalledWith({refreshSaves: true});
+    });
+
+    test('login from a scene leaves it alone, even if the session is already active', async () => {
+        setAddress(SITCH_ADDRESS);
+        Globals.userID = USER;
+        await fileManager.loginServer();
+        expect(window.open).not.toHaveBeenCalled();
+        expect(fileManager.addServerButtons).toHaveBeenCalledWith({refreshSaves: true});
+        expect(address()).toBe(SITCH_ADDRESS);
+        expect(fileManager.loadSavedFile).not.toHaveBeenCalled();
+    });
 });
 
 describe('the start screen', () => {

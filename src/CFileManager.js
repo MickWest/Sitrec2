@@ -747,25 +747,21 @@ export class CFileManager extends CManager {
      * Updates the UI upon successful login.
      */
     loginServer() {
-        // asyncCheckLogin().then(() => {
-        //     if (Globals.userID > 0) {
-        //         this.guiServer.remove(this.loginButton);
-        //         this.addServerButtons();
-        //     }
-        // })
-
-        this.loginAttempt(() => {
-            this.loginButton.hide();
-            this.addServerButtons()}
-        );
-
+        return this.loginAttempt(() => {
+            // Refresh the screen still in use. The user may have switched
+            // pickers or opened a scene while the popup was active.
+            const picker = this.sitchBrowser;
+            this.loginButton?.hide();
+            if (!this.guiVersions) this.addServerButtons({refreshSaves: !picker?.overlay});
+            if (picker?.overlay) return picker.refreshAfterLogin();
+        });
     }
 
     /**
      * Adds server-related buttons (Save, Save As, Open, Delete) to the GUI.
      * Also fetches and populates the list of user's saved sitches from the server.
      */
-    addServerButtons() {
+    addServerButtons({refreshSaves = true} = {}) {
         if (!this.hasServerBackedSaves())
             return;
 
@@ -792,7 +788,8 @@ export class CFileManager extends CManager {
         }).moveAfter(t("file.server.open"))
             .tooltip(t("file.server.versions.tooltip"));
 
-        this.refreshUserSaves();
+        // The picker shares its fresh member list with us after login.
+        if (refreshSaves) this.refreshUserSaves();
 
     }
 
@@ -1545,52 +1542,66 @@ export class CFileManager extends CManager {
      * @param {string} [rename="Permalink"] - New name for the button after login
      * @param {string} [color="#FFFFFF"] - New color for the button label after login
      */
-    loginAttempt(callback, button, rename = "Permalink", color="#FFFFFF") {
-        asyncCheckLogin().then(() => {
+    async loginAttempt(callback, button, rename = "Permalink", color="#FFFFFF") {
+        // A retry supersedes any unfinished popup. Repeated focus events must
+        // never replay a successful login, save, or picker navigation.
+        this._pendingLogin?.abort();
+        const pending = this._pendingLogin = new AbortController();
+        const finish = () => {
+            pending.abort();
+            if (button) button.name(rename).setLabelColor(color);
+            return callback?.();
+        };
 
-            // if we are alreayd logged in, then don't need to open the login window
-            if (getEffectiveUserID() > 0) {
-                if (button !== undefined) {
-                    button.name(rename).setLabelColor(color)
-                }
-                if (callback !== undefined)
-                    callback();
-                return ;
+        const check = async () => {
+            try {
+                await asyncCheckLogin();
+                return !pending.signal.aborted;
+            } catch {
+                if (!pending.signal.aborted) showError(t("file.loginCheckFailed"));
+                pending.abort();
+                return false;
             }
+        };
+        if (!await check()) return;
+        if (getEffectiveUserID() > 0) return finish();
 
+        const forumOrigin = Globals.env?.SITREC_FORUM_ORIGIN || window.location.origin;
+        const redirectUrl = new URL("sitrecServer/successfullyLoggedIn.html", SITREC_SHARE_APP);
+        const loginUrl = new URL("/login", forumOrigin);
+        loginUrl.searchParams.set("_xfRedirect", redirectUrl.toString());
+        const popup = window.open(loginUrl.toString(), "_blank");
+        if (!popup) {
+            pending.abort();
+            return;
+        }
 
-// open the login URL in a new window
-// the redirect takes that tab to a lightweight success page in this current SitRec instance
-            const forumOrigin = (Globals.env && Globals.env.SITREC_FORUM_ORIGIN)
-                ? Globals.env.SITREC_FORUM_ORIGIN
-                : window.location.origin;
-            const redirectUrl = new URL("sitrecServer/successfullyLoggedIn.html", SITREC_SHARE_APP).toString();
-            const loginUrl = new URL("/login", forumOrigin);
-            loginUrl.searchParams.set("_xfRedirect", redirectUrl);
-            window.open(loginUrl.toString(), "_blank");
-
-// When the current window regains focus, we'll check if we are logged in
-// and if we are, we'll make the permalink
-            window.addEventListener('focus', () => {
-                asyncCheckLogin().then(() => {
-                    console.log("After Ridirect, Logged in as " + getEffectiveUserID())
-                    if (getEffectiveUserID() > 0) {
-                        // just change the button text
-                        if (button !== undefined) {
-                            console.log("Changing button name to " + rename)
-                            button.name(rename).setLabelColor(color)
-                        }
-                        if (callback !== undefined) {
-                            console.log("Calling callback after login")
-                            callback();
-                        }
-                    }
-                });
-            });
-
-        })
+        let checking = false, checkAgain = false;
+        const recheck = async () => {
+            // A focus before sign-in finishes can still be checking the guest
+            // session when the successful popup closes.
+            if (checking) {
+                checkAgain = true;
+                return;
+            }
+            checking = true;
+            do {
+                checkAgain = false;
+                if (!await check()) return;
+                if (getEffectiveUserID() > 0) return finish();
+            } while (checkAgain);
+            checking = false;
+            if (popup.closed) pending.abort();
+        };
+        window.addEventListener("focus", recheck, {signal: pending.signal});
+        // A popup finishing in the background may never return focus. Its
+        // notification is only a hint to check the session with the server.
+        if (typeof window.BroadcastChannel === "function") {
+            const channel = new window.BroadcastChannel("sitrec-auth");
+            channel.onmessage = ({data}) => { if (data === "login") recheck(); };
+            pending.signal.addEventListener("abort", () => channel.close(), {once: true});
+        }
     }
-
 
     /**
      * Create an Export GUI button inside a per-object subfolder, lazily creating folders as needed.
