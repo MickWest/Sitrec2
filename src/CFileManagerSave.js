@@ -131,15 +131,8 @@ export const saveMethods = {
             if (fileHandle) return true;
             if (!directoryHandle) return true;
 
-            let exists = false;
-            try {
-                exists = await this.localSitchFileExists(directoryHandle, sitchName);
-            } catch (error) {
-                console.warn("Local overwrite check failed, continuing save:", error);
-                return true;
-            }
-
-            if (!exists) return true;
+            // Only a missing file is safe to create. Save Local As reports other errors.
+            if (!await this.localSitchFileExists(directoryHandle, sitchName)) return true;
 
             const fileName = `${sitchName}.json`;
             const folderName = directoryHandle.name || "selected folder";
@@ -620,6 +613,9 @@ export const saveMethods = {
                             if (saveGeneration !== Globals.loadGeneration) return;
                             this.localSitchEntry = savedHandle;
                         } catch (error) {
+                            if (saveGeneration !== Globals.loadGeneration) return;
+                            // Never leave the previous file armed after a successful Save As.
+                            this.localSitchEntry = null;
                             console.warn("Could not refresh local sitch file handle after save:", error);
                         }
                     }
@@ -631,7 +627,7 @@ export const saveMethods = {
                         }
                     }
                     if (saveGeneration !== Globals.loadGeneration) return;
-                    this.localSaveTargetArmed = true;
+                    this.localSaveTargetArmed = !!this.localSitchEntry;
                 }
                 if (saveGeneration !== Globals.loadGeneration) return;
                 saveSucceeded = true;
@@ -742,19 +738,10 @@ export const saveMethods = {
         }
 
         const previousSitchName = Sit.sitchName;
-        let assignedTemporaryName = false;
-        if (Sit.sitchName === undefined) {
-            // Derive name from the loaded sitch file, or default to "Local"
-            if (this.localSitchEntry) {
-                Sit.sitchName = this.localSitchEntry.name.replace(/\.json$/, "");
-            } else {
-                Sit.sitchName = "Local";
-            }
-            assignedTemporaryName = true;
-        }
-
-        const targetDirectoryHandle = this.directoryHandle || null;
-        const targetFileHandle = targetDirectoryHandle ? null : this.localSitchEntry || null;
+        // The server name can change independently of the armed working-folder file.
+        const targetFileHandle = this.localSitchEntry;
+        const targetDirectoryHandle = this.directoryHandle;
+        Sit.sitchName = targetFileHandle.name.replace(/\.json$/i, "");
         try {
             await this.saveSitch(true, targetDirectoryHandle, targetFileHandle);
             if (saveGeneration !== Globals.loadGeneration) return false;
@@ -765,9 +752,7 @@ export const saveMethods = {
             return true;
         } catch (error) {
             if (saveGeneration !== Globals.loadGeneration) return false;
-            if (assignedTemporaryName) {
-                Sit.sitchName = previousSitchName;
-            }
+            Sit.sitchName = previousSitchName;
             if (!isAbortLikeError(error)) {
                 console.warn("Save Local failed:", error);
                 this.showLocalSaveError("Save Local", error);

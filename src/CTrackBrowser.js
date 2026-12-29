@@ -492,10 +492,21 @@ export class CTrackBrowser {
      * it would hide the result of their own click.
      */
     async importSelected() {
-        const files = await this._selectedFiles();
-        if (!files.length) return;
-        this.close();
-        DragDropHandler.uploadDroppedFiles(files);
+        if (!this.overlay || this._importing) return;
+        const session = this.overlay;
+        this._importing = true;
+        this._refreshActionButtons();
+        try {
+            const files = await this._selectedFiles(session);
+            if (this.overlay !== session || !files.length) return;
+            this.close();
+            DragDropHandler.uploadDroppedFiles(files);
+        } finally {
+            if (this.overlay === session) {
+                this._importing = false;
+                this._refreshActionButtons();
+            }
+        }
     }
 
     /** Open the focused file in a fresh custom sitch in a new browser tab. */
@@ -578,16 +589,17 @@ export class CTrackBrowser {
     }
 
     /** The selected entries' File objects, in listed order. */
-    async _selectedFiles() {
+    async _selectedFiles(session = this.overlay) {
         const entries = this.filtered.filter(e => this.selection.has(e.key));
         const files = [];
         for (const entry of entries) {
             try {
                 const file = await entry.getFile();
+                if (session !== this.overlay) return [];
                 file.sourceRelativePath = entry.relativePath;
                 files.push(file);
             } catch (error) {
-                showError(error);
+                if (session === this.overlay) showError(error);
                 return [];
             }
         }
@@ -1218,7 +1230,7 @@ export class CTrackBrowser {
     _refreshActionButtons() {
         if (!this._importBtn) return;
         const count = this.selection.size;
-        this._setButtonDisabled(this._importBtn, count === 0);
+        this._setButtonDisabled(this._importBtn, this._importing || count === 0);
         this._importBtn.textContent = count > 1 ? `Import ${count}` : "Import";
         this._setButtonDisabled(this._newSitchBtn, count !== 1);
         const analysable = this.filtered
@@ -1423,6 +1435,7 @@ export class CTrackBrowser {
     }
 
     close() {
+        this._importing = false;
         // Abandons any scan in flight: the loop checks the token every file.
         this._scanToken++;
         this.scanning = false;

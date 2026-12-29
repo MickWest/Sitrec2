@@ -3389,6 +3389,7 @@ const en = {
         done: "Done: {{problems}} problems, {{warnings}} warnings. Select the text to copy it, or write down the codes.",
         failed: "The check stopped with an error. The text says where.",
         copy: "Copy Report",
+        manualCopy: "Copy failed. The report is selected. Use your browser’s Copy command.",
         copied: "Copied!",
         runAgain: "Run Again",
         close: "Close",
@@ -5607,7 +5608,7 @@ const en = {
         },
         aiAssistant: {
             label: "AI Assistant",
-            tooltip: "Show or hide the AI Assistant chat window. Ask it in plain language to change the sitch, for example \"go to London at 12pm yesterday\".\nThe Tab key also shows and hides it.",
+            tooltip: "Show or hide the AI Assistant chat window. Ask it in plain language to change the sitch, for example \"go to London at 12pm yesterday\".\nPress Tab when the scene has focus to show or hide it.",
         },
         voice: {
             start: "Talk to the assistant (needs your own OpenAI key — Settings, API Keys)",

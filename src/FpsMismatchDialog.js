@@ -23,11 +23,13 @@
 // overlay — so users see a consistent style.
 
 import { EventManager } from "./CEventManager";
-import { Sit, NodeMan } from "./Globals";
+import {captureModalKeyboard} from "./ModalKeyboard";
+import { Globals, Sit, NodeMan } from "./Globals";
 import { updateSitFrames } from "./UpdateSitFrames";
 import { computeMisbSpans, computeFpsAnalysis } from "./MISBUtils";
 import { snapFps } from "./FrameRates";
 
+let dismissChoice;
 let _videoReady = false;
 let _videoData = null;
 let _shownForCurrentFile = false;
@@ -35,28 +37,29 @@ let _shownForCurrentFile = false;
 // Reset when a new file is dropped so the dialog can fire on the
 // next mismatched file in the same session.
 function resetState() {
+    dismissChoice?.();
     _videoReady = false;
     _videoData = null;
     _shownForCurrentFile = false;
 }
 
-// The "fileDropped" event fires from the drag-drop handler on each
-// new drop. Use it as the per-file reset point.
-EventManager.addEventListener("fileDropped", resetState);
-
-// Video load completes asynchronously; keep the videoData reference
-// so we can read frame count and existing Sit.fps when KLV finishes.
-EventManager.addEventListener("videoLoaded", (data) => {
+function onVideoLoaded(data) {
+    if (_videoData !== data?.videoData) resetState();
     _videoReady = true;
-    _videoData = data && data.videoData;
+    _videoData = data?.videoData;
     tryShow();
-});
+}
 
-// Either MISB-track or video-data may finish first. After every
-// "filesParsed" we re-attempt; tryShow is idempotent.
-EventManager.addEventListener("filesParsed", () => {
-    tryShow();
-});
+// EventManager drops its listeners during scene teardown. A pending choice
+// belongs to the previous video, even if the next file has the same name.
+export function setupFpsMismatchDialog() {
+    resetState();
+    EventManager.addEventListener("fileDropped", resetState);
+    EventManager.addEventListener("videoLoaded", onVideoLoaded);
+    EventManager.addEventListener("filesParsed", tryShow);
+}
+
+setupFpsMismatchDialog();
 
 // Find any node that quacks like a CNodeMISBDataTrack. We can't
 // import the class without risking a circular dependency, so duck-
@@ -108,6 +111,8 @@ function tryShow() {
     if (fpsAnalysis.sitFpsDelta < 0.01) return;
 
     _shownForCurrentFile = true;
+    const video = _videoData;
+    const generation = Globals.loadGeneration;
     const labeledFps = Sit.fps;
     showFpsChoiceDialog({
         frames,
@@ -117,6 +122,7 @@ function tryShow() {
         pcrFps: fpsAnalysis.pcrFps,
     })
         .then((chosen) => {
+            if (video !== _videoData || generation !== Globals.loadGeneration) return;
             if (chosen != null && chosen > 0 && chosen !== Sit.fps) {
                 console.log(`[FpsMismatchDialog] User chose Sit.fps = ${chosen} (was ${Sit.fps})`);
                 Sit.fps = chosen;
@@ -139,7 +145,8 @@ function showFpsChoiceDialog({ frames, klvUtsSpan, realFps, labeledFps, pcrFps }
         const modal = document.createElement("div");
         modal.style.cssText = `
             background: #2a2a2a; border-radius: 8px; padding: 20px;
-            min-width: 480px; max-width: 640px;
+            box-sizing: border-box; min-width: min(520px, 96vw); max-width: min(680px, 96vw);
+            max-height: 94vh; overflow: auto; overflow-wrap: anywhere;
             box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
             font-family: Arial, sans-serif; color: white;
         `;
@@ -181,10 +188,7 @@ function showFpsChoiceDialog({ frames, klvUtsSpan, realFps, labeledFps, pcrFps }
                 ? "background: #1976d2; color: white;"
                 : "background: #555; color: white;");
             btn.innerHTML = `<b>${recommended ? "★ " : ""}${label}</b><br><span style="font-size: 12px; opacity: 0.85;">${sub}</span>`;
-            btn.onclick = () => {
-                document.body.removeChild(overlay);
-                resolve(fps);
-            };
+            btn.onclick = () => finish(fps);
             return btn;
         };
 
@@ -222,13 +226,21 @@ function showFpsChoiceDialog({ frames, klvUtsSpan, realFps, labeledFps, pcrFps }
         const cancelButton = document.createElement("button");
         cancelButton.textContent = "Decide later";
         cancelButton.style.cssText = buttonStyle + "background: #757575; color: white; text-align: center;";
-        cancelButton.onclick = () => {
-            document.body.removeChild(overlay);
-            resolve(null);
+        const finish = value => {
+            if (dismissChoice !== cancel) return;
+            dismissChoice = undefined;
+            releaseKeys();
+            overlay.remove();
+            resolve(value);
         };
+        const cancel = () => finish(null);
+        cancelButton.onclick = cancel;
         modal.appendChild(cancelButton);
 
         overlay.appendChild(modal);
         document.body.appendChild(overlay);
+        modal.setAttribute("aria-label", title.textContent);
+        dismissChoice = cancel;
+        const releaseKeys = captureModalKeyboard(modal, {onCancel: cancel});
     });
 }

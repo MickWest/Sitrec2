@@ -1,3 +1,4 @@
+import {captureModalKeyboard} from "./ModalKeyboard";
 // Multi-track loading dialog and reusable track filter system.
 // Used both at load-time (for files with 3+ tracks) and post-load (Contents menu "Filter Tracks").
 
@@ -231,7 +232,8 @@ const OVERLAY_STYLE = `
 
 const DIALOG_STYLE = `
     background: #2a2a2a; border-radius: 8px; padding: 20px;
-    min-width: 340px; max-width: 520px;
+    box-sizing: border-box; min-width: min(380px, 96vw); max-width: min(560px, 96vw);
+    max-height: 94vh; overflow: auto; overflow-wrap: anywhere;
     box-shadow: 0 4px 20px rgba(0,0,0,0.5);
     font-family: Arial, sans-serif; color: white;
 `;
@@ -261,7 +263,7 @@ function makeOverlayAndDialog(options = {}) {
         const dialog = document.createElement('div');
         dialog.style.cssText = DIALOG_STYLE + `
             position: fixed; top: 80px; left: 50%; transform: translateX(-50%);
-            z-index: 10000; cursor: default;
+            z-index: 10000; cursor: default; max-height: calc(100vh - 88px);
         `;
         blockViewEvents(dialog);
 
@@ -302,7 +304,18 @@ function makeOverlayAndDialog(options = {}) {
     return {overlay, dialog, titleBar: null};
 }
 
+const modalDisposers = new WeakMap();
+
+function present(overlay, dialog, cancelButton) {
+    if (overlay === dialog) return; // Modeless panels are already mounted.
+    document.body.appendChild(overlay);
+    dialog.setAttribute("aria-label", dialog.querySelector("h3").textContent);
+    modalDisposers.set(overlay, captureModalKeyboard(dialog, {onCancel: () => cancelButton.click()}));
+}
+
 function cleanup(overlay) {
+    modalDisposers.get(overlay)?.();
+    modalDisposers.delete(overlay);
     if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
 }
 
@@ -394,7 +407,7 @@ function showCheckboxList(previewInfos, initialChecked) {
         }));
         dialog.appendChild(btnRow);
 
-        document.body.appendChild(overlay);
+        present(overlay, dialog, btnRow.lastElementChild);
     });
 }
 
@@ -476,7 +489,7 @@ export function showFilterPanel(previewInfos, hasFrustum, cameraPosition, onPrev
         altDiv.appendChild(altLabel);
 
         const altInputRow = document.createElement('div');
-        altInputRow.style.cssText = 'margin-top: 6px; display: flex; align-items: center; gap: 8px; padding-left: 22px;';
+        altInputRow.style.cssText = 'margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-left: 22px;';
         const altLow = document.createElement('input');
         altLow.type = 'number';
         altLow.value = globalMinFt;
@@ -590,7 +603,7 @@ export function showFilterPanel(previewInfos, hasFrustum, cameraPosition, onPrev
         }));
         dialog.appendChild(btnRow);
 
-        document.body.appendChild(overlay);
+        present(overlay, dialog, btnRow.lastElementChild);
     });
 }
 
@@ -671,7 +684,7 @@ export function showMultiTrackLoadDialog(previewInfos, hasFrustum, cameraPositio
             finish(null);
         }));
 
-        document.body.appendChild(overlay);
+        present(overlay, dialog, dialog.lastElementChild);
     });
 }
 

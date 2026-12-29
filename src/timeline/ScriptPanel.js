@@ -87,7 +87,6 @@ export class ScriptPanel {
         if (this.doc !== this.canvas.ownerDocument) {
             this.doc = this.canvas.ownerDocument;
             this.widget.attach(this.canvas);
-            if (this.doc !== document) this.widget.attachKeyZoom(this.doc.defaultView);
         }
         this.draw();
     }

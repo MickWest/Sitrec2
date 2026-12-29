@@ -1042,3 +1042,36 @@ describe('a template by its name (?template=<name>)', () => {
         await expect(findTemplateByName('Video')).rejects.toThrow();
     });
 });
+
+test('failed Delete restores the confirmed list and reports the error', async () => {
+    const browser = await openBrowser({screen: 'browse', postResult: async () => json({}, 503)});
+    browser._addLabelToSitches([key('Normal')], 'Deleted');
+    expect(await browser._metadataSaveQueue).toBe(false);
+    expect(browser.sitchLabels.Normal).toBeUndefined();
+    expect(browser.filtered.map(s => s.name)).toContain('Normal');
+    expect(showError).toHaveBeenCalledWith(expect.stringContaining('could not be saved'));
+});
+
+test('queued label saves include records from an earlier failed write', async () => {
+    const browser = await openBrowser({screen: 'browse', postResult: async () =>
+        posts.length === 1 ? json({}, 503) : json({success: true})});
+    browser._addLabelToSitches([key('Normal')], 'Private');
+    browser._addLabelToSitches([key('Flares')], 'Deleted');
+    expect(await browser._metadataSaveQueue).toBe(true);
+    expect(posts[1].updateSitches).toEqual(['Normal', 'Flares']);
+});
+
+test('Featured replacements wait for the previous request', async () => {
+    let finish;
+    const browser = await openBrowser({screen: 'browse', postResult: async () => {
+        if (posts.length === 1) await new Promise(resolve => { finish = resolve; });
+        return json({success: true});
+    }});
+    isAdmin.mockReturnValue(true);
+    browser._addLabelToSitches([key('Normal')], 'Featured');
+    browser._addLabelToSitches([key('Flares')], 'Featured');
+    expect(posts).toHaveLength(1);
+    finish();
+    await browser._featuredSaveQueue;
+    expect(posts.map(post => post.sitches.map(s => s.name))).toEqual([['Normal'], ['Normal', 'Flares']]);
+});

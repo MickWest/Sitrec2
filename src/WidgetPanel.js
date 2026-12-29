@@ -128,7 +128,16 @@ export class WidgetPanel {
         button.setAttribute("aria-haspopup", "menu");
         button.setAttribute("aria-expanded", "false");
         host.titleElement.after(button);
-        button.onclick = () => this.openPlacementMenu(host, instance, button);
+        // Preserve menu focus until the trigger click can toggle it closed.
+        button.onmousedown = event => {
+            if (button.getAttribute("aria-expanded") === "true") event.preventDefault();
+        };
+        button.onclick = () => {
+            if (button.getAttribute("aria-expanded") === "true") {
+                this.closePlacementMenu();
+                button.focus();
+            } else this.openPlacementMenu(host, instance, button);
+        };
     }
 
     openPlacementMenu(host, instance, button) {
@@ -173,6 +182,9 @@ export class WidgetPanel {
             }
         });
         menu.addEventListener("keyup", event => event.stopPropagation());
+        menu.addEventListener("focusout", event => {
+            if (event.relatedTarget && !menu.contains(event.relatedTarget)) this.closePlacementMenu();
+        });
         document.body.append(menu);
         document.addEventListener("pointerdown", outside, true);
         this.menuCleanup = () => { menu.remove(); button.setAttribute("aria-expanded", "false"); document.removeEventListener("pointerdown", outside, true); };

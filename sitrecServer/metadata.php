@@ -109,7 +109,8 @@ function sanitizeMetadata($data) {
         $count = 0;
         foreach ($data['sitchLabels'] as $sitchName => $labels) {
             if ($count >= MAX_SITCHES_WITH_LABELS) break;
-            if (!is_string($sitchName) || !is_array($labels)) continue;
+            $sitchName = (string)$sitchName;
+            if (!is_array($labels)) continue;
 
             // Normalize then validate to block traversal-like names (e.g. "."/"..")
             $sitchName = basename($sitchName);
@@ -130,7 +131,8 @@ function sanitizeMetadata($data) {
     // Preserve screenshotVersions (integer counters per sitch)
     if (isset($data['screenshotVersions']) && is_array($data['screenshotVersions'])) {
         foreach ($data['screenshotVersions'] as $sitchName => $ver) {
-            if (!is_string($sitchName) || !isValidSitchName(basename($sitchName))) continue;
+            $sitchName = (string)$sitchName;
+            if (!isValidSitchName(basename($sitchName))) continue;
             $sanitized['screenshotVersions'][basename($sitchName)] = intval($ver);
         }
     }
@@ -141,21 +143,16 @@ function sanitizeMetadata($data) {
     if (isset($data['localTemplateSortOrders']) && is_array($data['localTemplateSortOrders'])) {
         foreach ($data['localTemplateSortOrders'] as $sitchName => $sortOrder) {
             if (count($sanitized['localTemplateSortOrders']) >= MAX_SITCHES_WITH_LABELS) break;
-            if (!is_string($sitchName) || !isValidSitchName(basename($sitchName))) continue;
+            $sitchName = (string)$sitchName;
+            if (!isValidSitchName(basename($sitchName))) continue;
             $value = templateSortOrderValue($sortOrder);
             if ($value !== null) $sanitized['localTemplateSortOrders'][basename($sitchName)] = $value;
         }
     }
 
-    // Force sitchLabels to encode as JSON object {} not array []
-    if (empty($sanitized['sitchLabels'])) {
-        $sanitized['sitchLabels'] = new \stdClass();
-    }
-    if (empty($sanitized['screenshotVersions'])) {
-        $sanitized['screenshotVersions'] = new \stdClass();
-    }
-    if (empty($sanitized['localTemplateSortOrders'])) {
-        $sanitized['localTemplateSortOrders'] = new \stdClass();
+    // PHP converts integer-like JSON keys to integers. Keep even {"0": ...} a map.
+    foreach (['sitchLabels', 'screenshotVersions', 'localTemplateSortOrders'] as $field) {
+        $sanitized[$field] = (object)($sanitized[$field] ?? []);
     }
 
     return $sanitized;
@@ -594,7 +591,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $versions[$sitchName] = ($versions[$sitchName] ?? 0) + 1;
                 $bumpedNames[$sitchName] = ($bumpedNames[$sitchName] ?? 0) + 1;
             }
-            $existing['screenshotVersions'] = empty($versions) ? new \stdClass() : $versions;
+            $existing['screenshotVersions'] = (object)$versions;
 
             // Write back
             if ($useAWS) {
@@ -785,7 +782,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (!is_string($rawName)) continue;
                     $sitchName = basename($rawName);
                     if (!isValidSitchName($sitchName)) continue;
-                    $sitchLabels = $sanitized['sitchLabels'][$sitchName] ?? [];
+                    $sitchLabels = $sanitized['sitchLabels']->{$sitchName} ?? [];
                     $sitchKey = $user_id . '/' . $sitchName . '/metadata.json';
                     writeS3Json($s3, $aws, $sitchKey, ['labels' => $sitchLabels]);
                 }
@@ -803,7 +800,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (!is_string($rawName)) continue;
                     $sitchName = basename($rawName);
                     if (!isValidSitchName($sitchName)) continue;
-                    $sitchLabels = $sanitized['sitchLabels'][$sitchName] ?? [];
+                    $sitchLabels = $sanitized['sitchLabels']->{$sitchName} ?? [];
                     $sitchPath = $UPLOAD_PATH . $user_id . '/' . $sitchName . '/metadata.json';
                     writeLocalJson($sitchPath, ['labels' => $sitchLabels]);
                 }

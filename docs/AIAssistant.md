@@ -13,11 +13,12 @@ To use it, log in, or add your own key or server: see [Choosing a model](#choosi
 log in from **File → Server**, as [What the Server menu does](SavingAndLoading.md#what-the-server-menu-does)
 explains. An installation can turn the assistant off, and then Help has no AI Assistant entry.
 
-Open it with **Help → AI Assistant**, or press **Tab**. It is an ordinary Sitrec window, so you
-can drag it, resize it, scroll the log with the wheel, and select and copy text from the log.
-Click outside it to give the keyboard back to Sitrec's shortcuts. **Tab** again, or the **X**,
-hides it; so does **Esc** when the window floats. The up arrow recalls what you last typed, and the **+** in its header starts a fresh
-conversation.
+Open it with **Help → AI Assistant**, or press **Tab** when the scene has focus.
+You can drag the window, resize it, scroll the log with the wheel, and select and copy text.
+Click the scene and press **Tab** again to hide the Assistant, or click the **X**.
+**Esc** also hides a floating Assistant. In menus, dialogs and the Assistant itself,
+**Tab** and **Shift+Tab** move between controls. The up arrow recalls what you last typed,
+and the **+** in the header starts a fresh conversation.
 
 ![The Assistant window below the menu bar. Its header has the title Assistant, a plus icon, a microphone, the model id gpt-5-mini and five window icons. The log holds three typed commands and their replies, above a greater-than prompt](docimages/ai-assistant-window.jpg)
 

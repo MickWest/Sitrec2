@@ -270,3 +270,14 @@ test("small viewport rails overlay content and floating headers remain reachable
         window.dispatchEvent(new Event("resize"));
     }
 });
+
+test("placement closes on a second trigger click and when focus leaves", () => {
+    const host = panel.instances.get("time").host.element;
+    const button = host.querySelector(".widget-placement-button");
+    button.click();
+    button.click();
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    button.click();
+    host.querySelector("input").focus();
+    expect(document.querySelector(".widget-placement-menu")).toBeNull();
+});

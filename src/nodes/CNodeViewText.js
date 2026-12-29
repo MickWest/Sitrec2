@@ -225,11 +225,10 @@ export class CNodeViewText extends CNodeView {
         }
 
         // Global capture of the Escape key to hide
-        document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && this.visible && this.escapeShouldHide()) {
-                this.hide();
-            }
-        });
+        this.onTextEscape = e => {
+            if (e.key === 'Escape' && this.visible && this.escapeShouldHide()) this.hide();
+        };
+        document.addEventListener("keydown", this.onTextEscape);
 
         // Swallow double click events on the output area
         this.outputArea.addEventListener('dblclick', (e) => {
@@ -238,11 +237,16 @@ export class CNodeViewText extends CNodeView {
         });
 
         // Listen for file dropped events to hide the view (if configured to do so)
-        EventManager.addEventListener("fileDropped", (e) => {
-            if (this.hideOnFileDrop) {
-                this.hide();
-            }
-        });
+        this.onTextFileDropped = () => {
+            if (this.hideOnFileDrop) this.hide();
+        };
+        EventManager.addEventListener("fileDropped", this.onTextFileDropped);
+    }
+
+    dispose() {
+        document.removeEventListener("keydown", this.onTextEscape);
+        EventManager.removeEventListener("fileDropped", this.onTextFileDropped);
+        super.dispose();
     }
 
     /**

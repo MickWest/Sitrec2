@@ -1,6 +1,7 @@
+/** @jest-environment jsdom */
 import {beforeEach, expect, jest, test} from "@jest/globals";
 
-jest.mock("../src/nodes/CNodeViewText", () => ({CNodeViewText: class {}}));
+jest.mock("../src/nodes/CNodeViewText", () => ({CNodeViewText: class { dispose() {} }}));
 jest.mock("../src/Globals", () => ({Globals: {settings: {}}, guiMenus: {}, markSitchDirty: jest.fn()}));
 jest.mock("../src/configUtils", () => ({}));
 jest.mock("../src/CSitrecAPI", () => ({sitrecAPI: {}}));
@@ -19,6 +20,7 @@ jest.mock("../src/BYOKModelCatalog", () => ({}));
 jest.mock("../src/BYOKUsage", () => ({}));
 jest.mock("../src/CDirectLLMClient", () => ({}));
 
+import {Globals} from "../src/Globals";
 import {clientNLU} from "../src/CClientNLU";
 import {CNodeViewChat} from "../src/nodes/CNodeVIewChat";
 
@@ -106,4 +108,43 @@ test("continues to route typed replies through an active voice session", async (
     expect(view.voiceSession.sendUserText).toHaveBeenCalledWith("Bingley");
     expect(view.sendToLLM).not.toHaveBeenCalled();
     expect(clientNLU.parse).not.toHaveBeenCalled();
+});
+
+test("history restores drafts, Tab traverses, and disposal removes the Assistant shortcut", () => {
+    Object.assign(view, {inputBox: document.createElement("input"), chatLog: document.createElement("div"),
+        div: document.createElement("div"), historyPosition: 0, stopVoice: jest.fn(),
+        toggleChatVisibility: jest.fn(), submitMessage: jest.fn()});
+    view.setupChatEventListeners();
+    const key = (key, options = {}) => view.inputBox.dispatchEvent(new KeyboardEvent("keydown", {key, cancelable:true, ...options}));
+    view.inputBox.value = "draft";
+    key("ArrowDown");
+    expect(view.inputBox.value).toBe("draft");
+    view.chatHistory.push({role:"user", text:"previous"});
+    key("ArrowUp");
+    expect(view.inputBox.value).toBe("previous");
+    key("ArrowDown");
+    expect(view.inputBox.value).toBe("draft");
+    key("Enter", {isComposing:true});
+    expect(view.submitMessage).not.toHaveBeenCalled();
+    expect(key("Tab", {shiftKey:true})).toBe(true);
+    expect(key("Tab")).toBe(true);
+    const tab = (target, options = {}) => target.dispatchEvent(new KeyboardEvent("keydown",
+        {key: "Tab", bubbles: true, cancelable: true, ...options}));
+    const menu = document.body.appendChild(document.createElement("button"));
+    menu.focus();
+    expect(tab(menu)).toBe(true);
+    expect(tab(menu, {shiftKey: true})).toBe(true);
+    const dialog = document.body.appendChild(document.createElement("dialog"));
+    dialog.tabIndex = -1;
+    expect(tab(dialog)).toBe(true);
+    menu.remove();
+    dialog.remove();
+    Globals.menuBar = {slots: [{mode: "DOCKED", _closed: false}]};
+    expect(tab(document.body)).toBe(true);
+    delete Globals.menuBar;
+    expect(tab(document.body, {shiftKey: true})).toBe(true);
+    expect(tab(document.body)).toBe(false);
+    view.dispose();
+    expect(tab(document.body)).toBe(true);
+    expect(view.toggleChatVisibility).toHaveBeenCalledTimes(1);
 });

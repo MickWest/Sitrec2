@@ -320,6 +320,9 @@ export class CScriptTimelineWidget {
     // A canvas has one owner for scrub, event editing and scrollbar movement.
     attach(c, view) {
         c._timelineDispose?.();
+        c.tabIndex = 0;
+        c.setAttribute("aria-label", "Script timeline");
+        const releaseZoom = this.attachKeyZoom(c);
         c.style.cursor = "ew-resize";
         c.title = "Wheel to zoom • Shift-wheel to pan • Drag a right edge to change duration • Drag the ruler to scrub";
         const leave = () => this._onTimelineLeave(c);
@@ -330,6 +333,7 @@ export class CScriptTimelineWidget {
             model: this, view, id: `timeline:${c === this.bottomCanvas ? "bottom" : c === this.panel?.canvas ? "panel" : "editor"}`,
             enabled: () => c !== this.panel?.canvas || !this.panel.editor.m.locked(),
             begin: e => {
+                c.focus({preventScroll: true});
                 this._gestureMove = this._gestureEnd = null;
                 this._navigationBefore = {time: this.sv._currentT, offset: this.tlOffset};
                 const hit = this._hitAtTimeline(c, e.clientX, e.clientY);
@@ -352,7 +356,7 @@ export class CScriptTimelineWidget {
             restore: state => { this.sv.editor.restoreEdit(state).then(() => this.draw()); },
             undo: "Edit timeline event",
         });
-        c._timelineDispose = () => { unregister(); c.removeEventListener("pointerleave", leave); };
+        c._timelineDispose = () => { releaseZoom(); unregister(); c.removeEventListener("pointerleave", leave); };
     }
 
     // Hovering a timeline segment highlights it and its duration number in the editor.
@@ -563,13 +567,10 @@ export class CScriptTimelineWidget {
         if (!onThumb) this._gestureMove(ev);
     }
 
-    // Cmd/Ctrl + '=' / '-' zoom the timeline (and suppress the browser's own zoom).
-    attachKeyZoom(win) {
+    // Only the focused canvas owns zoom, including in a detached editor.
+    attachKeyZoom(canvas) {
         const handler = (e) => {
             if (!(commandModifier(e))) return;
-            const sv = this.sv;
-            const editorOpen = sv.editor?.isOpen() || sv._previewing || this.panel?.active;
-            if (!editorOpen) return;
             const k = e.key, code = e.code;
             if (k === "=" || k === "+" || code === "Equal" || code === "NumpadAdd") {
                 e.preventDefault(); e.stopPropagation(); this._zoomTimeline(1.5);
@@ -579,7 +580,8 @@ export class CScriptTimelineWidget {
                 e.preventDefault(); e.stopPropagation(); this.tlZoom = 1; this.tlOffset = 0; this.draw();
             }
         };
-        win.addEventListener("keydown", handler, true);   // capture phase to beat the browser
+        canvas.addEventListener("keydown", handler);
+        return () => canvas.removeEventListener("keydown", handler);
     }
 
     _onTimelineWheel(c, ev) {

@@ -17,7 +17,7 @@ import {blockViewEvents, makeDraggable} from "./DragResizeUtils";
 
 const DIALOG_STYLE = `
     background: #2a2a2a; border-radius: 8px; padding: 20px;
-    min-width: 380px; max-width: 560px;
+    box-sizing: border-box; min-width: min(420px, 96vw); max-width: min(600px, 96vw);
     box-shadow: 0 4px 20px rgba(0,0,0,0.5);
     font-family: Arial, sans-serif; color: white;
 `;
@@ -38,9 +38,9 @@ function makeButton(text, bg, onClick) {
 function makeDraggablePanel() {
     const dialog = document.createElement('div');
     dialog.style.cssText = DIALOG_STYLE + `
-        position: fixed; top: 80px; right: 20px;
+        position: fixed; top: 80px; right: min(20px, 2vw);
         z-index: 10000; cursor: default;
-        max-height: 85vh; overflow-y: auto;
+        max-height: calc(100vh - 88px); overflow: auto;
     `;
     blockViewEvents(dialog);
 
@@ -73,7 +73,7 @@ function makeDraggablePanel() {
 
 // ─── Filter Row Helpers ─────────────────────────────────────────────────────
 
-const ROW_STYLE = `display: flex; align-items: center; margin: 6px 0; gap: 8px;`;
+const ROW_STYLE = `display: flex; flex-wrap: wrap; align-items: center; margin: 6px 0; gap: 8px;`;
 const LABEL_STYLE = `font-size: 13px; color: #ddd; min-width: 130px;`;
 const INPUT_STYLE = `
     background: #444; border: 1px solid #555; border-radius: 3px;
@@ -764,7 +764,7 @@ export function showTLEFilterDialog(satellites, onApply, onCancel, currentDate) 
     dialog.appendChild(statusLine);
 
     const btnRow = document.createElement('div');
-    btnRow.style.cssText = 'display: flex; justify-content: flex-end; margin-top: 10px; gap: 4px;';
+    btnRow.style.cssText = 'display: flex; flex-wrap: wrap; justify-content: flex-end; margin-top: 10px; gap: 4px;';
 
     btnRow.appendChild(makeButton('Clear All', '#555', () => {
         // Uncheck all checkboxes

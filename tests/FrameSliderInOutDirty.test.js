@@ -3,7 +3,7 @@
 // a limit, or double-clicking outside the range to reset one) marks the sitch as changed, as
 // does undoing or redoing a drag.
 import {jest} from '@jest/globals';
-import {par, resetPar} from '../src/par';
+import {par, resetPar, acquirePlaybackControl} from '../src/par';
 import {CNodeFrameSlider} from '../src/nodes/CNodeFrameSlider';
 import {GraphEditor} from '../src/timeline/GraphEditor';
 import {markSitchDirty, NodeMan, setRenderOne, Sit} from '../src/Globals';
@@ -148,4 +148,46 @@ test('a released or cancelled playhead drag requests the selected frame at norma
     // A programmatic seek or keyboard adjustment does not enter the drag path.
     slider.sliderInput.dispatchEvent(new Event('input'));
     expect(slider.scrubbing).toBe(false);
+});
+
+test.each(["pointerup", "pointercancel", "lostpointercapture", "blur"])("transport releases on %s", type => {
+    const button = slider.frameAdvanceButton;
+    button.setPointerCapture = jest.fn();
+    const pointer = name => Object.assign(new MouseEvent(name, {bubbles: true}), {pointerId: 8});
+    button.dispatchEvent(pointer("pointerdown"));
+    expect(button.setPointerCapture).toHaveBeenCalledWith(8);
+    expect(slider.advanceHeld).toBe(true);
+    if (type === "blur") window.dispatchEvent(new Event(type));
+    else button.dispatchEvent(pointer(type));
+    expect(slider.advanceHeld).toBe(false);
+});
+
+test("transport buttons and frame slider are keyboard accessible", () => {
+    expect(slider.sliderInput.tabIndex).toBe(0);
+    expect(slider.fastForwardButton.tagName).toBe("BUTTON");
+    slider.setFrame(20);
+    slider.fastForwardButton.click();
+    expect(par.frame).toBe(30);
+    acquirePlaybackControl(() => {});
+    slider.updatePlaybackControls();
+    expect(slider.fastForwardButton.disabled).toBe(true);
+    expect(slider.pinButton.disabled).toBe(false);
+});
+
+test("keyboard focus keeps frame arrows, pointer scrubbing gives Space back to the scene", () => {
+    const range = slider.sliderInput;
+    const scene = jest.fn();
+    const send = (key, target) => target.dispatchEvent(new KeyboardEvent("keydown", {key, bubbles:true, cancelable:true}));
+    send("Tab", document);
+    document.addEventListener("keydown", scene);
+    try {
+        range.focus();
+        expect(send("ArrowRight", range)).toBe(true);
+        expect(scene).not.toHaveBeenCalled();
+        range.dispatchEvent(new MouseEvent("pointerdown", {bubbles:true}));
+        send(" ", range);
+        expect(scene).toHaveBeenCalledTimes(1);
+    } finally {
+        document.removeEventListener("keydown", scene);
+    }
 });

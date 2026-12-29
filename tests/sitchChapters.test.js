@@ -359,6 +359,18 @@ test('sitch switch while refreshing the saved handle discards the delayed result
     expect(Globals.sitchDirty).toBe(true);expect(m.persistWorkingFolder).not.toHaveBeenCalled();
 });
 
+test('a failed handle refresh after Save As cannot leave the old file armed', async () => {
+    const {manager, finish} = saveWrapperHarness();
+    manager.localSitchEntry = {name: 'A.json'};
+    manager.localSaveTargetArmed = true;
+    const directory = {getFileHandle: async () => { throw new Error('unavailable'); }};
+    const pending = manager.saveSitchNamed('B', true, directory);
+    finish({});
+    await pending;
+    expect(manager.localSitchEntry).toBeNull();
+    expect(manager.localSaveTargetArmed).toBe(false);
+});
+
 test('successful save wrapper still updates targets and releases input',async()=>{
     const {manager:m,Globals,par,context,finish}=saveWrapperHarness();const handle={name:'A.json'};
     const pending=m.saveSitchNamed('A',true,null,handle);finish({fileHandle:handle});await pending;

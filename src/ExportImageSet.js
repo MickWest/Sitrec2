@@ -12,7 +12,7 @@ import {forceShadowRefreshForExport} from "./nodes/CNodeView3D";
 import {CNodeGUIValue} from "./nodes/CNodeGUIValue";
 import {saveFileToDirectory} from "./FileUtils";
 import {isAbortLikeError, supportsDirectoryPicker} from "./CFileManagerUtils";
-import {showConfirm} from "./showError";
+import {showConfirm, showError} from "./showError";
 import {
     createDesktopDirectoryHandle,
     getDesktopFileSystemBridge,
@@ -165,7 +165,7 @@ async function countExistingFiles(dirHandle, plannedNames) {
             await dirHandle.getFileHandle(name);
             count++;
         } catch (e) {
-            // NotFoundError — the name is free.
+            if (e?.name !== "NotFoundError") throw e;
         }
     }
     return count;
@@ -1029,7 +1029,13 @@ export class ImageSetExporter {
         // Runs before any camera/time state is saved, so Cancel is a clean no-op.
         if (dirHandle) {
             const planned = new Set(shots.map(nameForShot));
-            const existing = await countExistingFiles(dirHandle, planned);
+            let existing;
+            try {
+                existing = await countExistingFiles(dirHandle, planned);
+            } catch (error) {
+                showError("Could not check the output folder for existing images. Export stopped.", error);
+                return;
+            }
             if (existing > 0) {
                 const ok = await showConfirm(
                     `${existing} of the ${planned.size} image files this export will write `

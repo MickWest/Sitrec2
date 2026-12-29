@@ -1610,7 +1610,6 @@ class CScriptedVideoManager {
         if (!guiMenus.video) return;
         // Opening the editor, timeline, preview or renderer triggers parsing.
         // Parsing here would start the script worker and load Acorn on every launch.
-        this.timeline.attachKeyZoom(window);
 
         const folder = guiMenus.video.addFolder("Scripting").close().perm()
             .tooltip("Write a script of camera moves: zoom, orbit and track objects, change the FOV, cut between views and add captions.\n"
