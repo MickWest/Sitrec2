@@ -9,6 +9,40 @@ lockstep with docs/WhatsNew-Details.md.
 
 ---
 
+## Version 2.231.0 (2026-12-29)
+
+### New Features
+- **Import Video / Photo** on the mobile template screen lets you choose media directly from your library or files.
+- **Apply Camera Offset to Camera** in the object menu copies a model’s phone lens or camera mount offset to the selected Look camera while keeping its heading, tilt and zoom.
+- **Follow Camera** aims a person’s phone or an aircraft’s camera with the selected Look camera.
+- **MISB Pointing Review** (File → File Analysis → MISB Pointing Review...) lets you synchronize recordings, inspect where each camera points and mark an object away from the center of the picture.
+- **Track balloon** in MISB Pointing Review reconstructs a 3D track from overlapping recordings of the same spot by different cameras.
+- **Auto Bright Spot** and **Auto Dark Spot** track small spots and widen the search when the object disappears.
+- **Compare Tracks** (Tracks → Compare Tracks…) graphs the distance between tracks at matching frames and exports the measurements to CSV.
+
+### Improvements
+- **Playback controls** now let you use the keyboard to operate the buttons and step through frames on the slider.
+- **3D navigation** shows what the pointer is over and keeps the selected point under it as you orbit, drag or zoom.
+- **Mobile layouts** adapt split views, menus, dialogs and playback controls to smaller screens and device rotation.
+- **Touch controls** let you reveal hidden toolbars, hold a slider label for settings and place tracking points with a tap without adding points as you pan or pinch.
+- **Track highlights** follow bends and stop at the last visible point.
+- **Look view** lets you left-click an object to open it without opening nearby tracks.
+
+### Bug Fixes
+- Fixed Tab opening the AI Assistant while you move between controls and losing your draft when you browse chat history.
+- Fixed shortcuts reaching the scene while a dialog has focus and menu drags continuing after cancellation.
+- Fixed the diagnostics dialog reporting success when it could not copy the report.
+- Fixed pending track imports continuing after you close the picker or starting twice.
+- Fixed a frame rate choice for a previous video affecting its replacement or a different sitch.
+- Fixed Save Local targeting an old file after Save As or a rename on the server.
+- Fixed local saves and image exports continuing when Sitrec cannot check for files it might overwrite.
+- Fixed failed saves leaving the wrong labels, personal template order or Featured list on screen.
+- Fixed sitches with all-numeric names losing labels, screenshot versions or personal template order.
+- Fixed login interrupting the sitch picker or losing your search, view and label selection in Browse.
+- Fixed nearby tracks, hidden objects and guide lines getting in the way of object selection in Main and Look.
+- Fixed right-clicking outside a menu leaving it open or keeping an edit active, including in Video Adjustments.
+- Fixed right-clicking a video failing to open Video Adjustments when Sitrec is in Spanish.
+
 ## Version 2.230.3 (2026-12-28)
 
 ### Bug Fixes

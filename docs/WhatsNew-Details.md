@@ -9,6 +9,40 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.231.0 (2026-12-29)
+
+### New Features
+- On mobile, **Import Video / Photo** on the template screen and **Import Video or Photo** in the File menu open a picker restricted to images and video. The picker opens during the tap and passes the whole selection to the import workflow. Cancelling leaves the current screen open. (2bf6de2a; `src/SitchTemplateScreen.js`, `src/CFileManager.js`)
+- The object menu’s **Apply Camera Offset to Camera** button shows the selected camera number and applies the lens or mount offset without changing heading, tilt or zoom. For a camera on another track, it copies only the offset. Undo stays with the camera that received the change. (51853048; `src/ObjectCameraControls.js`, `src/CameraPositionOffset.js`)
+- **Follow Camera** turns the person and adjusts the hands to aim the phone while keeping the lens in place. On an aircraft such as the MQ-9, only the camera turns. Clearing the option restores the original pose. (51853048; `src/ObjectCameraMount.js`, `src/procedural/MQ9Camera.js`)
+- **MISB Pointing Review** synchronizes camera recordings and plots pointing rates and differences between the reported angles and the direction to the frame center. Click a decoded frame to measure an object away from the optical axis. The CSV distinguishes automatic measurements, manual marks and interpolated positions. (41344ba6; `src/analysis/PointingReviewUI.js`, `src/analysis/PointingReview.js`)
+- **Track balloon** tracks the same spot independently in overlapping recordings and fits 3D positions at matching UTC times. The fit excludes joined marks and rejects nearly parallel rays and intersections behind a camera. **Add to sitch** imports each continuous interval as a separate track. Recorded target coordinates can be estimates and serve only as a reference for comparison. (41344ba6; `src/analysis/PointingBalloon.js`, `src/analysis/PointingTriangulation.js`)
+- **Auto Bright Spot** and **Auto Dark Spot** predict the next position from recent measurements and expand the search after a miss. A large jump requires confirmation on another independent image, so a held frame cannot confirm it. Manual corrections reset the motion history. (41344ba6; `src/PointTrackAuto.js`, `src/CObjectTracking.js`)
+- **Compare Tracks** samples both tracks at matching sitch frames, including timing offsets, smoothing and interpolation. It excludes unavailable or ambiguous pairs and graphs 3D, horizontal or unsigned vertical separation relative to track B. **CSV** exports all three distances in metres with frame, UTC and interval numbers. (41344ba6; `src/analysis/TrackComparison.js`, `src/analysis/TrackComparisonUI.js`)
+
+### Improvements
+- The playback buttons and frame slider support keyboard navigation. The focused slider keeps the arrow keys, and pointer scrubbing returns Space to the scene. (5b67f620; `src/nodes/CNodeFrameSlider.js`)
+- Hover hints identify the target under the pointer. Orbit, drag and zoom use the picked point as an anchor, so a drag follows the target’s altitude and wheel zoom stops short of the selected track. (035cd3ac; `src/nodes/CNodeView3DMouse.js`, `src/js/CameraControls.js`)
+- Split views, dialogs and playback controls adjust to the available space as the device rotates. Menus keep dropdowns within the screen, and floating desktop menus start closed in the phone menu bar. (2bf6de2a; `src/MobileViewLayout.js`, `src/CUIBar.js`, `src/extra.css.js`)
+- Touch reveals hidden toolbars and opens slider settings with a hold on the label. A tap places a tracking point on release, while a pan, pinch or cancelled gesture leaves the track alone. Holding on the video opens Video Adjustments without adding a point. (2bf6de2a; `src/CViewToolbar.js`, `src/lil-gui-slider-settings.js`, `src/nodes/CNodeTrackingOverlay.js`)
+- The track highlight follows bends along the visible path. It stops at the last visible point. (9fca39c7; `src/nodes/CNodeView3DMouse.js`, `src/nodes/CNodeDisplayTrack.js`)
+- A plain left click in Look opens the highlighted object. It leaves tracks alone. (9fca39c7; `src/nodes/CNodeView3DMouse.js`)
+
+### Bug Fixes
+- Tab toggles the AI Assistant when the scene has focus and moves between controls in the chat. Returning from message history restores the draft you were typing. (5b67f620; `src/nodes/CNodeVIewChat.js`)
+- Dialogs keep shortcuts with the active control, so a key used in the track picker no longer acts on the scene. Cancelling a menu drag stops subsequent pointer moves from moving the menu. (5b67f620; `src/TrackFilterDialog.js`, `src/lil-gui-extras.js`)
+- If the clipboard fallback fails, the diagnostics dialog keeps the report selected. It tells the user to run the browser’s Copy command. (5b67f620; `src/diagnostics/DiagnosticsDialog.js`)
+- The track browser limits a pending import to the picker that started it. Closing the picker discards late results, and the import button stays disabled during the operation. (5b67f620; `src/CTrackBrowser.js`)
+- The frame rate dialog dismisses a pending choice when the video changes. It checks the video and scene generation before applying a result, even if the replacement file has the same name. (5b67f620; `src/FpsMismatchDialog.js`)
+- Save Local uses the displayed file even if the sitch has a different name on the server. A failed file handle refresh after Save As no longer leaves the previous file selected for writing. (5b67f620; `src/CFileManagerSave.js`)
+- Local saves and image exports stop if the output folder cannot be checked for existing files. Only a missing file allows creation without an overwrite warning. (5b67f620; `src/CFileManagerSave.js`, `src/ExportImageSet.js`)
+- The sitch browser restores confirmed labels, personal template order or the Featured list after a failed final write. Queued label updates include records missed by a failed request, and Featured replacements run in order. (5b67f620; `src/CSitchBrowser.js`)
+- PHP can convert numeric sitch names to integer keys. The metadata handler accepts those keys and keeps labels, screenshot versions and personal template order as JSON objects even for a sitch named 0. (5b67f620; `sitrecServer/metadata.php`)
+- After the server confirms login, the picker refreshes personal templates and saved sitches while preserving the current screen, Browse settings and URL. Repeated focus events no longer trigger duplicate actions, and a blocked popup leaves Login available. (fa33fbf7; `src/CFileManager.js`, `src/CSitchBrowser.js`)
+- Direct object hits and selection rings take priority over nearby tracks in Main and Look. Selection ignores hidden objects and guide lines. (035cd3ac, 9fca39c7; `src/ContextObjectPicking.js`, `src/nodes/CNodeView3DMouse.js`)
+- A right click outside the current menu dismisses it and ends the edit, including when Video Adjustments is open. Right-clicking another target opens its menu in the same action. (9fca39c7; `src/InteractionRouter.js`, `src/lil-gui-extras.js`, `src/nodes/CNodeVideoView.js`)
+- The video context menu and histogram now identify the same control folder through `guiVideoEffectsFolder`. Looking up the English title previously prevented the menu from opening in Spanish. (3d736d7a; `src/nodes/CNodeVideoView.js`)
+
 ## Version 2.230.3 (2026-12-28)
 
 ### Bug Fixes
