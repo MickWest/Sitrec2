@@ -277,8 +277,14 @@ class CFeatureManager extends CManager {
      * @returns {boolean} True if a feature was found and menu was shown, false otherwise
      */
     handleContextMenu(mouseX, mouseY, view) {
-        if (!view.camera) return false;
+        const feature = this.pickFeature(mouseX, mouseY, view);
+        if (!feature) return false;
+        this.showFeatureEditMenu(feature, mouseX, mouseY, false, view);
+        return true;
+    }
 
+    pickFeature(mouseX, mouseY, view) {
+        if (!view.camera) return null;
         let closestFeature = null;
         let closestDistance = FEATURE_PICK_RADIUS;
 
@@ -291,13 +297,7 @@ class CFeatureManager extends CManager {
             }
         });
 
-        // If we found a feature, show the edit menu
-        if (closestFeature) {
-            this.showFeatureEditMenu(closestFeature, mouseX, mouseY, false, view);
-            return true;
-        }
-
-        return false;
+        return closestFeature;
     }
 
     /**

@@ -14,6 +14,7 @@ export class CNodeDisplayTrackToTrack extends CNode3DGroup {
         v.color       ??= [1, 0, 1];
         v.width       ??= 1;
         super(v);
+        this.group.userData.ignoreContextMenu = true;
 
         // newer method - allow input nodes to be declared outside the inputs object
         // and automatically convert constant inputs to CConstantNodes

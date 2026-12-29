@@ -82,6 +82,7 @@ export class CNodeDisplayLOS extends CNode3DGroup {
     constructor(v) {
         v.layers ??= LAYER.MASK_HELPERS;
         super(v);
+        this.group.userData.ignoreContextMenu = true;
         allowAnimationProperties(this, "visible", "hideSomeLOS", "showCurrentLOS");
 
         this.input("LOS")
@@ -109,6 +110,7 @@ export class CNodeDisplayLOS extends CNode3DGroup {
         this.currentLOSGeometry = null
         this.currentLOSLine = null
         this.currentLOSGroup = new Group()
+        this.currentLOSGroup.userData.ignoreContextMenu = true;
         this.currentLOSGroup.name = `${this.id}_currentLOS`
         this.currentLOSGroup.layers.mask = v.layers
         this.currentLOSGroup.visible = this.showCurrentLOS

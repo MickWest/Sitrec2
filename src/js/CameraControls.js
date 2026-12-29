@@ -179,7 +179,7 @@ class CameraMapControls {
             shiftContextMenu: e => this.view.tryGroundContextMenu(e.clientX, e.clientY),
             contextMenu: e => this.view.onContextMenu?.(e, e.clientX, e.clientY),
             hover: e => {
-                if (!e) return;
+                if (!e) return this.view.clearContextHint?.();
                 this.view.onMouseMove?.(e, e.clientX, e.clientY);
                 this.handleMouseMove(e);
             },
@@ -338,8 +338,10 @@ class CameraMapControls {
 		// so the zoom-toward-cursor anchor sphere below is sized to where the
 		// mouse actually is, not to the last clicked point. onMouseMove no
 		// longer keeps controls.target warm on hover.
+		let pickedPivot = false;
 		if (this.view && this.view._refreshCursorFromMouse) {
-			this.view._refreshCursorFromMouse(mouseToNDC(this.view, event.clientX, event.clientY));
+			pickedPivot = this.view._refreshCursorFromMouse(mouseToNDC(this.view, event.clientX, event.clientY),
+				{mouseX: event.clientX, mouseY: event.clientY, wheel: true});
 		}
 
 		// Flat Earth rendering: zoomBy dollies straight toward the RENDERED
@@ -347,8 +349,9 @@ class CameraMapControls {
 		// ray keeps that point under the cursor by itself — the globe
 		// sphere-rotate correction below assumes a spherical ground and would
 		// apply a bogus rotation.
-		if (Globals.flatEarthWarpPoint) {
-			this.zoomBy(wheelDelta);
+		// A picked point also stays fixed under a direct dolly, even off the globe.
+		if (pickedPivot || Globals.flatEarthWarpPoint) {
+			this.zoomBy(wheelDelta, !!pickedPivot?.track);
 			setRenderOne(true);
 			return;
 		}
@@ -715,7 +718,7 @@ class CameraMapControls {
 		}
 	}
 
-	zoomBy(delta) {
+	zoomBy(delta, trackPivot = false) {
 		if (!this.zoomGestures || !this.enableZoom) return;
 		if (isPanoramicCamera(this.camera)) {
 			zoomPanorama(this.zoomScale(1, delta, 1.5, 0.95), this.camera);
@@ -754,7 +757,16 @@ class CameraMapControls {
 			var target2Camera = this.camera.position.clone().sub(this.target)
 			var length = target2Camera.length()
 
-			length = this.zoomScale(length, delta, this.zoomSpeed, 0.95)
+			const next = this.zoomScale(length, delta, this.zoomSpeed, 0.95);
+			// Keep the selected segment in front of the near plane, including
+			// at the edge of the viewport. Never reverse an inward wheel step.
+			if (trackPivot && next < length) {
+				const forward = this.camera.getWorldDirection(new Vector3());
+				const depth = -target2Camera.dot(forward);
+				length = Math.max(next, length * Math.min(1, 1.1 * this.camera.near / Math.max(depth, 1e-9)));
+			} else {
+				length = next;
+			}
 
 			target2Camera.normalize().multiplyScalar(length)
 			this.camera.position.copy(this.target).add(target2Camera)
@@ -940,6 +952,32 @@ class CameraMapControls {
 		this.state = STATE.NONE;
 	}
 
+	// Freeze the picked altitude for the gesture, even if the object moves.
+	pickedDragPlane() {
+		const up = getLocalUpVector(this.target);
+		const sight = this.target.clone().sub(this.camera.position).normalize();
+		// Looking along the plane makes its intersection unstable. At the
+		// horizon, slide across the screen at the picked distance instead.
+		const normal = Math.abs(up.dot(sight)) < 0.05 ? sight : up;
+		return new Plane().setFromNormalAndCoplanarPoint(normal, this.target);
+	}
+
+	dragOnPickedPlane(plane) {
+		const raycaster = new Raycaster();
+		withDisplayedCamera(this.view, camera => {
+			const intersect = pointer => {
+				setRaycasterFromCamera(raycaster, viewToNDC(this.view, pointer.x, pointer.y), camera);
+				if (Math.abs(plane.normal.dot(raycaster.ray.direction)) < 0.01) return null;
+				return raycaster.ray.intersectPlane(plane, new Vector3());
+			};
+			const start = intersect(this.mouseStart);
+			const end = intersect(this.mouseEnd);
+			if (!start || !end) return;
+			this.camera.position.add(start.sub(end));
+			this.camera.updateMatrixWorld();
+		});
+	}
+
 	handleMouseMove(event) {
 		if (!this.enabled) {
 			this.state = STATE.NONE
@@ -1024,6 +1062,12 @@ class CameraMapControls {
 		if (this.button === 0 && !getInteractiveHeadingEditor(this.view.cameraNode) && fitViewSyncActive(this.view)) {
 			fitViewSyncPan(this.view, this.mouseEnd.x - this.mouseStart.x, this.mouseEnd.y - this.mouseStart.y);
 			// Consumed here, so the shared copy at the end of this handler is never reached.
+			this.mouseStart.copy(this.mouseEnd);
+			return;
+		}
+
+		if (this.state === STATE.DRAG && this.view._pickedDragPlane) {
+			this.dragOnPickedPlane(this.view._pickedDragPlane);
 			this.mouseStart.copy(this.mouseEnd);
 			return;
 		}

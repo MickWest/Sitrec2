@@ -3488,6 +3488,7 @@ export class CNodeView3D extends CNodeViewCanvas {
     }
 
     dispose() {
+        this.clearContextHint();
         this.disposePhotoMaterials();
         removeSoftwareRenderingWarning(this.renderer);
         this.sunGlintArrow?.dispose();

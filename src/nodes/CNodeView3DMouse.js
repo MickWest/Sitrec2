@@ -45,6 +45,7 @@ import {bestSat, elementSetErrorKm, isBeforeLaunch, satRecToDate} from "../TLEUt
 import {standardMagnitude} from "../SatelliteBrightness";
 import {raycastLocalGround} from "../raycastGround";
 import {isPointOccludedByGlobe, isSatelliteHiddenFromOverlay} from "../GlobeOcclusion";
+import {exitTrackEditMode} from "../TrackEditMode";
 import {idForConsole} from "../UserObjects";
 // NOTE: ChangedPR / UIChangedAz intentionally NOT imported. They are used only
 // inside the legacy "GIMBAL SPECIFIC, NOT USED" dragMode>0 code path below.
@@ -165,9 +166,32 @@ export const mouseMethods = {
     _refreshCursorFromMouseInner(mouseRay, options = {}) {
         this.raycaster.setFromCamera(mouseRay, this.camera);
 
-        // Pass the camera so raycastLocalGround also considers Google 3D-tile
-        // buildings (on the MAIN/LOOK layers) — the orbit/pan pivot then lands
-        // on a rooftop under the cursor instead of the terrain behind it.
+        const {mouseX, mouseY} = options;
+        if (mouseX !== undefined && this.contextHintsEnabled() && this.canOrbitPick()
+            && (this.suspendObjectFocus || this.focusTrackName === "default" || !NodeMan.exists(this.focusTrackName))) {
+            const lock = options.wheel && this._wheelTrack;
+            const sameTrack = lock && lock.frame === par.frame
+                && Math.hypot(lock.x - mouseX, lock.y - mouseY) <= 1
+                && lock.pick.track.display?.trackLine === lock.line && lock.line?.visible
+                && lock.pick.track.display.visible && CustomManager.showTracksIn(this);
+            const pick = sameTrack ? lock.pick : this.pickContextTarget(mouseX, mouseY);
+            if (options.wheel && !sameTrack) {
+                if (par.paused && pick?.track) this.showContextHint(mouseX, mouseY, pick);
+                else if (lock) this.clearContextHint();
+            }
+            if (pick?.point && !pick.ground) {
+                const pivot = pick.point.clone();
+                this.cursorSprite.position.copy(pivot);
+                if (this.controls) {
+                    this.controls.target = pivot;
+                    this.controls.targetIsTerrain = false;
+                }
+                setRenderOne(true);
+                return pick;
+            }
+            this.raycaster.setFromCamera(mouseRay, this.camera);
+        }
+        // Include 3D tiles so the fallback pivot can land on a rooftop.
         const hit = raycastLocalGround(this.raycaster, this.camera);
         let target = hit?.point;
         let targetIsTerrain = hit?.isTerrain ?? false;
@@ -206,21 +230,125 @@ export const mouseMethods = {
         setRenderOne(true);
     },
 
-    // Coalesce per-pointermove cursor refreshes to one per animation frame.
-    // Browsers dispatch pointermove at up to ~120 Hz; we don't need to raycast
-    // the terrain that often — the cursor only matters for the next render,
-    // which happens at rAF cadence anyway. Per-event work in onMouseMove
-    // becomes "record the latest position + arm rAF"; the actual raycast runs
-    // once per frame using the freshest mouse position read out of
-    // mouseMoveView at fire time. Gate conditions (visible/camera/in-view,
-    // focusTrack, position-key-held, showLOSArrow) are re-evaluated at fire
-    // time in case the user released the key or the view changed state
-    // between the schedule and the rAF tick.
-    //
-    // Only the onMouseMove path uses this. mouseDown / wheel / keydown
-    // synchronous callers still hit _refreshCursorFromMouse directly because
-    // they need a fresh result *before* their own logic continues (orbit
-    // pivot, zoom anchor, position-LLA tap).
+    contextHintsEnabled() {
+        return Sit.isCustom && (this.id === "mainView" || this.isLookView)
+            && !Globals.editingTrack?.splineEditor?.enable;
+    },
+
+    canOrbitPick() {
+        return this.id === "mainView" || !!(this.isLookView && this.cameraNode?.freeLook);
+    },
+
+    clearContextHint() {
+        this._wheelTrack = null;
+        this._hintPending = false;
+        clearTimeout(this._hintTimeout);
+        this._hintAbort?.abort();
+        this._hintAbort = null;
+        this._hintCanvas?.remove();
+        this._hintCanvas = null;
+    },
+
+    showContextHint(x, y, picked) {
+        if (!this.canvas?.isConnected || this.mouseDown || Globals.editingTrack?.splineEditor?.enable
+            || !mouseInRenderedView(this, x, y)) return this.clearContextHint();
+        const pick = picked ?? withDisplayedCamera(this, () => this.pickContextTarget(x, y));
+        if (!pick || pick.ground) return this.clearContextHint();
+
+        // A dolly toward the picked point preserves its screen position.
+        // Keep the same segment through wheel ticks until the pointer moves.
+        this._wheelTrack = pick.track && par.paused ? {
+            x, y, pick, frame: par.frame, line: pick.track.display?.trackLine,
+        } : null;
+
+        // A small transparent patch avoids a scene redraw on every pointer move.
+        if (!this._hintCanvas) {
+            const canvas = this._hintCanvas = document.createElement("canvas");
+            canvas.style.cssText = "position:fixed;pointer-events:none;z-index:10000;width:320px;height:120px";
+            canvas.width = 640;
+            canvas.height = 240;
+            document.body.appendChild(canvas);
+            this._hintAbort = new AbortController();
+            const opts = {capture: true, signal: this._hintAbort.signal};
+            const clear = event => {
+                if (event.type === "wheel" && this._wheelTrack && this.canOrbitPick() && !event.shiftKey
+                    && Math.hypot(this._wheelTrack.x - event.clientX, this._wheelTrack.y - event.clientY) <= 1) return;
+                if (event.key !== "Shift") this.clearContextHint();
+            };
+            for (const type of ["pointerdown", "wheel", "blur", "resize", "contextmenu", "keydown"]) {
+                window.addEventListener(type, clear, opts);
+            }
+            document.addEventListener("pointerleave", clear, opts);
+            this.div.addEventListener("pointerleave", clear, opts);
+        }
+        clearTimeout(this._hintTimeout);
+        if (!par.paused) this._hintTimeout = setTimeout(() => this.clearContextHint(), 130);
+        const canvas = this._hintCanvas;
+        canvas.style.left = (x - 160) + "px";
+        canvas.style.top = (y - 60) + "px";
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(2, 0, 0, 2, 320, 120);
+        ctx.clearRect(-160, -60, 320, 120);
+        const {track, sky, feature, kind} = pick;
+        const color = "#66f6ff";
+        ctx.save();
+        ctx.beginPath();
+        if (track && (track.dx || track.dy)) {
+            ctx.translate(track.x - x, track.y - y);
+            ctx.rotate(Math.atan2(track.dy, track.dx));
+            for (const offset of [-5, 5]) {
+                ctx.moveTo(-30, offset);
+                ctx.lineTo(30, offset);
+            }
+            ctx.moveTo(3, 0);
+            ctx.arc(0, 0, 3, 0, 2 * Math.PI);
+        } else {
+            const pin = feature && FeatureManager.featureScreenPoints(feature, this)
+                .sort((a,b) => Math.hypot(a.x-x,a.y-y) - Math.hypot(b.x-x,b.y-y))[0];
+            const cx = (pick.ring?.x ?? pin?.x ?? sky?.screenX ?? track?.x ?? x) - x;
+            const cy = (pick.ring?.y ?? pin?.y ?? sky?.screenY ?? track?.y ?? y) - y;
+            ctx.arc(cx, cy, pick.ring?.radius ?? 15, 0, 2 * Math.PI);
+        }
+        ctx.strokeStyle = "#061421cc";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+
+        const label = String(track?.trackOb?.displayName ?? track?.trackID ?? pick.supportId ?? pick.label ?? pick.objectID ?? kind);
+        ctx.font = "600 12px system-ui";
+        const width = Math.min(128, Math.ceil(ctx.measureText(label).width)) + 12;
+        const rect = this.div.getBoundingClientRect();
+        const left = x + width + 16 > rect.right ? -width - 16 : 16;
+        const top = y < rect.top + 44 ? 19 : -40;
+        ctx.fillStyle = "#081724df";
+        ctx.beginPath();
+        ctx.roundRect(left, top, width, 20, 5);
+        ctx.fill();
+        ctx.fillStyle = color;
+        ctx.fillText(label, left + 6, top + 14, width - 12);
+
+        // Reuse the current pick. A pause over a target teaches the gesture
+        // without a second hit test or extra text while scanning the scene.
+        if (par.paused && pick.point && this.canOrbitPick()) {
+            this._hintTimeout = setTimeout(() => {
+                if (!par.paused) return this.clearContextHint();
+                const hintLeft = x + 142 > rect.right ? -142 : 16;
+                const hintTop = top < 0 ? top - 19 : top + 21;
+                ctx.fillStyle = "#081724df";
+                ctx.beginPath();
+                ctx.roundRect(hintLeft, hintTop, 126, 18, 5);
+                ctx.fill();
+                ctx.font = "11px system-ui";
+                ctx.fillStyle = "white";
+                ctx.fillText("Shift-drag to orbit", hintLeft + 6, hintTop + 13);
+            }, 850);
+        }
+    },
+
+    // Only pointer motion arms this callback. Do no picking from the render loop.
     _scheduleDeferredCursorRefresh() {
         if (this._cursorRefreshRafId !== undefined) return;
         this._cursorRefreshRafId = requestAnimationFrame(() => {
@@ -232,8 +360,10 @@ export const mouseMethods = {
             const positionKeyHeld =
                 isKeyCodeHeld('KeyC') || isKeyCodeHeld('KeyX')
                 || isKeyHeld('v') || isKeyHeld('b');
-            if (!this.showLOSArrow && !focusTrackActive && !positionKeyHeld) return;
             const {x, y} = getMousePosition();
+            if (this._hintPending && this.contextHintsEnabled() && !this.mouseDown) this.showContextHint(x, y);
+            this._hintPending = false;
+            if (!this.showLOSArrow && !focusTrackActive && !positionKeyHeld) return;
             if (!mouseInViewOnly(this, x, y)) return;
             this._refreshCursorFromMouse(screenToNDC(this, x, y), { focusTrackActive });
         });
@@ -244,10 +374,22 @@ export const mouseMethods = {
         // A click that started on a live-traffic aircraft and never turned into a
         // drag promotes that aircraft to a real track. Resolved on mouse UP, not
         // down, precisely so the press that begins a camera orbit is not stolen.
+        const trafficClick = this._trafficClick;
         this._completeTrafficClick(mouseX, mouseY);
         this.dragMode = DRAG.NONE;
         this.mouseDown = false;
-//        console.log("Mouse Down = "+this.mouseDown+ " Drag mode = "+this.dragMode)
+        this._pickedDragPlane = null;
+
+        // The router only sends clicks here. A pan or cancelled drag goes to
+        // onMouseCancel instead. Leave modifiers and live traffic to their tools.
+        if (!trafficClick && this.isLookView && !this.canOrbitPick() && this.contextHintsEnabled()
+            && event.button === 0 && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
+            && mouseInRenderedView(this, mouseX, mouseY)) {
+            withDisplayedCamera(this, () => {
+                const pick = this.pickContextTarget(mouseX, mouseY);
+                if (pick && !pick.ground) this.openPickedMenu(pick, event, mouseX, mouseY);
+            });
+        }
     },
 
     onMouseCancel() {
@@ -255,6 +397,7 @@ export const mouseMethods = {
         this._trafficClick = null;
         this.dragMode = DRAG.NONE;
         this.mouseDown = false;
+        this._pickedDragPlane = null;
     },
 
     // ── Live ADS-B traffic: click an aircraft to promote it to a track ───────
@@ -468,6 +611,7 @@ export const mouseMethods = {
     },
 
     onMouseDownInner(event, mouseX, mouseY) {
+        this.clearContextHint();
         if (!this.mouseEnabled) return;
 
         // Convert screen coordinates to NDC for raycasting
@@ -479,7 +623,8 @@ export const mouseMethods = {
         // below, CameraControls.handleMouseDown's cursorLLA label, and the
         // orbit pivot for the drag that's about to start) need a fresh hit here.
         if (this.camera && mouseInViewOnly(this, mouseX, mouseY)) {
-            this._refreshCursorFromMouse(mouseRay);
+            const picked = this._refreshCursorFromMouse(mouseRay, event.button === 0 ? {mouseX, mouseY} : {});
+            this._pickedDragPlane = picked ? this.controls?.pickedDragPlane?.() : null;
         }
 
         // Left button only: middle inserts spline points below, and right opens
@@ -597,32 +742,12 @@ export const mouseMethods = {
             }
         } else if (this.visible && this.camera && mouseInViewOnly(this, mouseX, mouseY)) {
 
-            // moving mouse around ANY view with a camera.
-            //
-            // The cursor raycast is only useful for things that read it each
-            // frame: the LOS debug arrow, focus-track snapping, and held
-            // position keys — C=camera, X=target (drive
-            // CNodePositionLLA.update() via getCursorPositionFromTopView()),
-            // V/B (drive globalMeasureState start/end via
-            // CameraControls.updateMeasureArrow). Everything else (orbit
-            // pivot, cursorLLA label, spline editors) reads on mouseDown
-            // — refreshed there instead. Skipping the raycast also skips
-            // setRenderOne(true), avoiding a full-scene redraw on every
-            // hover when nothing visible depends on it.
-            const focusTrackActive =
-                !this.suspendObjectFocus && this.focusTrackName !== "default" && NodeMan.exists(this.focusTrackName);
-            // C and X by their physical key: Option+C on a Mac gives "ç" (AltShortcuts.js).
-            const positionKeyHeld =
-                isKeyCodeHeld('KeyC') || isKeyCodeHeld('KeyX')
-                || isKeyHeld('v') || isKeyHeld('b');
-            if (!this.showLOSArrow && !focusTrackActive && !positionKeyHeld) {
-                return;
+            this._hintPending = !event.buttons && this.contextHintsEnabled();
+            if (!this._hintPending) {
+                if (this._hintCanvas) this.clearContextHint();
+                if (!this.showLOSArrow && this.focusTrackName === "default"
+                    && !isKeyCodeHeld("KeyC") && !isKeyCodeHeld("KeyX") && !isKeyHeld("v") && !isKeyHeld("b")) return;
             }
-
-            // Defer the actual raycast to the next animation frame so multiple
-            // pointermoves that arrive within one frame coalesce into one
-            // refresh. The handler reads the latest mouseX/mouseY out of
-            // mouseMoveView at fire time, so we don't capture stale coords.
             this._scheduleDeferredCursorRefresh();
 
             // here we are just mouseing over the globe viewport
@@ -645,69 +770,67 @@ export const mouseMethods = {
      * @param {number} mouseX - Screen X coordinate
      * @param {number} mouseY - Screen Y coordinate
      * @param {number} [firstIndex=0] - First point to check (for a track drawn over In..Out only)
-     * @returns {number} Minimum distance from mouse to any segment (or Infinity if no valid segments)
+     * @returns {Object|null} Closest projected point and segment direction within the pick radius
      */
-    checkTrackSegments(trackNode, dataPointCount, getPositionFunc, mouseX, mouseY, firstIndex = 0) {
-        let minDistance = Infinity;
-
-        // Check distance to line segments between consecutive points
-        for (let dataIndex = firstIndex; dataIndex < dataPointCount - 1; dataIndex++) {
-            // For nodes with validPoint method, check if data exists before accessing
-            if (trackNode.validPoint) {
-                if (!trackNode.validPoint(dataIndex) || !trackNode.validPoint(dataIndex + 1)) {
-                    continue;
+    checkTrackSegments(trackNode, dataPointCount, getPositionFunc, mouseX, mouseY, firstIndex = 0, threshold = 10) {
+        // Resolve the pane transform once, including letterboxing and CSS scale.
+        const [left, top] = viewToClient(this, ...ndcToView(this, {x: -1, y: 1}));
+        const [right, bottom] = viewToClient(this, ...ndcToView(this, {x: 1, y: -1}));
+        const project = (p, out) => {
+            out.copy(p).applyMatrix4(this.camera.matrixWorldInverse);
+            const depth = -out.z;
+            out.applyMatrix4(this.camera.projectionMatrix);
+            out.x = left + (out.x + 1) * (right - left) / 2;
+            out.y = top + (1 - out.y) * (bottom - top) / 2;
+            return depth;
+        };
+        let best = null;
+        const a = new Vector3(), b = new Vector3();
+        const start = new Vector3();
+        let depthA;
+        for (let i = firstIndex; i < dataPointCount; i++) {
+            const end = (!trackNode?.validPoint || trackNode.validPoint(i)) && getPositionFunc(i);
+            if (!end) {
+                depthA = undefined;
+                continue;
+            }
+            const depthB = project(end, b);
+            const near = this.camera.near;
+            if (depthA !== undefined && Math.max(depthA, depthB) >= near) {
+                // Clip a segment crossing the near plane before projecting
+                // the clipped endpoint. Its visible part can span the pane.
+                let from = start, to = end, screenA = a, screenB = b;
+                if (depthA < near) {
+                    from = start.clone().lerp(end, (near - depthA) / (depthB - depthA));
+                    screenA = new Vector3();
+                    project(from, screenA);
+                } else if (depthB < near) {
+                    to = start.clone().lerp(end, (near - depthA) / (depthB - depthA));
+                    screenB = new Vector3();
+                    project(to, screenB);
+                }
+                const limit = best?.distance ?? threshold;
+                if (!(screenA.z > 1 && screenB.z > 1)
+                    && mouseX >= Math.min(screenA.x, screenB.x) - limit && mouseX <= Math.max(screenA.x, screenB.x) + limit
+                    && mouseY >= Math.min(screenA.y, screenB.y) - limit && mouseY <= Math.max(screenA.y, screenB.y) + limit) {
+                    const dx = screenB.x - screenA.x, dy = screenB.y - screenA.y;
+                    const len2 = dx * dx + dy * dy;
+                    const dot = (mouseX - screenA.x) * dx + (mouseY - screenA.y) * dy;
+                    const t = len2 ? Math.max(0, Math.min(1, dot / len2)) : 0;
+                    const x = screenA.x + t * dx, y = screenA.y + t * dy;
+                    const distance = Math.hypot(mouseX - x, mouseY - y);
+                    if (distance < limit) {
+                        const da = Math.max(depthA, near), db = Math.max(depthB, near);
+                        const u = this.camera.isPerspectiveCamera ? t * da / ((1 - t) * db + t * da) : t;
+                        best = {distance, x, y, dx, dy, point: from.clone().lerp(to, u)};
+                    }
                 }
             }
-            
-            const pos3D_A = getPositionFunc(dataIndex);
-            const pos3D_B = getPositionFunc(dataIndex + 1);
-            if (!pos3D_A || !pos3D_B) continue;
-            
-            // Project both endpoints to screen space
-            const screenPos_A = new Vector3(pos3D_A.x, pos3D_A.y, pos3D_A.z);
-            screenPos_A.project(this.camera);
-            
-            const screenPos_B = new Vector3(pos3D_B.x, pos3D_B.y, pos3D_B.z);
-            screenPos_B.project(this.camera);
-            
-            // Skip if both points are behind camera
-            if (screenPos_A.z > 1 && screenPos_B.z > 1) continue;
-            
-            const [screenX_A, screenY_A] = viewToClient(this, ...ndcToView(this, screenPos_A));
-            const [screenX_B, screenY_B] = viewToClient(this, ...ndcToView(this, screenPos_B));
-            
-            // Calculate distance from mouse to line segment
-            // Using point-to-line-segment distance formula
-            const dx = screenX_B - screenX_A;
-            const dy = screenY_B - screenY_A;
-            const lengthSquared = dx * dx + dy * dy;
-            
-            let distance;
-            if (lengthSquared === 0) {
-                // Degenerate case: A and B are the same point
-                const px = mouseX - screenX_A;
-                const py = mouseY - screenY_A;
-                distance = Math.sqrt(px * px + py * py);
-            } else {
-                // Calculate the parameter t for the closest point on the line segment
-                // t = 0 means closest to A, t = 1 means closest to B
-                let t = ((mouseX - screenX_A) * dx + (mouseY - screenY_A) * dy) / lengthSquared;
-                t = Math.max(0, Math.min(1, t)); // Clamp to [0, 1] to stay on segment
-                
-                // Calculate the closest point on the segment
-                const closestX = screenX_A + t * dx;
-                const closestY = screenY_A + t * dy;
-                
-                // Calculate distance from mouse to closest point
-                const px = mouseX - closestX;
-                const py = mouseY - closestY;
-                distance = Math.sqrt(px * px + py * py);
-            }
-            
-            minDistance = Math.min(minDistance, distance);
+            a.copy(b);
+            start.copy(end);
+            depthA = depthB;
         }
-        
-        return minDistance;
+        return best;
     },
 
     /**
@@ -730,93 +853,37 @@ export const mouseMethods = {
         const drawnHere = (display) => display.group?.visible !== false
             && (display.group?.layers.mask & this.camera.layers.mask) !== 0;
 
-        // First, check tracks from TrackManager (user-loaded tracks from KML/CSV/etc)
+        // Pick the very same segments sent to the renderer. Raw samples,
+        // per-frame positions and the sampled line can diverge at high zoom.
+        const checked = new Set();
+        const consider = (display, trackOb, trackID) => {
+            if (!display?.visible || !drawnHere(display) || checked.has(display)) return;
+            checked.add(display);
+            const line = display.trackLine;
+            if (!line?.visible) return;
+            const {instanceStart, instanceEnd} = line.geometry.attributes;
+            if (!instanceStart?.count || !instanceEnd) return;
+            line.updateWorldMatrix(true, false);
+            const point = new Vector3();
+            const position = i => (i === 0 ? point.fromBufferAttribute(instanceStart, 0)
+                : point.fromBufferAttribute(instanceEnd, i - 1)).applyMatrix4(line.matrixWorld);
+            const hit = this.checkTrackSegments(null, instanceStart.count + 1, position,
+                mouseX, mouseY, 0, closestDistance);
+            if (!hit) return;
+            closestDistance = hit.distance;
+            closestTrack = {...hit, display, trackID, nodeId: display.id,
+                guiFolder: trackOb.guiFolder ?? display.guiFolder, trackOb};
+        };
         TrackManager.iterate((trackID, trackOb) => {
-            const trackNode = trackOb.trackNode;
-            const trackDataNode = trackOb.trackDataNode;
-            
-            // Check the display node's visibility (trackDisplayNode for loaded tracks, displayTrack for synthetic)
-            const displayNode = trackOb.trackDisplayNode || trackOb.displayTrack;
-            if (!trackNode || (displayNode && (!displayNode.visible || !drawnHere(displayNode)))) return;
-            
-            // Check ONLY the track data node if it exists (raw data points)
-            // This represents the actual track data (e.g., from KML/CSV) and is the complete track
-            if (trackDataNode && trackDataNode.getPosition && trackDataNode.misb) {
-                const dataPointCount = trackDataNode.misb.length;
-                // With "Limit Tracks In/Out" the raw data is not drawn: check the drawn
-                // In..Out part of the per-frame track instead.
-                const range = displayNode?.drawnFrameRange?.();
-                const drawn = displayNode?.in.track;
-                const distance = range?.limited && drawn?.p
-                    ? this.checkTrackSegments(drawn, range.end + 1, (i) => drawn.p(i), mouseX, mouseY, range.start)
-                    : this.checkTrackSegments(
-                        trackDataNode,
-                        dataPointCount,
-                        (i) => trackDataNode.getPosition(i),
-                        mouseX,
-                        mouseY
-                    );
-                
-                if (distance < closestDistance) {
-                    closestDistance = distance;
-                    closestTrack = {
-                        trackID: trackID,
-                        nodeId: trackDataNode.id,
-                        guiFolder: trackOb.guiFolder,
-                        trackOb: trackOb
-                    };
-                }
-            }
+            consider(trackOb.trackDisplayDataNode, trackOb, trackID);
+            consider(trackOb.trackDisplayNode ?? trackOb.displayTrack, trackOb, trackID);
         });
-        
-        // Second, check display tracks (cameraDisplayTrack, satelliteDisplayTrack, traverseDisplayTrack, etc)
-        // These are algorithmic tracks that aren't in TrackManager
         NodeMan.iterate((nodeId, node) => {
-            // Check if this is a CNodeDisplayTrack with a visible track
-            if (node.constructor.name === 'CNodeDisplayTrack' && node.visible && node.guiFolder && drawnHere(node)) {
-                const trackNode = node.in.track;
-                if (!trackNode || !trackNode.p || !trackNode.validPoint) return;
-                
-                // For display tracks, we check the track node's position data
-                // Use trackNode.frames to get the number of frames
-                const frameCount = trackNode.frames;
-                if (!frameCount || frameCount < 2) return;
-                
-                // Check if the track has valid data at the first frame
-                // Some tracks (like satellites) might not have data loaded yet
-                if (!trackNode.validPoint(0)) return;
-
-                // Only the frames drawn: In..Out with "Limit Tracks In/Out", else all.
-                const range = node.drawnFrameRange(frameCount);
-                const distance = this.checkTrackSegments(
-                    trackNode,
-                    range.end + 1,
-                    (i) => trackNode.p(i),
-                    mouseX,
-                    mouseY,
-                    range.start
-                );
-                
-                if (distance < closestDistance) {
-
-                    // for now we can only pick tracks in the track manager
-                    // so we will ignore the traverse track, camera track, and satellite tracks
-                    const trackOb = TrackManager.get(trackNode.id, false);
-                    if (trackOb) {
-                        closestDistance = distance;
-                        // Try to find the trackOb from TrackManager
-                        // For synthetic tracks, the trackID matches the track node ID
-                        closestTrack = {
-                            trackID: nodeId,
-                            nodeId: nodeId,
-                            guiFolder: node.guiFolder,
-                            trackOb: trackOb
-                        };
-                    }
-                }
-            }
+            if (node.constructor.name !== "CNodeDisplayTrack" || !node.guiFolder || checked.has(node)) return;
+            const trackOb = TrackManager.get(node.in.track.id, false);
+            if (trackOb) consider(node, trackOb, nodeId);
         });
-        
+
         return closestTrack;
     },
 
@@ -938,12 +1005,10 @@ export const mouseMethods = {
     findClosestCelestialObjectInner(mouseRay, mouseX, mouseY, maxAngleDegrees = 5) {
         const nightSkyNode = NodeMan.get("NightSkyNode", false);
         if (!nightSkyNode) {
-            console.log("NightSkyNode not found");
             return null;
         }
 
         let closestObject = null;
-        let closestAngle = maxAngleDegrees;
 
         // NDC -> screen pixels through the rectangle the 3D actually fills, which is
         // NOT the whole pane: with Match Video Aspect the canvas is letterboxed inside
@@ -952,28 +1017,16 @@ export const mouseMethods = {
         // twin of screenToNDC(), which already takes the mouse the other way.
         const toScreen = ndc => viewToClient(this, ...ndcToView(this, ndc));
 
-        // Convert mouse ray to a direction vector using the raycaster
-        // mouseRay is in NDC coordinates (-1 to +1)
-        
-        // IMPORTANT: The night sky is rendered with the camera temporarily at the origin (0,0,0)
-        // So we need to get the ray direction as if the camera were at the origin
         // Save the camera's actual position and temporarily move it to origin
         const savedCameraPos = this.camera.position.clone();
         this.camera.position.set(0, 0, 0);
         this.camera.updateMatrixWorld();
         
-        this.raycaster.setFromCamera(mouseRay, this.camera);
-        const rayDirection = this.raycaster.ray.direction.clone();
-        
-        console.log(`Checking celestial objects:`);
-        console.log(`  Ray direction (from origin): (${rayDirection.x.toFixed(4)}, ${rayDirection.y.toFixed(4)}, ${rayDirection.z.toFixed(4)})`);
-
         // Check planets (using pixel-based distance from edge)
         const maxEdgeDistance = 20;
         let closestEdgeDistance = maxEdgeDistance;
 
         if (nightSkyNode.planets.planetSprites) {
-            console.log(`Checking ${Object.keys(nightSkyNode.planets.planetSprites).length} planets (edge threshold: ${maxEdgeDistance}px)`);
             for (const [planetName, planetData] of Object.entries(nightSkyNode.planets.planetSprites)) {
                 if (!planetData.sprite || !planetData.sprite.visible) continue;
 
@@ -1015,18 +1068,16 @@ export const mouseMethods = {
                     const pixelDistanceFromCenter = Math.sqrt(dx * dx + dy * dy);
                     const edgeDistance = pixelDistanceFromCenter - screenRadius;
                     
-                    console.log(`  Planet ${planetName}: center=${pixelDistanceFromCenter.toFixed(1)}px, radius=${screenRadius.toFixed(1)}px, edge=${edgeDistance.toFixed(1)}px`);
 
                     if (edgeDistance < closestEdgeDistance) {
                         closestEdgeDistance = edgeDistance;
                         closestObject = {
-                            type: 'planet',
+                            type: 'planet', screenX, screenY,
                             name: planetName,
                             data: planetData,
                             pixelDistance: edgeDistance,
                             angle: edgeDistance
                         };
-                        console.log(`    -> New closest object: ${planetName} at ${edgeDistance.toFixed(1)}px from edge`);
                     }
                 }
             }
@@ -1070,7 +1121,7 @@ export const mouseMethods = {
 
                 closestSatDistance = pixelDistance;
                 closestObject = {
-                    type: 'satellite',
+                    type: 'satellite', screenX, screenY, point: satPos,
                     name: satData.name,
                     number: satData.number,
                     data: satData,
@@ -1092,7 +1143,6 @@ export const mouseMethods = {
             const refractApplies = refractionUniforms.uRefractionEnabled.value > 0.5;
             const refractOpts = refractApplies ? refractionOptsFromUniforms() : null;
 
-            console.log(`Checking ${Object.keys(nightSkyNode.starField.commonNames).length} named stars (pixel threshold: ${maxPixelDistance}px)`);
 
             for (const HR in nightSkyNode.starField.commonNames) {
                 const n = HR - 1;
@@ -1123,7 +1173,7 @@ export const mouseMethods = {
                     if (pixelDistance < closestStarDistance) {
                         closestStarDistance = pixelDistance;
                         closestObject = {
-                            type: 'star',
+                            type: 'star', screenX, screenY,
                             name: starName,
                             ra: ra,
                             dec: dec,
@@ -1131,7 +1181,6 @@ export const mouseMethods = {
                             pixelDistance: pixelDistance,
                             angle: pixelDistance
                         };
-                        console.log(`    -> New closest star: ${starName} at ${pixelDistance.toFixed(1)}px (mag ${mag.toFixed(2)})`);
                     }
                 }
             }
@@ -1140,16 +1189,6 @@ export const mouseMethods = {
         // Restore the camera's actual position
         this.camera.position.copy(savedCameraPos);
         this.camera.updateMatrixWorld();
-
-        if (closestObject) {
-            if (closestObject.type === 'star' || closestObject.type === 'planet') {
-                console.log(`Found closest celestial object: ${closestObject.type} - ${closestObject.name} at ${closestObject.pixelDistance.toFixed(1)}px`);
-            } else {
-                console.log(`Found closest celestial object: ${closestObject.type} - ${closestObject.name} at ${closestObject.angle.toFixed(2)}°`);
-            }
-        } else {
-            console.log(`No celestial objects found within thresholds`);
-        }
 
         return closestObject;
     },
@@ -1191,208 +1230,177 @@ export const mouseMethods = {
             return;
         }
 
-        // Track edit mode is modal, as in a curve editor's edit mode. Every other right-click
-        // opens the one edit menu, so the ground, the edited track's own line, other tracks and
-        // objects cannot open their menus until the user exits.
-        if (Globals.editingTrack?.splineEditor?.enable && this.camera && mouseInViewOnly(this, mouseX, mouseY)) {
+        if (!this.camera || !mouseInViewOnly(this, mouseX, mouseY)) return;
+        const pick = this.pickContextTarget(mouseX, mouseY);
+        if (pick?.ground && this.dismissSceneEditors()) return;
+
+        // Control points still own their menus. Over a line or the sky, retain
+        // the track editing actions, including insertion at the current frame.
+        if (Globals.editingTrack?.splineEditor?.enable) {
             this.raycaster.setFromCamera(screenToNDC(this, mouseX, mouseY), this.camera);
             const groundPoint = raycastLocalGround(this.raycaster, this.camera)?.point ?? null;
+            if (!pick && groundPoint && this.dismissSceneEditors()) return;
             CustomManager.showTrackEditingMenu(mouseX, mouseY, groundPoint);
             return;
         }
 
-        // First check for feature markers using screen-space detection (more reliable for screen-invariant markers)
-        if (FeatureManager.handleContextMenu(mouseX, mouseY, this)) {
-            return; // Feature menu shown, we're done
-        }
-        
-        // mouseX, mouseY are screen coordinates (event.clientX, event.clientY)
-        // Convert screen coordinates to NDC for raycasting
-        const mouseRay = screenToNDC(this, mouseX, mouseY);
-        
-        if (this.camera && mouseInViewOnly(this, mouseX, mouseY)) {
-            // Helper to check if object or any parent has ignoreContextMenu
-            const shouldIgnoreContextMenu = (obj) => {
-                let current = obj;
-                while (current) {
-                    if (current.userData?.ignoreContextMenu) return true;
-                    current = current.parent;
-                }
-                return false;
-            };
+        if (pick) this.openPickedMenu(pick, event, mouseX, mouseY);
+    },
 
-            // Skip CNode3D objects whose position is driven from the same root
-            // track as this view's camera — the camera is effectively coincident
-            // with them so they shouldn't be pickable from inside.
-            const cameraRootTrack = this.cameraNode ? findRootTrack(this.cameraNode) : null;
-            const sharesCameraRootTrack = (obj) => {
-                if (!cameraRootTrack) return false;
+    openPickedMenu(pick, event, mouseX, mouseY) {
+        if (pick.feature) return FeatureManager.showFeatureEditMenu(pick.feature, mouseX, mouseY, false, this);
+        if (pick.track) return this.showTrackMenu(pick.track, event);
+        if (pick.sky) return this.showCelestialObjectMenu(pick.sky, mouseX, mouseY);
+        const groundPoint = pick.point;
+        if (!pick.objectID) return CustomManager.showGroundContextMenu(mouseX, mouseY, groundPoint, this.id);
+
+        const objectID = pick.supportId
+            ? NodeMan.get(pick.objectID, false)?.editSupport?.(pick.supportId)?.id
+            : pick.objectID;
+        if (!objectID) return;
+        console.log(`Found object: ${idForConsole(objectID)}`);
+        // Check if this is a synthetic 3D building - if so, enter edit mode
+        if (objectID.startsWith('synthBuilding_')) {
+            const building = Synth3DManager.getBuilding(objectID);
+            if (building) {
+                console.log(`Right-clicked on synthetic building: ${objectID}, entering edit mode`);
+
+                // First, exit edit mode on the currently edited building (if any)
+                if (Globals.editingBuilding && Globals.editingBuilding !== building) {
+                    console.log(`  Exiting edit mode on previous building: ${Globals.editingBuilding.buildingID}`);
+                    Globals.editingBuilding.setEditMode(false);
+                }
+
+                // Enter edit mode (this will create handles and set up state)
+                building.setEditMode(true);
+
+                // Show the building edit menu at the mouse position (better UX than default position)
+                // This will close the default-positioned menu created by setEditMode and show it at the cursor
+                CustomManager.showBuildingEditingMenu(event.clientX, event.clientY, groundPoint);
+
+                return; // Edit mode entered, we're done
+            }
+        }
+
+        // Check if this is a synthetic cloud layer - if so, enter edit mode
+        if (objectID.startsWith('synthClouds_')) {
+            const clouds = Synth3DManager.getClouds(objectID);
+            if (clouds) {
+                console.log(`Right-clicked on synthetic clouds: ${objectID}, entering edit mode`);
+
+                // First, exit edit mode on the currently edited clouds (if any)
+                if (Globals.editingClouds && Globals.editingClouds !== clouds) {
+                    console.log(`  Exiting edit mode on previous clouds: ${Globals.editingClouds.cloudsID}`);
+                    Globals.editingClouds.setEditMode(false);
+                }
+
+                // Enter edit mode (this will create handles and set up state)
+                clouds.setEditMode(true);
+
+                // Show the clouds edit menu at the mouse position
+                CustomManager.showCloudsEditingMenu(event.clientX, event.clientY, groundPoint);
+
+                return; // Edit mode entered, we're done
+            }
+        }
+
+        // Mirroring, edit-mode registration and placement all live in
+        // showNodeEditMenu, so a menu opened from here and one opened when
+        // an object is created from the ground menu are the same window in
+        // the same place.
+        CustomManager.showNodeEditMenu(
+            NodeMan.get(objectID), event.clientX, event.clientY);
+    },
+
+    // A bare-ground click dismisses scene editing before offering Ground on
+    // the next click. Use each panel's destroy hook to detach its widgets.
+    dismissSceneEditors() {
+        const bar = Globals.menuBar;
+        const panels = [...(bar?.persistentMenus ?? [])].filter(menu =>
+            menu._panelSlot === "track" || menu._panelSlot === "object" || menu === FeatureManager.editMenu);
+        const editors = [Globals.editingBuilding, Globals.editingClouds, Globals.editingOverlay].filter(Boolean);
+        if (!panels.length && !editors.length && !Globals.editingTrack && !CustomManager.editingObjectNodeId) return false;
+        bar?.activeContextMenu?.destroy();
+        if (Globals.editingTrack) exitTrackEditMode();
+        for (const editor of editors) editor.setEditMode(false);
+        for (const panel of panels) panel.destroy();
+        if (CustomManager.editingObjectNodeId) CustomManager.clearEditingObject();
+        setRenderOne(true);
+        return true;
+    },
+
+    // Called with the displayed camera. Keep all editor and menu side effects on click.
+    pickContextTarget(mouseX, mouseY) {
+        const feature = FeatureManager.pickFeature(mouseX, mouseY, this);
+        if (feature) return {kind: "Pin", feature, point: feature.featurePosition};
+        // Helper to check if object or any parent has ignoreContextMenu
+        const shouldIgnoreContextMenu = (obj) => {
+            let current = obj;
+            while (current) {
+                if (current.userData?.ignoreContextMenu) return true;
+                current = current.parent;
+            }
+            return false;
+        };
+
+        // Skip CNode3D objects whose position is driven from the same root
+        // track as this view's camera — the camera is effectively coincident
+        // with them so they shouldn't be pickable from inside.
+        const cameraRootTrack = this.cameraNode ? findRootTrack(this.cameraNode) : null;
+        const sharesCameraRootTrack = (obj) => {
+            if (!cameraRootTrack) return false;
+            const objectID = this.findObjectID(obj);
+            if (!objectID) return false;
+            const node = NodeMan.get(objectID, false);
+            if (!node) return false;
+            return findRootTrack(node) === cameraRootTrack;
+        };
+
+        // Skip objects the renderer would not have drawn last frame:
+        // any ancestor with visible===false blocks rendering (mirrors
+        // WebGLRenderer.projectObject), and Three.js's raycaster ignores
+        // .visible entirely so we have to walk this ourselves.
+        // Also consult the per-view _renderHiddenNodeIDs populated by
+        // CustomSupport.preRenderUpdate — those nodes are hidden for the
+        // render but their .visible is restored by postRenderUpdate
+        // before the user's right-click event reaches us.
+        const renderHiddenNodeIDs = this._renderHiddenNodeIDs;
+        const wasRendered = (obj) => {
+            let cur = obj;
+            while (cur) {
+                if (cur.visible === false) return false;
+                cur = cur.parent;
+            }
+            if (renderHiddenNodeIDs && renderHiddenNodeIDs.size > 0) {
                 const objectID = this.findObjectID(obj);
-                if (!objectID) return false;
-                const node = NodeMan.get(objectID, false);
-                if (!node) return false;
-                return findRootTrack(node) === cameraRootTrack;
-            };
-
-            // Skip objects the renderer would not have drawn last frame:
-            // any ancestor with visible===false blocks rendering (mirrors
-            // WebGLRenderer.projectObject), and Three.js's raycaster ignores
-            // .visible entirely so we have to walk this ourselves.
-            // Also consult the per-view _renderHiddenNodeIDs populated by
-            // CustomSupport.preRenderUpdate — those nodes are hidden for the
-            // render but their .visible is restored by postRenderUpdate
-            // before the user's right-click event reaches us.
-            const renderHiddenNodeIDs = this._renderHiddenNodeIDs;
-            const wasRendered = (obj) => {
-                let cur = obj;
-                while (cur) {
-                    if (cur.visible === false) return false;
-                    cur = cur.parent;
-                }
-                if (renderHiddenNodeIDs && renderHiddenNodeIDs.size > 0) {
-                    const objectID = this.findObjectID(obj);
-                    if (objectID && renderHiddenNodeIDs.has(objectID)) return false;
-                }
-                return true;
-            };
-
-            // Filter out objects marked to ignore context menu (overlays, clouds, sprites),
-            // objects locked to the camera's own position track, and anything not actually
-            // rendered in this view.
-            const intersects = intersectContextObjects(this, mouseX, mouseY, NodeMan, intersect =>
-                !shouldIgnoreContextMenu(intersect.object)
-                && !sharesCameraRootTrack(intersect.object)
-                && wasRendered(intersect.object)
-                && !isPointOccludedByGlobe(this.camera.position, intersect.point)
-            );
-
-            if (intersects.length > 0) {
-                // Track if we found a valid object with nodeId
-                let foundObject = false;
-                
-                // Find the closest intersected object that belongs to a CNode3DObject
-                for (const intersect of intersects) {
-
-                    // make a debug sphere at the intersection point
-                    // DebugSphere("DEBUGPick" + intersect.point.x +","+intersect.point.y, intersect.point, 1, 0xFF00FF);
-
-
-                    const object = intersect.object;
-                    const supportId = object.userData.supportIds?.[intersect.instanceId];
-                    const objectID = supportId
-                        ? NodeMan.get(this.findObjectID(object), false)?.editSupport?.(supportId)?.id
-                        : this.findObjectID(object);
-                    
-                    if (objectID) {
-                        console.log(`Found object: ${idForConsole(objectID)}`);
-                        foundObject = true;
-
-                        // get coordinates of the intersection point
-                        const groundPoint = intersect.point;
-
-//                        DebugSphere("DEBUGPIck"+par.frame, groundPoint, 2, 0xFFFF00)
-
-                        // Check if this is a synthetic 3D building - if so, enter edit mode
-                        if (objectID.startsWith('synthBuilding_')) {
-                            const building = Synth3DManager.getBuilding(objectID);
-                            if (building) {
-                                console.log(`Right-clicked on synthetic building: ${objectID}, entering edit mode`);
-                                
-                                // First, exit edit mode on the currently edited building (if any)
-                                if (Globals.editingBuilding && Globals.editingBuilding !== building) {
-                                    console.log(`  Exiting edit mode on previous building: ${Globals.editingBuilding.buildingID}`);
-                                    Globals.editingBuilding.setEditMode(false);
-                                }
-                                
-                                // Enter edit mode (this will create handles and set up state)
-                                building.setEditMode(true);
-                                
-                                // Show the building edit menu at the mouse position (better UX than default position)
-                                // This will close the default-positioned menu created by setEditMode and show it at the cursor
-                                CustomManager.showBuildingEditingMenu(event.clientX, event.clientY, groundPoint);
-                                
-                                return; // Edit mode entered, we're done
-                            }
-                        }
-                        
-                        // Check if this is a synthetic cloud layer - if so, enter edit mode
-                        if (objectID.startsWith('synthClouds_')) {
-                            const clouds = Synth3DManager.getClouds(objectID);
-                            if (clouds) {
-                                console.log(`Right-clicked on synthetic clouds: ${objectID}, entering edit mode`);
-                                
-                                // First, exit edit mode on the currently edited clouds (if any)
-                                if (Globals.editingClouds && Globals.editingClouds !== clouds) {
-                                    console.log(`  Exiting edit mode on previous clouds: ${Globals.editingClouds.cloudsID}`);
-                                    Globals.editingClouds.setEditMode(false);
-                                }
-                                
-                                // Enter edit mode (this will create handles and set up state)
-                                clouds.setEditMode(true);
-                                
-                                // Show the clouds edit menu at the mouse position
-                                CustomManager.showCloudsEditingMenu(event.clientX, event.clientY, groundPoint);
-                                
-                                return; // Edit mode entered, we're done
-                            }
-                        }
-
-                        // Mirroring, edit-mode registration and placement all live in
-                        // showNodeEditMenu, so a menu opened from here and one opened when
-                        // an object is created from the ground menu are the same window in
-                        // the same place.
-                        CustomManager.showNodeEditMenu(
-                            NodeMan.get(objectID), event.clientX, event.clientY);
-                        return; // Found an object, don't check tracks or ground
-                    } else {
-                        // Debug: log what we're hitting
-                       // console.log(`Hit object without valid name: ${object.type}, name: "${object.name}", userData:`, object.userData);
-                    }
-                }
-                
-                // If we didn't find an object with nodeId, but we hit something (like terrain/ground)
-                if (!foundObject) {
-                    // Check if we're close to any track in screen space
-                    // Tracks are too thin to pick with raycasting, so we check screen space distance
-                    const closestTrack = this.findClosestTrack(mouseX, mouseY, 10);
-
-                    if (closestTrack) {
-                        this.showTrackMenu(closestTrack, event);
-                        return; // Found a track, don't show ground menu
-                    }
-
-                    // Check celestial objects BEFORE ground menu - the user may be clicking
-                    // on a star, planet, or satellite even though the ray also hits terrain/globe
-                    const celestialObject = this.findClosestCelestialObject(mouseRay, mouseX, mouseY);
-                    if (celestialObject) {
-                        this.showCelestialObjectMenu(celestialObject, event.clientX, event.clientY);
-                        return;
-                    }
-
-                    // No celestial objects found, show ground context menu if in custom sitch
-                    if (Sit.isCustom) {
-                        // Get the first intersection point (closest to camera)
-                        const groundPoint = intersects[0].point;
-                        CustomManager.showGroundContextMenu(mouseX, mouseY, groundPoint, this.id);
-                        return;
-                    }
-                }
+                if (objectID && renderHiddenNodeIDs.has(objectID)) return false;
             }
+            return true;
+        };
 
-            // No intersections with 3D objects or ground, check for tracks
-            const closestTrack = this.findClosestTrack(mouseX, mouseY, 10);
+        // Filter out objects marked to ignore context menu (overlays, clouds, sprites),
+        // objects locked to the camera's own position track, and anything not actually
+        // rendered in this view.
+        const intersects = intersectContextObjects(this, mouseX, mouseY, NodeMan, intersect =>
+            !shouldIgnoreContextMenu(intersect.object)
+            && !sharesCameraRootTrack(intersect.object)
+            && wasRendered(intersect.object)
+            && !isPointOccludedByGlobe(this.camera.position, intersect.point)
+        );
 
-            if (closestTrack) {
-                this.showTrackMenu(closestTrack, event);
-                return; // Found a track, don't check celestial objects
-            }
-
-            // No tracks found, check for celestial objects (stars, planets, satellites)
-            const celestialObject = this.findClosestCelestialObject(mouseRay, mouseX, mouseY);
-
-            if (celestialObject) {
-                this.showCelestialObjectMenu(celestialObject, event.clientX, event.clientY);
-            }
+        for (const {object, point, instanceId, ring} of intersects) {
+            const objectID = this.findObjectID(object);
+            if (!objectID) continue;
+            const supportId = object.userData.supportIds?.[instanceId];
+            const kind = objectID.startsWith("synthBuilding_") ? "Building" : "Object";
+            const label = NodeMan.get(objectID, false)?.displayName;
+            return {kind, objectID, point, supportId, label, ring};
         }
+        const track = this.findClosestTrack(mouseX, mouseY);
+        if (track) return {kind: "Track", track, point: track.point};
+        const sky = this.findClosestCelestialObject(screenToNDC(this, mouseX, mouseY), mouseX, mouseY);
+        if (sky) return {kind: sky.name, sky, point: sky.point};
+        if (!Sit.isCustom || !intersects.length) return null;
+        return {ground: true, point: intersects[0].point};
     },
 };

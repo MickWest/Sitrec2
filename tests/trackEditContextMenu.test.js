@@ -168,7 +168,7 @@ describe("right-click routing in a 3D view", () => {
         inView = jest.spyOn(ViewUtils, "mouseInViewOnly").mockReturnValue(true);
         view = Object.assign(Object.create(mouseMethods), {
             mouseEnabled: true, camera: {}, raycaster: {setFromCamera: jest.fn()},
-            findClosestTrack: jest.fn(() => ({trackID: "other"})), showTrackMenu: jest.fn(),
+            pickContextTarget: jest.fn(() => ({track: {trackID: "other"}})), showTrackMenu: jest.fn(),
         });
     });
     afterEach(() => inView.mockRestore());
@@ -194,14 +194,120 @@ describe("right-click routing in a 3D view", () => {
         raycastLocalGround.mockReturnValue({point: ground});
         rightClick();
         expect(CustomManager.showTrackEditingMenu).toHaveBeenCalledWith(50, 60, ground);
-        expect(view.findClosestTrack).not.toHaveBeenCalled();
+        expect(view.pickContextTarget).toHaveBeenCalled();
         expect(view.showTrackMenu).not.toHaveBeenCalled();
+    });
+
+    test("bare ground closes both scene panels and exits editing before offering Ground", () => {
+        const track = editedTrack();
+        const panels = new Set();
+        const add = _panelSlot => {
+            const menu = {_panelSlot, destroy: jest.fn(() => panels.delete(menu))};
+            panels.add(menu);
+            return menu;
+        };
+        const objectPanel = add("object"), trackPanel = add("track"), other = add("unrelated");
+        Globals.menuBar = {persistentMenus: panels};
+        const ground = new Vector3(1, 2, 3);
+        view.pickContextTarget.mockReturnValue({ground: true, point: ground});
+        CustomManager.showGroundContextMenu.mockClear();
+        rightClick();
+        expect(track.setEditMode).toHaveBeenCalledWith(false);
+        expect(objectPanel.destroy).toHaveBeenCalled();
+        expect(trackPanel.destroy).toHaveBeenCalled();
+        expect(other.destroy).not.toHaveBeenCalled();
+        expect(CustomManager.showGroundContextMenu).not.toHaveBeenCalled();
+        Globals.editingTrack = null;
+        rightClick();
+        expect(CustomManager.showGroundContextMenu).toHaveBeenCalledTimes(1);
     });
 
     test("in edit mode, the sky still opens the edit menu, with no ground point", () => {
         editedTrack();
+        view.pickContextTarget.mockReturnValue(null);
         raycastLocalGround.mockReturnValue(null);
         rightClick();
         expect(CustomManager.showTrackEditingMenu).toHaveBeenCalledWith(50, 60, null);
     });
+});
+
+describe("navigation picking", () => {
+    test("fixed Look offers selection while Main and Free Look also allow orbit", () => {
+        Globals.editingTrack = null;
+        const view = {...mouseMethods, id: "mainView"};
+        expect(view.contextHintsEnabled()).toBe(true);
+        Object.assign(view, {id: "lookView", isLookView: true, cameraNode: {freeLook: false}});
+        expect(view.contextHintsEnabled()).toBe(true);
+        expect(view.canOrbitPick()).toBe(false);
+        view.cameraNode.freeLook = true;
+        expect(view.canOrbitPick()).toBe(true);
+        expect(view.contextHintsEnabled()).toBe(true);
+        editedTrack();
+        expect(view.contextHintsEnabled()).toBe(false);
+    });
+
+    test("the pivot projects to the nearest pixel even for a receding track", () => {
+        const {PerspectiveCamera} = require("three");
+        const camera = new PerspectiveCamera(90, 1, 0.1, 1000);
+        const view = {...mouseMethods, camera, widthPx: 200, heightPx: 200, leftPx: 0, topPx: 0};
+        const points = [new Vector3(-5, 0, -10), new Vector3(15, 0, -30)];
+        const hit = view.checkTrackSegments({}, 2, i => points[i], 100, 104);
+        expect(hit.point.x).toBeCloseTo(0);
+        expect(hit.point.z).toBeCloseTo(-15);
+        expect(hit.distance).toBeCloseTo(4);
+        expect(view.checkTrackSegments({}, 2, i => points[i], 100, 111)).toBeNull();
+        expect(view.checkTrackSegments({validPoint: i => i !== 1}, 2, i => points[i], 100, 104)).toBeNull();
+    });
+});
+
+test("bare surfaces clear hints and an active drag never picks for hover", () => {
+    Globals.editingTrack = null;
+    const view = {...mouseMethods, canvas: {isConnected: true},
+        camera: {updateMatrixWorld() {}}, _hintCanvas: {remove: jest.fn()},
+        pickContextTarget: jest.fn(() => ({ground: true, point: new Vector3()}))};
+    const inside = jest.spyOn(ViewUtils, "mouseInRenderedView").mockReturnValue(true);
+    try {
+        view.showContextHint(20, 30);
+        expect(view._hintCanvas).toBeNull();
+        view.mouseDown = true;
+        view.showContextHint(21, 31);
+        expect(view.pickContextTarget).toHaveBeenCalledTimes(1);
+    } finally {
+        inside.mockRestore();
+    }
+});
+
+test("a plain click in fixed Look opens the highlighted target only", () => {
+    const inside = jest.spyOn(ViewUtils, "mouseInRenderedView").mockReturnValue(true);
+    const pick = {objectID: "plane"};
+    const view = {...mouseMethods, isLookView: true, mouseEnabled: true,
+        cameraNode: {freeLook: false}, camera: {updateMatrixWorld() {}},
+        pickContextTarget: jest.fn(() => pick), openPickedMenu: jest.fn()};
+    const click = {button: 0};
+    try {
+        view.onMouseUp(click, 10, 20);
+        expect(view.openPickedMenu).toHaveBeenCalledWith(pick, click, 10, 20);
+        view.pickContextTarget.mockReturnValue({ground: true});
+        view.onMouseUp(click, 10, 20);
+        view.pickContextTarget.mockReturnValue(pick);
+        view.onMouseUp({...click, shiftKey: true}, 10, 20);
+        view.cameraNode.freeLook = true;
+        view.onMouseUp(click, 10, 20);
+        expect(view.openPickedMenu).toHaveBeenCalledTimes(1);
+    } finally {
+        inside.mockRestore();
+    }
+});
+
+test("a visible track segment remains selectable when one endpoint passes behind the camera", () => {
+    const {PerspectiveCamera} = require("three");
+    const camera = new PerspectiveCamera(90, 1, 1, 1000);
+    const view = {...mouseMethods, camera, widthPx: 200, heightPx: 200, leftPx: 0, topPx: 0};
+    const points = [new Vector3(-4, 0, -10), new Vector3(4, 0, 2)];
+    for (const order of [points, [...points].reverse()]) {
+        const hit = view.checkTrackSegments(null, 2, i => order[i], 100, 100);
+        expect(hit.point.x).toBeCloseTo(0);
+        expect(hit.point.z).toBeCloseTo(-4);
+    }
+    expect(view.checkTrackSegments(null, 2, () => points[1], 100, 100)).toBeNull();
 });
