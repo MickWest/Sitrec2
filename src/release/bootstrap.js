@@ -44,7 +44,8 @@ function notice(message, extra) {
         dialog.setAttribute('role', 'dialog');
         dialog.setAttribute('aria-live', 'polite');
         dialog.style.cssText = 'position:fixed;top:48px;left:50%;transform:translateX(-50%);z-index:100000;' +
-            'max-width:32rem;padding:12px 16px;display:flex;gap:16px;align-items:center;' +
+            'box-sizing:border-box;width:calc(100% - 24px);max-width:32rem;max-height:calc(100% - 60px);overflow:auto;' +
+            'padding:12px 16px;display:flex;gap:16px;align-items:center;' +
             'background:#1e1e1e;color:#eee;border:1px solid #666;border-radius:6px;' +
             'font:14px/1.4 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.6);';
         messages = document.createElement('div');
@@ -52,8 +53,8 @@ function notice(message, extra) {
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = 'OK';
-        button.style.cssText = 'padding:4px 14px;font:inherit;cursor:pointer;';
-        button.addEventListener('click', () => dialog.remove());
+        button.style.cssText = 'padding:4px 14px;min-height:44px;font:inherit;cursor:pointer;';
+        button.onclick = () => dialog.remove();
         dialog.append(messages, button);
         document.body.append(dialog);
     }
@@ -66,6 +67,8 @@ function notice(message, extra) {
     return dialog;
 }
 
+// Offer useful diagnostics on phones without displaying raw exception text or URLs.
+let startupFailure = 'The startup files could not be read.';
 async function start() {
     let assetBase = scriptBase;
     let state = null;
@@ -96,7 +99,9 @@ async function start() {
     for (let i = 0; i < choices.length; i++) {
         const choice = choices[i];
         try {
+            startupFailure = 'The file list (app-entry.json) could not be downloaded.';
             const candidate = await json(new URL('app-entry.json', choice.base).href);
+            startupFailure = 'The file list does not match this version of Sitrec.';
             const build = cleanBuild(candidate.build);
             if (!build || (choice.build ? build.id !== choice.build.id : build.channel !== 'shipped')) {
                 throw new Error('Application build identity does not match the selected channel.');
@@ -120,6 +125,7 @@ async function start() {
         link.href = new URL(name, assetBase).href;
         document.head.append(link);
     }
+    startupFailure = 'The application script could not be downloaded.';
     for (const name of entry.scripts) {
         await new Promise((resolve, reject) => {
             const script = document.createElement('script');
@@ -135,8 +141,12 @@ start().catch(error => {
     console.error('Sitrec startup failed:', error);
     // Everyone hears that startup failed; only someone who asked for Beta is offered the
     // other channel, and the link lives inside the dialog beside the words that name it.
+    const message = 'Sitrec could not start. ' + startupFailure + ' Your saved files are unchanged.';
     if (!explicitBeta) {
-        notice('Sitrec could not start. Your saved files are unchanged. Reload the page.');
+        const box = notice(message);
+        const retry = box.querySelector('button');
+        retry.textContent = 'Retry';
+        retry.onclick = () => window.location.reload();
         return;
     }
     const link = document.createElement('a');
@@ -145,5 +155,5 @@ start().catch(error => {
     link.href = url.href;
     link.textContent = 'open Shipped';
     link.style.color = '#9cf';
-    notice('Sitrec could not start. Your saved files are unchanged. Reload, or ', link);
+    notice(message + ' Reload, or ', link);
 });

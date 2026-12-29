@@ -52,12 +52,16 @@ function _openModal({
             align-items: center;
             justify-content: center;
             z-index: 20000;
-            padding: 24px;
+            padding: min(24px, 3vw);
         `;
 
         const modal = document.createElement("div");
         modal.style.cssText = `
-            width: min(460px, 100%);
+            width: min(502px, 100%);
+            box-sizing: border-box;
+            max-height: 100%;
+            overflow: auto;
+            overflow-wrap: anywhere;
             background: #101418;
             color: #f4f7fb;
             border: 1px solid rgba(255, 255, 255, 0.14);
@@ -96,6 +100,7 @@ function _openModal({
         const buttonRow = document.createElement("div");
         buttonRow.style.cssText = `
             display: flex;
+            flex-wrap: wrap;
             justify-content: flex-end;
             gap: 10px;
             margin-top: 18px;

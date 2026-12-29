@@ -107,11 +107,11 @@ export function openMeasurementDialog({config, isNew, manager, onChange}) {
         };
 
         // Starts in the right half of the window, so the main view on the left stays clear.
-        const width = Math.min(760, window.innerWidth * 0.46);
+
         const modal = el("div", `
-            position: fixed; z-index: 10000; left: ${Math.round(window.innerWidth * 0.52)}px; top: 50px;
-            background: white; border-radius: 8px; padding: 0 24px 20px; box-sizing: border-box;
-            width: ${Math.round(width)}px; max-height: calc(100vh - 70px); overflow-y: auto;
+            position: fixed; z-index: 10000; left: min(52vw, max(2vw, 98vw - 420px)); top: 50px;
+            background: white; border-radius: 8px; padding: 0 min(4vw, 24px) 20px; box-sizing: border-box;
+            width: min(96vw, clamp(420px, 46vw, 760px)); max-height: calc(100vh - 70px); overflow-y: auto;
             box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45); font-family: Arial, sans-serif; color: #222;
         `);
         // Native UI for the InteractionRouter. It hit-tests the views by screen position, so

@@ -90,3 +90,27 @@ test('where In and Out are near each other, the nearer line takes the press', ()
     // In has from 10 px on its left to the middle of the gap. Out has the remainder.
     expect(row(x(40) - 11, x(41) + 11, THUMB_ROW)).toBe('.' + 'A'.repeat(15) + 'B'.repeat(16) + '.');
 });
+
+test.each([
+    ["touchend", 600, false, 1],
+    ["touchend", 100, false, 0],
+    ["touchcancel", 600, false, 0],
+    ["touchend", 600, true, 0],
+])("slider %s after %i ms, moved %s", (type, duration, move, count) => {
+    const fire = (name, time, clientX) => {
+        const e = new Event(name, {cancelable: true});
+        Object.defineProperty(e, 'timeStamp', {value: time});
+        e.touches = [{clientX, clientY: 10}];
+        slider.sliderInput.dispatchEvent(e);
+    };
+    slider.openTimelineMenu = jest.fn();
+    slider.showFrameDisplay = slider.updateFrameDisplay = jest.fn();
+    fire("touchstart", 0, 200);
+    if (move) {
+        fire("touchmove", 100, 225);
+        fire("touchmove", 200, 200);
+    }
+    fire(type, duration, 200);
+    expect(slider.openTimelineMenu).toHaveBeenCalledTimes(count);
+    expect(slider.scrubbing).toBe(false);
+});

@@ -46,6 +46,7 @@ import {updateVideoInsets} from "./VideoInsetLayout";
 import {pendingVideoFrame} from "./VideoTiming";
 
 export function windowChanged() {
+    if (Sit?.isCustom && !Globals.regression) ViewMan.orientMobileViews();
     updateSize();
 }
 

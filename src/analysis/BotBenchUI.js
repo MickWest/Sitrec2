@@ -2227,7 +2227,7 @@ function createDialog() {
     const modal = document.createElement("div");
     modal.style.cssText = `
         background: white; border-radius: 8px; padding: 16px;
-        width: 98vw; height: 98vh; max-width: none;
+        width: 98vw; height: 98vh; height: 98dvh; max-width: none; overflow: auto;
         box-shadow: 0 4px 20px rgba(0,0,0,0.3);
         font-family: Arial, sans-serif; display: flex; flex-direction: column;
         box-sizing: border-box; color: #222; position: relative;
@@ -2514,6 +2514,7 @@ function createDialog() {
         color: #1976d2; font-size: 22px; font-weight: 700; pointer-events: none; z-index: 5;
     `;
 
+    modal.classList.add("bot-bench-dialog");
     modal.appendChild(header);
     modal.appendChild(controls);
     modal.appendChild(status);

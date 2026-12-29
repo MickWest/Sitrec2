@@ -103,6 +103,56 @@ test.each(["$name", "$slider", "$input"])("Large slider replaces the context men
     expect(state.gain).toBe(2);
 });
 
+test("a touch hold on the label opens slider settings, a swipe does not", () => {
+    const c = gui.add({gain: 2}, "gain", 0, 10, .1);
+    const send = (type, clientY) => c.$name.dispatchEvent(Object.assign(
+        new MouseEvent(type, {bubbles: true, clientY}), {pointerType: "touch", isPrimary: true}));
+    const create = jest.spyOn(Globals.menuBar, "createStandaloneMenu");
+    jest.useFakeTimers();
+    try {
+        send("pointerdown", 10);
+        send("pointermove", 35);
+        jest.advanceTimersByTime(600);
+        send("pointerup", 35);
+        expect(create).not.toHaveBeenCalled();
+        send("pointerdown", 10);
+        jest.advanceTimersByTime(600);
+        send("pointerup", 10);
+        expect(create).toHaveBeenCalledTimes(1);
+        expect(popup.controllers.map(item => item._name)).toContain("Large slider");
+        popup.destroy();
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+test("a scrollable menu slider accepts taps and ignores vertical swipes and cancellations", () => {
+    const state = {gain: 2};
+    const c = gui.add(state, "gain", 0, 10, .1);
+    Object.defineProperty(gui.$children, "scrollHeight", {value: 600});
+    c.$slider.getBoundingClientRect = () => ({left: 0, right: 100});
+    const send = (type, clientY, clientX = 80) => {
+        const contact = {clientX, clientY, identifier: 1};
+        c.$slider.dispatchEvent(Object.assign(new Event(type, {bubbles: true, cancelable: true}),
+            {touches: [contact], changedTouches: [contact]}));
+    };
+    send("touchstart", 10);
+    send("touchcancel", 10);
+    expect(state.gain).toBe(2);
+    send("touchstart", 10);
+    send("touchmove", 28);
+    send("touchend", 30);
+    expect(state.gain).toBe(2);
+    send("touchstart", 10);
+    send("touchmove", 11, 82);
+    send("touchend", 11, 82);
+    expect(state.gain).toBe(8);
+    send("touchstart", 10);
+    send("touchmove", 10, 35);
+    send("touchend", 10, 35);
+    expect(state.gain).toBe(3.5);
+});
+
 test("an active number field keeps its native copy and paste menu", () => {
     const c = gui.add({gain:2},"gain",0,10,.1);
     c.$input.focus();

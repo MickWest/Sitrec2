@@ -9,6 +9,7 @@ jest.mock("../../src/assert", () => ({
 }));
 
 jest.mock("../../src/Globals", () => ({
+    setRenderOne: jest.fn(),
     Globals: {exportTagNumber: 0},
     NodeMan: {},
     Sit: {frames: 0},
@@ -389,5 +390,64 @@ describe("Perspective range controls with a moving observer", () => {
         } finally {
             warn.mockRestore();
         }
+    });
+});
+
+describe("touch manual tracking", () => {
+    const {par} = require("../../src/par");
+    const {undoManager} = require("../../src/UndoManager");
+    const finger = {button: 0, pointerType: "touch"};
+    let overlay;
+
+    beforeEach(() => {
+        jest.spyOn(undoManager, "add").mockImplementation(() => {});
+        overlay = Object.assign(Object.create(CNodeTrackingOverlay.prototype), {
+            tapToPlace: true, showTracking: true, keyframes: [], draggable: [],
+            updateSizeSolution: jest.fn(), recalculateCascade: jest.fn(),
+            overlayView: {videoWidth: 100, videoHeight: 100, originalVideoWidth: 200, originalVideoHeight: 200,
+                canvasToVideoCoordsOriginal: (x, y) => [2 * x, 2 * y]},
+        });
+        mockMouseCanvas = [20, 30];
+    });
+    afterEach(() => {
+        jest.restoreAllMocks();
+        mockMouseCanvas = [0, 0];
+    });
+
+    test("arming a fresh video reveals and sizes the hidden editor", () => {
+        overlay.showTracking = false;
+        overlay.setVisible = jest.fn();
+        overlay.updateWH = jest.fn();
+        overlay.revealTrackingOverlay();
+        expect(overlay.showTracking).toBe(true);
+        expect(overlay.setVisible).toHaveBeenCalledWith(true);
+        expect(overlay.updateWH).toHaveBeenCalled();
+    });
+
+    test("only a released tap places a keyframe and disarms the tool", () => {
+        expect(overlay.getInteractionIntent(finger, 20, 30).kind).toBe("pending");
+        overlay.onMouseDown(finger, 20, 30);
+        overlay.onMouseCancel(finger, 20, 30);
+        expect(overlay.keyframes).toHaveLength(0);
+        expect(overlay.tapToPlace).toBe(true);
+        expect(undoManager.add).not.toHaveBeenCalled();
+        overlay.onMouseDown(finger, 20, 30);
+        overlay.onMouseUp(finger, 20, 30);
+        expect(overlay.keyframes[0]).toMatchObject({x: 40, y: 60, frame: par.frame});
+        expect(overlay.tapToPlace).toBe(false);
+        expect(undoManager.add).toHaveBeenCalledTimes(1);
+    });
+
+    test("a tap repositions the paired point and a finger can pick the nearer B handle", () => {
+        const b = {x: 20, y: 20, cX: 10, cY: 10, frame: par.frame, isB: true, isWithin: () => true};
+        const a = {x: 10, y: 10, cX: 5, cY: 5, frame: par.frame, bPoint: b, isWithin: () => true};
+        overlay.draggable.push(a, b);
+        overlay.keyframes.push(a);
+        expect(overlay.pickDraggable(9, 9, finger)).toBe(b);
+        expect(overlay.pickDraggable(9, 9, {pointerType: "mouse"})).toBe(a);
+        overlay.onMouseDown(finger, 20, 30);
+        overlay.onMouseUp(finger, 20, 30);
+        expect(a).toMatchObject({x: 40, y: 60});
+        expect(b).toMatchObject({x: 50, y: 70});
     });
 });

@@ -464,7 +464,8 @@ class CNodeView extends CNode {
         const bar = new CUIBar(this.div, {title});
         // Standard chrome, left→right: fullscreen, pin, close.
         if (this.doubleClickFullScreen || this.doubleClickResizes) {
-            bar.addIcon('⛶', () => this.doubleClick(), 'Make this view fill the window, or put it back to its normal size. Double-clicking the view does the same.', 'fullscreen');
+            const fullscreen = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6"/></svg>';
+            bar.addIcon(fullscreen, () => this.doubleClick(), 'Make this view fill the window, or put it back to its normal size. Double-clicking the view does the same.', 'fullscreen');
         }
         if (this.poppable) {
             this._popIcon = bar.addIcon('⧉', () => this.togglePopout(), 'Pop out into a window', 'popout');
@@ -472,6 +473,7 @@ class CNodeView extends CNode {
         bar.addPinIcon(() => this.setHeaderPinned(!this.headerPinned));
         bar.addCloseIcon(() => this.closeViewWithUndo(title));
         this.uiBar = bar;
+        bar.addTouchReveal(title, () => this._updateHeaderShown());
 
         // Fill the title menu with this view's own controls, mirrored from the global menus.
         // A no-op for views with no registry entry, and order-independent: controls created
@@ -655,7 +657,7 @@ class CNodeView extends CNode {
             // moving the pointer down to click a row leaves the bar's hover region — without
             // this the menu fades out from under the click. The latch releases when the menu
             // closes (title tap, or a press anywhere outside the bar).
-            this.uiBar.setShown(this.headerPinned || this._headerHovering
+            this.uiBar.setShown(this.headerPinned || this.uiBar.touchRevealed || this._headerHovering
                 || this._headerDragging || this.uiBar.hasOpenMenu() || hasKeyboardFocusWithin(this.uiBar.bar));
         }
         this._clipHUDsBelowHeader();
@@ -718,7 +720,10 @@ class CNodeView extends CNode {
 
     setHeaderPinned(pinned) {
         this.headerPinned = !!pinned;
-        if (this.uiBar) this.uiBar.setPinned(this.headerPinned);
+        if (this.uiBar) {
+            this.uiBar.releaseTouchReveal();
+            this.uiBar.setPinned(this.headerPinned);
+        }
         this._updateHeaderShown();
     }
 
@@ -1520,6 +1525,8 @@ class CNodeView extends CNode {
         // clear the hover state, so the header would pop up unprompted on re-show. Clear it,
         // and any reveal clock counting down towards the same thing.
         if (!visible) {
+            this.uiBar?.releaseTouchReveal();
+            this.toolBar?.releaseTouchReveal();
             this._cancelHeaderReveal();
             if (this._headerHovering) {
                 this._headerHovering = false;
@@ -1904,7 +1911,7 @@ class CNodeView extends CNode {
         win.document.body.style.cssText = "margin:0; height:100vh; overflow:hidden;"
             + "background:var(--sitrec-bg-app,#1a1a1a); color:var(--sitrec-text,#ebebeb); --sitrec-header-h:0px;";
         const bar = this.uiBar && this.uiBar.bar;
-        this._poppedContent = [...this.div.children].filter(c => c !== bar);
+        this._poppedContent = [...this.div.children].filter(c => c !== bar && c !== this.uiBar?.revealButton);
         for (const c of this._poppedContent) {
             win.document.body.appendChild(win.document.adoptNode(c));
             rebindSurfaceInteractions(c);

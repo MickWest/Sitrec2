@@ -32,6 +32,12 @@ export const style = `
 .sit-timeline .event-info{font-size:11px;color:#bbc5d5;text-align:right}
 .sit-timeline strong{white-space:nowrap;padding:0 8px;letter-spacing:.2px}
 .sit-timeline .grip{cursor:ns-resize;min-height:4px;background:#47505e;touch-action:none}
+@media (pointer: coarse) {
+  .sit-timeline .grip{min-height:12px;background:linear-gradient(#8292a7,#8292a7) center/48px 4px no-repeat #303641}
+  .sit-timeline .tools{min-height:42px;overscroll-behavior:contain}
+  .sit-timeline .tools button{min-height:32px}
+  .sit-timeline .rows{overscroll-behavior:contain}
+}
 .sit-timeline .grip:hover{background:#55c6fa}
 .sit-timeline .rows{overflow:auto;scrollbar-gutter:stable;flex:1}
 .sit-timeline .row{display:grid;grid-template-columns:var(--label) 1fr;grid-template-rows:minmax(0,1fr);border-bottom:1px solid #343a44}

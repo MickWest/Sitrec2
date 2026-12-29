@@ -173,11 +173,12 @@ class CLayoutManager {
             removed.remove();
         }
 
-        const grab = GRAB_PX;
+        const grab = window.matchMedia?.("(pointer: coarse)")?.matches ? 20 : GRAB_PX;
         for (let i = 0; i < this._seams.length; i++) {
             const s = this._seams[i];
             const el = this._seamEls[i];
             const len = Math.max(1, s.end - s.start);
+            el.dataset.direction = s.dir;
             if (s.dir === "v") {
                 Object.assign(el.style, {
                     left: `${Math.round(s.coord - grab / 2)}px`, top: `${s.start}px`,

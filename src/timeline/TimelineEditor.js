@@ -113,7 +113,10 @@ export class TimelineEditor extends GraphEditor {
 
     layout() {
         const docked = this.mode === "dock";
-        const h = Math.min(this.resizeTarget.height, innerHeight * .75);
+        // Leave enough of the scene to see the effect of edits on short screens.
+        const compact = docked && window.matchMedia?.("(pointer: coarse)").matches;
+        const h = Math.min(this.resizeTarget.height, compact
+            ? Math.max(135, innerHeight - 200) : innerHeight * .75);
         this.content.style.setProperty("--timeline-height", docked ? h + "px" : "0px");
         if (docked) {
             const r = this.content.getBoundingClientRect();
@@ -140,7 +143,7 @@ export class TimelineEditor extends GraphEditor {
                 this.footer.append(slider.sliderContainer);
                 slider.controlContainer.style.flex = "";
                 slider.sliderDiv.style.marginRight = "5px";
-                slider.frameDisplayBox.el.style.bottom = "45px";
+                slider.frameDisplayBox.el.style.bottom = "calc(var(--playback-height, 20px) + 25px)";
                 slider.needsCanvasRedraw = true;
             }
             this.transport.hidden = true;

@@ -292,3 +292,21 @@ test("rotating or resizing a device finishes a drag at its last valid location",
     expect(tool.cancel.mock.calls[0][0].clientX).toBe(130);
     expect(router.session).toBeNull();
 });
+
+test.each([8, 12])("a touch drifting %d pixels either holds or pans, never both", drift => {
+    jest.useFakeTimers();
+    try {
+        const nav = adapter("camera", 0, {navigation: true, contextMenu: jest.fn()});
+        router.register(nav);
+        const touch = {pointerType: "touch"};
+        router.down(event("pointerdown", 100, touch));
+        jest.advanceTimersByTime(230);
+        expect(document.querySelector(".touch-hold-hint")).not.toBeNull();
+        router.move(event("pointermove", 100 + drift, touch));
+        jest.advanceTimersByTime(300);
+        expect(document.querySelector(".touch-hold-hint")).toBeNull();
+        expect(nav.contextMenu).toHaveBeenCalledTimes(drift === 8 ? 1 : 0);
+        expect(nav.move).toHaveBeenCalledTimes(drift === 8 ? 0 : 1);
+        router.up(event("pointerup", 100 + drift, touch));
+    } finally { jest.useRealTimers(); }
+});

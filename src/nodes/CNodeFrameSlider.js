@@ -15,6 +15,12 @@ import {CValueBox} from "../CValueBox";
 import {TimelineMarkers} from "../TimelineMarkers";
 import {markerDisplayName, resetInOut, showTimelineMenu} from "../TimelineMenu";
 
+// The sprite sheet has five columns and three rows. Percentage positions
+// keep the same cell selected as a button changes size on rotation.
+function spritePosition({col, row}) {
+    return `${col * 25}% ${row * 50}%`;
+}
+
 // The thumb of the range input is the playhead. The browser draws it and has no
 // API for its size; 16 px is the Chrome default. Its center moves from half a
 // thumb inside the left edge of the input to half a thumb inside the right edge.
@@ -204,6 +210,7 @@ export class CNodeFrameSlider extends CNode {
 
     setupFrameSlider() {
         this.sliderContainer = document.createElement('div');
+        this.sliderContainer.className = 'frame-playback';
 
         // Set up the slider container - now positioned relative within ControlsBottom
         this.sliderContainer.style.position = 'relative';
@@ -236,13 +243,11 @@ export class CNodeFrameSlider extends CNode {
 
         // Create control buttons container
         this.controlContainer = document.createElement('div');
+        this.controlContainer.className = 'playback-buttons';
         this.controlContainer.style.display = 'flex';
         this.controlContainer.style.marginRight = '5px';
         this.controlContainer.style.marginTop = '2px'; // Move buttons down 2px
-        // Responsive width: larger on mobile for bigger buttons
-        const isMobile = window.innerWidth <= 768 || window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-        const containerWidth = isMobile ? '396px' : '315px'; // 9 buttons * 44px + gaps for mobile, 315px for desktop
-        this.controlContainer.style.width = containerWidth;
+        this.controlContainer.style.width = '315px';
 
         this.scrubListeners = new AbortController();
         // Create Buttons
@@ -353,6 +358,7 @@ export class CNodeFrameSlider extends CNode {
             'Audio/Mute'
         );
         this.audioButton.style.display = 'none';
+        if (this.audioButton.parentElement) this.audioButton.parentElement.hidden = true;
 
         this.controlContainer.style.opacity = "0"; // Initially hidden
         this.sliderContainer.appendChild(this.controlContainer);
@@ -399,6 +405,7 @@ export class CNodeFrameSlider extends CNode {
 
         // create a div to hold the slider
         this.sliderDiv = document.createElement('div');
+        this.sliderDiv.className = 'playback-track';
         this.sliderDiv.style.width = '100%';
         this.sliderDiv.style.height = '100%'; // Fill the container height (28px)
         this.sliderDiv.style.display = 'flex';
@@ -445,10 +452,12 @@ export class CNodeFrameSlider extends CNode {
 
         // Create frame display box - the shared read-out that floats above a slider
         // cursor. The big slider popup uses the same box with its own text.
-        this.frameDisplayBox = new CValueBox({bottom: '45px', zIndex: 1110});
+        this.frameDisplayBox = new CValueBox({bottom: 'calc(var(--playback-height, 20px) + 25px)', zIndex: 1110});
 
         // Add mouse event handlers for dragging A and B limits
-        this.setupLimitDragging();
+        let hold;
+        const cancelHold = () => { hold = null; };
+        this.setupLimitDragging(cancelHold);
 
         // Add mouse move listener to the slider container to manage pointer events
         this.sliderContainer.addEventListener('mousemove', (event) => {
@@ -544,12 +553,16 @@ export class CNodeFrameSlider extends CNode {
             this.hideFrameDisplay();
         });
 
-        // Touch event support for mobile devices (improved for better responsiveness)
+        // A stationary hold opens the marker menu on release. A moving
+        // finger keeps scrubbing, even if it returns to the starting frame.
+        window.addEventListener("blur", cancelHold, {signal: this.scrubListeners.signal});
         this.sliderInput.addEventListener('touchstart', (event) => {
-            if (this.draggingALimit || this.draggingBLimit) return;
+            if (event.touches.length !== 1) return cancelHold();
+            if (this.draggingALimit || this.draggingBLimit || par.playbackLocked) return;
             isTouchDragging = true;
             this.scrubbing = true;
             const touch = event.touches[0];
+            hold = {clientX: touch.clientX, clientY: touch.clientY, time: event.timeStamp};
             lastMouseX = touch.clientX;
             
             // Calculate frame from touch position
@@ -569,6 +582,7 @@ export class CNodeFrameSlider extends CNode {
         this.sliderInput.addEventListener('touchmove', (event) => {
             if (isTouchDragging) {
                 const touch = event.touches[0];
+                if (hold && Math.hypot(touch.clientX - hold.clientX, touch.clientY - hold.clientY) > 8) cancelHold();
                 lastMouseX = touch.clientX;
                 
                 // Calculate frame from touch position
@@ -585,11 +599,17 @@ export class CNodeFrameSlider extends CNode {
         }, {passive: false});
 
         const endTouch = (event) => {
+            if (!isTouchDragging) return;
+            const press = hold;
+            cancelHold();
             this.endScrub();
             isTouchDragging = false;
             sliderDragging = false;
             this.hideFrameDisplay();
-            event.preventDefault();
+            if (event.cancelable) event.preventDefault();
+            if (press && event.type === 'touchend' && event.timeStamp - press.time >= 500) {
+                this.openTimelineMenu(press);
+            }
         };
         this.sliderInput.addEventListener('touchend', endTouch, {passive:false});
         this.sliderInput.addEventListener('touchcancel', endTouch, {passive:false});
@@ -643,7 +663,7 @@ export class CNodeFrameSlider extends CNode {
         });
     }
 
-    setupLimitDragging() {
+    setupLimitDragging(cancelHold) {
         let isDragging = false;
 
         // Local alias so existing call sites stay terse.
@@ -803,12 +823,17 @@ export class CNodeFrameSlider extends CNode {
         this.sliderDiv.addEventListener('contextmenu', (event) => {
             event.preventDefault();
             event.stopPropagation();
-            if (this.draggingALimit || this.draggingBLimit || !Sit.frames) return;
-            const {x} = getMousePos(event);
-            const markerFrame = this.getNearMarker(x, null);
-            this.hideFrameDisplay();
-            showTimelineMenu(event, this.canvasXToFrame(x), markerFrame !== null ? TimelineMarkers.get(markerFrame) : null);
+            cancelHold();
+            this.openTimelineMenu(event);
         });
+    }
+
+    openTimelineMenu(event) {
+        if (this.draggingALimit || this.draggingBLimit || par.playbackLocked || !Sit.frames) return;
+        const {x} = this.getMousePos(event);
+        const markerFrame = this.getNearMarker(x, null);
+        this.hideFrameDisplay();
+        showTimelineMenu(event, this.canvasXToFrame(x), markerFrame !== null ? TimelineMarkers.get(markerFrame) : null);
     }
 
     dispose() {
@@ -1330,17 +1355,11 @@ export class CNodeFrameSlider extends CNode {
         const div = document.createElement("button");
         div.type = "button";
         div.style.cssText = "display:block;padding:0;border:0;background:transparent;outline-offset:-2px";
-        // Responsive sprite size
-        const isMobile = window.innerWidth <= 768 || window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-        const buttonSize = isMobile ? 44 : 28; // 44px for mobile, 28px for desktop
-        const spriteSize = 40; // Original sprite size
-        const scaleFactor = buttonSize / spriteSize;
-        
-        div.style.width = buttonSize + 'px';
-        div.style.height = buttonSize + 'px';
+        div.style.width = '100%';
+        div.style.height = '100%';
         div.style.backgroundImage = 'url(./data/images/video-sprites-40px-5x3-dark.png?v=2)';
-        div.style.backgroundSize = `${200 * scaleFactor}px ${120 * scaleFactor}px`; // Scale sprite sheet
-        div.style.backgroundPosition = `-${column * spriteSize * scaleFactor}px -${row * spriteSize * scaleFactor}px`;
+        div.style.backgroundSize = '500% 300%';
+        div.style.backgroundPosition = spritePosition({col: column, row});
         div.style.backgroundRepeat = 'no-repeat';
         div.style.cursor = 'pointer';
         div.style.userSelect = 'none'; // Prevent text selection on long press
@@ -1352,15 +1371,11 @@ export class CNodeFrameSlider extends CNode {
     // Utility function to create a button container
     createButtonContainer() {
         const container = document.createElement('div');
-        // Responsive button size: larger on mobile, smaller on desktop
-        const isMobile = window.innerWidth <= 768 || window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-        const buttonSize = isMobile ? 44 : 28; // 44px for mobile touch targets, 28px for desktop
-        container.style.width = buttonSize + 'px';
-        container.style.height = buttonSize + 'px';
+        container.style.width = '28px';
+        container.style.height = '28px';
         container.style.display = 'flex';
         container.style.alignItems = 'center';
         container.style.justifyContent = 'center';
-        container.style.padding = isMobile ? '4px' : '0px'; // Add padding for easier touch
         return container;
     }
 
@@ -1418,15 +1433,7 @@ export class CNodeFrameSlider extends CNode {
         if (par.paused !== this.lastParPaused) {
             this.lastParPaused = par.paused;
             this.playPauseButton.setAttribute("aria-label", par.paused ? "Play" : "Pause");
-            const isMobile = window.innerWidth <= 768 || window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-            const buttonSize = isMobile ? 44 : 28; // 44px for mobile, 28px for desktop
-            const spriteSize = 40;
-            const scaleFactor = buttonSize / spriteSize;
-            if (par.paused) {
-                this.playPauseButton.style.backgroundPosition = `-${spriteLocations.play.col * spriteSize * scaleFactor}px -${spriteLocations.play.row * spriteSize * scaleFactor}px`;
-            } else {
-                this.playPauseButton.style.backgroundPosition = `-${spriteLocations.pause.col * spriteSize * scaleFactor}px -${spriteLocations.pause.row * spriteSize * scaleFactor}px`;
-            }
+            this.playPauseButton.style.backgroundPosition = spritePosition(par.paused ? spriteLocations.play : spriteLocations.pause);
         }
     }
 
@@ -1441,13 +1448,7 @@ export class CNodeFrameSlider extends CNode {
     togglePin() {
         this.pinned = !this.pinned;
         this.pinButton.setAttribute("aria-pressed", String(this.pinned));
-        const isMobile = window.innerWidth <= 768 || window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-        const buttonSize = isMobile ? 44 : 28; // 44px for mobile, 28px for desktop
-        const spriteSize = 40;
-        const scaleFactor = buttonSize / spriteSize;
-        this.pinButton.style.backgroundPosition = this.pinned ? 
-            `-${spriteLocations.unpin.col * spriteSize * scaleFactor}px -${spriteLocations.unpin.row * spriteSize * scaleFactor}px` : 
-            `-${spriteLocations.pin.col * spriteSize * scaleFactor}px -${spriteLocations.pin.row * spriteSize * scaleFactor}px`;
+        this.pinButton.style.backgroundPosition = spritePosition(this.pinned ? spriteLocations.unpin : spriteLocations.pin);
     }
 
     // A single mute button follows both offset recordings across a gap. Keep
@@ -1475,20 +1476,16 @@ export class CNodeFrameSlider extends CNode {
         const handlers = this.timelineAudioHandlers();
         if (!handlers.length) {
             this.audioButton.style.display = 'none';
+            if (this.audioButton.parentElement) this.audioButton.parentElement.hidden = true;
             return;
         }
 
         this.audioButton.style.display = '';
-
-        const isMobile = window.innerWidth <= 768 || window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-        const buttonSize = isMobile ? 44 : 28;
-        const spriteSize = 40;
-        const scaleFactor = buttonSize / spriteSize;
+        if (this.audioButton.parentElement) this.audioButton.parentElement.hidden = false;
 
         const isMuted = handlers.every(handler => handler.getMuted());
         const location = isMuted ? spriteLocations.muted : spriteLocations.audio;
-        this.audioButton.style.backgroundPosition = 
-            `-${location.col * spriteSize * scaleFactor}px -${location.row * spriteSize * scaleFactor}px`;
+        this.audioButton.style.backgroundPosition = spritePosition(location);
         this.audioButton.title = isMuted ? 'Unmute Audio' : 'Mute Audio';
         this.audioButton.setAttribute("aria-label", this.audioButton.title);
     }

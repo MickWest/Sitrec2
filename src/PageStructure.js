@@ -20,7 +20,7 @@ let setupDone = false;
 
 // Height of the controls area at the bottom (frame slider and buttons)
 // Reduced from 40px to 28px, then to 20px (30% thinner than 28px) to minimize vertical space
-const CONTROLS_HEIGHT = 20;
+const CONTROLS_HEIGHT = "var(--playback-height, 20px)";
 
 // Default sidebar width
 const SIDEBAR_WIDTH = 250;
@@ -67,7 +67,7 @@ export function setupPageStructure() {
         // full screen minus controls at bottom (controls height + 10px offset from bottom + 4px padding)
         container.style.position = 'absolute';
         container.style.width = '100%';
-        container.style.height = `calc(100% - ${CONTROLS_HEIGHT + 10 + 4}px - var(--timeline-height, 0px))`;
+        container.style.height = `calc(100% - ${CONTROLS_HEIGHT} - 14px - var(--timeline-height, 0px))`;
         container.style.overflow = 'hidden';
 
         // disable touch actions to prevent scrolling
@@ -81,11 +81,11 @@ export function setupPageStructure() {
         controlsBottom.style.position = 'absolute';
         controlsBottom.style.bottom = '10px'; // Moved up 10px from bottom
         controlsBottom.style.width = '100%';
-        controlsBottom.style.height = `${CONTROLS_HEIGHT}px`;
+        controlsBottom.style.height = CONTROLS_HEIGHT;
         controlsBottom.style.overflow = 'hidden';
         controlsBottom.style.backgroundColor = '#000000'; // Black background
         controlsBottom.style.paddingBottom = '4px'; // Add padding at the bottom
-        controlsBottom.style.paddingRight = '10px'; // Add padding at the right end
+        controlsBottom.style.paddingRight = '0';
         document.body.append(controlsBottom);
 
         return;
@@ -113,7 +113,7 @@ export function setupPageStructure() {
     container.id = "Content";
     container.style.position = 'absolute';
     container.style.width = '100%';
-    container.style.height = 'calc(100% - ' + (2 * getEnv("BANNER_HEIGHT", process.env.BANNER_HEIGHT) + CONTROLS_HEIGHT + 10 + 4) + 'px - var(--timeline-height, 0px))';
+    container.style.height = 'calc(100% - ' + (2 * getEnv("BANNER_HEIGHT", process.env.BANNER_HEIGHT) + 14) + 'px - ' + CONTROLS_HEIGHT + ' - var(--timeline-height, 0px))';
     container.style.top = getEnv("BANNER_HEIGHT", process.env.BANNER_HEIGHT) + 'px';
     container.style.overflow = 'hidden';
     document.body.append(container)
@@ -127,11 +127,11 @@ export function setupPageStructure() {
     controlsBottom.style.position = 'absolute';
     controlsBottom.style.bottom = (parseInt(getEnv("BANNER_HEIGHT", process.env.BANNER_HEIGHT)) + 10) + 'px'; // Moved up 10px from banner
     controlsBottom.style.width = '100%';
-    controlsBottom.style.height = `${CONTROLS_HEIGHT}px`;
+    controlsBottom.style.height = CONTROLS_HEIGHT;
     controlsBottom.style.overflow = 'hidden';
     controlsBottom.style.backgroundColor = '#000000'; // Black background
     controlsBottom.style.paddingBottom = '4px'; // Add padding at the bottom
-    controlsBottom.style.paddingRight = '10px'; // Add padding at the right end
+    controlsBottom.style.paddingRight = '0';
     document.body.append(controlsBottom);
 
     // create the bottom banner
@@ -181,9 +181,9 @@ export function toggleControlsVisibility() {
         
         // Restore original height based on whether banner is active (accounting for 10px offset + 4px padding)
         if (!getEnvBool("BANNER_ACTIVE", process.env.BANNER_ACTIVE)) {
-            content.style.height = `calc(100% - ${CONTROLS_HEIGHT + 10 + 4}px - var(--timeline-height, 0px))`;
+            content.style.height = `calc(100% - ${CONTROLS_HEIGHT} - 14px - var(--timeline-height, 0px))`;
         } else {
-            content.style.height = 'calc(100% - ' + (2 * getEnv("BANNER_HEIGHT", process.env.BANNER_HEIGHT) + CONTROLS_HEIGHT + 10 + 4) + 'px - var(--timeline-height, 0px))';
+            content.style.height = 'calc(100% - ' + (2 * getEnv("BANNER_HEIGHT", process.env.BANNER_HEIGHT) + 14) + 'px - ' + CONTROLS_HEIGHT + ' - var(--timeline-height, 0px))';
         }
     }
 }
@@ -199,7 +199,7 @@ export function areControlsHidden() {
 // One definition, because these used to be three numbers in three files: 24 for the views, 25
 // here and 25 + 1 for the bar. The views then started 2 px inside the bar, which painted over
 // their top two rows. A video at 100% zoom fills its view exactly, so it lost its top edge.
-export const MENU_BAR_HEIGHT = 25;
+export const MENU_BAR_HEIGHT = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)")?.matches ? 40 : 25;
 export const MENU_BAR_BORDER = 1;
 export const MENU_BAR_BOTTOM = MENU_BAR_HEIGHT + MENU_BAR_BORDER;
 
@@ -251,7 +251,7 @@ function createCenterSidebar() {
     document.body.appendChild(sidebar);
 
     // Reposition on window resize
-    window.addEventListener('resize', updateCenterSidebarPosition);
+    window.addEventListener('resize', updateContentWidth);
 
     return sidebar;
 }
@@ -282,6 +282,35 @@ function railShown(sidebar, flagVisible, menus) {
     return Array.from(sidebar.children).some(child => !hiddenSlots.includes(child) && child.style.display !== 'none');
 }
 
+// When a saved sidebar cannot fit beside the scene, keep it available
+// as a drawer. Its temporary open state is local to this screen.
+let openRail = null;
+const railButtons = new Map();
+function updateRailButton(rail, side, available) {
+    if (!rail) return;
+    let button = railButtons.get(rail);
+    if (!button && available) {
+        button = document.createElement("button");
+        button.type = "button";
+        button.className = "sidebar-toggle";
+        button.style[side] = "0";
+        button.setAttribute("aria-controls", rail.id);
+        button.setAttribute("aria-label", "Toggle " + side + " sidebar");
+        button.dataset.interactionNative = "true";
+        button.onclick = () => {
+            openRail = openRail === rail ? null : rail;
+            updateContentWidth();
+        };
+        document.body.append(button);
+        railButtons.set(rail, button);
+    }
+    if (!button) return;
+    if (!available && openRail === rail) openRail = null;
+    button.hidden = !available;
+    button.setAttribute("aria-expanded", String(openRail === rail));
+    button.textContent = openRail === rail ? "×" : side === "left" ? "»" : "«";
+}
+
 function updateContentWidth() {
     const content = document.getElementById("Content");
     const controls = document.getElementById("ControlsBottom");
@@ -296,11 +325,15 @@ function updateContentWidth() {
     const centerVisible = hasVisible(centerSidebarMenus);
     const centerChanged = centerWidgetsVisible !== centerVisible;
     centerWidgetsVisible = centerVisible;
-    if (leftSidebar) leftSidebar.style.display = leftVisible ? 'block' : 'none';
-    if (rightSidebar) rightSidebar.style.display = rightVisible ? 'block' : 'none';
+    const drawers = window.matchMedia?.("(pointer: coarse)").matches &&
+        window.innerWidth - (Number(leftVisible) + Number(rightVisible)) * SIDEBAR_WIDTH < 480;
+    updateRailButton(leftSidebar, "left", drawers && leftVisible);
+    updateRailButton(rightSidebar, "right", drawers && rightVisible);
+    if (leftSidebar) leftSidebar.style.display = leftVisible && (!drawers || openRail === leftSidebar) ? 'block' : 'none';
+    if (rightSidebar) rightSidebar.style.display = rightVisible && (!drawers || openRail === rightSidebar) ? 'block' : 'none';
     if (centerSidebar) centerSidebar.style.display = centerSidebarVisible && centerVisible ? 'block' : 'none';
     // On small screens rails overlay the sky; they cannot consume its width.
-    if (window.innerWidth > 760) {
+    if (!drawers && window.innerWidth > 760) {
         if (leftVisible) leftOffset = SIDEBAR_WIDTH;
         if (rightVisible) rightOffset = SIDEBAR_WIDTH;
     }

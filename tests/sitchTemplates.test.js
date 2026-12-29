@@ -180,6 +180,37 @@ afterEach(() => {
     jest.restoreAllMocks();
 });
 
+test('import on the start and browse screens keeps the overlay available to receive the chosen files', async () => {
+    fileManager.importMedia = jest.fn();
+    const browser = await openBrowser();
+    button('Import Video / Photo').click();
+    expect(fileManager.importMedia).toHaveBeenCalledTimes(1);
+    expect(onStartScreen()).toBe(true);
+    button('Browse Sitches').click();
+    button('Import Video / Photo').click();
+    expect(fileManager.importMedia).toHaveBeenCalledTimes(2);
+    expect(browser.overlay.isConnected).toBe(true);
+    browser.close();
+});
+
+test.each(['list', 'thumbnails'])('touch actions in %s preserve selection and open without a double tap', async mode => {
+    const browser = await openBrowser({fromFileOpen: true});
+    if (mode === 'list') browser._listLink.click();
+    const row = browser.overlay.querySelector('[data-input-recording-path="Sitch browser/Normal"]');
+    const start = Object.assign(new MouseEvent('pointerdown', {bubbles: true}), {pointerType: 'touch'});
+    row.dispatchEvent(start);
+    document.dispatchEvent(new MouseEvent('pointermove', {clientY: 80}));
+    expect(browser._dragGhost).toBeFalsy();
+    row.querySelector('[aria-label="Actions for Normal"]').click();
+    expect(browser.selection.has(key("Normal"))).toBe(true);
+    expect(browser._contextMenu.isConnected).toBe(true);
+    expect(fileManager.loadSavedFile).not.toHaveBeenCalled();
+    browser._hideContextMenu();
+    row.querySelector('[aria-label="Open Normal"]').click();
+    expect(fileManager.loadSavedFile.mock.calls.map(args => args[0])).toEqual(['Normal']);
+    expect(browser.overlay).toBeNull();
+});
+
 describe('returning from login', () => {
     // Run the real file manager methods without loading the renderer or its workers.
     const source = fs.readFileSync(path.join(__dirname, '../src/CFileManager.js'), 'utf8');

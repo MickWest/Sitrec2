@@ -10,6 +10,8 @@ import {withInitialCameraPlacement} from "../InitialCameraPosition";
 import {Vector3} from "three";
 import {registerSurfaceInteraction} from "../SurfaceInteraction";
 import {getInteractionRouter} from "../InteractionRouter";
+import {starHitsAt} from "./StarOverlayPick";
+import {showViewMessage} from "../ViewMessage";
 import {commandModifier} from "../GestureActions";
 import {addVideoAnalysisResolutionMenu, beginVideoAnalysis} from '../VideoAnalysisResolution';
 // Star Tracker: the app-facing layer over the pure Star Track pipeline.
@@ -88,6 +90,7 @@ let statusDismissButton = null;
 let dismissedOverlayStatus = null;
 let result = null;          // the last completed solve
 let running = false;
+const manualStar = {addOnTap: false};
 let trackerHasWork = false;
 let autoAnalysisTicket = 0;
 let aborted = false;
@@ -2670,6 +2673,7 @@ async function runStarTrackerAtResolution(opts) {
         return null;
     }
     running = true;
+    manualStar.addOnTap = false;
     aborted = false;
     enough = false;
 
@@ -3542,12 +3546,6 @@ let hookedView = null;
 // same transform, rescale and visibility filters, with no second copy of the mapping to drift.
 let overlayStarHits = [];
 
-/** ALL drawn star circles containing this overlay-canvas point - a click toggles every one of
- * them, so a tight clump of overlapping circles goes in one click instead of one per circle. */
-function starHitsAt(px, py) {
-    return overlayStarHits.filter((h) => Math.hypot(px - h.x, py - h.y) <= h.r + 3);
-}
-
 /**
  * Toggle the clicked stars in or out of the working set: dimmed on the overlay, excluded from
  * Identify. One click, one outcome: if ANY of the clicked circles is still enabled the click
@@ -3978,7 +3976,8 @@ function addStarAt(ox, oy) {
     const add = () => {
         r.solved.tracks[index] = track;
         if (!r.solved.classified.includes(entry)) r.solved.classified.push(entry);
-        params.status = "star added - right-click it for its menu";
+        params.status = Globals.isMobile ? "Star added. Touch and hold it for options."
+            : "star added - right-click it for its menu";
         setRenderOne();
     };
     const remove = () => {
@@ -4113,6 +4112,7 @@ function ensureOverlay() {
         overlay = document.createElement("canvas");
         overlay.style.cssText =
             "position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:100";
+        if (Globals.isMobile) overlay.style.zIndex = "54"; // Keep touch instructions above the markers.
         view.div.appendChild(overlay);
         overlayCtx = overlay.getContext("2d");
 
@@ -4126,6 +4126,9 @@ function ensureOverlay() {
         statusDismissButton.style.cssText = "position:absolute;bottom:8px;right:8px;width:22px;height:22px;"
             + "padding:0;border:0;border-radius:3px;background:rgba(0,0,0,0.65);color:#e6e6e6;"
             + "font:18px sans-serif;cursor:pointer;z-index:101;pointer-events:auto";
+        if (Globals.isMobile) {
+            Object.assign(statusDismissButton.style, {width: "40px", height: "40px", fontSize: "24px"});
+        }
         statusDismissButton.hidden = true;
         for (const type of ["pointerdown", "pointerup", "dblclick"]) {
             statusDismissButton.addEventListener(type, event => event.stopPropagation());
@@ -4147,7 +4150,7 @@ function ensureOverlay() {
         // Nearest circle first, so a right-click on overlapping circles names the one aimed at.
         const hits = e => {
             const [x, y] = local(e);
-            return starHitsAt(x, y)
+            return starHitsAt(overlayStarHits, x, y, e)
                 .sort((a, b) => Math.hypot(x - a.x, y - a.y) - Math.hypot(x - b.x, y - b.y))
                 .map(h => h.index);
         };
@@ -4160,14 +4163,25 @@ function ensureOverlay() {
             // Manual Tracking and Ground Track, and right-click opens a point's menu. Off a circle,
             // a Ctrl/Cmd-click is ours. A plain click on a circle toggles it in or out of the
             // identification: the quick way to leave many out, and the menu offers the same.
-            hitTest: e => hits(e).length || commandModifier(e) ? {} : null,
+            hitTest: e => manualStar.addOnTap || hits(e).length || commandModifier(e) ? {} : null,
             // The right-click menu only over a circle; elsewhere the video's own menu stays.
             hitSurface: e => hits(e).length > 0,
             begin: e => {
-                clicked = hits(e);
-                addAt = !clicked.length && commandModifier(e) ? local(e) : null;
+                clicked = manualStar.addOnTap ? [] : hits(e);
+                addAt = manualStar.addOnTap || (!clicked.length && commandModifier(e)) ? local(e) : null;
             },
-            click: () => { if (addAt) addStarAt(...addAt); else toggleStarsEnabled(clicked); },
+            click: () => {
+                if (!addAt) return toggleStarsEnabled(clicked);
+                if (manualStar.addOnTap) {
+                    const [x, y] = view.canvasToVideoCoords(...addAt);
+                    if (!(x >= 0 && y >= 0 && x < view.videoWidth && y < view.videoHeight)) {
+                        showViewMessage(view, "Tap inside the picture.", {wrap: true});
+                        return;
+                    }
+                    manualStar.addOnTap = false;
+                }
+                addStarAt(...addAt);
+            },
             contextMenu: e => {
                 const group = hits(e);
                 if (group.length) showStarMenu(group, e.clientX, e.clientY);
@@ -4569,7 +4583,7 @@ function drawOverlayStatus() {
     // Greedy wrap on spaces. A word too long for the line is left to overhang rather than
     // broken: these strings are prose and numbers, never long unbroken tokens, so hyphenation
     // logic would be code that never runs.
-    const maxWidth = Math.max(80, overlay.width - 50);
+    const maxWidth = Math.max(80, overlay.width - (Globals.isMobile ? 64 : 50));
     const lines = [];
     let line = "";
     for (const word of text.split(" ")) {
@@ -5121,6 +5135,7 @@ function setStarStabilization(on) {
  * time a fresh one is needed.
  */
 export function resetStarTracker() {
+    manualStar.addOnTap = false;
     clearForegroundPreview();
     // Stabilize on Stars was made from this solve.
     if (result?.videoData?.stabilizationAffine) result.videoData.clearStabilization();
@@ -5473,6 +5488,25 @@ export function setupStarTrackerMenu() {
             + "to the Out frame, then Identify Stars (catalog).\n"
             + "With Sync Camera to Star Field on, a successful identification also points the look camera. "
             + "The first identification downloads a 2.5 MB star catalog.");
+    if (Globals.isMobile) {
+        folder.add(manualStar, "addOnTap").name("Tap to Add a Star").listen()
+            .tooltip("After finding candidate stars, tap a missed star. Touch and hold a circle to name it.")
+            .onChange(on => {
+                if (!on) return;
+                if (!result || running) {
+                    manualStar.addOnTap = false;
+                    showViewMessage(videoView(), running ? "Wait for the analysis to finish." : "Run Find Candidate Stars first.", {wrap: true});
+                    return;
+                }
+                resetCompletionFade();
+                params.showStars = true;
+                if (guiMenus.video.mode === "DOCKED" && Globals.menuBar?.slots?.includes(guiMenus.video)) {
+                    guiMenus.video.close();
+                }
+                showViewMessage(videoView(), "Tap a missing star. Hold a circle to name it.", {wrap: true});
+                setRenderOne();
+            });
+    }
     const starController = NodeMan.get("starTrackCameraController", false);
     if (starController) {
         if (!Sit.templateSource) {

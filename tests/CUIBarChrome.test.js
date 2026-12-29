@@ -125,3 +125,38 @@ describe("isBlankAt", () => {
         expect(bar.isBlankAt(300, 13)).toBe(true);
     });
 });
+
+test('a touch tab reveals an unpinned header until an outside press', () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const bar = new CUIBar(host, {title: 'Video'});
+    try {
+        bar.addTouchReveal('Video', shown => bar.setShown(shown));
+        bar.setShown(false);
+        bar.revealButton.click();
+        expect(bar.shown).toBe(true);
+        bar.bar.dispatchEvent(new Event('pointerdown', {bubbles: true}));
+        expect(bar.shown).toBe(true);
+        document.body.dispatchEvent(new Event('pointerdown', {bubbles: true}));
+        expect(bar.shown).toBe(false);
+    } finally {
+        bar.dispose();
+        host.remove();
+    }
+});
+
+test('a header dropdown near the lower right opens within the viewport', () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const bar = new CUIBar(host, {title: 'Look'});
+    try {
+        const gui = bar.titleMenu;
+        gui.add({visible: true}, 'visible');
+        gui.$title.getBoundingClientRect = () => box(window.innerWidth - 90, window.innerHeight - 80, 90, 36);
+        gui.toggleFromTitle();
+        expect(gui.$children.style.bottom).toBe('100%');
+        expect(parseFloat(gui.$children.style.left)).toBeLessThan(0);
+        expect(gui.$children.style.overflowY).toBe('auto');
+    } finally {
+        bar.dispose();
+        host.remove();
+    }
+});

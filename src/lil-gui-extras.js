@@ -966,6 +966,7 @@ export class CGuiMenuBar {
         // create a div for the menu bar
         this.menuBar = document.createElement("div");
         this.menuBar.id = "menuBar";
+        this.menuBar.style.setProperty("--bar-height", this.barHeight + "px");
         // position it at the top left
         this.menuBar.style.position = "absolute";
         this.menuBar.style.top = "0px";
@@ -1096,6 +1097,7 @@ export class CGuiMenuBar {
         // add an info GUI in the top right
         this.infoGUI = new GUI().title("Sitrec").close()
         this.infoGUI.domElement.classList.add("menu-bar-info");
+        this.infoGUI.domElement.style.setProperty("--bar-height", this.barHeight + "px");
         // keep it above #menuBarBlackBar (8999) / #menuBar (9000), else the black bar paints over it
         this.infoGUI.domElement.style.zIndex = "9001";
         // move it down if there is a banner
@@ -1117,10 +1119,9 @@ export class CGuiMenuBar {
         Object.assign(strip.style, {
             position: "fixed",
             top: "0px",
-            // Anchored to the left edge of the info panel. Its width is lil-gui's fixed
-            // 245px and does not change when the panel is opened (only its height does),
-            // so measuring once here is stable; the fallback covers a pre-layout read.
-            right: (15 + (this.infoGUI.domElement.offsetWidth || 245) + 4) + "px",
+            // The narrow layout overrides this in CSS. Do not cache a portrait
+            // measurement here, since the panel widens when the phone rotates.
+            right: "264px",
             height: this.barHeight + "px",
             display: "flex",
             alignItems: "center",
@@ -1298,7 +1299,7 @@ export class CGuiMenuBar {
     // Helper method to update menu bar position based on current state
     _updateMenuBarPosition() {
         // Check if browser is in full-screen mode
-        const isFullScreen = document.fullscreenElement !== null;
+        const isFullScreen = !!document.fullscreenElement;
 
         // When in browser full-screen mode without banners, add 10px spacing from top
         const topOffset = (isFullScreen && !getEnvBool("BANNER_ACTIVE", process.env.BANNER_ACTIVE)) ? 10 : 0;
@@ -1348,7 +1349,11 @@ export class CGuiMenuBar {
         const allContainers = Array.from(this.menuBar.children);
         allContainers.forEach((container) => {
             const gui = container._gui;
-            if (gui && gui._standaloneContainer && this.isMenuOffScreen(container)) {
+            if (gui?._standaloneContainer && gui.mode === "DETACHED" && window.matchMedia?.("(pointer: coarse)")?.matches) {
+                // Rotation can put the entire panel outside the new viewport.
+                this.ensureMenuOnScreen(container);
+                this.fitFloatingMenuHeight(gui);
+            } else if (gui && gui._standaloneContainer && this.isMenuOffScreen(container)) {
                 // Standalone menu is off-screen, destroy it (same as dragging off-screen)
                 gui.destroy();
             } else if (gui && gui._standaloneContainer) {
@@ -1615,6 +1620,7 @@ export class CGuiMenuBar {
         let x = 0;
         const docked = [];
         const room = this.iconStrip.getBoundingClientRect().left;
+        const touch = window.matchMedia?.("(pointer: coarse)")?.matches;
         for (let i = 0; i < this.numSlots; i++) {
             const gui = this.slots[i];
             if (gui) {
@@ -1637,7 +1643,7 @@ export class CGuiMenuBar {
                     }
                 } else {
                     // Has content - make sure it's visible
-                    const width = getTextWidth(gui.$title.textContent) + 24;
+                    const width = getTextWidth(gui.$title.textContent, touch) + 24;
                     if (gui.mode === "DOCKED") {
                         docked.push({gui, div, left: x, width, index: i});
                     } else if (inMenuBar) {
@@ -1648,10 +1654,10 @@ export class CGuiMenuBar {
             }
 
         }
-        this._layoutMenuHeadings(docked, room);
+        this._layoutMenuHeadings(docked, room, touch);
     }
 
-    _layoutMenuHeadings(docked, room) {
+    _layoutMenuHeadings(docked, room, touch) {
         const last = docked.at(-1);
         const overflow = !this._hidden && last && room > 0 && last.left + last.width > room;
         this.menuPicker.hidden = !overflow;
@@ -1661,7 +1667,12 @@ export class CGuiMenuBar {
             pickerWidth = this.menuPicker.offsetWidth;
             // Keep the leading menus directly accessible. Reserve a title's
             // width beside the picker for the menu chosen from its list.
-            const limit = room - pickerWidth - Math.max(...docked.map(item => item.width));
+            // On phones, keep the first two menus (Sitrec and File) on the
+            // bar when we can still leave a tappable tab beside the picker.
+            const widest = Math.max(...docked.map(item => item.width));
+            const lead = touch && docked.length > 2 ? docked[1].left + docked[1].width : 0;
+            const reserve = Math.min(widest, Math.max(52, room - pickerWidth - lead));
+            const limit = room - pickerWidth - (lead ? reserve : widest);
             const first = docked.findIndex(item => item.left + item.width > limit);
             const more = docked.slice(first);
             pickerLeft = Math.min(more[0].left, Math.max(0, limit));
@@ -1686,7 +1697,12 @@ export class CGuiMenuBar {
             div.style.display = !inPicker || this.compactMenu === gui ? "block" : "none";
             // The Time editor is wider than a standard dropdown. Leave its
             // title beside the picker but keep its rightmost controls on screen.
-            gui.$children.style.translate = overflow
+            if (touch && inPicker) {
+                gui.$title.style.setProperty("--picked-title-width", Math.max(0, room - gui.originalLeft) + "px");
+            } else {
+                gui.$title.style.removeProperty("--picked-title-width");
+            }
+            gui.$children.style.translate = overflow || touch
                 ? `min(0px, calc(100vw - ${gui.originalLeft}px - 100%)) 0px` : "";
         }
     }
@@ -1921,6 +1937,9 @@ export class CGuiMenuBar {
             // open/close toggle work normally.
             if (menuBar.browserMode) return;
 
+            // Avoid the compatibility mousedown toggling the folder again
+            // after pointerup. Native vertical scrolling still uses touch-action.
+            if (event.pointerType === "touch") event.preventDefault();
             const isDetached = !!folder._detachedContainer;
             let container = folder._detachedContainer || null;
 
@@ -1957,8 +1976,16 @@ export class CGuiMenuBar {
             };
 
             const onMove = (e) => {
+                if (e.pointerId !== event.pointerId) return;
                 const dx = Math.abs(e.clientX - startX);
                 const dy = Math.abs(e.clientY - startY);
+                if (!hasDragged && !container && event.pointerType === "touch" && dy > 10 && dy >= dx) {
+                    // A swipe down a list of folders scrolls it. A sideways
+                    // drag can still tear a folder out of the menu.
+                    cleanup();
+                    folder.lockOpenClose = wasLocked;
+                    return;
+                }
                 if (dx > 10 || dy > 10) hasDragged = true;
 
                 // First real movement on a docked folder: tear it out at the
@@ -2040,14 +2067,34 @@ export class CGuiMenuBar {
             };
 
             const onUp = (e) => {
+                if (e.pointerId !== event.pointerId) return;
                 cleanup();
 
                 if (!container) {
+                    if (e.type === "pointercancel") {
+                        folder.lockOpenClose = wasLocked;
+                        return;
+                    }
                     // Pure click (no drag): reproduce the folder open/close
                     // toggle we suppressed on pointerdown.
                     if (!isDetached && !wasLocked) {
                         folder.lockOpenClose = false;
-                        folder.openAnimated(folder._closed);
+                        // openAnimated holds the list at zero height until its
+                        // timer fires. Touch needs the final height immediately.
+                        if (event.pointerType === "touch") folder.open(folder._closed);
+                        else folder.openAnimated(folder._closed);
+                        if (event.pointerType === "touch" && !folder._closed) {
+                            // Opening the last row in landscape can leave every
+                            // new control below the fold. Scroll only this list
+                            // and keep the tapped title visible.
+                            const list = folder.domElement.closest(".lil-gui.root > .children");
+                            if (list) {
+                                const viewport = list.getBoundingClientRect();
+                                const expanded = folder.domElement.getBoundingClientRect();
+                                const shift = Math.min(expanded.top - viewport.top, expanded.bottom - viewport.bottom);
+                                if (shift > 0) list.scrollTop += shift;
+                            }
+                        }
                     }
                     return;
                 }
@@ -2130,6 +2177,10 @@ export class CGuiMenuBar {
         // top-level menu double-tap handling.
         let lastTapTime = 0, lastTapX = 0, lastTapY = 0;
         folder.$title.addEventListener("touchend", (event) => {
+            // pointerup can scroll the expanded folder or collapse rows above
+            // the finger. Suppress the subsequent tap at the old coordinates
+            // before it can activate an unrelated command in the new layout.
+            if (!menuBar.browserMode && event.cancelable) event.preventDefault();
             if (!folder._detachedContainer) return;
             const now = Date.now();
             const touch = event.changedTouches[0];
@@ -2141,7 +2192,7 @@ export class CGuiMenuBar {
             } else {
                 lastTapTime = now; lastTapX = touch.clientX; lastTapY = touch.clientY;
             }
-        });
+        }, {passive: false});
     }
 
     // Tear a folder out of its parent menu into its own floating container.
@@ -2403,7 +2454,12 @@ export class CGuiMenuBar {
             top = viewportHeight - rect.height;
         }
 
-        // Apply adjusted position
+        // A popup may still be empty when first placed. Leave room for its
+        // title and a few rows even when it opens near the bottom of a phone.
+        if (window.matchMedia?.("(pointer: coarse)")?.matches) {
+            left = Math.max(0, Math.min(left, viewportWidth - (containerDiv._gui?.domElement.offsetWidth || rect.width)));
+            top = Math.max(0, Math.min(top, viewportHeight - this.barHeight - 128));
+        }
         containerDiv.style.left = left + "px";
         containerDiv.style.top = top + "px";
     }
@@ -2556,6 +2612,7 @@ export class CGuiMenuBar {
 
     applyModeStyles(gui) {
         const titleElement = gui.$title;
+        titleElement.style.removeProperty("--picked-title-width");
         gui.$children.style.translate = "";
         // A drag ends here, in a side rail or as a floating menu: set the list height for
         // the place the menu is in now.
@@ -2579,9 +2636,12 @@ export class CGuiMenuBar {
     }
 
     handleTitleMouseDown(event) {
-        if (this._cancelTitleDrag || event.button > 0) return;
+        if (this._cancelTitleDrag || event.button > 0 || event.isPrimary === false) return;
         const pointerId = event.pointerId;
         const newGUI = this.slots.find((gui) => gui.$title === event.target);
+
+        if (!newGUI) return;
+        const closeOnTap = event.pointerType === "touch" && newGUI.mode === "DOCKED" && !newGUI._closed;
 
         // Reset any scroll on the menuBar container (defensive - shouldn't scroll with overflow:hidden)
         this.menuBar.scrollTop = 0;
@@ -2723,6 +2783,15 @@ export class CGuiMenuBar {
             if (event.pointerId !== pointerId) return;
             cleanup();
 
+            if (closeOnTap && !hasDragged) {
+                newGUI.lockOpenClose = false;
+                newGUI.mode = "DOCKED";
+                newGUI.close();
+                this.applyModeStyles(newGUI);
+                this.hideEmpty();
+                event.preventDefault();
+                return;
+            }
             if ((wasInLeftSidebar || wasInRightSidebar || wasInCenterSidebar) && !hasUndockedFromSidebar) {
                 event.preventDefault();
                 return;
@@ -2797,6 +2866,9 @@ export class CGuiMenuBar {
 
 
     handleTitleMouseOver(event) {
+        // Some touch browsers send a compatibility mouseover at (0, 0) after
+        // a tap. It would immediately replace the selected menu with Sitrec.
+        if (window.matchMedia?.("(hover: none)")?.matches) return;
         // When mousing over a menu bar title, if there's another docked menu open, close it and switch to this one
         // event.target will be the title element we just moused over
         const newGUI = this.slots.find((gui) => gui.$title === event.target);
@@ -2930,9 +3002,16 @@ export class CGuiMenuBar {
         return out;
     }
 
-    // Apply a previously-captured folder-state map. Folders that no longer
-    // exist (renamed, removed, or not yet created) are silently skipped;
     // folders without a matching entry keep their current default state.
+    // Desktop tear-offs can obscure a phone's entire scene and intercept
+    // touches meant for another dropdown. Keep them in their original menus.
+    _dockSavedPanel(mode) {
+        return mode === "DETACHED" && window.matchMedia?.(
+            "(pointer: coarse) and (max-height: 600px), (pointer: coarse) and (max-width: 600px)"
+        )?.matches;
+    }
+
+    // Only apply saved folder states where the corresponding folder still exists.
     _applyFolderStates(gui, data, collections) {
         if (!gui || !gui.folders || !data) return;
         for (const f of this._layoutFolders(gui)) {
@@ -2943,7 +3022,7 @@ export class CGuiMenuBar {
             // name now ("Camera Track") keeps its _lookupId, and so its saved state.
             const entry = data[key] ?? (f._lookupId !== undefined ? data[f._lookupId] : undefined);
             if (!entry) continue;
-            if (entry.detached) {
+            if (entry.detached && !this._dockSavedPanel(entry.detached.mode)) {
                 // Re-tear-out this folder. Sidebar placements are collected and
                 // applied (sorted by index) together with the top-level menus.
                 this._detachFolderForRestore(f, entry.detached, collections);
@@ -3012,6 +3091,13 @@ export class CGuiMenuBar {
             const gui = this.slots[i];
             const data = this.getSerializedGUIData(guiData, gui);
             if (data !== undefined) {
+                if (this._dockSavedPanel(data.mode)) {
+                    gui.lockOpenClose = false;
+                    gui.close();
+                    this.restoreToBar(gui);
+                    this._applyFolderStates(gui, data.folders, sidebarCollections);
+                    continue;
+                }
                 // When loading a sitch, all docked menus should be closed
                 // Ignore the serialized closed state and always close menus
                 // This ensures the internal _closed state matches the DOM (closed class and aria-expanded attribute)
@@ -3182,14 +3268,38 @@ export class CGuiMenuBar {
         // Enable double-click on title to close menu (can be overridden with setDoubleClickAction)
         gui.setDoubleClickAction();
 
+        if (window.matchMedia?.("(pointer: coarse)")?.matches) {
+            // Ground coordinates alone can fill three rows. Leave room
+            // for actions below them when a hold starts low in the view.
+            // Only adjust initial placement so the title stays draggable.
+            if (dismissOnOutsideClick) {
+                const highestNeeded = Math.max(this.barHeight, window.innerHeight - 320);
+                gui.originalTop = Math.min(y, highestNeeded);
+                containerDiv.style.top = gui.originalTop + "px";
+            }
+            // Touch users have no Escape key and double tapping is hard to discover.
+            const close = document.createElement("button");
+            close.type = "button";
+            close.className = "touch-menu-close";
+            close.textContent = "×";
+            close.setAttribute("aria-label", t("diagnostics.close"));
+            close.addEventListener("click", event => {
+                event.stopPropagation();
+                gui.destroy();
+            });
+            gui.domElement.classList.add("touch-menu-popup");
+            gui.domElement.appendChild(close);
+        }
+
+        let endDrag;
         // Add drag functionality to the title (with sidebar docking support)
-        gui.$title.addEventListener("mousedown", (event) => {
+        gui.$title.addEventListener("pointerdown", (event) => {
+            if (endDrag || event.isPrimary === false || event.button > 0) return;
+            const pointerId = event.pointerId;
             this.bringToFront(gui);
 
             const startX = event.clientX;
             const startY = event.clientY;
-            let mouseX = event.clientX;
-            let mouseY = event.clientY;
             let hasDragged = false;
 
             const wasInLeftSidebar = isInLeftSidebar(gui);
@@ -3213,7 +3323,8 @@ export class CGuiMenuBar {
                 gui.lockOpenClose = true;
             }
 
-            const boundHandleMouseMove = (event) => {
+            const boundHandlePointerMove = (event) => {
+                if (event.pointerId !== pointerId) return;
                 const dx = Math.abs(event.clientX - startX);
                 const dy = Math.abs(event.clientY - startY);
                 if (dx > 10 || dy > 10) {
@@ -3253,16 +3364,12 @@ export class CGuiMenuBar {
                     return;
                 }
 
-                containerDiv.style.left = (parseInt(containerDiv.style.left) + event.clientX - mouseX) + "px";
-                containerDiv.style.top = (parseInt(containerDiv.style.top) + event.clientY - mouseY) + "px";
-                mouseX = event.clientX;
-                mouseY = event.clientY;
+                if (!hasDragged) return;
+                containerDiv.style.left = (event.clientX - dragOffsetX - menuBarRect.left) + "px";
+                containerDiv.style.top = (event.clientY - dragOffsetY - menuBarRect.top) + "px";
 
                 // Check if menu is >80% off-screen during drag - close it
                 if (this.isMenuOffScreen(containerDiv)) {
-                    document.removeEventListener("mousemove", boundHandleMouseMove);
-                    document.removeEventListener("mouseup", boundHandleMouseUp);
-                    this._hideDropIndicators();
                     gui.destroy();
                     return;
                 }
@@ -3284,10 +3391,26 @@ export class CGuiMenuBar {
                 event.preventDefault();
             };
 
-            const boundHandleMouseUp = (event) => {
-                document.removeEventListener("mousemove", boundHandleMouseMove);
-                document.removeEventListener("mouseup", boundHandleMouseUp);
+            endDrag = () => {
+                document.removeEventListener("pointermove", boundHandlePointerMove);
+                document.removeEventListener("pointerup", boundHandlePointerUp);
+                document.removeEventListener("pointercancel", boundHandlePointerUp);
+                window.removeEventListener("blur", boundHandlePointerUp);
                 this._hideDropIndicators();
+                endDrag = null;
+            };
+
+            const boundHandlePointerUp = (event) => {
+                if (event.type !== "blur" && event.pointerId !== pointerId) return;
+                endDrag();
+                if (event.type !== "pointerup") {
+                    if (gui.mode === "DRAGGING") {
+                        gui.mode = "DETACHED";
+                        this.ensureMenuOnScreen(containerDiv);
+                        this.applyModeStyles(gui);
+                    }
+                    return;
+                }
 
                 if ((wasInLeftSidebar || wasInRightSidebar || wasInCenterSidebar) && !hasUndockedFromSidebar) {
                     event.preventDefault();
@@ -3339,14 +3462,16 @@ export class CGuiMenuBar {
                 event.preventDefault();
             };
 
-            document.addEventListener("mousemove", boundHandleMouseMove);
-            document.addEventListener("mouseup", boundHandleMouseUp);
+            document.addEventListener("pointermove", boundHandlePointerMove);
+            document.addEventListener("pointerup", boundHandlePointerUp);
+            document.addEventListener("pointercancel", boundHandlePointerUp);
+            window.addEventListener("blur", boundHandlePointerUp);
 
             event.preventDefault();
         });
 
         // Add click listener to bring to front when any part is clicked
-        gui.domElement.addEventListener("mousedown", (event) => {
+        gui.domElement.addEventListener("pointerdown", (event) => {
             this.bringToFront(gui);
         });
 
@@ -3377,6 +3502,7 @@ export class CGuiMenuBar {
         // Add destroy method override to clean up the container
         const originalDestroy = gui.destroy.bind(gui);
         gui.destroy = (all = true, skipEditModeDisable = false) => {
+            endDrag?.();
             // Find and disable any "editMode" controllers before destroying
             // This ensures edit mode is properly exited when the menu is closed
             // Skip this when just relocating the menu (skipEditModeDisable = true)
@@ -3408,7 +3534,10 @@ export class CGuiMenuBar {
             if (isInRightSidebar(gui)) {
                 removeMenuFromRightSidebar(gui);
             }
-            
+            if (isInCenterSidebar(gui)) {
+                removeMenuFromCenterSidebar(gui);
+            }
+
             if (containerDiv.parentElement) {
                 containerDiv.parentElement.removeChild(containerDiv);
             }
@@ -3499,6 +3628,7 @@ export class CGuiMenuBar {
 
         // Ensure the menu is fully on screen
         this.ensureMenuOnScreen(containerDiv);
+        if (window.matchMedia?.("(pointer: coarse)")?.matches) this.fitFloatingMenuHeight(gui);
 
         return gui;
     }

@@ -165,6 +165,11 @@ export class CFileManager extends CManager {
                     .tooltip(t("file.newSitchFromTemplate.tooltip"));
             }
 
+            if (Globals.isMobile) {
+                this.guiFolder.add(this, "importMedia").name("Import Video or Photo").perm()
+                    .tooltip("Choose a video or photo from your library or files.");
+            }
+
             // the Save and Load buttons should only be available for the custom sitch
 
 
@@ -175,6 +180,9 @@ export class CFileManager extends CManager {
                     serverName = getEnv("S3_BUCKET", process.env.S3_BUCKET) + ".s3"
                 }
 
+                // Keep Featured and saved scenes reachable even when the guest
+                // Server folder starts closed or local storage is active.
+                if (Globals.isMobile) this.ensureBrowseButton(t("file.server.browseFeatured"));
                 this.guiServer = this.guiFolder.addFolder("Server (" + serverName + ") "+getEffectiveUserID()).perm().open()
                     .tooltip(t("file.server.folderTooltip"));
 
@@ -642,7 +650,8 @@ export class CFileManager extends CManager {
         const sitchBrowser = this.ensureSitchBrowser();
         if (!sitchBrowser) return null;
         if (!this.openBrowseController) {
-            this.openBrowseController = this.guiServer.add(this, "openBrowseDialog").name(t("file.server.open")).perm();
+            const parent = Globals.isMobile ? this.guiFolder : this.guiServer;
+            this.openBrowseController = parent.add(this, "openBrowseDialog").name(t("file.server.open")).perm();
         }
         this.openBrowseController.tooltip(tooltipText);
         return this.openBrowseController;
@@ -1891,45 +1900,28 @@ export class CFileManager extends CManager {
      * @param {Function} [onAllSelected] - Called once after the whole selection has been
      *        handed over. The hook a caller needs when the files have to be routed
      *        somewhere as a batch rather than one at a time.
+     * @param {boolean} [mediaOnly] Restrict selection to photos and videos.
      */
-    selectAndLoadLocalFile(processFile, onAllSelected = null) {
-        // Create an input element
-        const inputElement = document.createElement('input');
+    selectAndLoadLocalFile(processFile, onAllSelected = null, mediaOnly = false) {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.hidden = true;
+        // Keep the library picker restricted to media. The general file picker also
+        // needs every extension recognized by the drop and URL handlers.
+        input.accept = mediaOnly ? 'video/*,image/*' : 'video/*,audio/*,image/*,' + droppableAcceptAttribute();
+        input.multiple = true;
+        input.addEventListener('change', () => {
+            const files = Array.from(input.files);
+            input.remove();
+            if (!files.length) return;
+            for (const file of files) processFile(file);
+            onAllSelected?.();
+        }, {once: true});
+        input.addEventListener('cancel', () => input.remove(), {once: true});
 
-        // Set its type to 'file'
-        inputElement.type = 'file';
-        
-        // Every extension Sitrec can ingest, from the one shared list (DroppableTypes) that
-        // the drag-and-drop routing and the URL gate also read — a format added in one
-        // place shows up in all three. The wildcard MIME groups stay in front of it for
-        // mobile, where the OS picker filters by type rather than by extension.
-        inputElement.accept = 'video/*,audio/*,image/*,' + droppableAcceptAttribute();
-        
-        // Allow multiple files
-        inputElement.multiple = true;
-
-        // Listen for changes on the input element
-        inputElement.addEventListener('change', (event) => {
-            const files = event.target.files;
-            if (files && files.length > 0) {
-                // Process each selected file
-                for (let i = 0; i < files.length; i++) {
-                    processFile(files[i]);
-                }
-                if (onAllSelected) onAllSelected();
-            }
-
-            // Remove the input element after use
-            inputElement.remove();
-
-        });
-        
-        // Add to body to ensure proper interaction on iOS
-        document.body.appendChild(inputElement);
-
-        // Trigger a click event on the input element
-        inputElement.click();
-
+        // Attach and open synchronously within the user's tap for iOS.
+        document.body.appendChild(input);
+        input.click();
     }
 
     // Direct file rehosting is deprecated
@@ -1960,6 +1952,14 @@ export class CFileManager extends CManager {
      * GUI menu handler for importing files. Opens file selector and processes files via DragDropHandler.
      */
     importFile() {
+        this.#importFiles(false);
+    }
+
+    importMedia() {
+        this.#importFiles(true);
+    }
+
+    #importFiles(mediaOnly) {
         // File > Import has to end up in the same place as dropping the same file on
         // the window. It nearly did — both go through uploadDroppedFile — except while
         // the sitch browser is showing, where a DROP queues the files and loads the
@@ -1996,7 +1996,7 @@ export class CFileManager extends CManager {
             if (!browser.acceptImportedFiles(queued)) {
                 for (const file of queued) DragDropHandler.uploadDroppedFile(file);
             }
-        })
+        }, mediaOnly);
     }
 
     /**

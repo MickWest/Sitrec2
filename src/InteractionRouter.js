@@ -4,6 +4,17 @@ export const INTERACTION = Object.freeze({PASS: "pass", CLICK: "click", PENDING:
 export const INTERACTION_PRIORITY = Object.freeze({LAYOUT: 100, TOOL: 80, HANDLE: 60, OBJECT: 40, PENDING: 20, NAVIGATION: 0});
 export const CLICK_SLOP_PX = 5;
 
+// Keep the original point under a resting finger. Drags on editor handles
+// still need their full precision from the first pixel.
+const HOLD_SLOP_PX = 10;
+function cancelHold(session) {
+    clearTimeout(session.longPress);
+    clearTimeout(session.hintTimer);
+    session.longPress = undefined;
+    session.holdHint?.remove();
+    session.holdHint = undefined;
+}
+
 const leases = new WeakMap();
 export function interactionEvent(event, values) {
     return new Proxy(event, {get(target, key) {
@@ -207,6 +218,18 @@ export class InteractionRouter {
                 }
                 this.watch();
                 if (e.pointerType === "touch" && session.contextOwner.contextMenu) {
+                    if (session.navigation) {
+                        session.hintTimer = setTimeout(() => {
+                            if (this.session !== session) return;
+                            const hint = this.document.createElement("div");
+                            hint.className = "touch-hold-hint";
+                            hint.textContent = "Hold for menu";
+                            hint.style.left = `clamp(60px, ${e.clientX}px, 100vw - 60px)`;
+                            hint.style.top = (e.clientY > 88 ? e.clientY - 68 : e.clientY + 54) + "px";
+                            this.document.body.append(hint);
+                            session.holdHint = hint;
+                        }, 220);
+                    }
                     session.longPress = setTimeout(() => {
                         if (this.session !== session) return;
                         this.finish(e, "interrupted");
@@ -232,7 +255,7 @@ export class InteractionRouter {
         const s = this.session;
         if (e.pointerType !== "touch" || !s.touches.size || s.touches.has(e.pointerId) || nativeTarget(e)) return;
         if (!s.owner.hitSurface?.(e) && !s.fallback?.hitSurface?.(e)) return;
-        clearTimeout(s.longPress);
+        cancelHold(s);
         if (s.owner.kind === INTERACTION.CLICK) s.maxTravel = Infinity;
         if (s.owner.kind === INTERACTION.PENDING) {
             if (!s.fallback?.beginTouches) { this.finish(s.last, "interrupted"); return; }
@@ -304,7 +327,8 @@ export class InteractionRouter {
         s.last = e;
         if (s.touches.has(e.pointerId)) s.touches.set(e.pointerId, e);
         s.maxTravel = Math.max(s.maxTravel, Math.hypot(e.clientX - s.start.clientX, e.clientY - s.start.clientY));
-        if (s.maxTravel > CLICK_SLOP_PX) clearTimeout(s.longPress);
+        if (s.navigation && s.longPress !== undefined && s.maxTravel <= HOLD_SLOP_PX) return;
+        if (s.maxTravel > CLICK_SLOP_PX && s.longPress !== undefined) cancelHold(s);
         if (s.owner.kind === INTERACTION.PENDING && s.maxTravel > CLICK_SLOP_PX) {
             s.owner.cancel?.(e, "superseded");
             s.release();
@@ -373,7 +397,7 @@ export class InteractionRouter {
         const s = this.session;
         if (!s) return;
         this.session = null;
-        clearTimeout(s.longPress);
+        cancelHold(s);
         if (this.frame) this.document.defaultView.cancelAnimationFrame(this.frame);
         this.frame = null;
         const event = reason === "released" ? e : s.last;

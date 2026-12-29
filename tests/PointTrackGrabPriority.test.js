@@ -49,8 +49,8 @@ let div, bar, tracker, blocker, dragStart, resizeStart;
 function pointer(target, type, x, y, init = {}) {
     const e = new MouseEvent(type, {bubbles: true, cancelable: true, clientX: x, clientY: y,
         button: 0, buttons: type === 'pointerup' ? 0 : 1, ...init});
-    Object.defineProperty(e, 'pointerId', {value: 1});
-    Object.defineProperty(e, 'pointerType', {value: 'mouse'});
+    Object.defineProperty(e, 'pointerId', {value: init.pointerId ?? 1});
+    Object.defineProperty(e, 'pointerType', {value: init.pointerType ?? 'mouse'});
     target.dispatchEvent(e);
 }
 
@@ -199,4 +199,76 @@ test('shift-click leaves Shift to the header and to tools above it', () => {
     expect(begin).toHaveBeenCalledTimes(1);
     expect(tracker.trackX).toBe(200);
     dispose();
+});
+
+
+const touch = {pointerType: 'touch'};
+
+test('touch places a point on release, never during a pan, pinch or cancelled gesture', () => {
+    const {canvas} = tracker.videoView;
+    const pan = jest.fn(), pinch = jest.fn();
+    registerSurfaceInteraction(canvas, {
+        view: tracker.videoView, navigation: true, intent: {priority: 0}, move: pan,
+    }).adapter.beginTouches = pinch;
+    const frame = Math.floor(par.frame);
+    pointer(canvas, 'pointerdown', 100, 150, touch);
+    pointer(document, 'pointermove', 120, 160, touch);
+    pointer(document, 'pointerup', 120, 160, touch);
+    expect(pan).toHaveBeenCalled();
+    pointer(canvas, 'pointerdown', 100, 150, touch);
+    pointer(canvas, 'pointerdown', 200, 150, {...touch, pointerId: 2});
+    pointer(document, 'pointerup', 200, 150, {...touch, pointerId: 2});
+    pointer(document, 'pointerup', 100, 150, touch);
+    expect(pinch).toHaveBeenCalled();
+    pointer(canvas, 'pointerdown', 100, 150, touch);
+    pointer(document, 'pointercancel', 100, 150, touch);
+    pointer(canvas, 'pointerdown', 100, 150, touch);
+    expect(tracker.trackedPositions.has(frame)).toBe(false);
+    pointer(document, 'pointerup', 100, 150, touch);
+    expect(tracker.trackedPositions.get(frame)).toEqual({x: 100, y: 150});
+    expect(tracker.manualKeyframes.has(frame)).toBe(true);
+});
+
+test('touch holds open video adjustments without placing a point', () => {
+    jest.useFakeTimers();
+    try {
+        const {canvas, mouse} = tracker.videoView;
+        mouse.handleContextMenu = jest.fn();
+        pointer(canvas, 'pointerdown', 100, 150, touch);
+        jest.advanceTimersByTime(550);
+        pointer(document, 'pointerup', 100, 150, touch);
+        expect(mouse.handleContextMenu).toHaveBeenCalledTimes(1);
+        expect(tracker.trackedPositions.size).toBe(0);
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+test('touch picks the nearest keyframe with finger padding while a mouse misses', () => {
+    for (const [frame, x] of [[1, 100], [2, 130]]) {
+        tracker.trackedPositions.set(frame, {x, y: 150});
+        tracker.manualKeyframes.add(frame);
+    }
+    expect(tracker.grabAt(120, 150)).toBeNull();
+    expect(tracker.grabAt(120, 150, touch)?.keyframe).toBe(2);
+    expect(tracker.grabAt(155, 150, touch)).toBeNull();
+    tracker.editHeadOnly = true;
+    expect(tracker.grabAt(120, 150, touch)).toBeNull();
+});
+
+test('a finger can drag a small cursor without snapping to the finger', () => {
+    const {canvas} = tracker.videoView;
+    Object.assign(tracker, {trackX: 200, trackY: 150, trackRadius: 3});
+    pointer(canvas, 'pointerdown', 220, 150, touch);
+    pointer(document, 'pointermove', 230, 170, touch);
+    pointer(document, 'pointerup', 230, 170, touch);
+    expect([tracker.trackX, tracker.trackY]).toEqual([210, 170]);
+});
+
+test('a stationary tap near the cursor places a point even inside its padding', () => {
+    const {canvas} = tracker.videoView;
+    Object.assign(tracker, {trackX: 200, trackY: 150, trackRadius: 3});
+    pointer(canvas, 'pointerdown', 215, 150, touch);
+    pointer(document, 'pointerup', 215, 150, touch);
+    expect(tracker.trackedPositions.get(Math.floor(par.frame))).toEqual({x: 215, y: 150});
 });

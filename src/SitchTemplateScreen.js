@@ -106,7 +106,7 @@ function makeSection(title, templates, onOpenTemplate) {
     const grid = document.createElement("div");
     Object.assign(grid.style, {
         display: "grid", gap: "16px",
-        gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))",
+        gridTemplateColumns: "repeat(auto-fill, minmax(min(300px, 100%), 1fr))",
     });
     for (const template of templates) {
         grid.appendChild(makeTemplateCard(template, onOpenTemplate));
@@ -127,6 +127,7 @@ function makeSection(title, templates, onOpenTemplate) {
  * @param {string} [options.version] - build version text, shown at the top right
  * @param {function(object): void} options.onOpenTemplate - called with the template that was clicked
  * @param {function(): void} options.onNewSitch
+ * @param {?function(): void} [options.onImportMedia] - pick a video or image for a new sitch
  * @param {?function(): void} options.onBrowse - null when there are no saved sitches to browse
  * @param {?function(): void} [options.onLogin] - null when there is no login to offer
  * @param {?function(): void} [options.onCancel] - null when there is nothing to go back to
@@ -134,7 +135,7 @@ function makeSection(title, templates, onOpenTemplate) {
  */
 export function buildTemplateScreen({
     globalTemplates, localTemplates, version = "",
-    onOpenTemplate, onNewSitch, onBrowse, onLogin = null, onCancel = null,
+    onOpenTemplate, onNewSitch, onBrowse, onImportMedia = null, onLogin = null, onCancel = null,
 }) {
     const screen = document.createElement("div");
     screen.dataset.templateScreen = "1";
@@ -144,7 +145,7 @@ export function buildTemplateScreen({
     });
 
     const titleRow = document.createElement("div");
-    Object.assign(titleRow.style, {display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "16px"});
+    Object.assign(titleRow.style, {display: "flex", justifyContent: "space-between", flexWrap: "wrap", alignItems: "baseline", gap: "16px"});
     const title = document.createElement("div");
     Object.assign(title.style, {fontSize: "24px", fontWeight: "600"});
     title.textContent = "Start with a Template";
@@ -164,6 +165,10 @@ export function buildTemplateScreen({
     Object.assign(actions.style, {display: "flex", flexWrap: "wrap", gap: "10px", marginTop: "18px"});
     actions.appendChild(makeButton("New Sitch",
         {background: "#2ea043", hoverBackground: "#3fb950", color: "#ffffff", border: "#3fb950"}, onNewSitch));
+    if (onImportMedia) {
+        actions.appendChild(makeButton("Import Video / Photo",
+            {background: "#2a2a3e", hoverBackground: "#3a3a5e", color: "#8ab4f8", border: "#8ab4f8"}, onImportMedia));
+    }
     if (onBrowse) {
         actions.appendChild(makeButton("Browse Sitches",
             {background: "#2a2a3e", hoverBackground: "#3a3a5e", color: "#8ab4f8", border: "#8ab4f8"}, onBrowse));
