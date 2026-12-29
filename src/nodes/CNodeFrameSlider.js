@@ -1,3 +1,4 @@
+import {routeNativeKeys} from "../NativeKeyRouting";
 import {registerSurfaceInteraction} from "../SurfaceInteraction";
 import {pointerHitRadius} from "../HandleStyle";
 import {par} from "../par";
@@ -243,6 +244,7 @@ export class CNodeFrameSlider extends CNode {
         const containerWidth = isMobile ? '396px' : '315px'; // 9 buttons * 44px + gaps for mobile, 315px for desktop
         this.controlContainer.style.width = containerWidth;
 
+        this.scrubListeners = new AbortController();
         // Create Buttons
         this.pinButton = this.createButton(
             this.controlContainer,
@@ -299,7 +301,7 @@ export class CNodeFrameSlider extends CNode {
             this.controlContainer,
             spriteLocations.fastRewind.row,
             spriteLocations.fastRewind.col,
-            () => {},
+            event => { if (event.detail === 0) this.jumpFrames(-10); },
             'Fast Rewind',
             () => {
                 this.fastRewindButton.held = true;
@@ -315,7 +317,7 @@ export class CNodeFrameSlider extends CNode {
             this.controlContainer,
             spriteLocations.fastForward.row,
             spriteLocations.fastForward.col,
-            () => {},
+            event => { if (event.detail === 0) this.jumpFrames(10); },
             'Fast Forward',
             () => {
                 this.fastForwardButton.held = true;
@@ -364,9 +366,21 @@ export class CNodeFrameSlider extends CNode {
         this.sliderInput.style.left = '0';
         this.sliderInput.style.width = '100%';
         this.sliderInput.style.height = '100%';
-        this.sliderInput.style.outline = 'none'; // Remove focus outline
+        this.sliderInput.style.outlineOffset = '-2px';
         this.sliderInput.style.touchAction = 'none'; // Critical for proper touch dragging
-        this.sliderInput.tabIndex = -1; // Prevent keyboard focus
+        this.sliderInput.setAttribute("aria-label", "Current frame");
+        this.sliderContainer.addEventListener("focusin", () => {
+            clearTimeout(this.fadeOutTimer);
+            for (const el of [this.sliderDiv, this.sliderInput, this.controlContainer]) el.style.opacity = "1";
+        });
+        this.sliderContainer.addEventListener("focusout", event => {
+            if (!this.sliderContainer.contains(event.relatedTarget) && !this.sliderContainer.matches(":hover")) {
+                clearTimeout(this.fadeOutTimer);
+                this.fadeOutTimer = setTimeout(() => this.startFadeOut(), 2000);
+            }
+        });
+        // Preserve scene shortcuts after pointer scrubbing and native keys after Tab.
+        routeNativeKeys(this.sliderContainer);
         this.sliderInput.min = "0";
         this.sliderInput.max = "100"; // Initial max, can be updated later
         this.sliderInput.value = "0";
@@ -474,7 +488,6 @@ export class CNodeFrameSlider extends CNode {
             this.scrubReleaseFrame = par.frame;
             setRenderOne(true); // replace the proxy even when the selected frame is unchanged
         };
-        this.scrubListeners = new AbortController();
         for (const type of ['pointerup','pointercancel','blur']) {
             window.addEventListener(type,this.endScrub,{capture:true, signal:this.scrubListeners.signal});
         }
@@ -830,7 +843,7 @@ export class CNodeFrameSlider extends CNode {
     }
 
     startFadeOut() {
-        if (this.pinned || this.timeEditPreview) return;
+        if (this.pinned || this.timeEditPreview || this.sliderContainer?.querySelector(":focus-visible")) return;
         
         // Use CSS transition for smooth fade out
         this.sliderDiv.style.transition = "opacity 0.5s";
@@ -848,41 +861,31 @@ export class CNodeFrameSlider extends CNode {
         const buttonContainer = this.createButtonContainer();
         const button = this.createSpriteDiv(row, column, clickHandler);
         button.title = title;
+        button.setAttribute("aria-label", title);
+        button.addEventListener("click", event => { if (event.detail > 0) button.blur(); });
         buttonContainer.appendChild(button);
         container.appendChild(buttonContainer);
 
         if (mouseDownHandler) {
-            button.addEventListener('mousedown', mouseDownHandler);
-            // Also add touch start handler for mobile
-            button.addEventListener('touchstart', (event) => {
-                event.preventDefault();
-                mouseDownHandler(event);
-                // Visual feedback
-                button.style.opacity = '0.7';
-            }, {passive: false});
-        }
-        if (mouseUpHandler) {
-            button.addEventListener('mouseup', mouseUpHandler);
-            // Also add touch end handler for mobile
-            button.addEventListener('touchend', (event) => {
-                event.preventDefault();
+            let pointer;
+            const release = event => {
+                if (pointer === undefined || (event.pointerId != null && event.pointerId !== pointer)) return;
+                pointer = undefined;
+                window.removeEventListener("blur", release);
                 mouseUpHandler(event);
-                // Remove visual feedback
-                button.style.opacity = '1';
-            }, {passive: false});
+            };
+            button.addEventListener("pointerdown", event => {
+                if (event.button !== 0 || pointer !== undefined) return;
+                button.setPointerCapture(event.pointerId);
+                pointer = event.pointerId;
+                window.addEventListener("blur", release);
+                mouseDownHandler(event);
+            });
+            for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+                button.addEventListener(type, release);
+            }
+            this.scrubListeners.signal.addEventListener("abort", release, {once: true});
         }
-        
-        // Add touch event handlers for click-style buttons
-        button.addEventListener('touchstart', (event) => {
-            event.preventDefault();
-            button.style.opacity = '0.7';
-        }, {passive: false});
-        
-        button.addEventListener('touchend', (event) => {
-            event.preventDefault();
-            button.style.opacity = '1';
-            clickHandler(event);
-        }, {passive: false});
 
         return button;
     }
@@ -1322,9 +1325,11 @@ export class CNodeFrameSlider extends CNode {
         }
     }
 
-    // Utility function to create a div using a sprite from a sprite sheet
+    // A native button keeps the sprite keyboard accessible.
     createSpriteDiv(row, column, onClickHandler) {
-        const div = document.createElement('div');
+        const div = document.createElement("button");
+        div.type = "button";
+        div.style.cssText = "display:block;padding:0;border:0;background:transparent;outline-offset:-2px";
         // Responsive sprite size
         const isMobile = window.innerWidth <= 768 || window.matchMedia('(hover: none) and (pointer: coarse)').matches;
         const buttonSize = isMobile ? 44 : 28; // 44px for mobile, 28px for desktop
@@ -1366,6 +1371,7 @@ export class CNodeFrameSlider extends CNode {
         for (const button of [this.playPauseButton, this.frameBackButton, this.frameAdvanceButton,
             this.fastRewindButton, this.fastForwardButton, this.startButton, this.endButton]) {
             if (!button) continue;
+            button.disabled = locked;
             button.setAttribute('aria-disabled', String(locked));
             button.style.opacity = locked ? '0.35' : '';
             button.style.cursor = locked ? 'not-allowed' : 'pointer';
@@ -1411,6 +1417,7 @@ export class CNodeFrameSlider extends CNode {
         // only do it if state changes, as it's surprisingly expensive
         if (par.paused !== this.lastParPaused) {
             this.lastParPaused = par.paused;
+            this.playPauseButton.setAttribute("aria-label", par.paused ? "Play" : "Pause");
             const isMobile = window.innerWidth <= 768 || window.matchMedia('(hover: none) and (pointer: coarse)').matches;
             const buttonSize = isMobile ? 44 : 28; // 44px for mobile, 28px for desktop
             const spriteSize = 40;
@@ -1433,6 +1440,7 @@ export class CNodeFrameSlider extends CNode {
     // Pin/Unpin toggle function
     togglePin() {
         this.pinned = !this.pinned;
+        this.pinButton.setAttribute("aria-pressed", String(this.pinned));
         const isMobile = window.innerWidth <= 768 || window.matchMedia('(hover: none) and (pointer: coarse)').matches;
         const buttonSize = isMobile ? 44 : 28; // 44px for mobile, 28px for desktop
         const spriteSize = 40;
@@ -1482,6 +1490,16 @@ export class CNodeFrameSlider extends CNode {
         this.audioButton.style.backgroundPosition = 
             `-${location.col * spriteSize * scaleFactor}px -${location.row * spriteSize * scaleFactor}px`;
         this.audioButton.title = isMuted ? 'Unmute Audio' : 'Mute Audio';
+        this.audioButton.setAttribute("aria-label", this.audioButton.title);
+    }
+
+    jumpFrames(delta) {
+        if (par.playbackLocked) return;
+        par.paused = true;
+        GlobalDateTimeNode.liveMode = false;
+        this.setFrame(Math.max(0, Math.min(Number(this.sliderInput.max), this.sliderFrame() + delta)));
+        this.updatePlayPauseButton();
+        setRenderOne(true);
     }
 
     // Advance a single frame function

@@ -60,3 +60,17 @@ test("the regression harness gets every track and the pairing, with no dialog", 
     expect(document.querySelector("button")).toBeNull();
     expect(result).toEqual({selected: [0, 1, 2], pairByLoadOrder: true});
 });
+
+test("the track picker owns scene keys and Escape cancels a nested selection", async () => {
+    const scene = jest.fn();
+    document.addEventListener("keydown", scene);
+    const result = showMultiTrackLoadDialog(previewInfos, false, null);
+    const press = key => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key, bubbles:true}));
+    expect(document.activeElement).toBe(button("Load All"));
+    press(".");
+    button("Select...").click();
+    press("Escape");
+    expect((await result).selected).toBeNull();
+    expect(scene).not.toHaveBeenCalled();
+    document.removeEventListener("keydown", scene);
+});

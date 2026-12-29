@@ -699,3 +699,22 @@ describe('a sitch opened as a template', () => {
         });
     });
 });
+
+test('Save Local uses the displayed file even after a server rename', async () => {
+    setSit({sitchName: 'A'});
+    const file = {name: 'A.json'};
+    Object.assign(manager, {localSitchEntry: file, localSaveTargetArmed: true, directoryHandle: {},
+        isDesktopLocalFsAvailable: () => false, ensureWorkingFolderWriteAccess: async () => true,
+        updateLocalGUI: jest.fn()});
+    typedName = 'B';
+    await manager.saveSitchAs();
+    expect(Sit.sitchName).toBe('B');
+    expect(await manager.saveLocal()).toBe(true);
+    expect(manager.saveSitchNamed).toHaveBeenLastCalledWith('A', true, manager.directoryHandle, file);
+});
+
+test('an unreadable folder cannot authorize an overwrite', async () => {
+    const directoryHandle = {getFileHandle: jest.fn().mockRejectedValue(new Error('offline'))};
+    await expect(saveMethods.confirmOverwriteForNamedSave.call(manager,
+        {local: true, directoryHandle, sitchName: 'A'})).rejects.toThrow('offline');
+});

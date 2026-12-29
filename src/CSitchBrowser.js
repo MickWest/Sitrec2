@@ -101,9 +101,8 @@ export class CSitchBrowser {
         // The order of the user's local templates, from their label file: {sitchName: sortOrder}.
         // A local template that is not in it goes last (localTemplateOrder).
         this.localTemplateSortOrders = {};
-        // The same, as the server has it: as read, or as sent by the last label save that worked.
-        // A failed save of a new order shows this one again.
-        this._savedLocalTemplateSortOrders = {};
+        // Include individual records missed by an earlier failed label write.
+        this._failedLabelUpdates = new Set();
         // Changes to one server file go one at a time, in the order of the user's actions,
         // so that an older change never arrives after a newer one.
         this._metadataSaveQueue = Promise.resolve();
@@ -131,6 +130,8 @@ export class CSitchBrowser {
         // When true, open() will be called soon — other code should skip redundant fetches.
         this.pendingOpen = false;
         this._featuredFetchPromise = null;
+        this._featuredSaveQueue = Promise.resolve();
+        this._featuredSavesPending = 0;
         this._loadSequence = 0;
         this._unavailableLists = [];
         this._featuredListRead = false;
@@ -280,6 +281,7 @@ export class CSitchBrowser {
     _setFeaturedSitchesFromArray(featuredArr) {
         this._featuredListRead = Array.isArray(featuredArr);
         this.featuredSitches = this._sharedMapFromArray(featuredArr);
+        this._savedFeatured = this._cloneFeaturedSitches();
     }
 
     // The Map for a shared label ("Featured", "Global Template"), or null for a normal label.
@@ -375,8 +377,13 @@ export class CSitchBrowser {
             });
     }
 
-    fetchFromServer() {
+    async fetchFromServer() {
         const sequence = ++this._loadSequence;
+        // A quick close and reopen must read the result of the latest queued edits.
+        while (this._metadataSavesPending || this._featuredSavesPending) {
+            await Promise.all([this._metadataSaveQueue, this._featuredSaveQueue]);
+            if (sequence !== this._loadSequence) return;
+        }
         this._featuredListRead = false;
         // A build with no server saves (serverless or desktop) has no server lists. It
         // has only the build's copy of the global templates.
@@ -410,7 +417,7 @@ export class CSitchBrowser {
             .then(([sitchData, serverMetadata, featuredData, globalTemplates, bundledTemplates]) => {
                 if (sequence !== this._loadSequence) return;
                 this._unavailableLists = unavailable;
-                this._serverMetadata = serverMetadata;
+                this._serverMetadata = serverMetadata && JSON.parse(JSON.stringify(serverMetadata));
                 const metaData = serverMetadata || {labels: [], sitchLabels: {}};
                 const ssVersions = metaData.screenshotVersions || {};
                 this.sitches = (sitchData ?? []).map(e => {
@@ -436,7 +443,6 @@ export class CSitchBrowser {
                 const localOrders = metaData.localTemplateSortOrders;
                 this.localTemplateSortOrders = (localOrders && typeof localOrders === "object" && !Array.isArray(localOrders))
                     ? {...localOrders} : {};
-                this._savedLocalTemplateSortOrders = {...this.localTemplateSortOrders};
 
                 this._setFeaturedSitchesFromArray(featuredData?.sitches);
                 this.templateSitches = this._sharedMapFromArray(globalTemplates);
@@ -470,7 +476,6 @@ export class CSitchBrowser {
                 this.sitches = [];
                 this.templateSitches = new Map();
                 this.localTemplateSortOrders = {};
-                this._savedLocalTemplateSortOrders = {};
                 this.bundledTemplates = [];
                 this._ensurePermanentLabels();
                 this.applyFilterAndSort();
@@ -2487,15 +2492,23 @@ export class CSitchBrowser {
         this.rebuildContent();
     }
 
-    // After the last label save failed: if the order of the local templates is not the one
-    // the server has, show the server's order again, and say so.
-    _restoreSavedLocalTemplateOrder() {
-        const saved = this._savedLocalTemplateSortOrders ?? {};
-        if (sameSortOrders(this.localTemplateSortOrders, saved)) return;
-        this.localTemplateSortOrders = {...saved};
-        showError("The order of your personal templates could not be saved.");
+    _restoreSavedMetadata() {
+        if (!this._serverMetadata) return;
+        const saved = JSON.parse(JSON.stringify(this._serverMetadata));
+        const orderChanged = !sameSortOrders(this.localTemplateSortOrders, saved.localTemplateSortOrders);
+        this.localTemplateSortOrders = saved.localTemplateSortOrders ?? {};
+        this.userLabels = saved.labels ?? [];
+        this.sitchLabels = saved.sitchLabels ?? {};
+        this._ensurePermanentLabels();
+        if (this.activeLabel && !["Unlabeled", "Featured"].includes(this.activeLabel)
+            && !this.userLabels.some(label => label.name === this.activeLabel)) this.activeLabel = null;
         this.applyFilterAndSort();
-        if (this.overlay) this.rebuildContent();
+        if (this.overlay) {
+            this._rebuildSidebar();
+            this.rebuildContent();
+        }
+        showError(orderChanged ? "The order of your personal templates could not be saved."
+            : "Your label changes could not be saved. The last saved labels have been restored. Please try again.");
     }
 
     // ==================== CUSTOM DRAG (no native DnD) ====================
@@ -2705,7 +2718,6 @@ export class CSitchBrowser {
     _addLabelToSitches(sitchKeys, labelName) {
         if (labelName === "Featured") {
             if (!this._canEditFeatured()) return;
-            const previousFeatured = this._cloneFeaturedSitches();
             const added = [];
             for (const sitchKey of sitchKeys) {
                 const sitch = this._getSitch(sitchKey);
@@ -2722,7 +2734,7 @@ export class CSitchBrowser {
             }
             if (added.length > 0) {
                 this._refreshSharedState();
-                this._saveFeatured(previousFeatured);
+                this._saveFeatured();
             }
             return;
         }
@@ -2756,7 +2768,6 @@ export class CSitchBrowser {
     _removeLabelFromSitches(sitchKeys, labelName) {
         if (labelName === "Featured") {
             if (!this._canEditFeatured()) return;
-            const previousFeatured = this._cloneFeaturedSitches();
             const removed = [];
             for (const sitchKey of sitchKeys) {
                 const sitch = this._getSitch(sitchKey);
@@ -2768,7 +2779,7 @@ export class CSitchBrowser {
             }
             if (removed.length > 0) {
                 this._refreshSharedState();
-                this._saveFeatured(previousFeatured);
+                this._saveFeatured();
             }
             return;
         }
@@ -2870,62 +2881,70 @@ export class CSitchBrowser {
     _saveMetadata(changedSitches) {
         // Carry over what the server stores besides labels (screenshotVersions),
         // which the POST would otherwise reset.
-        const body = {
+        const snapshot = JSON.parse(JSON.stringify({
             ...this._serverMetadata,
             labels: this.userLabels,
             sitchLabels: this.sitchLabels,
-            localTemplateSortOrders: {...this.localTemplateSortOrders},
-        };
-        if (changedSitches && changedSitches.length > 0) {
-            body.updateSitches = changedSitches;
-        }
+            localTemplateSortOrders: this.localTemplateSortOrders,
+        }));
         this._metadataSavesPending++;
-        const send = () => fetch(withTestUser(SITREC_SERVER + "metadata.php"), {
-            method: "POST", mode: "cors",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify(body),
-        }).then(r => r.json().catch(() => ({})).then(data => {
-            if (!r.ok || data.error) throw new Error(data.error || `metadata.php returned ${r.status}`);
-            this._savedLocalTemplateSortOrders = body.localTemplateSortOrders;
-            return true;
-        })).catch(err => {
-            console.error("Failed to save metadata:", err);
-            // A later save in the queue sends the newest state anyway.
-            if (this._metadataSavesPending === 1) this._restoreSavedLocalTemplateOrder();
-            return false;
-        }).finally(() => { this._metadataSavesPending--; });
+        const send = async () => {
+            // A later full save must also repair the individual records of a failed write.
+            const updateSitches = [...new Set([...this._failedLabelUpdates, ...(changedSitches ?? [])])];
+            try {
+                const response = await fetch(withTestUser(SITREC_SERVER + "metadata.php"), {
+                    method: "POST", mode: "cors",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify(updateSitches.length ? {...snapshot, updateSitches} : snapshot),
+                });
+                const data = await response.json();
+                if (!response.ok || data.error || !data.success) throw new Error(data.error || "Label save failed");
+                this._serverMetadata = data.metadata ?? snapshot;
+                this._failedLabelUpdates.clear();
+                return true;
+            } catch (err) {
+                console.error("Failed to save metadata:", err);
+                this._failedLabelUpdates = new Set(updateSitches);
+                if (this._metadataSavesPending === 1) this._restoreSavedMetadata();
+                return false;
+            } finally {
+                this._metadataSavesPending--;
+            }
+        };
         this._metadataSaveQueue = this._metadataSavesPending === 1 ? send() : this._metadataSaveQueue.then(send, send);
         return this._metadataSaveQueue;
     }
 
-    _saveFeatured(previousFeatured = null) {
-        const sitches = [];
-        for (const [, info] of this.featuredSitches) {
-            sitches.push({name: info.name, userID: info.userID});
-        }
-        const body = {
-            updateFeatured: true,
-            sitches,
-        };
-        fetch(withTestUser(SITREC_SERVER + "metadata.php"), {
-            method: "POST", mode: "cors",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify(body),
-        }).then(r => {
-            return r.json().catch(() => ({})).then(data => {
-                if (!r.ok) {
-                    throw new Error(data.error || `metadata.php featured save returned ${r.status}`);
+    _saveFeatured() {
+        // Each POST replaces the entire list. Snapshot before waiting for the previous write.
+        const snapshot = this._cloneFeaturedSitches();
+        const sitches = [...snapshot.values()].map(({name, userID}) => ({name, userID}));
+        const send = async () => {
+            try {
+                const response = await fetch(withTestUser(SITREC_SERVER + "metadata.php"), {
+                    method: "POST", mode: "cors",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({updateFeatured: true, sitches}),
+                });
+                const data = await response.json();
+                if (!response.ok || !data.success) throw new Error(data.error || "Featured save failed");
+                this._savedFeatured = snapshot;
+            } catch (err) {
+                console.error("Failed to save featured:", err);
+                // A queued replacement includes all earlier edits. Only the last failure
+                // needs to block new edits and recover the confirmed server list.
+                if (this._featuredSavesPending === 1) {
+                    this._featuredListRead = false;
+                    showError("Could not save the featured sitch list. Please try again.");
+                    await this._reloadFeaturedFromServer(this._savedFeatured);
                 }
-                return data;
-            });
-        }).then(data => {
-            if (data.error) {
-                throw new Error(data.error);
+            } finally {
+                this._featuredSavesPending--;
             }
-        }).catch(err => {
-            console.error("Failed to save featured:", err);
-            return this._reloadFeaturedFromServer(previousFeatured);
-        });
+        };
+        this._featuredSavesPending++;
+        this._featuredSaveQueue = this._featuredSavesPending === 1 ? send() : this._featuredSaveQueue.then(send, send);
+        return this._featuredSaveQueue;
     }
 
     // ==================== FILE DRAG & DROP ====================

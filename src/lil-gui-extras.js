@@ -1841,9 +1841,10 @@ export class CGuiMenuBar {
     dockToSidebar(gui, side = "left") {
         if (isInLeftSidebar(gui)) removeMenuFromLeftSidebar(gui);
         if (isInRightSidebar(gui)) removeMenuFromRightSidebar(gui);
-        if (side === "right") addMenuToRightSidebar(gui);
+        if (side === "center") addMenuToCenterSidebar(gui, this._computeDividerFraction() ?? 0.5);
+        else if (side === "right") addMenuToRightSidebar(gui);
         else addMenuToLeftSidebar(gui);
-        gui.mode = side === "right" ? "SIDEBAR_RIGHT" : "SIDEBAR_LEFT";
+        gui.mode = side === "center" ? "SIDEBAR_CENTER" : side === "right" ? "SIDEBAR_RIGHT" : "SIDEBAR_LEFT";
         gui.lockOpenClose = false;
         gui.open();
         gui.lockOpenClose = true;
@@ -2573,6 +2574,8 @@ export class CGuiMenuBar {
     }
 
     handleTitleMouseDown(event) {
+        if (this._cancelTitleDrag || event.button > 0) return;
+        const pointerId = event.pointerId;
         const newGUI = this.slots.find((gui) => gui.$title === event.target);
 
         // Reset any scroll on the menuBar container (defensive - shouldn't scroll with overflow:hidden)
@@ -2585,6 +2588,7 @@ export class CGuiMenuBar {
 
         const newDiv = this.divs.find((div) => div === newGUI.domElement.parentElement);
 
+        const original = {left: newDiv.style.left, top: newDiv.style.top, mode: newGUI.mode, lock: newGUI.lockOpenClose};
         const startX = event.clientX;
         const startY = event.clientY;
         let hasDragged = false;
@@ -2610,7 +2614,28 @@ export class CGuiMenuBar {
             newGUI.lockOpenClose = true;
         }
 
+        const cleanup = () => {
+            document.removeEventListener("pointermove", boundHandlePointerMove);
+            document.removeEventListener("pointerup", boundHandlePointerUp);
+            document.removeEventListener("pointercancel", cancel);
+            window.removeEventListener("blur", cancel);
+            this._cancelTitleDrag = null;
+            this._hideDropIndicators();
+        };
+        const cancel = e => {
+            if (e?.type === "pointercancel" && e.pointerId !== pointerId) return;
+            cleanup();
+            if (hasUndockedFromSidebar) {
+                this.dockToSidebar(newGUI, wasInLeftSidebar ? "left" : wasInRightSidebar ? "right" : "center");
+            } else {
+                newGUI.mode = original.mode;
+                newGUI.lockOpenClose = original.lock;
+                Object.assign(newDiv.style, {left: original.left, top: original.top});
+                this.applyModeStyles(newGUI);
+            }
+        };
         const boundHandlePointerMove = (event) => {
+            if (event.pointerId !== pointerId) return;
             const dx = Math.abs(event.clientX - startX);
             const dy = Math.abs(event.clientY - startY);
             const wasDragging = hasDragged;
@@ -2664,10 +2689,8 @@ export class CGuiMenuBar {
 
             if (parseInt(newDiv.style.top) < -5) {
                 this.restoreToBar(newGUI);
-                document.removeEventListener("pointermove", boundHandlePointerMove);
-                document.removeEventListener("pointerup", boundHandlePointerUp);
+                cleanup();
                 newGUI.close();
-                this._hideDropIndicators();
                 event.preventDefault();
                 return;
             }
@@ -2692,9 +2715,8 @@ export class CGuiMenuBar {
         document.addEventListener("pointermove", boundHandlePointerMove);
 
         const boundHandlePointerUp = (event) => {
-            document.removeEventListener("pointermove", boundHandlePointerMove);
-            document.removeEventListener("pointerup", boundHandlePointerUp);
-            this._hideDropIndicators();
+            if (event.pointerId !== pointerId) return;
+            cleanup();
 
             if ((wasInLeftSidebar || wasInRightSidebar || wasInCenterSidebar) && !hasUndockedFromSidebar) {
                 event.preventDefault();
@@ -2759,6 +2781,9 @@ export class CGuiMenuBar {
             event.preventDefault();
         }
         
+        this._cancelTitleDrag = cancel;
+        document.addEventListener("pointercancel", cancel);
+        window.addEventListener("blur", cancel);
         document.addEventListener("pointerup", boundHandlePointerUp);
 
         event.preventDefault();
@@ -2798,6 +2823,7 @@ export class CGuiMenuBar {
     }
 
     destroy(all = true) {
+        this._cancelTitleDrag?.();
         if (all) document.removeEventListener("keydown", this._onDropdownEscape, true);
         // Put torn-out folders back into their parents first, so the recursive
         // GUI.destroy() below cleans them up normally instead of leaving

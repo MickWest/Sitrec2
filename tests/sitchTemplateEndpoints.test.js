@@ -211,6 +211,16 @@ function s3ConfiguredEndpointHost() { return ''; }
         expect(await sortOrders()).toEqual([['Starlink Flares', 100]]);
     });
 
+    test.each(['0', '2026', '0026'])('numeric name %s survives metadata round trips', async name => {
+        const body = {sitchLabels: {[name]: ['Deleted']}, screenshotVersions: {[name]: 1},
+            localTemplateSortOrders: {[name]: 100}, updateSitches: [name]};
+        expect((await request('metadata.php', {method: 'POST', headers: USER, body})).json.success).toBe(true);
+        const stored = (await request('metadata.php', {headers: USER})).json;
+        expect(stored.sitchLabels).toEqual(body.sitchLabels);
+        expect(stored.screenshotVersions).toEqual(body.screenshotVersions);
+        expect(stored.localTemplateSortOrders).toEqual(body.localTemplateSortOrders);
+    });
+
     test("a user's label file keeps the order of their local templates, and only valid entries", async () => {
         const labels = {
             labels: [{name: 'Local Template', color: '#7cb342'}],

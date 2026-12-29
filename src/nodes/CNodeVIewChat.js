@@ -182,7 +182,7 @@ class CNodeViewChat extends CNodeViewText {
             "\n\nYou can ask me to do things like 'show me orion's belt.'" +
             "\n\nOr simple math like 'what is 2+2' or 'how long is 1° of latitude.'" +
             "\n\nOr anything that you can do with the menu commands, e.g. 'use OSM' or 'ambient only'" +
-            "\n\nYou can toggle me on and off with Tab, or click on the X, or 'Assistant' in the Help menu" +
+            "\n\nYou can toggle me on and off with Tab when the scene has focus, or click on the X, or 'Assistant' in the Help menu" +
             "\n\nThis window can be resized and moved around, and you can scroll the chat log with the mouse wheel. Up arrow will repeat the last command" +
             "\n\nI'm a work in progress, so please be patient with me! Report bugs, quirks, and features you would like to Mick West on Metabunk" +
             "");
@@ -270,6 +270,8 @@ class CNodeViewChat extends CNodeViewText {
         if (hadVoice) this.stopVoice(false);
 
         this.clearOutput();
+        this.historyPosition = 0;
+        this.historyDraft = "";
         this.chatHistory = [];
         this.addSystemMessage("New chat started.\n"
             + (hadVoice ? "Voice stopped — press the microphone to start a new spoken session.\n" : ""));
@@ -469,6 +471,7 @@ class CNodeViewChat extends CNodeViewText {
         // stopVoice(false) rather than stop() on the session: the generation bump also
         // cancels a startup still in flight, which owns a microphone this object cannot
         // yet see. `false` suppresses the chat-log line — the log is being torn down.
+        document.removeEventListener("keydown", this.onChatShortcut);
         this.stopVoice(false);
         // The menu bar outlives this view (it is rebuilt per sitch, the bar is not), so the
         // icon we added to it would otherwise accumulate one stale, dead copy per reload.
@@ -595,25 +598,31 @@ class CNodeViewChat extends CNodeViewText {
      * Set up chat-specific event listeners
      */
     setupChatEventListeners() {
-        // Global capture of the Tab key to toggle visibility
-        document.addEventListener('keydown', (e) => {
-            if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-                e.preventDefault();  // prevent character insertion
-                e.stopPropagation(); // stop other handlers
-                this.toggleChatVisibility();
-            } else if (e.key === 'Escape') {
-                // Floating only — see escapeShouldHide().
-                if (this.escapeShouldHide()) this.hide();
-            }
-        });
+        this.onChatShortcut = e => {
+            if (e.key !== "Tab" || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey ||
+                e.defaultPrevented || e.isComposing || e.repeat) return;
+
+            // A scene click normally leaves focus on the body. A menu opened
+            // with the pointer may also leave it there until the first Tab.
+            const target = e.target === document ? document.activeElement : e.target;
+            if (target !== document.body && target !== document.documentElement &&
+                !target?.matches?.("[data-input-recording-view] > canvas:not([tabindex])")) return;
+            if (Globals.menuBar?.slots?.some(gui => gui.mode === "DOCKED" && !gui._closed)) return;
+            e.preventDefault();
+            this.toggleChatVisibility();
+        };
+        document.addEventListener("keydown", this.onChatShortcut);
 
         // Handle input box key events
         this.inputBox.addEventListener('keydown', (e) => {
             e.stopPropagation();
+            if (e.isComposing || e.keyCode === 229) return;
+            if (e.defaultPrevented) return;
             if (e.key === 'Enter') {
                 this.submitMessage();
             } else if (e.key === 'ArrowUp') {
-                // Navigate chat history up
+                e.preventDefault();
+                if (!this.historyPosition) this.historyDraft = this.inputBox.value;
                 const userMessages = this.chatHistory.filter(msg => msg.role === 'user');
                 if (userMessages.length === 0 || this.historyPosition === userMessages.length) return;
                 const index = userMessages.length - 1 - this.historyPosition;
@@ -621,20 +630,18 @@ class CNodeViewChat extends CNodeViewText {
                 this.setInputTextAndFocus(message.text);
                 this.historyPosition = (this.historyPosition + 1);
             } else if (e.key === 'ArrowDown') {
-                // Navigate chat history down
+                if (!this.historyPosition) return;
+                e.preventDefault();
                 const userMessages = this.chatHistory.filter(msg => msg.role === 'user');
                 this.historyPosition--;
                 if (this.historyPosition <= 0) {
                     this.historyPosition = 0;
-                    this.setInputTextAndFocus("");
+                    this.setInputTextAndFocus(this.historyDraft ?? "");
                 } else {
-                    const index = userMessages.length - 0 - this.historyPosition;
+                    const index = userMessages.length - this.historyPosition;
                     const message = userMessages[index];
                     this.setInputTextAndFocus(message.text);
                 }
-            } else if (e.key === 'Tab') {
-                e.preventDefault();  // Stop tab from shifting focus
-                this.toggleChatVisibility();
             } else if (e.key === 'Escape') {
                 // Floating only — see escapeShouldHide(). Docked, Escape just leaves the
                 // input box, which is the nearest useful thing it can do.
@@ -652,10 +659,6 @@ class CNodeViewChat extends CNodeViewText {
         // Also stop key propagation on the chatLog
         this.chatLog.addEventListener('keydown', (e) => {
             e.stopPropagation();
-            if (e.key === 'Tab') {
-                e.preventDefault();
-                this.toggleChatVisibility();
-            }
         });
 
         // Add click handler to the main div to focus input box when clicking in the chat area
@@ -905,7 +908,7 @@ class CNodeViewChat extends CNodeViewText {
     //
     // A docked window is part of the layout, not something hovering over it: closing it
     // re-flows every view sharing its seams, and Escape is a key people press to dismiss a
-    // dropdown or cancel a selection, not to rearrange their workspace. Tab still toggles
+    // dropdown or cancel a selection, not to rearrange their workspace. Tab in the scene toggles
     // it either way, and the header X and the Show/Views checkbox still close it.
     //
     // Docked means either of the two ways a view can be attached: sharing a seam with

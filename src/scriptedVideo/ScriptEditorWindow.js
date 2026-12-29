@@ -1002,7 +1002,7 @@ export class CScriptEditorWindow extends CNodeView {
 
     // Pop-out / dock reuse the generic CNodeView path (the ⧉ header icon — same as the other
     // poppable views, e.g. Notes / the AI chat). We only add the editor-specific extras: the
-    // timeline canvas needs its key-zoom + resize re-wired to the popup window, and the hover
+    // timeline canvas needs its resize re-wired to the popup window, and the hover
     // hit-testing's cached character width must be re-measured (popup DPI/zoom may differ).
     popOut() {
         super.popOut();
@@ -1010,7 +1010,6 @@ export class CScriptEditorWindow extends CNodeView {
         const win = this._poppedWindow;
         if (win && !win.closed) {
             this._charW = null;
-            this.sv.timeline.attachKeyZoom(win);
             win.addEventListener("resize", () => this.sv.timeline.draw());
             setTimeout(() => this.sv.timeline.draw(), 60);
         }

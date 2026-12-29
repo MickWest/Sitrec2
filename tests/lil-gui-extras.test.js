@@ -452,6 +452,19 @@ describe('CGuiMenuBar Z-Index Management', () => {
         expect(gui.$children.style.position).toBe('');
     });
 
+    test('a cancelled menu drag ignores later moves', () => {
+        const gui = menuBar.addFolder('Cancel drag');
+        const div = gui.domElement.parentElement;
+        const start = div.style.left;
+        const send = (type, x) => gui.$title.dispatchEvent(new PointerEvent(type, {clientX:x, clientY:50, bubbles:true}));
+        send('pointerdown', 100);
+        send('pointermove', 150);
+        send('pointercancel', 150);
+        send('pointermove', 200);
+        expect(gui.mode).toBe('DOCKED');
+        expect(div.style.left).toBe(start);
+    });
+
     test('should apply styling when mode changes to DRAGGING', () => {
         const gui = menuBar.addFolder('Test Menu');
         const titleElement = gui.$title;

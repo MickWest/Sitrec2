@@ -2720,7 +2720,7 @@ export class CCustomManager {
             + k("1-8") + " - View Presets<br>"
             + k("E") + " - Extend Tracks to Ground<br>"
             + "N - Notes (Shift-N docks)<br>"
-            + "Tab - AI Assistant<br>"
+            + "Tab (scene focused) - AI Assistant<br>"
         )
 
 

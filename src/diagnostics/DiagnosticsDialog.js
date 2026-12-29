@@ -49,8 +49,14 @@ export function showSystemDiagnostics() {
         try {
             await navigator.clipboard.writeText(box.value);
         } catch {
+            box.focus();
             box.select();
-            document.execCommand("copy");
+            let copied = false;
+            try { copied = document.execCommand?.("copy"); } catch { /* Manual copy below. */ }
+            if (!copied) {
+                status.textContent = t("diagnostics.manualCopy");
+                return;
+            }
         }
         copy.textContent = t("diagnostics.copied");
         setTimeout(() => { copy.textContent = t("diagnostics.copy"); }, 1500);

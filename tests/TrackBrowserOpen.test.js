@@ -110,3 +110,22 @@ test("g-force sorts valid truth values in either direction and leaves missing va
     browser.applyFilterAndSort();
     expect(browser.filtered.map(entry => entry.key)).toEqual(["high", "middle", "low", "missing"]);
 });
+
+test("closing a pending import prevents a late or duplicate upload", async () => {
+    const {DragDropHandler} = require("../src/DragDropHandler");
+    let release;
+    const browser = new CTrackBrowser({});
+    browser.overlay = document.createElement("div");
+    const getFile = jest.fn(() => new Promise(resolve => { release = resolve; }));
+    browser.filtered = [{key: "A", getFile}];
+    browser.selection.add("A");
+    const first = browser.importSelected();
+    await browser.importSelected();
+    expect(getFile).toHaveBeenCalledTimes(1);
+    browser.close();
+    const next = browser.overlay = document.createElement("div");
+    release(new File([], "A.csv"));
+    await first;
+    expect(browser.overlay).toBe(next);
+    expect(DragDropHandler.uploadDroppedFiles).not.toHaveBeenCalled();
+});

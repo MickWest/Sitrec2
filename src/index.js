@@ -133,7 +133,7 @@ import {takeFileHandoff} from "./FileHandoff";
 // KLV finishing to load and offer the user a frame-rate-choice dialog
 // when the file's labeled fps disagrees with the KLV-UTS-derived rate.
 // See FpsMismatchDialog.js for the rationale and detection logic.
-import "./FpsMismatchDialog";
+import {setupFpsMismatchDialog} from "./FpsMismatchDialog";
 import {CGuiMenuBar, setupHelpSearch} from "./lil-gui-extras";
 import {exportFOVForEditor} from "./FOVInterchange";
 import {exportCameraAsKML} from "./ExportCameraKML";
@@ -3604,6 +3604,7 @@ function disposeEverything() {
 
     // Remove all event listeners
     EventManager.removeAll();
+    setupFpsMismatchDialog();
 
     // specific to the gimbal chart, but no harm in calling it here in case it gets used in other situations
     disposeGimbalChart();
