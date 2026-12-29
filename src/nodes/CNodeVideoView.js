@@ -342,9 +342,8 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
     isVideoAdjustmentsOpen() {
         const contextMenu = Globals.menuBar?.activeContextMenu || Globals.menuBar?.activePersistentMenu;
-        const contextMenuTitle = contextMenu?._title?.textContent || contextMenu?.$title?.textContent;
-        return !!(guiVideoEffectsFolder && !guiVideoEffectsFolder._closed)
-            || (contextMenuTitle === "Video Adjustments");
+        return !!guiVideoEffectsFolder && (!guiVideoEffectsFolder._closed
+            || contextMenu?._mirrorSource === guiVideoEffectsFolder);
     }
 
     updateHistogramVisibilityFromVideoAdjustments() {
@@ -1543,13 +1542,11 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
 
             contextMenu: (e) => {
                 // Show Video Adjustments as a context menu at click position
-                if (!Globals.menuBar || !guiMenus.video || !CustomManager) return;
-                const adjFolder = guiMenus.video.folders.find(
-                    f => (f._title?.textContent || f.$title?.textContent) === 'Video Adjustments'
-                );
-                if (!adjFolder) return;
+                // The folder title is localized. Use the same source as the histogram.
+                const adjFolder = guiVideoEffectsFolder;
+                if (!Globals.menuBar || !guiMenus.video?.folders.includes(adjFolder) || !CustomManager) return;
                 const menu = Globals.menuBar.createStandaloneMenu(
-                    "Video Adjustments", e.clientX, e.clientY, false
+                    adjFolder._title, e.clientX, e.clientY, false
                 );
                 if (!menu) return;
                 if (menu._escapeKeyHandler) {

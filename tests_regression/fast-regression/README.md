@@ -5,6 +5,12 @@ A fast, reliable visual-regression pass over every sitch tagged with the
 Playwright test-runner suite (`tests_regression/regression.test.js`) and easy for
 both humans and AI agents to drive.
 
+## Fast in-app menu tests
+
+Run `node tests_regression/fast-regression/run-menus.mjs` against a current local
+development build. This separate suite drives real menu widgets and checks their
+effects in disposable custom scenes. [Instructions, coverage and adding a case](menus/README.md).
+
 ## Why it's fast
 
 | | Playwright suite | this harness |
