@@ -45,6 +45,8 @@ export class CNodeDisplayTrack extends CNode3DGroup {
     constructor(v) {
         v.layers ??= LAYER.MASK_HELPERS;
         super(v);
+        // Pick tracks by screen distance after checking object rings, never as solid meshes.
+        this.group.userData.ignoreContextMenu = true;
         allowAnimationProperties(this, "visible", "extendToGround", "trackDisplayStep", "lineColor",
             "polyColor", "colorMode", "showInLook", "contrail", "contrailDuration", "contrailWidth",
             "contrailInitialWidth", "contrailRampDistance", "contrailSpread");

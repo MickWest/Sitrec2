@@ -664,3 +664,31 @@ test.each([
         }
     } finally { widget.dispose(); }
 });
+
+test("the whole object ring wins before track picking from either side", () => {
+    const camera = new OrthographicCamera(-50, 50, 50, -50, .1, 100);
+    camera.position.z = 20;
+    camera.updateMatrixWorld();
+    const scene = new Group(), group = new Group();
+    const mesh = new Mesh(new SphereGeometry(1), new MeshBasicMaterial());
+    scene.add(group);
+    group.add(mesh);
+    scene.updateMatrixWorld();
+    const node = {group, applyViewScale() {}};
+    const manager = {list: {}, iterate(callback) { callback("plane", node); }};
+    const view = {camera, scene, raycaster: new Raycaster(), widthPx: 100, heightPx: 100,
+        div: {getBoundingClientRect: () => ({left: 0, top: 0, width: 100, height: 100})},
+        findObjectID: obj => obj === mesh ? "plane" : null};
+    const pick = x => intersectContextObjects(view, x, 50, manager, () => true)[0];
+    try {
+        for (const x of [39, 50, 61]) {
+            expect(pick(x)?.ring).toMatchObject({x: 50, y: 50, radius: 11});
+        }
+        expect(pick(62)).toBeUndefined();
+        mesh.visible = false;
+        expect(pick(59)).toBeUndefined();
+    } finally {
+        mesh.geometry.dispose();
+        mesh.material.dispose();
+    }
+});

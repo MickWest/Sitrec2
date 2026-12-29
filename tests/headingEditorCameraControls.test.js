@@ -1,4 +1,4 @@
-import {PerspectiveCamera, Vector2} from "three";
+import {PerspectiveCamera, Vector2, Vector3} from "three";
 import {CameraMapControls} from "../src/js/CameraControls";
 import {CNodeControllerPTZUI} from "../src/nodes/CNodeControllerPTZUI";
 import {NodeMan} from "../src/Globals";
@@ -10,17 +10,22 @@ jest.mock("../src/nodes/CNodeControllerPTZUI", () => ({CNodeControllerPTZUI: cla
 jest.mock("../src/threeExt", () => ({}));
 jest.mock("../src/LLA-ECEF-ENU", () => ({}));
 jest.mock("../src/EGM96Geoid", () => ({}));
-jest.mock("../src/SphericalMath", () => ({}));
+jest.mock("../src/SphericalMath", () => ({getLocalUpVector: () => new (require("three").Vector3)(0, 0, 1)}));
 jest.mock("../src/mouseMoveView", () => ({}));
 jest.mock("../src/KeyBoardHandler", () => ({isKeyHeld: () => false}));
 jest.mock("../src/configUtils", () => ({isLocal: false}));
-jest.mock("../src/ViewUtils", () => ({mouseToView: (v, x, y) => [x, y]}));
+jest.mock("../src/ViewUtils", () => ({
+    mouseToView: (v, x, y) => [x, y],
+    viewToNDC: (v, x, y) => ({x: x / 100 - 1, y: 1 - y / 100}),
+    withDisplayedCamera: (v, fn) => fn(v.camera),
+    setRaycasterFromCamera: (caster, ndc, camera) => caster.setFromCamera(ndc, camera),
+}));
 jest.mock("../src/raycastGround", () => ({}));
 jest.mock("../src/nodes/CNodeLabels3D", () => ({}));
 jest.mock("../src/nodes/CNodePositionLLA", () => ({}));
 jest.mock("../src/LocalFrame", () => ({}));
 jest.mock("../src/DragResizeUtils", () => ({isViewDragging: false}));
-jest.mock("../src/FisheyeProjection", () => ({fisheyeEquivalentFOVDeg: () => undefined}));
+jest.mock("../src/FisheyeProjection", () => ({fisheyeEquivalentFOVDeg: () => undefined, isFisheyeCamera: () => false}));
 jest.mock("../src/PanoramicCamera", () => ({isPanoramicCamera: () => false}));
 jest.mock("../src/FitViewSync", () => ({fitViewSyncActive: () => true, fitViewSyncPan: jest.fn()}));
 
@@ -117,4 +122,32 @@ test("dragging Look 1 when it shows Camera 3 edits only Camera 3's heading", () 
     expect(third.dragView).toHaveBeenCalledTimes(1);
     expect(headingEditor.dragView).not.toHaveBeenCalled();
     expect(controls.deferCascade).toHaveBeenCalledWith(third);
+});
+
+test("drag translates at the picked altitude and keeps the grab point under the pointer", () => {
+    const camera = controls.view.camera = controls.camera;
+    camera.position.set(0, 0, 1000);
+    camera.updateMatrixWorld();
+    controls.target = new Vector3(0, 0, 900);
+    const plane = controls.pickedDragPlane();
+    controls.mouseEnd.set(125, 110);
+    controls.dragOnPickedPlane(plane);
+    expect(camera.position.z).toBe(1000);
+    const projected = controls.target.clone().project(camera);
+    expect(projected.x).toBeCloseTo(.25);
+    expect(projected.y).toBeCloseTo(-.1);
+});
+
+test("wheel zoom cannot cross the near plane of a picked track", () => {
+    cameraNode.freeLook = true;
+    controls.camera.near = 1;
+    controls.camera.position.set(0, 0, 101);
+    Object.assign(controls, {target: new Vector3(0, 0, 100), zoomGestures: true, enableZoom: true, zoomSpeed: 1});
+    controls.zoomBy(-10, true);
+    expect(controls.camera.position.z).toBeCloseTo(101);
+    controls.camera.position.z = 110;
+    controls.zoomBy(-100, true);
+    expect(controls.camera.position.z).toBeCloseTo(101.1);
+    controls.zoomBy(1, true);
+    expect(controls.camera.position.z).toBeGreaterThan(101.1);
 });

@@ -1,6 +1,6 @@
 import {Globals} from "./Globals";
 import {isPowerSupport, powerLayers} from "./PowerObjectLinks";
-import {mouseToNDC, setRaycasterFromCamera} from "./ViewUtils";
+import {ndcToView, viewToClient, mouseToNDC, setRaycasterFromCamera} from "./ViewUtils";
 
 // Sample neighbouring pixels only for thin supports, only on a context click,
 // and only after the pointer itself has missed all selectable geometry.
@@ -31,11 +31,39 @@ export function prepareObjectForPick(node, view) {
     };
 }
 
+// Use the same projected disk for drawing and picking. Only consider compact
+// objects. A large mesh, terrain tile or support must keep its openings.
+function objectRingPicker(view, mouseX, mouseY) {
+    const {camera} = view;
+    const [left, top] = viewToClient(view, ...ndcToView(view, {x: -1, y: 1}));
+    const [right, bottom] = viewToClient(view, ...ndcToView(view, {x: 1, y: -1}));
+    const projected = camera.position.clone();
+    return object => {
+        const sphere = object.geometry?.boundingSphere;
+        if (!sphere || !object.isMesh || object.isInstancedMesh || !object.layers.test(camera.layers)) return;
+        projected.copy(sphere.center).applyMatrix4(object.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+        if (projected.z >= 0) return;
+        const scale = camera.isPerspectiveCamera ? -1 / projected.z : 1;
+        projected.applyMatrix4(camera.projectionMatrix);
+        if (Math.abs(projected.z) > 1) return;
+        const x = left + (projected.x + 1) * (right - left) / 2;
+        const y = top + (1 - projected.y) * (bottom - top) / 2;
+        const offset = Math.hypot(x - mouseX, y - mouseY);
+        if (offset > 28) return;
+        const pixels = sphere.radius * object.matrixWorld.getMaxScaleOnAxis()
+            * scale * camera.projectionMatrix.elements[5] * (bottom - top) / 2;
+        const radius = Math.max(11, pixels + 4);
+        if (radius > 28 || offset > radius) return;
+        const point = sphere.center.clone().applyMatrix4(object.matrixWorld);
+        return {object, point, distance: point.distanceTo(camera.position), ring: {x, y, radius, offset}};
+    };
+}
+
 export function intersectContextObjects(view, mouseX, mouseY, nodeMan, accept) {
     const {camera,raycaster} = view;
     const ndc = mouseToNDC(view,mouseX,mouseY);
     const previousMask = raycaster.layers.mask;
-    const restore = [], supportRoots = [];
+    const restore = [], supportRoots = [], objectRoots = [];
     try {
         // Per-view terrain is hidden between draws. Restore only the clicked
         // pane's tiles while the visibility filter checks hit ancestors.
@@ -51,6 +79,7 @@ export function intersectContextObjects(view, mouseX, mouseY, nodeMan, accept) {
         nodeMan.iterate((id,node) => {
             if (!node.group?.visible || !node.applyViewScale) return;
             if (isPowerSupport(node) && node.model) supportRoots.push(node.model);
+            else objectRoots.push(node.group);
             const undo = prepareObjectForPick(node,view);
             if (undo) restore.push(undo);
         });
@@ -62,7 +91,29 @@ export function intersectContextObjects(view, mouseX, mouseY, nodeMan, accept) {
         setRaycasterFromCamera(raycaster,ndc,camera);
         const hits = raycaster.intersectObjects(view.scene.children,true).filter(accept);
         const exact = hits.filter(hit => !hit.supportPickMargin);
-        if (exact.some(hit => view.findObjectID(hit.object)) || !supportRoots.length) return exact;
+        const direct = exact.find(hit => view.findObjectID(hit.object));
+        if (direct) {
+            if (direct.instanceId === undefined) {
+                direct.ring = objectRingPicker(view, mouseX, mouseY)(direct.object)?.ring;
+            }
+            return exact;
+        }
+
+        // A direct hit wins. Next pick the nearest visible ring before
+        // considering a track, even when approaching from outside the ring.
+        if (objectRoots.length) {
+            const pick = objectRingPicker(view, mouseX, mouseY);
+            let best;
+            const consider = object => {
+                const hit = pick(object);
+                if (!hit || !view.findObjectID(object) || !accept(hit)) return;
+                if (!best || hit.ring.offset < best.ring.offset
+                    || (hit.ring.offset === best.ring.offset && hit.distance < best.distance)) best = hit;
+            };
+            for (const root of objectRoots) root.traverseVisible(consider);
+            if (best) return [best, ...exact];
+        }
+        if (!supportRoots.length) return exact;
 
         // Ground in front of a support still blocks the near miss. Large empty
         // spaces between legs, and between a guy wire and the mast, stay open.

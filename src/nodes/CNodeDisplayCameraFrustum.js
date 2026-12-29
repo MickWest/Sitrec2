@@ -129,6 +129,7 @@ export class CNodeDisplayCameraFrustum extends CNode3DGroup {
         v.layers ??= LAYER.MASK_HELPERS;
        // v.container = v.camera;
         super(v);
+        this.group.userData.ignoreContextMenu = true;
         this.radius = v.radius ?? 100
         this.input("targetTrack",true)
         this.cameraNode = cameraNode;
