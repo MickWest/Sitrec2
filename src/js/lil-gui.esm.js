@@ -1451,6 +1451,9 @@ class NumberController extends Controller {
                 const dx = touch.clientX - prevClientX;
                 const dy = touch.clientY - prevClientY;
 
+                // Ignore finger jitter while waiting for a tap or a clear
+                // direction. A swipe through the menu must not edit the row.
+                if ( Math.max( Math.abs( dx ), Math.abs( dy ) ) < 5 ) return;
                 if ( Math.abs( dx ) > Math.abs( dy ) ) {
 
                     // We moved horizontally, set the value and stop checking.
@@ -1487,9 +1490,15 @@ class NumberController extends Controller {
 
         const onTouchEnd = e => {
             // another finger lifting is not the end of our drag
-            if ( e && !findDragTouch( e.changedTouches ) ) return;
+            const touch = e && findDragTouch( e.changedTouches );
+            if ( e && !touch ) return;
 
+            // In a scrollable list a tap has no touchmove. Apply its value
+            // on release, after removing the listeners, and never on cancel.
+            const tap = testingForScroll && e?.type === "touchend" &&
+                Math.abs( touch.clientX - prevClientX ) < 5 && Math.abs( touch.clientY - prevClientY ) < 5;
             endTouchDrag();
+            if ( tap ) this._dragStart( prevClientX );
             this._callOnFinishChange();
         };
 
@@ -2063,10 +2072,10 @@ const stylesheet = `.lil-gui {
 }
 @media (pointer: coarse) {
   .lil-gui.allow-touch-styles, .lil-gui.allow-touch-styles .lil-gui {
-    --widget-height: 28px;
+    --widget-height: 34px;
     --padding: 6px;
-    --spacing: 6px;
-    --font-size: 13px;
+    --spacing: 5px;
+    --font-size: 14px;
     --input-font-size: 16px;
     --folder-indent: 10px;
     --scrollbar-width: 7px;

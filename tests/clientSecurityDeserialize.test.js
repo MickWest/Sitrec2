@@ -26,7 +26,8 @@ function harness() {
         NodeMan: {exists: () => false, get: () => undefined, list: {}, recalculateAllRootFirst: jest.fn()},
         TrackManager: {applyDisplayNames() {}},
         TimelineMarkers: {deserialize() {}},
-        ViewMan: {restoreFullscreenFromMods() {}, get: id => (id === 'mainView' ? mainView : undefined)},
+        ViewMan: {restoreFullscreenFromMods: jest.fn(), orientMobileViews: jest.fn(),
+            get: id => (id === 'mainView' ? mainView : undefined)},
         showViewMessage: jest.fn(),
         t,
         setSitchEstablished: jest.fn(),
@@ -185,6 +186,13 @@ describe('initial look-camera placement after loading', () => {
         Object.assign(context.Sit, sitch);
         context.NodeMan.get = id => id === 'fixedCameraPosition' ? position : undefined;
         await manager.finishDeserialization(data, 1);
+        if (sitch.isCustom) {
+            expect(context.ViewMan.orientMobileViews).toHaveBeenCalledWith(true);
+            expect(context.ViewMan.restoreFullscreenFromMods.mock.invocationCallOrder[0])
+                .toBeLessThan(context.ViewMan.orientMobileViews.mock.invocationCallOrder[0]);
+        } else {
+            expect(context.ViewMan.orientMobileViews).not.toHaveBeenCalled();
+        }
         const {canPlaceInitialCamera} = require('../src/InitialCameraPosition');
         expect(canPlaceInitialCamera(position, 'fixedCamera')).toBe(allowed);
     });

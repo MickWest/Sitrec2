@@ -30,9 +30,8 @@ export function setupControlContextMenus() {
         }
         sliderRow = null;
     }, true);
-    document.addEventListener("mousedown", event => {
-        sliderRow = null;
-        if (event.button !== 2 || !Globals.menuBar) return;
+    const showSettings = event => {
+        if (!Globals.menuBar || !event.target?.isConnected) return;
         const anchor = event.target.closest?.(".controller, .lil-folder-toggle, .native-control");
         const controller = anchor?._sitrecController;
         if (!controller || controller._disabled) return;
@@ -47,6 +46,44 @@ export function setupControlContextMenus() {
         event.stopPropagation();
         if (slider) sliderRow = anchor;
         openControlSettingsMenu(controller, anchor, slider, target);
+        return anchor;
+    };
+    document.addEventListener("mousedown", event => {
+        sliderRow = null;
+        if (event.button === 2) showSettings(event);
+    }, true);
+
+    // Hold a control label for the same settings as right-click. Leave the
+    // track, native text selection and ordinary scrolling to their owners.
+    let press, timer, suppressClick;
+    const cancelHold = () => {
+        clearTimeout(timer);
+        press = null;
+    };
+    document.addEventListener("pointerdown", event => {
+        cancelHold();
+        suppressClick = null;
+        if (event.pointerType !== "touch" || event.isPrimary === false) return;
+        if (!event.target.closest?.(".controller .name, .native-control-label, .lil-folder-toggle")) return;
+        press = event;
+        timer = setTimeout(() => {
+            suppressClick = showSettings(event);
+            press = null;
+        }, 500);
+    }, true);
+    document.addEventListener("pointermove", event => {
+        if (press && Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) > 8) cancelHold();
+    }, true);
+    document.addEventListener("pointerup", cancelHold, true);
+    document.addEventListener("pointercancel", cancelHold, true);
+    window.addEventListener("blur", cancelHold);
+    document.addEventListener("click", event => {
+        // A long press on a checkbox label must not also toggle the box.
+        if (suppressClick?.contains(event.target)) {
+            event.preventDefault();
+            event.stopPropagation();
+        }
+        suppressClick = null;
     }, true);
 }
 
@@ -274,17 +311,18 @@ NumberController.prototype._initSlider = function() {
 
 // text width helper function
 // assumes the default lil-gui font
-export function getTextWidth(text) {
+export function getTextWidth(text, touch = false) {
+    const key = JSON.stringify([text, touch]);
     // cache values, as it's an expensive calculation
-    if (textWidths[text] !== undefined) {
-        return textWidths[text];
+    if (textWidths[key] !== undefined) {
+        return textWidths[key];
     }
     // Create a temporary element
     const element = document.createElement('span');
     // Apply styles from the stylesheet
     element.style.fontFamily = `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif`;
-    element.style.fontSize = `11px`;
-    element.style.fontWeight = `normal`;
+    element.style.fontSize = touch ? "13px" : "11px";
+    element.style.fontWeight = touch ? "600" : "normal";
     element.style.fontStyle = `normal`;
     element.style.lineHeight = `1`;
     // Add text to the element
@@ -295,7 +333,7 @@ export function getTextWidth(text) {
     const width = element.offsetWidth;
     // Remove the temporary element
     document.body.removeChild(element);
-    textWidths[text] = width;
+    textWidths[key] = width;
     return width;
 }
 

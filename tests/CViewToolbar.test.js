@@ -223,3 +223,33 @@ test('disposal cancels pending reveal and popup work', () => {
     expect(host.querySelector('.view-toolbar')).toBeNull();
     expect(bar.shown).toBe(false);
 });
+
+test('touch reveal stays up through release and closes after an outside press', () => {
+    jest.advanceTimersByTime(2000);
+    const tab = host.querySelector('.view-reveal-tools');
+    expect(tab.hidden).toBe(false);
+    tab.click();
+    host.dispatchEvent(new Event('pointerleave'));
+    jest.advanceTimersByTime(3000);
+    expect(bar.shown).toBe(true);
+    expect(tab.hidden).toBe(true);
+    expect(bar.pinned).toBe(false);
+    document.body.dispatchEvent(new Event('pointerdown', {bubbles: true}));
+    jest.advanceTimersByTime(1000);
+    expect(bar.shown).toBe(false);
+    expect(tab.hidden).toBe(false);
+    bar.dispose();
+    expect(tab.isConnected).toBe(false);
+});
+
+test('the ambient light slider remains available after lifting a finger', () => {
+    const sun = bar.bar.querySelector('[data-uibar-action="ambient-light"]');
+    const touch = type => Object.assign(new Event(type), {pointerType: 'touch'});
+    sun.dispatchEvent(touch('pointerenter'));
+    sun.click();
+    sun.dispatchEvent(touch('pointerleave'));
+    jest.advanceTimersByTime(2000);
+    expect(bar.hasOpenMenu()).toBe(true);
+    document.body.dispatchEvent(new Event('pointerdown', {bubbles: true}));
+    expect(bar.hasOpenMenu()).toBe(false);
+});

@@ -348,6 +348,93 @@ body.hide-cursor {
     cursor: none;
 }
 
+@media (pointer: coarse), (max-height: 520px), (max-width: 700px) {
+    .bot-bench-dialog { padding: 8px !important; }
+    .bot-bench-dialog > * { flex-shrink: 0 !important; }
+    .bot-bench-dialog > :first-child {
+        position: sticky; top: -8px; padding: 6px 0;
+        background: white; z-index: 6;
+    }
+    .bot-bench-dialog > :has(> table) { min-height: 52vh !important; }
+    .bot-bench-dialog button { min-height: 36px; }
+}
+
+.sidebar-toggle {
+    position: absolute;
+    bottom: calc(var(--playback-height, 20px) + 16px);
+    z-index: 4501;
+    width: 36px;
+    height: 38px;
+    font: 22px system-ui;
+    color: white;
+    background: #152634ee;
+    border: 1px solid #617888;
+    border-radius: 6px;
+    touch-action: manipulation;
+}
+@media (pointer: coarse) {
+    :is(#RightSidebar, #LeftSidebar) { box-sizing: border-box; padding-bottom: 44px; }
+    :is(#RightSidebar, #LeftSidebar):has(~ .sidebar-toggle:not([hidden])) {
+        max-height: calc(100% - var(--playback-height) - 56px);
+    }
+}
+
+/* Touch playback keeps a continuous scrub track below the buttons on
+   phones. Use the same height when the timeline takes over the controls. */
+@media (pointer: coarse), (max-width: 600px) {
+    :root { --playback-height: 44px; }
+    .sit-timeline .transport { height: var(--playback-height) !important; padding: 0 !important; }
+    .playback-buttons {
+        flex: 0 0 min(440px, 70%) !important;
+        margin: 0 !important;
+        align-items: center;
+        justify-content: space-evenly;
+    }
+    .playback-buttons > :is(div,button) {
+        flex: 1 1 0;
+        min-width: 0 !important;
+        max-width: 44px;
+        height: 44px !important;
+        margin: 0 !important;
+        touch-action: manipulation;
+    }
+    .playback-buttons > div[hidden] { display: none !important; }
+    .playback-track {
+        min-width: 0;
+        margin: 0 4px !important;
+    }
+    .frame-playback input {
+        margin: 0;
+        appearance: none;
+        -webkit-appearance: none;
+        background: linear-gradient(#8999ab, #8999ab) center / calc(100% - 16px) 5px no-repeat;
+    }
+    .frame-playback input::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 16px;
+        height: 22px;
+        border: 1px solid #c8edff;
+        border-radius: 7px;
+        background: #1284ce;
+    }
+    .frame-playback input::-moz-range-thumb {
+        width: 14px;
+        height: 20px;
+        border: 1px solid #c8edff;
+        border-radius: 7px;
+        background: #1284ce;
+    }
+    :is(input,textarea,select):not([type=range],[type=checkbox],[type=radio],[type=color]) {
+        font-size: 16px !important;
+    }
+}
+@media (max-width: 600px) {
+    :root { --playback-height: 78px; }
+    .frame-playback { flex-direction: column-reverse; }
+    .playback-buttons { flex: 0 0 44px !important; width: 100% !important; }
+    .playback-track { width: calc(100% - 12px) !important; min-height: 0; }
+}
+
 html, body {
     overflow: hidden;
     margin: 0;
@@ -389,14 +476,34 @@ html, body {
     pointer-events: auto;
 }
 @media (max-width: 600px) {
-    .lil-gui.menu-bar-info { width: 96px; right: 0; }
-    .lil-gui.menu-bar-info > .title {
+    .lil-gui.root.menu-bar-info { width: 96px; right: 0; }
+    .lil-gui.root.menu-bar-info > .title {
         box-sizing: border-box;
         min-width: 0 !important;
         max-width: 100% !important;
     }
-    .menu-bar-info > .children { position: absolute; right: 0; width: min(245px, 100vw); }
+    .menu-bar-info > .children { position: absolute; top: var(--bar-height); right: 0; width: min(245px, 100vw); }
     #menuBarIconStrip { right: 100px !important; }
+}
+@media (pointer: coarse) and (max-width: 1024px) {
+    /* Keep room for File and the picker by wrapping the build stamp. */
+    .lil-gui.root.menu-bar-info { width: 62px; right: 0; }
+    .lil-gui.root.menu-bar-info > .title {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        font-size: 11px;
+        line-height: 15px;
+        padding: 5px 3px !important;
+        text-align: center;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    .menu-bar-info > .children { position: absolute; top: var(--bar-height); right: 0; width: min(245px, 100vw); }
+    #menuBarIconStrip { right: 66px !important; }
+}
+@media (pointer: coarse) and (max-width: 369px) {
+    .lil-gui.root.menu-bar-info:has(> .children:empty) { display: none; }
+    .menu-bar-info:has(> .children:empty) ~ #menuBarIconStrip { right: 0 !important; }
 }
 .sitch-browser { container-type: inline-size; }
 .sitch-browser-load-error {
@@ -421,6 +528,51 @@ html, body {
     }
     .sitch-browser .sitch-browser-search { flex-wrap: wrap; gap: 6px !important; padding: 8px !important; }
     .sitch-browser-search input[type=text] { flex-basis: 100% !important; }
+}
+
+/* Keep saved sitches usable with a finger and with a narrow split-screen window. */
+.sitch-browser-actions { display: none; }
+@media (any-pointer: coarse), (max-width: 750px) {
+    .sitch-browser-actions { display: flex; gap: 6px; padding: 4px; }
+    .sitch-browser-actions button {
+        min-height: 40px; min-width: 44px; padding: 4px;
+        border: 1px solid #455473; border-radius: 6px;
+        font: 600 14px system-ui; color: #8ab4f8; background: #2a2a3e;
+    }
+    .sitch-browser-actions button:first-child { flex: 1; }
+    .sitch-browser-menu > div:not(:empty) { padding-block: 12px !important; }
+    .sitch-browser-menu, .sitch-browser-sidebar, .sitch-browser-thumbs, .sitch-browser-list,
+    .sitch-browser-preview, [data-template-screen] { overscroll-behavior: contain; }
+    .sitch-browser-sidebar > * { flex-shrink: 0 !important; }
+    .sitch-browser-sidebar a, .sitch-browser-sidebar button {
+        padding: 10px 4px !important; margin-bottom: 0 !important;
+        overflow-wrap: anywhere;
+    }
+    .sitch-browser-title, .sitch-browser-columns { padding: 6px 8px !important; }
+    .sitch-browser-title { font-size: 16px !important; overflow-wrap: anywhere; }
+    .sitch-browser-title span { display: none; }
+    .sitch-browser .sitch-browser-search {
+        flex-wrap: wrap; gap: 6px !important; padding: 6px 8px !important;
+    }
+    .sitch-browser-search input, .sitch-browser-search select {
+        min-width: 0; max-width: 100%; font-size: 16px !important;
+    }
+    .sitch-browser-search select { color-scheme: dark; min-height: 36px; }
+    .sitch-browser-list, .sitch-browser-thumbs { padding: 4px 8px !important; }
+    .sitch-browser-list [data-sitch-key] { overflow-wrap: anywhere; flex-wrap: wrap; }
+    .sitch-browser-list [data-sitch-key] > :first-child { flex-basis: 100% !important; }
+    .sitch-browser-grid { gap: 8px !important; }
+    [data-template-screen] { padding: 14px !important; }
+    [data-template-screen] button { min-height: 44px; }
+}
+@media (max-width: 1000px) {
+    .sitch-browser-grid { grid-template-columns: repeat(auto-fill, minmax(min(158px, 100%), 1fr)) !important; }
+    /* The grid picks the number of columns as the phone rotates. */
+    .sitch-browser-columns-label, .sitch-browser-search > input[type=range] { display: none; }
+}
+@media (max-height: 500px) {
+    .sitch-browser-preview { display: none !important; }
+    .sitch-browser-search input[type=text] { flex-basis: 0% !important; }
 }
 
 /* Remove border for docked menus (in the menu bar) */
@@ -450,6 +602,53 @@ html, body {
     pointer-events: none !important;
 }
 
+/* The same controls as a hover reveal, with a visible target on a touchscreen. */
+.view-reveal { display: none; }
+@media (any-pointer: coarse) {
+    .view-reveal:not([hidden]) {
+        display: block; position: absolute; top: 8px; left: 10px; z-index: 60;
+        padding: 2px 8px; height: 32px; min-width: 44px; max-width: calc(100% - 20px);
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        color: #fff; font: 600 13px system-ui; background: rgba(24, 28, 33, .76);
+        border: 1px solid rgba(255, 255, 255, .33); border-radius: 7px;
+        touch-action: manipulation;
+    }
+    .view-reveal.view-reveal-tools:not([hidden]) {
+        top: 48px; min-width: 28px; height: 36px; padding: 0; font-size: 22px;
+    }
+    :root { --sitrec-header-h: 40px; }
+    .view-uibar:not(.view-toolbar) {
+        z-index: 62 !important; /* above the left toolbar tab and peek icons */
+        container-type: inline-size;
+    }
+    .view-uibar:not(.view-toolbar) .view-uibar-icon {
+        min-width: 32px; min-height: 36px; font-size: 16px !important;
+    }
+    .view-uibar-menuslot .lil-gui.root > .title {
+        height: 36px !important; line-height: 28px !important; box-sizing: border-box;
+        min-width: 0 !important; max-width: max(36px, 100cqw - 120px) !important;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    @container (max-width: 180px) {
+        .view-uibar:not(.view-toolbar) .view-uibar-icon {
+            min-width: 26px; padding: 0 2px !important; font-size: 14px !important;
+        }
+    }
+    .view-toolbar { left: 10px !important; top: 46px !important; }
+    .view-uibar-popup input[type=range] { height: 32px; }
+    .resize-handle-se, .resize-handle-sw { width: 26px !important; height: 26px !important; }
+    .resize-handle-se::after {
+        content: ""; position: absolute; right: 6px; bottom: 6px; width: 12px; height: 12px;
+        border: solid rgba(240, 245, 255, .7); border-width: 0 3px 3px 0; border-radius: 1px;
+        filter: drop-shadow(0 1px 1px #222);
+    }
+    .sitrec-layout-divider::after {
+        content: ""; position: absolute; width: 4px; height: min(36px, 60%);
+        background: #bdc6d0; border: 1px solid #30343a; border-radius: 4px;
+    }
+    .sitrec-layout-divider[data-direction=h]::after { height: 4px; width: min(36px, 60%); }
+}
+
 /* Ensure the dropdown content has proper background and connects to the tab */
 .lil-gui.root > .children {
     background: var(--sitrec-bg-panel) !important;
@@ -462,6 +661,72 @@ html, body {
 #menuBar .lil-gui.root > .children {
     max-height: calc(100vh - 35px);
     overflow-y: auto;
+}
+
+@media (pointer: coarse) {
+    #menuBarPicker {
+        height: var(--bar-height);
+        font-size: 16px;
+        /* WebKit paints its native select face over the dark background. */
+        appearance: none;
+        -webkit-appearance: none;
+        border-radius: 0;
+        padding: 0 14px 0 4px;
+        background:
+            linear-gradient(45deg, transparent 50%, currentColor 50%) right 9px center / 5px 5px no-repeat,
+            linear-gradient(135deg, currentColor 50%, transparent 50%) right 4px center / 5px 5px no-repeat,
+            var(--sitrec-bg-title);
+    }
+    #menuBarIconStrip button { min-width: 36px; height: 100%; }
+    #menuBar .lil-gui.root, .lil-gui.root.menu-bar-info {
+        --title-height: var(--bar-height);
+        max-width: 100vw;
+    }
+    .touch-hold-hint {
+        position: fixed;
+        z-index: 100000;
+        pointer-events: none;
+        transform: translateX(-50%);
+        background: rgba(20,20,20,.9);
+        color: white;
+        border-radius: 14px;
+        padding: 5px 10px;
+        font: 13px system-ui, sans-serif;
+        white-space: nowrap;
+    }
+    .lil-gui.root.touch-menu-popup { position: relative; }
+    #menuBar .lil-gui.root.touch-menu-popup > .title {
+        min-width: 0 !important;
+        max-width: calc(100% - 40px) !important;
+    }
+    .lil-gui.root.touch-menu-popup > .touch-menu-close {
+        position: absolute;
+        top: 0;
+        right: 0;
+        width: 40px;
+        height: var(--title-height);
+        font-size: 24px;
+        text-align: center;
+        pointer-events: auto;
+    }
+    #menuBar .lil-gui.root > .title {
+        touch-action: none;
+        min-width: 0 !important;
+        max-width: var(--picked-title-width, 100%) !important;
+    }
+    #menuBar .lil-gui .lil-gui > .title { touch-action: pan-y; }
+    #menuBar .lil-gui.root > .children, .lil-gui.root.menu-bar-info > .children {
+        max-height: calc(100vh - var(--bar-height) - 4px);
+        max-height: calc(100dvh - var(--bar-height) - 4px);
+        max-width: 100vw;
+        overflow-x: auto;
+        overscroll-behavior: contain;
+    }
+    #menuBar .lil-gui .controller > .widget { min-width: 0; }
+    #menuBar .lil-gui .controller.option select {
+        height: 100%;
+        font-size: 16px;
+    }
 }
 
 /* Custom HTML controller styling */

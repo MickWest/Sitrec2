@@ -533,6 +533,12 @@ export function makeDraggable(element, options = {}) {
             const snapped = calculateSnap(newLeft, newTop, width, height, viewInstance);
             newLeft = snapped.left;
             newTop = snapped.top;
+            // A touch user must still be able to reach the header and the bottom
+            // resize grip. The content box clips anything under the playback strip.
+            if (e.pointerType === "touch" && element.parentElement === ViewMan.container) {
+                newLeft = Math.max(0, Math.min(newLeft, ViewMan.widthPx - width));
+                newTop = ViewMan.topPx + Math.max(0, Math.min(newTop - ViewMan.topPx, ViewMan.heightPx - height));
+            }
         }
 
         // Update element position
@@ -926,6 +932,14 @@ export function makeResizable(element, options = {}) {
                 newTop = snapped.top;
                 newWidth = snapped.width;
                 newHeight = snapped.height;
+                if (e.pointerType === "touch" && element.parentElement === ViewMan.container) {
+                    const right = Math.min(ViewMan.widthPx, newLeft + newWidth);
+                    const bottom = Math.min(ViewMan.topPx + ViewMan.heightPx, newTop + newHeight);
+                    newLeft = Math.max(0, newLeft);
+                    newTop = Math.max(ViewMan.topPx, newTop);
+                    newWidth = Math.max(MIN_VIEW_PX, right - newLeft);
+                    newHeight = Math.max(MIN_VIEW_PX, bottom - newTop);
+                }
             }
 
             // Update element dimensions

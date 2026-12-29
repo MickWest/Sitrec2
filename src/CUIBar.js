@@ -123,13 +123,38 @@ export class CUIBar {
         // DOM descendant of the bar (it just paints outside its box), so one contains() covers
         // the title, the rows and the icons.
         this._onDocumentPointerDown = (e) => {
-            if (!this.hasOpenMenu() || this.bar.contains(e.target)) return;
-            this.closeMenus();
+            if (this.bar.contains(e.target)) return;
+            if (this.hasOpenMenu()) this.closeMenus();
+            this.releaseTouchReveal();
         };
         document.addEventListener('pointerdown', this._onDocumentPointerDown, true);
 
         // The title is itself the view's primary lil-gui menu (like the custom-graph tab menu).
         if (options.title) this.titleMenu = this.addMenu(options.title);
+    }
+
+    // Touch has no hover. A small tab in the host brings back a hidden bar.
+    // Keep it up until an outside press or pin change, without saving a pin.
+    addTouchReveal(label, onChange) {
+        const button = this.revealButton = document.createElement("button");
+        button.type = "button";
+        button.className = this.vertical ? "view-reveal view-reveal-tools" : "view-reveal";
+        button.textContent = this.vertical ? "›" : label + " ▾";
+        button.setAttribute("aria-label", this.vertical ? label : "Show " + label + " controls");
+        this.onTouchReveal = onChange;
+        button.addEventListener("click", event => {
+            event.stopPropagation();
+            this.touchRevealed = true;
+            onChange(true);
+        });
+        button.hidden = this.shown || Globals.regression;
+        this.host.appendChild(button);
+    }
+
+    releaseTouchReveal() {
+        if (!this.touchRevealed) return;
+        this.touchRevealed = false;
+        this.onTouchReveal(false);
     }
 
     // Is any menu on this bar open? While one is, the bar must stay VISIBLE: the dropdown hangs
@@ -243,6 +268,7 @@ export class CUIBar {
             this.onMenuStateChange?.();
         };
         let tapX = null, tapY = null;
+        gui.$title.addEventListener('pointercancel', () => { tapX = null; });
         gui.$title.addEventListener('pointerdown', (e) => { tapX = e.clientX; tapY = e.clientY; });
         gui.$title.addEventListener('pointerup', (e) => {
             if (tapX === null) return;
@@ -589,13 +615,21 @@ export class CUIBar {
             el.style.opacity = '0';
             if (now) finish(); else fadeTimer = setTimeout(finish, POPUP_FADE_MS);
         };
+        let touchPopup = false;
         const scheduleHide = () => {
-            if (dragging || hovering > 0 || hideTimer || btn.matches(':focus-visible') || el.querySelector(':focus-visible')) return;
+            if (touchPopup || dragging || hovering > 0 || hideTimer || btn.matches(':focus-visible') || el.querySelector(':focus-visible')) return;
             hideTimer = setTimeout(() => { hideTimer = null; popup.close(); }, POPUP_HIDE_DELAY_MS);
         };
         for (const target of [btn, el]) {
-            target.addEventListener('pointerenter', () => { hovering++; popup.show(); });
-            target.addEventListener('pointerleave', () => { hovering = Math.max(0, hovering - 1); scheduleHide(); });
+            target.addEventListener('pointerenter', event => {
+                touchPopup = event.pointerType === 'touch';
+                if (!touchPopup) hovering++;
+                popup.show();
+            });
+            target.addEventListener('pointerleave', event => {
+                if (event.pointerType !== 'touch') hovering = Math.max(0, hovering - 1);
+                scheduleHide();
+            });
             target.addEventListener('focusin', () => popup.show());
             target.addEventListener('focusout', () => queueMicrotask(scheduleHide));
         }
@@ -889,7 +923,8 @@ export class CUIBar {
 
     addPinIcon(onToggle) {
         this.onPinToggle = onToggle;
-        this._pin = this.addIcon('\u{1F4CC}', () => this.onPinToggle && this.onPinToggle(), 'Keep this header bar shown. Click again to unpin it: then it shows only while the pointer rests on it.', 'pin');
+        const pin = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 3h10l-2 3v5l4 4H5l4-4V6zM12 15v7"/></svg>';
+        this._pin = this.addIcon(pin, () => this.onPinToggle && this.onPinToggle(), 'Keep this header bar shown. Click again to unpin it: then it shows only while the pointer rests on it.', 'pin');
         return this._pin;
     }
 
@@ -907,6 +942,7 @@ export class CUIBar {
         // 3D rendering — the bar is a pure DOM overlay above the canvas.
         if (Globals.regression) shown = false;
         this.shown = shown;
+        if (this.revealButton) this.revealButton.hidden = shown || Globals.regression;
         this.bar.classList.toggle('view-uibar-hidden', !shown);
         this.bar.style.opacity = shown ? '1' : '0';
         this.bar.style.pointerEvents = shown ? 'auto' : 'none';
@@ -962,6 +998,7 @@ export class CUIBar {
         for (const popup of this._popups ?? []) popup.dispose?.();
         this._popups = null;
         this._peeks = null;
+        this.revealButton?.remove();
         this.bar.remove();
     }
 }
@@ -1041,12 +1078,23 @@ function hasVisibleItems(gui) {
     return gui.controllers.some(c => !c._hidden) || gui.folders.some(f => !f._hidden);
 }
 
-// The dropdown hangs below the bar with no flip and no scroll of its own, so a view docked low
-// in the window would run its menu off the bottom of the screen. Cap it to the space actually
-// below the title and let it scroll. Measured per open, because the view moves.
+// Keep a low or right-docked view's menu reachable. Measure on each open as the view moves.
 function fitDropdownToWindow(gui) {
-    const below = window.innerHeight - gui.$title.getBoundingClientRect().bottom - DROPDOWN_MARGIN_PX;
-    gui.$children.style.maxHeight = Math.max(DROPDOWN_MIN_PX, below) + 'px';
+    const title = gui.$title.getBoundingClientRect();
+    const frame = gui.$title.closest("#Content")?.getBoundingClientRect();
+    const top = document.getElementById("menuBarBlackBar")?.getBoundingClientRect().bottom ?? 0;
+    const below = Math.min(window.innerHeight, frame?.bottom ?? Infinity) - title.bottom - DROPDOWN_MARGIN_PX;
+    const above = title.top - top - DROPDOWN_MARGIN_PX;
+    const up = below < 2 * DROPDOWN_MIN_PX && above > below;
+    const panel = gui.$children;
+    panel.style.top = up ? 'auto' : '100%';
+    panel.style.bottom = up ? '100%' : 'auto';
+    panel.style.maxHeight = Math.max(DROPDOWN_MIN_PX, up ? above : below) + 'px';
+    const left = Math.max(0, frame?.left ?? 0);
+    const right = Math.min(window.innerWidth, frame?.right ?? Infinity);
+    panel.style.maxWidth = (right - left) + 'px';
+    const width = parseFloat(getComputedStyle(panel).width) || 245;
+    panel.style.left = (Math.max(left, Math.min(title.left, right - width)) - title.left) + 'px';
     gui.$children.style.overflowY = 'auto';
 }
 

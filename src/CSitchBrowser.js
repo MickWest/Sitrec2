@@ -785,6 +785,7 @@ export class CSitchBrowser {
                 else this._loadSitch(template.key);
             },
             onNewSitch: () => this._newSitch(),
+            onImportMedia: this.fileManager?.importMedia ? () => this.fileManager.importMedia() : null,
             onBrowse: serverLists ? () => { this._setScreen("browse"); this.show(); } : null,
             onLogin: canLogin ? () => this.fileManager.loginServer() : null,
             onCancel: this.hideCancelButton ? null : () => this.close(),
@@ -831,6 +832,18 @@ export class CSitchBrowser {
         newSitchBtn.addEventListener("mouseleave", () => { newSitchBtn.style.backgroundColor = "#2ea043"; });
         newSitchBtn.addEventListener("click", () => this._newSitch());
         sidebar.appendChild(newSitchBtn);
+
+        if (this.fileManager?.importMedia) {
+            const media = document.createElement("button");
+            media.textContent = "Import Video / Photo";
+            Object.assign(media.style, {
+                padding: "10px 6px", backgroundColor: "#2a2a3e", color: "#8ab4f8",
+                border: "1px solid #8ab4f8", borderRadius: "6px", cursor: "pointer",
+                fontSize: "14px", fontWeight: "600", marginBottom: "6px",
+            });
+            media.addEventListener("click", () => this.fileManager.importMedia());
+            sidebar.appendChild(media);
+        }
 
         // Back to the start screen, when it has a template to show.
         if (this._hasTemplates()) {
@@ -1216,6 +1229,10 @@ export class CSitchBrowser {
         e.preventDefault();
         e.stopPropagation();
 
+        this._showItemActions(idx, e.clientX, e.clientY);
+    }
+
+    _showItemActions(idx, x, y) {
         const sitch = this.filtered[idx];
         if (!sitch) return;
 
@@ -1229,7 +1246,36 @@ export class CSitchBrowser {
             if (this.viewMode === "list") this.updatePreview(sitch);
         }
 
-        this._showContextMenu(e.clientX, e.clientY);
+        this._showContextMenu(x, y);
+    }
+
+    // Touch screens have neither a secondary mouse button nor a reliable double click.
+    // Keep tapping the card itself available for selection and preview.
+    _addTouchActions(item, open, idx) {
+        const actions = document.createElement("div");
+        actions.className = "sitch-browser-actions";
+        const add = (text, label, callback) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = text;
+            button.setAttribute("aria-label", label);
+            button.addEventListener("click", e => {
+                e.stopPropagation();
+                callback(e);
+            });
+            actions.appendChild(button);
+        };
+        const name = this.filtered[idx]?.name ?? "record";
+        add("Open", "Open " + name, open);
+        if (idx !== undefined && this._isLoggedIn()) {
+            add("•••", "Actions for " + name, e => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                this._showItemActions(idx, rect.left, rect.bottom);
+            });
+        }
+        actions.addEventListener("mousedown", e => e.stopPropagation());
+        actions.addEventListener("dblclick", e => e.stopPropagation());
+        item.appendChild(actions);
     }
 
     _updateHighlights() {
@@ -1321,8 +1367,12 @@ export class CSitchBrowser {
                 if (this.viewMode === "thumbnails") {
                     if (e.key === "ArrowRight") delta = 1;
                     else if (e.key === "ArrowLeft") delta = -1;
-                    else if (e.key === "ArrowDown") delta = this.thumbColumns;
-                    else delta = -this.thumbColumns;
+                    else {
+                        // A compact grid uses auto-fill as the phone rotates.
+                        const tracks = getComputedStyle(this._thumbGrid).gridTemplateColumns;
+                        const columns = tracks?.endsWith("px") ? tracks.split(" ").length : this.thumbColumns;
+                        delta = e.key === "ArrowDown" ? columns : -columns;
+                    }
                 } else {
                     delta = (e.key === "ArrowDown" || e.key === "ArrowRight") ? 1 : -1;
                 }
@@ -1379,11 +1429,13 @@ export class CSitchBrowser {
 
         const menu = document.createElement("div");
         this._contextMenu = menu;
+        menu.className = "sitch-browser-menu";
         menu.dataset.interactionNative = "true";
         Object.assign(menu.style, {
             position: "fixed", left: x + "px", top: y + "px",
             backgroundColor: "#2a2a3e", border: "1px solid #555",
             borderRadius: "6px", padding: "4px 0", minWidth: "200px",
+            maxHeight: "calc(100dvh - 8px)", overflowY: "auto", boxSizing: "border-box",
             zIndex: "10010", boxShadow: "0 4px 16px rgba(0,0,0,0.6)",
             fontSize: "13px", color: "#e0e0e0",
         });
@@ -1654,6 +1706,7 @@ export class CSitchBrowser {
 
         // Title
         const titleBar = document.createElement("div");
+        titleBar.className = "sitch-browser-title";
         Object.assign(titleBar.style, { padding: "16px 24px", fontSize: "20px", fontWeight: "600", borderBottom: "1px solid #333", display: "flex", justifyContent: "space-between", alignItems: "center" });
         titleBar.textContent = this._titleText();
         const versionLabel = document.createElement("span");
@@ -1664,6 +1717,7 @@ export class CSitchBrowser {
 
         // Search
         const searchBar = document.createElement("div");
+        searchBar.className = "sitch-browser-search";
         Object.assign(searchBar.style, { padding: "12px 24px", borderBottom: "1px solid #333" });
         const searchInput = this._createSearchInput(() => this.renderRows(this._tbody));
         searchBar.appendChild(searchInput);
@@ -1678,6 +1732,7 @@ export class CSitchBrowser {
 
         // Header row
         const headerRow = document.createElement("div");
+        headerRow.className = "sitch-browser-columns";
         Object.assign(headerRow.style, {
             display: "flex", padding: "10px 24px", borderBottom: "2px solid #444",
             fontSize: "13px", fontWeight: "600", textTransform: "uppercase",
@@ -1712,6 +1767,7 @@ export class CSitchBrowser {
 
         // Scrollable list
         const listContainer = document.createElement("div");
+        listContainer.className = "sitch-browser-list";
         Object.assign(listContainer.style, { flex: "1", overflowY: "auto", padding: "0 24px" });
         this._listScrollContainer = listContainer;
         const tbody = document.createElement("div");
@@ -1757,7 +1813,8 @@ export class CSitchBrowser {
 
         this.updatePreview(this._getSitch(this.selectedKey));
         this._contentArea.appendChild(preview);
-        searchInput.focus();
+        // Focusing on a tap that changes screens would summon the phone keyboard.
+        if (!window.matchMedia?.("(pointer: coarse)").matches) searchInput.focus();
     }
 
     updatePreview(sitch) {
@@ -1836,7 +1893,9 @@ export class CSitchBrowser {
             row.addEventListener("click", (e) => this._handleItemClick(e, idx));
             row.addEventListener("mousedown", (e) => this._handleItemMouseDown(e, idx));
             row.addEventListener("contextmenu", (e) => e.preventDefault());
-            row.addEventListener("dblclick", () => { this.close(); this._loadSitch(sitch.key); });
+            const open = () => { this.close(); this._loadSitch(sitch.key); };
+            row.addEventListener("dblclick", open);
+            this._addTouchActions(row, open, idx);
 
             row._setHighlight = setHighlight;
             tbody.appendChild(row);
@@ -1859,6 +1918,7 @@ export class CSitchBrowser {
 
         // Title
         const titleBar = document.createElement("div");
+        titleBar.className = "sitch-browser-title";
         Object.assign(titleBar.style, { padding: "16px 24px", fontSize: "20px", fontWeight: "600", borderBottom: "1px solid #333", display: "flex", justifyContent: "space-between", alignItems: "center" });
         titleBar.textContent = this._titleText();
         const versionLabel = document.createElement("span");
@@ -1894,6 +1954,7 @@ export class CSitchBrowser {
                 if (val === this.sortColumn + "_" + (this.sortAsc ? "asc" : "desc")) opt.selected = true;
                 sortSelect.appendChild(opt);
             }
+            sortSelect.setAttribute("aria-label", "Sort by");
             sortSelect.addEventListener("change", () => {
                 const [col, dir] = sortSelect.value.split("_");
                 this.sortColumn = col; this.sortAsc = dir === "asc";
@@ -1906,10 +1967,12 @@ export class CSitchBrowser {
         // Column slider
         const colLabel = document.createElement("div");
         Object.assign(colLabel.style, { fontSize: "12px", color: "#888", whiteSpace: "nowrap" });
+        colLabel.className = "sitch-browser-columns-label";
         colLabel.textContent = `Columns: ${this.thumbColumns}`;
         searchBar.appendChild(colLabel);
 
         const colSlider = document.createElement("input");
+        colSlider.setAttribute("aria-label", "Thumbnail columns");
         colSlider.type = "range"; colSlider.min = "1"; colSlider.max = "10"; colSlider.value = String(this.thumbColumns);
         Object.assign(colSlider.style, { width: "100px", accentColor: "#8ab4f8" });
         colSlider.addEventListener("input", () => {
@@ -1937,10 +2000,12 @@ export class CSitchBrowser {
 
         // Scrollable grid
         const scrollContainer = document.createElement("div");
+        scrollContainer.className = "sitch-browser-thumbs";
         Object.assign(scrollContainer.style, { flex: "1", overflowY: "auto", padding: "16px 24px" });
         this._thumbScrollContainer = scrollContainer;
 
         const grid = document.createElement("div");
+        grid.className = "sitch-browser-grid";
         Object.assign(grid.style, {
             display: "grid",
             gridTemplateColumns: `repeat(${this.thumbColumns}, 1fr)`,
@@ -1956,7 +2021,8 @@ export class CSitchBrowser {
         // Rubber-band selection
         this._initRubberBand(scrollContainer);
 
-        searchInput.focus();
+        // Focusing on a tap that changes screens would summon the phone keyboard.
+        if (!window.matchMedia?.("(pointer: coarse)").matches) searchInput.focus();
     }
 
     renderThumbnails() {
@@ -2070,7 +2136,9 @@ export class CSitchBrowser {
             card.addEventListener("click", (e) => this._handleItemClick(e, idx));
             card.addEventListener("mousedown", (e) => this._handleItemMouseDown(e, idx));
             card.addEventListener("contextmenu", (e) => e.preventDefault());
-            card.addEventListener("dblclick", () => { this.close(); this._loadSitch(sitch.key); });
+            const open = () => { this.close(); this._loadSitch(sitch.key); };
+            card.addEventListener("dblclick", open);
+            this._addTouchActions(card, open, idx);
 
             card._setHighlight = setHighlight;
             this._thumbGrid.appendChild(card);
@@ -2142,7 +2210,9 @@ export class CSitchBrowser {
         info.appendChild(subDiv);
         card.appendChild(info);
 
-        card.addEventListener("dblclick", () => this._triggerWarGovPRRecord(prCode));
+        const open = () => this._triggerWarGovPRRecord(prCode);
+        card.addEventListener("dblclick", open);
+        this._addTouchActions(card, open);
         return card;
     }
 
@@ -2535,7 +2605,9 @@ export class CSitchBrowser {
         let startX, startY, dragging = false;
 
         element.addEventListener("pointerdown", (e) => {
-            if (e.button !== 0) return; // left button only
+            // A swipe scrolls the library. Native scrolling cancels the pointer before
+            // pointerup, which otherwise leaves the drag ghost and listeners behind.
+            if (e.pointerType === "touch" || e.button !== 0 || e.target.closest("button")) return;
             startX = e.clientX;
             startY = e.clientY;
             dragging = false;

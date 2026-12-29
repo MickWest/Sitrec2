@@ -2223,6 +2223,7 @@ export const setupMethods = {
                         this.currentViewPreset = "ThreeWide"; // tall video
                     }
                     this.updateViewFromPreset();
+                    if (!Globals.regression) ViewMan.orientMobileViews(true);
                 }
             }
 

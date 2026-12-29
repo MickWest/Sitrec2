@@ -10,7 +10,7 @@ export function showAngularSizeDialog({n, observations = null, options = {}, onA
     const panel = document.createElement("form");
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "Angular-size evidence");
-    panel.style.cssText = "background:#18212b;border:1px solid #64778a;border-radius:10px;padding:22px;width:min(650px,90vw);max-height:85vh;overflow:auto;display:grid;gap:12px";
+    panel.style.cssText = "background:#18212b;border:1px solid #64778a;border-radius:10px;box-sizing:border-box;padding:min(22px,4vw);width:min(694px,96vw);grid-template-columns:minmax(0,1fr);max-height:85vh;overflow:auto;display:grid;gap:12px";
     const title = document.createElement("strong"); title.textContent = "Angular-size evidence";
     const info = document.createElement("div");
     info.textContent = "Bounds are observations, not exact sizes. Sparse frames stay sparse. Absolute size is checked against broad object-size envelopes; this does not identify the object. Relative size constrains range changes only if projected physical size stays constant.";

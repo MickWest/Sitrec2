@@ -1,3 +1,4 @@
+import {orientSceneViews} from "./MobileViewLayout";
 import {CManager} from "./CManager";
 import {MENU_BAR_BOTTOM, setupPageStructure} from "./PageStructure";
 import {isConsole} from "./configUtils";
@@ -67,6 +68,21 @@ class CViewManager extends CManager {
                 v.setVisible(visible);
             }
         })
+    }
+
+    orientMobileViews(initial = false) {
+        if (typeof window === "undefined" || !window.matchMedia?.("(pointer: coarse)")?.matches) return;
+        // A fullscreen view temporarily owns its entire rectangle. Rotate
+        // the underlying split only after its original rectangle is restored.
+        if (this.fullscreenView) {
+            this.pendingOrientation = true;
+            return;
+        }
+        this.pendingOrientation = false;
+        const portrait = window.innerHeight > window.innerWidth;
+        const changed = this.portrait !== portrait;
+        this.portrait = portrait;
+        if (initial || changed) orientSceneViews(this, portrait);
     }
 
     updateViewFromPreset(viewName, preset) {
@@ -186,6 +202,7 @@ class CViewManager extends CManager {
             this.fullscreenView.undouble();
         }
         this.fullscreenView = view;
+        if (!view && this.pendingOrientation) this.orientMobileViews(true);
         this.fullscreenSuppressed = new Set();
         if (view) {
             this.iterate((id, v) => {

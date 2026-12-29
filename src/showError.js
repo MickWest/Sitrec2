@@ -79,9 +79,9 @@ export function showError(message, error=null, localDetail="") {
         background: white;
         border-radius: 8px;
         padding: 20px;
-        width: 60vw;
+        width: clamp(min(96vw, 480px), 60vw, 96vw); box-sizing: border-box; overflow-wrap: anywhere;
         max-width: 1200px;
-        max-height: 400px;
+        max-height: min(440px, 94vh); overflow: auto;
         box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
         font-family: Arial, sans-serif;
     `;
@@ -101,7 +101,7 @@ export function showError(message, error=null, localDetail="") {
     textarea.readOnly = true;
     textarea.style.cssText = `
         width: 100%;
-        height: 200px;
+        height: min(200px, 46vh);
         border: 1px solid #ccc;
         border-radius: 4px;
         padding: 10px;
@@ -116,7 +116,7 @@ export function showError(message, error=null, localDetail="") {
     buttonContainer.style.cssText = `
         display: flex;
         gap: 10px;
-        justify-content: flex-end;
+        flex-wrap: wrap; justify-content: flex-end;
         margin-top: 15px;
     `;
 
@@ -208,7 +208,7 @@ function buildModalShell(title, message) {
     // A long list of options (a choice between many saved versions) scrolls in the modal.
     modal.style.cssText = `
         background: white; border-radius: 8px; padding: 20px;
-        width: 60vw; max-width: 480px; max-height: 85vh; overflow-y: auto;
+        width: clamp(min(96vw, 480px), 60vw, 96vw); box-sizing: border-box; overflow-wrap: anywhere; max-width: 480px; max-height: 85vh; overflow-y: auto;
         box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
         font-family: Arial, sans-serif;
     `;
@@ -483,7 +483,7 @@ export function showPrompt(message, {title = "Enter Value", defaultValue = "", o
         };
 
         const btnRow = document.createElement('div');
-        btnRow.style.cssText = `display: flex; gap: 8px; justify-content: flex-end;`;
+        btnRow.style.cssText = `display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end;`;
         btnRow.appendChild(makeModalButton(cancelLabel, '#757575', () => cleanup(null)));
         btnRow.appendChild(makeModalButton(okLabel, '#1976d2', () => cleanup(input.value)));
         modal.appendChild(btnRow);
@@ -559,7 +559,7 @@ export function showTextEditor(message, {title = "Edit Text", defaultValue = "",
         };
 
         const btnRow = document.createElement('div');
-        btnRow.style.cssText = `display: flex; gap: 8px; justify-content: flex-end;`;
+        btnRow.style.cssText = `display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end;`;
         btnRow.appendChild(makeModalButton(cancelLabel, '#757575', () => cleanup(null)));
         for (const button of buttons) {
             btnRow.appendChild(makeModalButton(button.label, '#1976d2',

@@ -547,6 +547,22 @@ describe('CGuiMenuBar Z-Index Management', () => {
         expect(titleElement.style.getPropertyValue('box-shadow')).toBe('');
     });
 
+    test('a desktop floating menu loads closed in the phone menu bar', () => {
+        const matchMedia = window.matchMedia;
+        const gui = menuBar.addFolder('Time');
+        const data = {Time: {mode: 'DETACHED', lockOpenClose: true, top: '120px', left: '38px'}};
+        try {
+            window.matchMedia = () => ({matches: true});
+            menuBar.modDeserialize(data);
+            expect(gui.mode).toBe('DOCKED');
+            expect(gui._closed).toBe(true);
+            expect(gui.lockOpenClose).toBe(false);
+            expect(data.Time.mode).toBe('DETACHED');
+        } finally {
+            window.matchMedia = matchMedia;
+        }
+    });
+
     test('should preserve styling through serialization and deserialization', () => {
         const gui = menuBar.addFolder('Test Menu');
         const titleElement = gui.$title;
@@ -594,6 +610,120 @@ describe('CGuiMenuBar Z-Index Management', () => {
         expect(titleElement.style.getPropertyValue('border-left')).toBe('');
         expect(titleElement.style.getPropertyValue('border-right')).toBe('');
         expect(titleElement.style.getPropertyValue('box-shadow')).toBe('');
+    });
+
+    const touch = (element, type, x = 20, y = 20, pointerId = 1) => {
+        const event = new PointerEvent(type, {
+            bubbles: true, cancelable: true, pointerType: 'touch', clientX: x, clientY: y, pointerId
+        });
+        element.dispatchEvent(event);
+        return event;
+    };
+
+    test('a second tap closes an open heading without detaching it', () => {
+        const gui = menuBar.addFolder('File');
+        gui.add({value: false}, 'value');
+        gui.close();
+        jest.spyOn(menuBar, 'isMenuOffScreen').mockReturnValue(false);
+        for (const expected of [true, false]) {
+            touch(gui.$title, 'pointerdown');
+            touch(gui.$title, 'pointerup');
+            expect(gui.mode).toBe('DOCKED');
+            expect(gui._closed).toBe(!expected);
+        }
+    });
+
+    test('a touch on a folder toggles once and a vertical swipe scrolls without tearing it out', () => {
+        const gui = menuBar.addFolder('File');
+        gui.add({value: false}, 'value');
+        const folder = gui.addFolder('Import');
+        folder.add({value: false}, 'value');
+        gui.open();
+        folder.close();
+        const title = folder.$title;
+        touch(title, 'pointerdown');
+        touch(title, 'pointercancel');
+        expect(folder._closed).toBe(true);
+        touch(title, 'pointerdown');
+        touch(title, 'pointermove', 23, 50);
+        touch(title, 'pointercancel');
+        expect(folder._closed).toBe(true);
+        expect(folder._detachedContainer).toBeFalsy();
+        expect(touch(title, 'pointerdown').defaultPrevented).toBe(true);
+        touch(title, 'pointerup', 20, 20, 2);
+        expect(folder._closed).toBe(true);
+        jest.spyOn(gui.$children, 'getBoundingClientRect').mockReturnValue({top: 40, bottom: 390});
+        jest.spyOn(folder.domElement, 'getBoundingClientRect').mockReturnValue({top: 340, bottom: 1100});
+        touch(title, 'pointerup');
+        expect(folder._closed).toBe(false);
+        expect(gui.$children.scrollTop).toBe(300);
+        expect(touch(title, 'touchend').defaultPrevented).toBe(true);
+    });
+
+    test('a popup can be dragged, cancelled, rotated and dismissed by touch', () => {
+        const oldMedia = window.matchMedia;
+        window.matchMedia = () => ({matches: true});
+        try {
+            const gui = menuBar.createStandaloneMenu('Point', 30, 40);
+            const div = gui._standaloneContainer;
+            jest.spyOn(div, 'getBoundingClientRect').mockImplementation(() => {
+                const left = parseFloat(div.style.left);
+                const top = parseFloat(div.style.top);
+                return {left, top, right: left + 245, bottom: top + 200, width: 245, height: 200};
+            });
+            jest.spyOn(menuBar, 'isMenuOffScreen').mockReturnValue(false);
+            touch(gui.$title, 'pointerdown', 50, 50);
+            touch(gui.$title, 'pointermove', 80, 80, 2);
+            expect(div.style.left).toBe('30px');
+            touch(gui.$title, 'pointermove', 80, 80);
+            expect(div.style.left).toBe('60px');
+            expect(div.style.top).toBe('70px');
+            touch(gui.$title, 'pointercancel');
+            expect(gui.mode).toBe('DETACHED');
+            touch(gui.$title, 'pointermove', 180, 180);
+            expect(div.style.left).toBe('60px');
+            div.style.left = '2000px';
+            menuBar._checkFloatingMenusOnResize();
+            expect(div.getBoundingClientRect().right).toBe(window.innerWidth);
+            gui.domElement.querySelector('.touch-menu-close').click();
+            expect(div.isConnected).toBe(false);
+        } finally {
+            window.matchMedia = oldMedia;
+        }
+    });
+
+    test('a compatibility mouseover after a tap does not replace the selected menu', () => {
+        const first = menuBar.addFolder('Sitrec');
+        first.add({value: false}, 'value');
+        first.close();
+        const file = menuBar.addFolder('File');
+        file.add({value: false}, 'value');
+        file.open();
+        const oldMedia = window.matchMedia;
+        try {
+            window.matchMedia = query => ({matches: query === '(hover: none)'});
+            first.$title.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
+            expect(file._closed).toBe(false);
+            window.matchMedia = () => ({matches: false});
+            first.$title.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
+            expect(first._closed).toBe(false);
+            expect(file._closed).toBe(true);
+        } finally {
+            window.matchMedia = oldMedia;
+        }
+    });
+
+    test('File stays beside Sitrec on a small phone when the widest menu is in the picker', () => {
+        const headings = ['Sitrec', 'File', 'Satellites', 'Objects'].map((title, index) => {
+            const gui = menuBar.addFolder(title);
+            gui.close();
+            return {gui, div: gui.domElement.parentElement, left: [0, 67, 118, 211][index], width: [67, 51, 93, 79][index], index};
+        });
+        Object.defineProperty(menuBar.menuPicker, 'offsetWidth', {value: 76});
+        menuBar._layoutMenuHeadings(headings, 273, true);
+        expect(menuBar.menuPicker.style.left).toBe('118px');
+        expect(headings[1].div.style.display).toBe('block');
+        expect(headings[2].gui.$title.style.getPropertyValue('--picked-title-width')).toBe('79px');
     });
 
     test('a narrow bar can open each populated menu and returns to individual headings when widened', () => {

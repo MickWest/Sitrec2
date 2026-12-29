@@ -6,6 +6,7 @@ import {applyAffine, interpolatePosition, invertAffine, viewStabilizationMatrix}
 import {EventManager} from "./CEventManager";
 import {isKeyHeld, KeyMan} from "./KeyBoardHandler";
 import {isAltRequired, registerBareKeyOwner} from "./AltShortcuts";
+import {pointerHitRadius} from "./HandleStyle";
 import {registerSurfaceInteraction} from "./SurfaceInteraction";
 import {createVideoExporter, DefaultVideoFormat, getBestFormatForResolution, getVideoExtension} from "./VideoExporter";
 import {drawVideoWatermark, ExportProgressWidget, getExportPrefix} from "./utils";
@@ -359,10 +360,10 @@ export class ObjectTracker {
             // so the tools that use Shift on the video keep it: the mask
             // rectangle (90) and the manual tracking handles (70).
             hitTest: e => e.shiftKey ? (this.videoPointAt(e.clientX, e.clientY) ? {priority: 50} : null)
-                : this.grabAt(e.clientX, e.clientY) ? {} : null,
+                : this.grabAt(e.clientX, e.clientY, e) ? {} : null,
             begin: e => {
                 const place = e.shiftKey ? this.videoPointAt(e.clientX, e.clientY) : null;
-                const grab = e.shiftKey ? null : this.grabAt(e.clientX, e.clientY);
+                const grab = e.shiftKey ? null : this.grabAt(e.clientX, e.clientY, e);
                 if (!grab && !place) return false;
                 // A hidden frame takes no point: say so, or the drag looks broken.
                 const hidden = hiddenRunAt(this.hiddenSpans, Math.floor(par.frame));
@@ -370,6 +371,7 @@ export class ObjectTracker {
                 mouse.newPosition(e, true);
                 this.isDragging = true;
                 this.dragEdit = new PointTrackEdit(this);
+                this.touchOnHead = e.pointerType === "touch" && grab?.keyframe === null;
                 if (grab) {
                     this.draggingKeyframe = grab.keyframe;
                     this.lastMouseX = grab.vX;
@@ -392,6 +394,7 @@ export class ObjectTracker {
                 this.updateSliderStatus();
             },
             move: e => {
+                this.touchOnHead = false;
                 mouse.newPosition(e);
                 const [vX, vY] = view.canvasToVideoCoordsOriginal(mouse.x, mouse.y);
 
@@ -420,8 +423,18 @@ export class ObjectTracker {
                 this.isDragging = false;
                 this.draggingKeyframe = null;
             },
-            end: () => {
+            end: (e, reason) => {
                 if (!this.isDragging) return;
+                // A stationary tap inside the cursor is still a placement.
+                // A drag instead uses the original offset under the finger.
+                if (this.touchOnHead && reason === "released" && !this.tracking && !par.playbackLocked) {
+                    const point = this.videoPointAt(e.clientX, e.clientY);
+                    if (point) {
+                        this.dragEdit.touch(this, Math.floor(par.frame));
+                        this.placeUserPoint(point.vX, point.vY);
+                        this.updateSliderStatus();
+                    }
+                }
                 if (!this.runEdit && !this.holdLoopActive) this.finishPointEdit(this.dragEdit, "Move tracked point");
                 this.dragEdit = null;
                 this.isDragging = false;
@@ -434,6 +447,35 @@ export class ObjectTracker {
             // hearing the pointer over a grabbable point. Pass the moves on: the Delete key
             // finds its keyframe from mouse.x / mouse.y.
             hover: e => { if (e) mouse.handleMouseMove(e); },
+        });
+
+        // A touch away from the cursor can be the start of a pan or pinch. Wait
+        // for release before placing the point, leaving star circles and other
+        // tools above this action, and preserving the video's long-press menu.
+        this.unregisterTapInteraction = registerSurfaceInteraction(view.canvas, {
+            view, model: this, content: false, profile: "pointTrack",
+            enabled: () => this.enabled && this.editable && !this.tracking && !this.holdLoopActive
+                && !par.playbackLocked && !(view.dragKey && isKeyHeld(view.dragKey)),
+            intent: {kind: "pending", priority: 20},
+            hitTest: e => e.pointerType === "touch" && this.videoPointAt(e.clientX, e.clientY) ? {} : null,
+            hitSurface: () => false,
+            contextMenu: e => mouse.handleContextMenu(e),
+            click: e => {
+                const place = this.videoPointAt(e.clientX, e.clientY);
+                if (!place) return;
+                const frame = Math.floor(par.frame);
+                const hidden = hiddenRunAt(this.hiddenSpans, frame);
+                if (hidden) {
+                    showViewMessage(view, t("tracking.hidden.noPoint", {...hidden, frame}));
+                    return;
+                }
+                this.stopStabilizationForTracking();
+                const edit = new PointTrackEdit(this);
+                edit.touch(this, frame);
+                this.placeUserPoint(place.vX, place.vY);
+                this.finishPointEdit(edit, "Place tracked point");
+                this.updateSliderStatus();
+            },
         });
 
         // An unpinned header must not come up over a point it would hide and take the press of.
@@ -924,10 +966,38 @@ export class ObjectTracker {
         this.manualKeyframes.add(frame);
     }
 
-    grabAt(clientX, clientY) {
+    grabAt(clientX, clientY, event) {
         // The cursor and the crosses are not drawn on a stabilized picture.
         if (this.isStabilized()) return null;
         const [vX, vY] = this.videoCoordsAt(clientX, clientY);
+        if (event?.pointerType === "touch") {
+            // Compare in screen pixels, including when only a crop of the source
+            // is visible. Prefer the closest point in a cluster of small crosses.
+            const view = this.videoView;
+            const scale = view.dWidth / (view.sWidth || view.videoWidth || view.originalVideoWidth)
+                * ((view.videoWidth || view.originalVideoWidth) / view.originalVideoWidth);
+            if (scale > 0) {
+                const radius = pointerHitRadius(event, 5) / scale;
+                const headDistance = Math.hypot(vX - this.trackX, vY - this.trackY);
+                let nearest = Math.min(radius, headDistance);
+                let keyframe = null;
+                if (!this.editHeadOnly) {
+                    for (const frame of this.manualKeyframes) {
+                        const pos = this.trackedPositions.get(frame);
+                        if (!pos) continue;
+                        const distance = Math.hypot(vX - pos.x, vY - pos.y);
+                        if (distance <= nearest) {
+                            nearest = distance;
+                            keyframe = frame;
+                        }
+                    }
+                }
+                if (keyframe !== null || headDistance <= Math.max(radius, this.trackRadius)) {
+                    return {keyframe, vX, vY};
+                }
+                return null;
+            }
+        }
         const keyframe = this.editHeadOnly ? null : this.findClickedKeyframe(vX, vY);
         if (keyframe !== null) return {keyframe, vX, vY};
         if (this.isWithinTrackPoint(vX, vY)) return {keyframe: null, vX, vY};
@@ -2954,9 +3024,16 @@ export class ObjectTracker {
         // The frame number rather than a state word: which frame you are looking
         // at is what you actually need when reading a track back, and the colour
         // already says whether tracking is running.
-        ctx.fillText(hiddenRun ? t("tracking.hidden.cursorLabel", {frame: pointFrame, ...hiddenRun}) :
-            `${this.trackName ? this.trackName + ': ' : ''}${pointFrame} (${Math.round(this.trackX)}, ${Math.round(this.trackY)})${estimated ? ' estimated' : interpolated ? ' interpolated' : ''}`,
-            hiddenRun ? 12 : cx + canvasRadius + 10, hiddenRun ? 24 : cy);
+        const label = hiddenRun ? t("tracking.hidden.cursorLabel", {frame: pointFrame, ...hiddenRun}) :
+            `${this.trackName ? this.trackName + ': ' : ''}${pointFrame} (${Math.round(this.trackX)}, ${Math.round(this.trackY)})${estimated ? ' estimated' : interpolated ? ' interpolated' : ''}`;
+        const labelX = hiddenRun ? 12 : cx + canvasRadius + 10;
+        if (Globals.isMobile && labelX + ctx.measureText(label).width > width - 4) {
+            // On a portrait split there may be no room beside the marker.
+            const y = cy < height / 2 ? cy + canvasRadius + 18 : cy - canvasRadius - 8;
+            ctx.fillText(label, 4, hiddenRun ? 24 : Math.max(14, Math.min(height - 5, y)), Math.max(1, width - 8));
+        } else {
+            ctx.fillText(label, labelX, hiddenRun ? 24 : cy);
+        }
         if (this.tracking && this.trackingMethod === 'motion') {
             const background = this.motionRegime.state === 'unknown'
                 ? 'registration unavailable' : this.motionRegime.state;
@@ -3444,6 +3521,7 @@ export function addPointTrack() {
     const tracker = createPointTracker(videoView);
     selectPointTrack(tracker.trackId);
     tracker.enable();
+    showPointPlacementHint(tracker);
     showNewPointTrackFrequencyGraph(tracker.trackId);
     refreshPointTrackList();
     syncTrackControls();
@@ -3454,6 +3532,7 @@ export function addPointTrack() {
 function disposePointTracker(tracker) {
     tracker.disable();
     tracker.unregisterGrabInteraction?.();
+    tracker.unregisterTapInteraction?.();
     tracker.removeHeaderRevealBlocker?.();
     if (tracker.keydownListener) EventManager.removeEventListener('keydown', tracker.keydownListener);
     tracker.overlay?.remove?.();
@@ -3584,6 +3663,13 @@ export function resetObjectTracking() {
     refreshPointTrackList();
     syncTrackControls();
     stabilizeToggleMenuItem?.name(t('tracking.stabilizeToggle.enableLabel'));
+}
+
+function showPointPlacementHint(tracker) {
+    if (!Globals.isMobile) return;
+    const menu = guiMenus.video;
+    if (menu?.mode === "DOCKED" && Globals.menuBar?.slots?.includes(menu)) menu.close();
+    showViewMessage(tracker.videoView, "Tap to place the point. Drag to adjust. Pinch to zoom.", {wrap: true});
 }
 
 function toggleEnableTracking() {
@@ -4166,7 +4252,10 @@ export function addObjectTrackingMenu() {
     addPointTrackFrequencyMenu(trackingFolder);
 
     const menuActions = {
-        enableTracking: toggleEnableTracking,
+        enableTracking: () => {
+            toggleEnableTracking();
+            if (objectTracker?.enabled) showPointPlacementHint(objectTracker);
+        },
         startTracking: toggleStartTracking,
         goToNextUntracked: goToNextUntracked,
         hideFromHere: hideFromHere,

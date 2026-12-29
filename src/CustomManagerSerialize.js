@@ -1981,6 +1981,9 @@ export const serializeMethods = {
         // one view was saved as doubled. Corrupted saves with multiple doubled
         // views are detected and un-doubled here.
         ViewMan.restoreFullscreenFromMods();
+        // Media can finish loading after initial setup. Apply the current
+        // orientation to the restored geometry, once all view mods are in.
+        if (Sit.isCustom && !Globals.regression) ViewMan.orientMobileViews(true);
 
         // Restore the on-demand graph after fullscreen snapshots the views it
         // covers. Creating it earlier hides a graph saved on top of the video,

@@ -277,21 +277,8 @@ document.addEventListener('mousedown', (event) => {
     }
 }, { capture: true });
 
-// CRITICAL: Prevent pull-to-refresh on mobile browsers (especially Android)
-// This works in conjunction with the CSS overscroll-behavior property
-// Some Android browsers need both CSS and JavaScript prevention
-document.addEventListener('touchstart', (event) => {
-    // Allow default touch behavior - we only need to prevent touchmove
-}, { passive: true });
-
-document.addEventListener('touchmove', (event) => {
-    // Only prevent default if user is at the top of the page
-    // This prevents pull-to-refresh while still allowing scrolling in scrollable elements
-    if (window.scrollY === 0) {
-        event.preventDefault();
-    }
-}, { passive: false });
-
+// Root overscroll is contained in extra.css.js. Cancelling touchmove here
+// also prevents native scrolling in every nested menu, list and dialog.
 console.log ("SITREC START " + process.env.BUILD_VERSION_STRING);
 
 // A lazy part of Sitrec that cannot load because the server has a new build gives the user
@@ -1596,6 +1583,7 @@ async function checkFornewSitchObject() {
             if (await newSitch(requestedSitchObject, true) !== false) Globals.sitchDirty = false;
         } catch (error) {
             console.error("Error loading requested sitch object:", error);
+            showError("Could not finish opening this sitch. The scene may be incomplete. Use File → Open to try again or choose another sitch.", error);
         } finally {
             if (CustomManager.chapterRevertRequest === requestedSitchObject) {
                 CustomManager.chapterRevertRequest = null;
@@ -2520,32 +2508,11 @@ async function initializeOnce() {
     initTooltips();
 
 
-    function injectExtraCSS(cssContent) {
-        const styleElement = document.createElement('style');
-        styleElement.textContent = cssContent;
-        document.head.append(styleElement);
-    }
-
-
-
-    // add a meta tag to make the page responsive
-    // suggested as a fix for the font shrinking on Meta Quest
-    // var meta = document.createElement('meta');
-    // meta.name = 'viewport';
-    // meta.content = 'width=device-width, initial-scale=1.0';
-    // document.getElementsByTagName('head')[0].appendChild(meta);
-    //
-
-
-
-    // after the gui has been created it will have injected its styles into the head
-    // so we can now add our own styles
-
-    requestAnimationFrame(() => {
-        // strip off any C++ style comments.
-        const stripped = stripComments(extraCSS)
-        injectExtraCSS(stripped);
-    })
+    // The GUI has injected its base theme. Apply the layout before measuring
+    // views, even when a background tab has suspended animation frames.
+    const styleElement = document.createElement('style');
+    styleElement.textContent = stripComments(extraCSS);
+    document.head.append(styleElement);
 
 }
 
@@ -2752,9 +2719,7 @@ async function setupFunctions() {
 // Start loading the assets in Sit.files, and wait for them to load
 
 //    console.log("START Load Assets")
-    const assetsLoading = Sit.loadAssets();
-//    console.log("WAIT Load Assets")
-    await assetsLoading;
+    await Sit.loadAssets();
 //    console.log("START load inline assets")
     await startLoadingInlineAssets(Sit)
 
@@ -2930,6 +2895,7 @@ async function setupFunctions() {
     // free-floating layout and are skipped in regression mode so the legacy-geometry baselines
     // stay deterministic. Edge-to-edge ⇒ no geometry change either way.
     if (!Globals.regression) {
+        if (Sit.isCustom) ViewMan.orientMobileViews(true);
         if (Sit.layout) {
             LayoutMan.setLayout(Sit.layout);
         } else {

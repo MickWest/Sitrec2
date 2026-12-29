@@ -1,4 +1,5 @@
 import {commandModifier} from "../GestureActions";
+import {showViewMessage} from "../ViewMessage";
 import {undoManager} from "../UndoManager";
 // Manual Tracking - A tracking view that overlays the video and shows manual tracking data
 // User manually places keyframes to track objects
@@ -385,6 +386,28 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
 
         this.manualTrackingFolder.add(this, "showTracking").name(t("trackingOverlay.showTracking.label")).listen()
             .tooltip(t("trackingOverlay.showTracking.tooltip"))
+
+        if (Globals.isMobile) {
+            this.tapToPlace = false;
+            this.manualTrackingFolder.add(this, "tapToPlace").name("Tap to Place Keyframe").listen()
+                .tooltip("Tap the video to add or move a point at this frame. Pinch to zoom first if needed.")
+                .onChange(on => {
+                    if (!on) return;
+                    if (!this.hasVideoGeometry() || par.playbackLocked) {
+                        this.tapToPlace = false;
+                        showViewMessage(this.overlayView, par.playbackLocked
+                            ? "Wait for playback to unlock." : "Load a video first.", {wrap: true});
+                        return;
+                    }
+                    par.paused = true;
+                    par.frame = Math.round(par.frame);
+                    this.revealTrackingOverlay();
+                    if (this.gui.mode === "DOCKED" && Globals.menuBar?.slots?.includes(this.gui)) this.gui.close();
+                    showViewMessage(this.overlayView, "Tap the video to place a keyframe.", {wrap: true});
+                });
+            this.manualTrackingFolder.add(this, "deleteCurrentKeyframe").name("Delete Current Keyframe")
+                .tooltip("Tap a point to go to its frame, then delete that keyframe and its B point.");
+        }
 
         this.manualTrackingFolder.add({resetDraggable: () => {
             const before = this.captureTrackingEdit();
@@ -801,6 +824,8 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
         const hits = this.draggable.filter(d => d.isWithin(x, y));
         if (hits.length <= 1) return hits[0] ?? null;
 
+        // On a phone the default A/B span can be a few screen pixels.
+        // Among overlapping handles on the same frame, pick the nearer one.
         const wantB = !!e.shiftKey;
 
         // Prefer a handle on the current frame, so that stacked keyframes from
@@ -808,6 +833,10 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
         const onFrame = hits.filter(d => d.frame === par.frame);
         const candidates = onFrame.length > 0 ? onFrame : hits;
 
+        if (e.pointerType === "touch") {
+            const distance = d => Math.hypot(x - d.cX, y - d.cY);
+            return candidates.reduce((a, b) => distance(a) <= distance(b) ? a : b);
+        }
         return candidates.find(d => !!d.isB === wantB) ?? candidates[0];
     }
 
@@ -856,13 +885,44 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
         setRenderOne(true);
     }
 
+    revealTrackingOverlay() {
+        // A fresh video can use the camera LOS with the tracking view hidden.
+        // Reveal the editor without changing the selected LOS source.
+        this.showTracking = true;
+        this.setVisible(true);
+        this.updateWH();
+        setRenderOne(true);
+    }
+
+    deleteCurrentKeyframe() {
+        const before = this.captureTrackingEdit();
+        const after = before.filter(k => k.frame !== Math.round(par.frame));
+        if (before.length === after.length) {
+            showViewMessage(this.overlayView, "No keyframe here. Tap a point to select its frame.", {wrap: true});
+            return;
+        }
+        this.restoreTrackingEdit(after);
+        undoManager.recordState("Delete manual tracking point", before, after, state => this.restoreTrackingEdit(state));
+    }
+
+    onMouseCancel(e, x, y) {
+        this._pendingPlacement = false;
+        this.onMouseUp(e, x, y);
+    }
+
     onMouseRollback() {
+        this._pendingPlacement = false;
         const before = this._trackingBefore;
         this._trackingBefore = null;
         if (before) this.restoreTrackingEdit(before);
     }
 
     onMouseUp(e, mouseX, mouseY) {
+        if (this._pendingPlacement) {
+            this._pendingPlacement = false;
+            this.tapToPlace = false;
+            if (this.hasVideoGeometry() && !par.playbackLocked) this.placeKeyframe(mouseX, mouseY);
+        }
         const before = this._trackingBefore;
         this._trackingBefore = null;
         if (before) {
@@ -1608,6 +1668,7 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
 
     getInteractionIntent(e, mouseX, mouseY) {
         if (!this.hasVideoGeometry() || this.showTracking === false || e.button !== 0) return null;
+        if (this.tapToPlace) return {kind: "pending", priority: 70};
         if (commandModifier(e)) return {kind: "click", priority: 70};
         return super.getInteractionIntent(e, mouseX, mouseY);
     }
@@ -1621,6 +1682,12 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
         // if we clicked on a draggable item, then we return true
         // we don't need to check this
         this._trackingBefore = this.captureTrackingEdit();
+        // The router cancels a pending tap when the finger pans or another
+        // finger joins for a pinch. Only a completed tap places the keyframe.
+        if (this.tapToPlace) {
+            this._pendingPlacement = true;
+            return true;
+        }
         if (!commandModifier(e) && super.onMouseDown(e, mouseX, mouseY)) {
             // this means we clicked on a draggable item
             // check to see if the alt key is down
@@ -1651,77 +1718,48 @@ export class CNodeTrackingOverlay extends CNodeActiveOverlay {
                 // rather than the start of a drag.
                 this.draggable.forEach(d => d.dragging = false)
             }
+        }
+        if (commandModifier(e)) {
+            e.preventDefault();
+            this.placeKeyframe(mouseX, mouseY);
+        }
+        return true;
+    }
 
-
-           // if (!commandModifier(e))
-           //     return true;
+    placeKeyframe(mouseX, mouseY) {
+        const [x, y] = mouseToCanvas(this, mouseX, mouseY);
+        const [vX, vY] = this.overlayView.canvasToVideoCoordsOriginal(x, y);
+        // Forbid placing keyframes on a held (synthesized) virtual frame.
+        // Held frames have no unique pixels — they reuse the bracketing
+        // real source frame — so a keyframe authored there would collapse
+        // onto the canonical V at save time and lose information. Force
+        // the user to scrub to a real frame instead.
+        const videoData = this.overlayView?.videoData;
+        if (videoData && videoData.isHeldFrame && videoData.isHeldFrame(par.frame)) {
+            const sourceV = videoData.sourceToVirtual(videoData.virtualToSource(par.frame));
+            console.warn(`[TrackingOverlay] frame ${par.frame} is a held (duplicate) frame; scrub to frame ${sourceV} or the next real frame to place a keyframe.`);
+            if (Globals.isMobile) showViewMessage(this.overlayView, `Duplicate frame. Use frame ${sourceV}.`, {wrap: true});
+            return;
         }
 
-        const [x, y] = mouseToCanvas(this, mouseX, mouseY)
-
-        const [vX, vY] = this.overlayView.canvasToVideoCoordsOriginal(x, y);
-
-         if (commandModifier(e)) {
-            // control key means we add a new one at this frame
-             // we disable the default action
-                e.preventDefault();
-
-            // Forbid placing keyframes on a held (synthesized) virtual frame.
-            // Held frames have no unique pixels — they reuse the bracketing
-            // real source frame — so a keyframe authored there would collapse
-            // onto the canonical V at save time and lose information. Force
-            // the user to scrub to a real frame instead.
-            const videoData = this.overlayView?.videoData;
-            if (videoData && videoData.isHeldFrame && videoData.isHeldFrame(par.frame)) {
-                const sourceV = videoData.sourceToVirtual(videoData.virtualToSource(par.frame));
-                console.warn(`[TrackingOverlay] frame ${par.frame} is a held (duplicate) frame; scrub to frame ${sourceV} or the next real frame to place a keyframe.`);
-                return true;
+        // Carry B along so moving A preserves the angular-size measurement.
+        const point = this.keyframes.find(k => k.frame === par.frame);
+        if (point) {
+            if (point.bPoint) {
+                point.bPoint.x += vX - point.x;
+                point.bPoint.y += vY - point.y;
             }
-
-            // interate over keyframes and find if there is one at this frame
-            let found = false;
-            for (const k of this.keyframes) {
-                if (k.frame === par.frame) {
-                    found = true;
-
-                    // move it to the new position, carrying any B point along by the
-                    // same delta — leaving B behind would silently change the measured
-                    // AB length, and so the range, without the user touching it.
-                    const deltaX = vX - k.x;
-                    const deltaY = vY - k.y;
-                    k.x = vX;
-                    k.y = vY;
-                    if (k.bPoint !== undefined) {
-                        k.bPoint.x += deltaX;
-                        k.bPoint.y += deltaY;
-                    }
-                    this.updateSizeSolution();
-                    this.recalculateCascade();
-
-
-                    break;
-                }
+            point.x = vX;
+            point.y = vY;
+            this.updateSizeSolution();
+        } else {
+            const keyframe = this.add(new CNodeVideoTrackKeyframe({view: this, x, y, frame: par.frame}));
+            this.keyframes.push(keyframe);
+            if (this.usePointB) {
+                this.makeBPoint(keyframe, keyframe.x + DEFAULT_B_OFFSET_PIXELS, keyframe.y);
             }
-
-            if (!found) {
-                console.log("Adding a new keyframe at frame ", par.frame)
-                const keyframe = this.add(new CNodeVideoTrackKeyframe({
-                    view: this,
-                    x: x,
-                    y: y,
-                    frame: par.frame
-                }));
-                this.keyframes.push(keyframe)
-                if (this.usePointB) {
-                    this.makeBPoint(keyframe, keyframe.x + DEFAULT_B_OFFSET_PIXELS, keyframe.y);
-                }
-                this.recalculateCascade();
-            }
-
-         }
-
-
-        return true;
+        }
+        this.recalculateCascade();
     }
 
     renderCanvas(frame) {

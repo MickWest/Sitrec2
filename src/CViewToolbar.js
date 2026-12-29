@@ -46,6 +46,10 @@ export class CViewToolbar extends CUIBar {
         this.bar.setAttribute('role', 'toolbar');
         this.bar.setAttribute('aria-orientation', 'vertical');
         this.bar.setAttribute('aria-label', t('viewToolbar.label'));
+        this.addTouchReveal(t('viewToolbar.label'), shown => {
+            if (shown) this.reveal();
+            else this.scheduleHide();
+        });
         const pin = this.addPinIcon(() => this.setPinned(!this.pinned));
         pin.innerHTML = PIN_ICON;
         setTooltip(pin, t('viewToolbar.pin'));
@@ -92,7 +96,7 @@ export class CViewToolbar extends CUIBar {
     }
 
     scheduleHide(delay = HIDE_DELAY_MS) {
-        if (this._disposed || this.pinned || this._pointerOver || this.hasOpenMenu()
+        if (this._disposed || this.pinned || this.touchRevealed || this._pointerOver || this.hasOpenMenu()
             || this.bar.querySelector(':focus-visible') || this._hideTimer) return;
         this._hideTimer = setTimeout(() => {
             this._hideTimer = null;
@@ -104,6 +108,7 @@ export class CViewToolbar extends CUIBar {
     setPinned(pinned) {
         this.pinned = !!pinned;
         this.view.toolbarPinned = this.pinned;
+        this.releaseTouchReveal();
         super.setPinned(this.pinned);
         if (this.pinned) this.reveal();
         else this.scheduleHide();
