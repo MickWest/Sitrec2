@@ -1,0 +1,82 @@
+#pointing-review {
+    color-scheme: dark;
+    --line: #304352;
+    --muted: #a9bdcd;
+    --cyan: #66dfef;
+    --amber: #ffbf69;
+    background: #0d151e;
+    color: #e6f0fa;
+    font: 13px/1.45 system-ui, sans-serif;
+    width: min(96vw, 1800px);
+    height: 94vh;
+    box-sizing: border-box;
+    padding: 0;
+    border: 1px solid #425669;
+    border-radius: 12px;
+    box-shadow: 0 20px 90px #0009;
+    margin: auto;
+    overflow: auto;
+}
+#pointing-review::backdrop { background: #030a12bf }
+#pointing-review[open] { display: flex; flex-direction: column }
+#pointing-review * { box-sizing: border-box }
+#pointing-review [hidden] { display: none !important }
+#pointing-review :is(header,footer,.bar,.controls,.row) {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+#pointing-review :is(header,footer,.controls) { padding: 10px 16px; background: #16232f }
+#pointing-review header { border-bottom: 1px solid var(--line) }
+#pointing-review h2 { font: 600 18px system-ui; margin: 0 auto 0 0 }
+#pointing-review h3 { margin: 0; font-size: 14px; overflow-wrap: anywhere }
+#pointing-review :is(button,select) {
+    appearance: auto; background: #203343; padding: 6px 10px; border-radius: 5px;
+    color: #eaf4ff; border: 1px solid #395269; cursor: pointer; font: inherit;
+}
+#pointing-review button:hover:enabled { background: #324f63; border-color: var(--cyan) }
+#pointing-review button.primary { background: var(--cyan); color: #061823; font-weight: 650 }
+#pointing-review button.primary:hover { background: #a2f2ff }
+#pointing-review button:disabled { opacity: .42; cursor: default }
+#pointing-review label { display: inline-flex; align-items: center; gap: 4px }
+#pointing-review input { accent-color: var(--cyan); margin: 0 }
+#pointing-review [data-id=empty] { margin: auto; text-align: center; padding: 44px; max-width: 620px }
+#pointing-review [data-id=empty] h3 { font-size: 26px; letter-spacing: -.5px }
+#pointing-review [data-id=empty] p { font-size: 15px; color: var(--muted) }
+#pointing-review :is(small,footer,.muted) { color: var(--muted); font-size: 12px }
+#pointing-review :is(output,.num) { font: 13px/1.5 ui-monospace,monospace; font-variant-numeric: tabular-nums }
+#pointing-review .accent { color: var(--cyan) }
+#pointing-review .warm { color: var(--amber) }
+#pointing-review main { display: grid; flex: 1; grid-template-columns: minmax(0,1fr) 298px; min-height: 300px }
+#pointing-review aside { padding: 14px; overflow: auto; border-left: 1px solid var(--line) }
+#pointing-review .wall { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); grid-auto-rows: minmax(0,1fr); gap: 8px; padding: 10px }
+#pointing-review .wall.single { grid-template-columns: minmax(0,1fr) }
+#pointing-review article { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: 7px; background: #070e15; overflow: hidden }
+#pointing-review article.active { border-color: var(--cyan) }
+#pointing-review article .row { padding: 5px 9px; cursor: pointer; flex-wrap: nowrap; background: #16232f }
+#pointing-review .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0 }
+#pointing-review .image { flex: 1; min-height: 0; display: grid; place-items: center; position: relative }
+#pointing-review .image canvas { position: absolute; cursor: crosshair; max-width: 100%; max-height: 100%; touch-action: none }
+#pointing-review .image small { position: absolute; top: 5px; left: 6px; background: #030b14cb; padding: 1px 5px; pointer-events: none }
+#pointing-review .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin: 12px 0 }
+#pointing-review .metrics div { background: #182733; padding: 7px; border-radius: 4px }
+#pointing-review .metrics strong { display: block; font: 16px ui-monospace, monospace }
+#pointing-review .section { margin: 14px 0 5px; font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted) }
+#pointing-review .item { display: flex; width: 100%; justify-content: space-between; text-align: left; margin-top: 4px; padding: 5px 7px; font-variant-numeric: tabular-nums }
+#pointing-review .bar { padding: 8px 14px; border-block: 1px solid var(--line) }
+#pointing-review input[type=range] { flex: 1; min-width: 80px }
+#pointing-review .tracks { overflow: auto; max-height: 22vh; flex-shrink: 0 }
+#pointing-review .track { display: grid; grid-template-columns: min(24vw,265px) 1fr; align-items: center; padding: 2px 14px; gap: 10px }
+#pointing-review .track.active { background: #193748 }
+#pointing-review .track button { text-align: left; padding: 3px 6px; border: none; background: transparent }
+#pointing-review .plot { position: relative; cursor: crosshair; touch-action: none }
+#pointing-review .plot canvas { width: 100%; display: block; height: 38px }
+#pointing-review .plot i { position: absolute; top: 0; bottom: 0; width: 1px; background: white; pointer-events: none }
+#pointing-review footer { justify-content: space-between; padding-block: 6px }
+#pointing-review [data-id=errors] { color: #ffbe89; white-space: pre-line; max-height: 64px; overflow: auto; padding-inline: 14px }
+@media(max-width:900px) {
+    #pointing-review main { grid-template-columns: minmax(0,1fr) 226px }
+    #pointing-review .wall { grid-template-columns: minmax(0,1fr); overflow: auto; grid-auto-rows: minmax(210px,1fr) }
+    #pointing-review .metrics { grid-template-columns: 1fr }
+}
+#pointing-review aside > .row { margin-bottom: 9px }
+#pointing-review aside section { display: block; background: transparent; padding: 0 }
+#pointing-review .bar select { padding-inline: 5px }

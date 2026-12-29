@@ -137,6 +137,7 @@ function gaussianBlur1D(luma, w, h, sigma) {
 export class ObjectTracker {
     // Unmanaged instances are also used by the tracking probes and unit tests.
     get editable() { return !this.trackId || this === objectTracker; }
+    get isAutoPoint() { return this.trackingMethod === 'autoPoint' || this.trackingMethod === 'autoDarkPoint'; }
 
     constructor(videoView) {
         this.videoView = videoView;
@@ -550,7 +551,10 @@ export class ObjectTracker {
             if (direction === 'forward') {
                 // The keyboard path can be used before Start or Analyse Object
                 // has loaded the selected method's library.
-                if (this.trackingMethod === 'motion' || this.trackingMethod === 'template') {
+                if (this.isAutoPoint) {
+                    const {AutoPointTracker} = await import("./PointTrackAuto");
+                    this.autoPoint = new AutoPointTracker({dark: this.trackingMethod === 'autoDarkPoint'});
+                } else if (this.trackingMethod === 'motion' || this.trackingMethod === 'template') {
                     await loadOpenCV();
                     cv = getCV();
                 } else if (this.trackingMethod === 'opticalflow' && !getJsfeat()) {
@@ -727,7 +731,10 @@ export class ObjectTracker {
                     await runSAM2Tracking(this, runId);
                     return;
                 }
-                if (this.trackingMethod === 'motion' || this.trackingMethod === 'template') {
+                if (this.isAutoPoint) {
+                    const {AutoPointTracker} = await import("./PointTrackAuto");
+                    this.autoPoint = new AutoPointTracker({dark: this.trackingMethod === 'autoDarkPoint'});
+                } else if (this.trackingMethod === 'motion' || this.trackingMethod === 'template') {
                     await loadOpenCV();
                     cv = getCV();
                 } else if (this.trackingMethod === 'opticalflow' && !getJsfeat()) {
@@ -814,7 +821,7 @@ export class ObjectTracker {
                 this.trackedPositions.set(frame, {...prev});
                 this.lastTrackedFrame = frame;
             }
-            else if (this.trackingMethod === 'motion') this.trackedPositions.markUnmeasured(frame);
+            else if (this.trackingMethod === 'motion' || this.isAutoPoint) this.trackedPositions.markUnmeasured(frame);
             return true;
         }
 
@@ -828,6 +835,7 @@ export class ObjectTracker {
         // re-track replaces the frame's old auto point, so that point must
         // not survive as a measurement either; a user point always stays.
         if (!ready) {
+            if (this.isAutoPoint && this.autoPoint) this.autoPoint.pending = null;
             if (force && !this.isUserPoint(frame)) this.trackedPositions.markUnmeasured(frame);
             return true;
         }
@@ -1025,6 +1033,17 @@ export class ObjectTracker {
         return null;
     }
 
+    // Resolve once per search pass. The mask lives in original video pixels,
+    // even when the search runs on a reduced-resolution decode.
+    pointMaskFor(image) {
+        const mask = this.useMask ? NodeMan.get("videoMask", false) : null;
+        const canvas = mask?.maskImageData && mask.maskCanvas;
+        if (!canvas) return null;
+        const sx = canvas.width / (image.width || image.videoWidth);
+        const sy = canvas.height / (image.height || image.videoHeight);
+        return (x, y) => mask.isPointMasked(x * sx, y * sy);
+    }
+
     // Weighted centroid of the connected object under the seed, within the
     // track circle. Disconnected matching objects must not pull its centre.
     // Returns {x, y} in image coordinates or null if no pixel contributed.
@@ -1055,22 +1074,7 @@ export class ObjectTracker {
 
         const radiusSquared = radius * radius;
 
-        // The video mask, resolved ONCE per pass rather than per pixel. Masked pixels are
-        // dropped from the centroid entirely, which is the whole point: the centroid is a
-        // weighted average, so a bright patch of masked ground inside the track radius does not
-        // merely add noise, it DRAGS the tracked point towards itself and the tracker walks off
-        // the object into the trees.
-        //
-        // Applied here because this one pass serves all three centroid rules - bright, dark and
-        // colour - so they cannot disagree about what is off-limits.
-        //
-        // Coordinates are rescaled into the mask canvas rather than used directly: the mask is
-        // in VIDEO pixels (invariant 2 in CNodeMaskOverlay) and this image need not be that
-        // size, so indexing it directly would reject the wrong region on any capped decode.
-        const mask = this.useMask ? NodeMan.get("videoMask", false) : null;
-        const maskCanvas = mask?.maskImageData ? mask.maskCanvas : null;
-        const maskScaleX = maskCanvas ? maskCanvas.width / imgWidth : 1;
-        const maskScaleY = maskCanvas ? maskCanvas.height / imgHeight : 1;
+        const isMasked = this.pointMaskFor(image);
 
         let seed = -1, seedDistance = Infinity;
         for (let roiY = 0; roiY < roiHeight; roiY++) {
@@ -1083,7 +1087,7 @@ export class ObjectTracker {
                 const dy = imgY - centerY;
                 if (dx * dx + dy * dy > radiusSquared) continue;
 
-                if (maskCanvas && mask.isPointMasked(imgX * maskScaleX, imgY * maskScaleY)) continue;
+                if (isMasked && isMasked(imgX, imgY)) continue;
 
                 const index = (roiY * roiWidth + roiX) * 4;
                 const w = weightFn(data[index], data[index + 1], data[index + 2]);
@@ -1166,6 +1170,7 @@ export class ObjectTracker {
         if (given) {
             this.trackX = given.x;
             this.trackY = given.y;
+            this.autoPoint?.reset();
             this.anchorMotionPoint(frame, given);
             // A user point is what the object looks like NOW: take the next template from it.
             this.resetTemplates();
@@ -1198,7 +1203,7 @@ export class ObjectTracker {
         //     tracked frames so a moving feature is followed even when the
         //     stored position at frame-1 is also stale.
         //   other methods: use the interpolated position at frame-1.
-        const predictsPosition = ['highPeak', 'lowPeak', 'centerOnBright', 'centerOnDark', 'centerOnColor']
+        const predictsPosition = ['autoPoint', 'autoDarkPoint', 'highPeak', 'lowPeak', 'centerOnBright', 'centerOnDark', 'centerOnColor']
             .includes(this.trackingMethod);
         let prevPos;
         if (force) {
@@ -1229,6 +1234,10 @@ export class ObjectTracker {
         // output back to tracker coords.
         this.runAlgorithm(frame, currImage, prevPos, (img, pp) => {
             switch (this.trackingMethod) {
+                case 'autoPoint':
+                case 'autoDarkPoint':
+                    this.autoPoint?.measure(this, frame, img, pp);
+                    break;
                 case 'centerOnBright':
                     this.trackBrightCentroid(frame, img, pp);
                     break;
@@ -1282,6 +1291,9 @@ export class ObjectTracker {
                 older = {frame: f, x: p.x, y: p.y};
                 if (recent.frame - f >= 5) break;
             }
+            // A manual correction can be far from a false lock. The jump to
+            // the new spot says nothing about its velocity.
+            if (this.isAutoPoint && this.isUserPoint(f)) break;
         }
         if (!recent) {
             // Unseen for longer than the look-back: keep searching where it was last seen,
@@ -1520,10 +1532,7 @@ export class ObjectTracker {
         if (roiWidth < 1 || roiHeight < 1) return null;
 
         const data = this.readROI(image, minX, minY, roiWidth, roiHeight);
-        const mask = this.useMask ? NodeMan.get("videoMask", false) : null;
-        const maskCanvas = mask?.maskImageData ? mask.maskCanvas : null;
-        const maskScaleX = maskCanvas ? maskCanvas.width / imgWidth : 1;
-        const maskScaleY = maskCanvas ? maskCanvas.height / imgHeight : 1;
+        const isMasked = this.pointMaskFor(image);
 
         const radiusSquared = radius * radius;
         const proximitySquared = Math.max(1, proximityRadius * proximityRadius);
@@ -1537,7 +1546,7 @@ export class ObjectTracker {
                 const dy = imgY - centerY;
                 const dist2 = dx * dx + dy * dy;
                 if (dist2 > radiusSquared) continue;
-                if (maskCanvas && mask.isPointMasked(imgX * maskScaleX, imgY * maskScaleY)) continue;
+                if (isMasked && isMasked(imgX, imgY)) continue;
                 const index = (roiY * roiWidth + roiX) * 4;
                 const w = weightFn(data[index], data[index + 1], data[index + 2]);
                 if (w <= 0) continue;
@@ -4431,6 +4440,8 @@ export function addObjectTrackingMenu() {
     const trackingMethodOptions = {
         'Template Match': 'template',
         'Optical Flow': 'opticalflow',
+        'Auto Bright Spot': 'autoPoint',
+        'Auto Dark Spot': 'autoDarkPoint',
         'Center on Bright': 'centerOnBright',
         'Center on Dark': 'centerOnDark',
         'Center on Color': 'centerOnColor',

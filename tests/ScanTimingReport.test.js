@@ -197,3 +197,18 @@ describe("frame times in the order of display", () => {
         expect(result.summary.ptsFrameCoverage).toBe(1);
     });
 });
+
+test("optional seek index points at the start of each video PES in the original TS", async () => {
+    const ts = transportStream();
+    const plain = await scanTransportStreamForMetadata(ts);
+    const indexed = await scanTransportStreamForMetadata(ts, {indexVideo: true, chunkSize: 188 * 8});
+    expect(plain.videoStreams[0].pesEntries[0]).not.toHaveProperty("fileOffset");
+    expect(indexed.metadataStreams[0].pesEntries).toEqual(plain.metadataStreams[0].pesEntries);
+    const entries = indexed.videoStreams[0].pesEntries;
+    expect(entries).toHaveLength(FRAMES);
+    for (const {fileOffset} of entries) {
+        expect(ts[fileOffset]).toBe(0x47);
+        expect(ts[fileOffset + 1] & 0x40).toBeTruthy();
+        expect(((ts[fileOffset + 1] & 31) << 8) | ts[fileOffset + 2]).toBe(0x100);
+    }
+});

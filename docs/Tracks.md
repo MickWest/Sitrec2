@@ -72,6 +72,31 @@ object on those frames, turn on **Hide Outside Track Data** in the object's fold
 
 ## Working with Multiple Tracks
 
+### Compare Tracks
+
+Open **Tracks → Compare Tracks…** and choose A and B. **Highlight** draws A in cyan and B
+in orange in the main view. The orange line is thinner so you can see both when the
+tracks coincide. A dot marks each available position at the playhead. Closing the panel
+removes the highlights and leaves track settings intact.
+
+The graph covers the sitch timeline. It compares positions at the same frame, including track
+time offsets, smoothing and interpolation. Samples outside a track's known time span and
+samples marked hidden, invalid or unobserved are excluded. A blank stretch means no pair is available.
+The count is in sitch frames, which can differ from the number of original measurements.
+Click **Refresh** after editing a track or its timing.
+
+- Choose **3D distance**, **Horizontal** or **Vertical**. Horizontal and vertical measure
+  components of the separation relative to the local horizon at B. Vertical is unsigned.
+  RMS is the root mean square across paired frames. **CSV** exports all three distances in
+  metres with the frame, UTC and interval numbers.
+- Hover to read a value or click and drag to move the playhead. **Largest** and **Closest**
+  jump to the extremes of the selected measurement. Turn off **Zoom on selection** to keep
+  the camera in place. **Overview** frames both paths. **Restore view** returns the main
+  camera to its position before the first comparison zoom.
+- For a reconstruction split across files, choose the reference as B and use **+** beside A
+  to add the other intervals. Frames covered by more than one interval on a side are
+  ambiguous and are excluded. **Next interval** jumps to the next run of paired frames.
+
 ### Two-Track Setup (Camera + Target)
 
 A common setup for analyzing a video uses two tracks:

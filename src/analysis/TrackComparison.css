@@ -1,0 +1,36 @@
+#track-comparison {
+    position: fixed; left: 2vw; top: 48px; z-index: 10000;
+    width: min(408px, 96vw); max-height: calc(100vh - 64px); overflow: auto;
+    padding: 12px 15px; border: 1px solid #51687e; border-radius: 12px;
+    background: #091a28f5; box-shadow: 0 8px 26px #0006; color: #e6f3ff;
+    font: 13px/1.45 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+    box-sizing: border-box; color-scheme: dark; outline: none;
+}
+#track-comparison [hidden] { display: none !important }
+#track-comparison :is(header,.row,.stats,.scale) {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+}
+#track-comparison header { padding-bottom: 3px }
+#track-comparison header strong { font-size: 17px; flex: 1; cursor: move }
+#track-comparison .row { margin-top: 7px; flex-wrap: wrap }
+#track-comparison .row b { width: 15px; text-align: center }
+#track-comparison :is(button,select) {
+    appearance: auto; background: #1a3448; border: 1px solid #405f75; border-radius: 5px;
+    padding: 4px 8px; font: inherit; color: inherit; cursor: pointer; min-width: 28px;
+}
+#track-comparison select { flex: 1 }
+#track-comparison [data-id=choices] select { width: 0 }
+#track-comparison button:disabled { opacity: .45; cursor: default }
+#track-comparison button:enabled:hover { background: #24516b; border-color: #64deff }
+#track-comparison label { display: flex; gap: 4px; align-items: center; cursor: pointer }
+#track-comparison [data-id=status]:not(:empty) { margin-top: 9px; color: #ffd18b }
+#track-comparison [data-id=pauseLive] { margin-top: 7px }
+#track-comparison .stats { border-top: 1px solid #355064; margin: 10px 0 7px; padding-top: 8px }
+#track-comparison :is(.scale,.stats) { color: #b1c5d5; font-size: 12px }
+#track-comparison .stats strong { display: block; font-size: 16px; color: #fff }
+#track-comparison .plot { position: relative; background: #020d15 }
+#track-comparison .plot canvas { display: block; width: 100%; height: 76px }
+#track-comparison .plot i { position: absolute; top: 0; bottom: 0; width: 2px; background: white }
+#track-comparison .plot input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; touch-action: none; margin: 0; cursor: crosshair }
+#track-comparison .plot:focus-within { outline: 1px solid #96efff }
+#track-comparison [data-id=readout] { margin-top: 5px }

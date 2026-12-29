@@ -36,16 +36,17 @@ import {radians} from "./utils";
  * @param posECEF  Vector3, the platform/sensor position in ECEF metres
  * @param angles   degrees: {platformHeading, platformPitch, platformRoll,
  *                 sensorAz, sensorEl, sensorRoll}
+ * @param local Optional east, north and up vectors for an independent geodetic frame.
  * @returns Matrix4
  */
 export function misbSensorMatrix(posECEF, {
     platformHeading, platformPitch, platformRoll,
     sensorAz, sensorEl, sensorRoll,
-} = {}) {
-    // Basis vectors for the platform at this position.
-    let right = getLocalEastVector(posECEF);
-    let fwd = getLocalNorthVector(posECEF);
-    const up = getLocalUpVector(posECEF);
+} = {}, local = null) {
+    // Offline reviews can supply geodetic axes independent of the open scene.
+    let right = local?.east ?? getLocalEastVector(posECEF);
+    let fwd = local?.north ?? getLocalNorthVector(posECEF);
+    const up = local?.up ?? getLocalUpVector(posECEF);
 
     const m = new Matrix4();
     m.makeBasis(right, up, fwd);

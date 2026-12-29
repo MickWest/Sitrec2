@@ -53,8 +53,10 @@ export class CNodeMISBDataTrack extends CNodeEmptyArray {
         // to enable user override of start time via GUI
         this.fireballObservedInterval = v.fireballObservedInterval ?? false;
         // Hold the first and last positions outside the data's time span, and
-        // do not extrapolate (CNodeTrackFromMISB). Set for sounding tracks.
+        // do not extrapolate (CNodeTrackFromMISB). Set for soundings and
+        // reconstructed intervals that must stop at their last observation.
         this.holdDataEnds = v.holdDataEnds ?? false;
+        this.addSimpleSerial("holdDataEnds");
         if (v.trackFile && v.trackFile.isRelativeTime) {
             this.isRelativeTime = true;
             this.parsingBaseTime = v.trackFile.parsingBaseTime;
