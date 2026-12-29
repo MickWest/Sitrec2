@@ -48,6 +48,7 @@ import {
     computeLocalBoundingBox, getBoundingBoxCorners, gTypes,
 } from "./CNode3DObjectGeometry";
 import {reflectionMethods} from "./CNode3DObjectReflection";
+import {updateObjectCamera} from "../ObjectCameraControls";
 import {proceduralObjectMethods} from "./CNode3DObjectProcedural";
 import {ObjectFlock} from "../ObjectFlock";
 import {installTerrestrialRefractionOnShaderMaterial} from "../atmosphere/terrestrialRefraction";
@@ -193,6 +194,7 @@ export class CNode3DObject extends CNode3DGroup {
         this.isThermalObject = true;
         installObjectDesign(this, readObjectDesign(v, Units?.small2M, this.modelLengthHint), resolveModelAlias);
         this.setupVehicleControls();
+        this.followCamera = v.followCamera;
         this.instanceRotation = {pan: 0, tilt: 0, roll: 0, ...v.instanceRotation};
         this.rotationControls = [];
         for (const [key, label, direction] of [
@@ -1081,6 +1083,7 @@ ${trackPlacemark}    </Document>
             displayName: this.displayName,
             color: this.color,
             objectDesign: this.getObjectDesign(),
+            ...(this.followCamera !== undefined ? {followCamera: this.followCamera} : {}),
             ...(this.hasInstanceRotation ? {instanceRotation: {...this.instanceRotation}} : {}),
             // Only once a flock has been used, so an object that never was one saves
             // exactly as it did before.
@@ -1091,6 +1094,7 @@ ${trackPlacemark}    </Document>
 
     modDeserialize(v) {
         super.modDeserialize(v)
+        this.followCamera = v.followCamera;
         Object.assign(this.instanceRotation, {pan: 0, tilt: 0, roll: 0}, v.instanceRotation);
         const design = readObjectDesign(v, Units?.small2M, this.modelLengthHint);
         // Not linked: the track restores its own saved name. A name that the user never
@@ -1503,7 +1507,7 @@ ${trackPlacemark}    </Document>
 
     destroyObject() {
         this.updateModelSkinning = undefined;
-        this._opticalHead = undefined;
+        this.cameraMount = undefined;
         this.installedModel = undefined;
         this._vehicleSpinParts = [];
         this._exhaustMotion = undefined;
@@ -1587,19 +1591,7 @@ ${trackPlacemark}    </Document>
         } else if (target) {
             target.updateMatrixWorld(true);
         }
-        // A stabilized optical head follows the Look axis independently of
-        // aircraft attitude. Use the final parent transform for this view.
-        if (this._opticalHead && this.model) {
-            const pitch = this._opticalHead, yaw = pitch.parent;
-            const camera = NodeMan.get("lookCamera", false)?.camera;
-            if (camera && yaw?.parent) {
-                const direction = camera.getWorldDirection(new Vector3());
-                direction.transformDirection(yaw.parent.matrixWorld.clone().invert());
-                yaw.rotation.y = Math.atan2(direction.x, direction.z);
-                pitch.rotation.x = -Math.atan2(direction.y, Math.hypot(direction.x, direction.z));
-                yaw.updateMatrixWorld(true);
-            }
-        }
+        if (this.cameraMount) updateObjectCamera(this);
         this.updateModelSkinning?.();
 
         if (this.solarSurface) this.updateSolarSurface(view);
@@ -1861,6 +1853,7 @@ ${trackPlacemark}    </Document>
 
     dispose() {
         this._vehicleDisposed = true;
+        if (this.onLookCameraSelected) EventManager.removeEventListener("lookCameraSelected", this.onLookCameraSelected);
         this.currentModel = undefined;
         this._vehicleDialog?.dispose();
         this.cleanUpReflectionAnalysis();

@@ -1,27 +1,18 @@
 // The physical aperture, the display centre and the point between the
 // operator's feet are three different places. Keep them in one local frame.
-import {Matrix4, Quaternion, Vector3} from "three";
+import {Quaternion, Vector3} from "three";
+import {phoneOrientation} from "../PhoneOrientation";
 import {NodeMan} from "../Globals";
 import {getLocalUpVector} from "../SphericalMath";
 import {phoneDimensions} from "../../tools/vehicles/personRig.js";
 import {lerp, smooth} from "./ScriptMath";
 
-const flip = new Quaternion().setFromAxisAngle(new Vector3(0,1,0),Math.PI);
 export const phoneNode = id => NodeMan.get(id === "look" ? "lookCamera" : id,false)?.camera;
 
 export function phoneFrame(camera, options={}, elapsed=0) {
     const lens = camera.position.clone();
     const up = getLocalUpVector(lens);
-    const forward = new Vector3(0,0,-1).applyQuaternion(camera.quaternion);
-    const cameraUp = new Vector3(0,1,0).applyQuaternion(camera.quaternion);
-    const heading = forward.clone().projectOnPlane(up);
-    // When the lens points vertically the top/bottom of the screen
-    // determines the operator's heading.
-    if (heading.lengthSq() < 1e-9) heading.copy(cameraUp).multiplyScalar(forward.dot(up)>0?-1:1);
-    heading.normalize();
-    const left = new Vector3().crossVectors(up,heading).normalize();
-    const body = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(left,up,heading));
-    const relative = body.clone().invert().multiply(camera.quaternion).multiply(flip);
+    const {forward, cameraUp, heading, left, body, relative} = phoneOrientation(camera.quaternion, up);
     const raise = options.raise;
     if (raise) relative.slerpQuaternions(new Quaternion(),relative.clone(),smooth((elapsed-raise[0])/(raise[1]-raise[0])));
     const rotation = body.clone().multiply(relative);

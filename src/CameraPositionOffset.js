@@ -33,6 +33,16 @@ function hasLevelOffsets(track) {
     return !!lock && isAGLLockActive(lock) && !isRoadTrackActive(lock);
 }
 
+// Project a physical displacement onto the same axes used to place the camera.
+export function cameraOffsetsFromDisplacement(delta, track, frame, aircraftBasis) {
+    const {right, up, forward} = aircraftBasis ?? getTrackPositionBasis(track, frame, track.p(frame), hasLevelOffsets(track));
+    return {
+        positionOffsetX: delta.dot(right),
+        positionOffsetY: delta.dot(up),
+        positionOffsetZ: delta.dot(forward),
+    };
+}
+
 export function offsetCameraPosition(position, track, frame, x = 0, y = 0, z = 0) {
     if (x === 0 && y === 0 && z === 0) return position;
     const {right, up, forward} = getTrackPositionBasis(track, frame, position, hasLevelOffsets(track));

@@ -17,6 +17,8 @@ import {refreshPowerLinks, syncPowerLinkFolder} from "../PowerObjectLinkControls
 import {par} from "../par";
 import {addFixtureControls} from "../procedural/FixtureControls";
 import {bindControllerUndo} from "../ControllerUndo";
+import {modelCameraMount} from "../ObjectCameraMount";
+import {syncObjectCameraControls} from "../ObjectCameraControls";
 
 export const proceduralObjectMethods = {
     setupVehicleControls() {
@@ -56,6 +58,7 @@ export const proceduralObjectMethods = {
         }
         this.vehicleControls.freeze.show(source?.mode === "procedural");
         this.vehicleControls.retry.show(!!this._vehicleLoadFailed && this.modelOrGeometry === "model");
+        syncObjectCameraControls(this);
     },
 
     async openVehicleDesigner(edit) {
@@ -157,9 +160,9 @@ export const proceduralObjectMethods = {
                 } catch (error) {console.warn("Ignoring invalid embedded vehicle recipe",error);}
             }
         }
+        const file = this.currentModel?.file;
+        this.cameraMount = modelCameraMount(asset, this.proceduralModel?.recipe, FileManager?.list?.[file]?.filename ?? file);
         this._vehicleSpinParts = collectVehicleSpinners(this.model);
-        const yaw = this.model.getObjectByName("Camera azimuth");
-        this._opticalHead = yaw?.userData.followLookCamera ? yaw.getObjectByName("Camera elevation") : undefined;
         this._exhaustMotion = createExhaustMotion(this.model, position => ({
             point: getVisiblePointBelow(position), up: getLocalUpVector(position),
         }));

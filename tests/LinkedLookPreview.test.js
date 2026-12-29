@@ -9,6 +9,10 @@ import {getRightSidebarMenuIndex, hideRightSidebar} from "../src/PageStructure";
 import {CameraAircraft} from "../src/CameraAircraft";
 import {CNodeCamera} from "../src/nodes/CNodeCamera";
 import {CNodeCameraState} from "../src/nodes/CNodeCameraState";
+import {Group, Vector3} from "three";
+import {syncObjectCameraControls, updateObjectCamera} from "../src/ObjectCameraControls";
+import {EventManager} from "../src/CEventManager";
+import {undoManager} from "../src/UndoManager";
 import {extraCSS} from "../src/extra.css";
 import {stripComments} from "../src/utils";
 
@@ -18,7 +22,8 @@ global.ResizeObserver ??= class { observe() {} disconnect() {} };
 jest.mock("stats.js", () => jest.fn());
 jest.mock("../src/Globals", () => ({
     ...jest.requireActual("../src/Globals"),
-    NodeMan: {get: jest.fn(), add: jest.fn()}, guiMenus: {}, markSitchDirty: jest.fn(), setRenderOne: jest.fn(),
+    NodeMan: {get: jest.fn(), add: jest.fn()}, guiMenus: {}, Sit: {lat: 0, lon: 0},
+    markSitchDirty: jest.fn(), setRenderOne: jest.fn(),
 }));
 jest.mock("../src/ViewUIBarMenus", () => ({viewMenuKey: (id, slot) => `view:${id}:${slot}`}));
 jest.mock("../src/CameraFOVControls", () => ({updateCameraFOVControls: jest.fn()}));
@@ -104,6 +109,73 @@ describe("Camera submenus", () => {
         bar.destroy();
         hideRightSidebar();
         style.remove();
+    });
+
+    test("the mirrored lens button follows camera selection and undo stays with the camera edited", () => {
+        const folder = bar.addFolder("Camera Object");
+        folder.add({follow: false}, "follow").name("Follow Camera Here");
+        const group = new Group(), phone = new Group(), lens = new Group();
+        group.add(phone);
+        phone.add(lens);
+        phone.name = "Phone";
+        lens.name = "Lens";
+        phone.position.set(0.01, 1.7, 0.4);
+        lens.position.set(0.01, 0.05, 0.01);
+        const aim = jest.fn();
+        const model = {};
+        const sourceTrack = {frames: 1, p: () => new Vector3(6378137, 0, 0)};
+        group.position.set(6378137.1, 0, 0);
+        group.up.set(1, 0, 0);
+        group.lookAt(6378137.1, 0, 1);
+        const object = nodes.cameraObject = {id: "cameraObject", gui: folder, group, modelOrGeometry: "model", installedModel: model, currentModel: model,
+            inputs: {track: sourceTrack}, cameraMount: {anchor: lens, aim}, baseScale: 1, _viewScale: 1};
+        syncObjectCameraControls(object);
+        const panel = bar.createStandaloneMenu("Camera Object", 0, 0, false, false, "object");
+        panel.mirrorFolderFrom(folder);
+        const button = panel.controllers.find(row => row.property === "applyCameraOffset");
+        const follow = panel.controllers.find(row => row.property === "followCamera");
+        try {
+            expect(button._name).toBe("Apply Camera Offset to Camera 1");
+            const second = nodes.lookCamera2 = system.addCamera();
+            Object.assign(second, {getPositionTrack: () => sourceTrack, recalculateCascade: jest.fn(),
+                positionOffsetY: 3, ptz: {az: 30, el: 15, fov: 60}});
+            expect(button._name).toBe("Apply Camera Offset to Camera 2");
+            button.$button.click();
+            expect(second.positionOffsetX).toBeCloseTo(-0.02);
+            expect(second.positionOffsetY).toBeCloseTo(1.85);
+            expect(second.positionOffsetZ).toBeCloseTo(0.41);
+            expect(second.ptz).toEqual({az: 30, el: 15, fov: 60});
+            expect(primary.positionOffsetY).toBe(0);
+            system.selected = primary.id;
+            system.showCamera();
+            expect(button._name).toBe("Apply Camera Offset to Camera 1");
+            expect(undoManager.undo()).toBe(true);
+            expect(second.positionOffsetY).toBe(3);
+            expect(undoManager.redo()).toBe(true);
+            expect(second.positionOffsetY).toBeCloseTo(1.85);
+            expect(second.recalculateCascade).toHaveBeenCalledTimes(3);
+            expect(follow.getValue()).toBe(false);
+            follow.$input.click();
+            updateObjectCamera(object);
+            expect(aim).toHaveBeenCalledWith(primary.camera);
+            system.selected = second.id;
+            system.showCamera();
+            updateObjectCamera(object);
+            expect(aim).toHaveBeenLastCalledWith(second.camera);
+            expect(undoManager.undo()).toBe(true);
+            updateObjectCamera(object);
+            expect(aim).toHaveBeenLastCalledWith(null);
+            expect(undoManager.redo()).toBe(true);
+            expect(follow.getValue()).toBe(true);
+            object.currentModel = {};
+            syncObjectCameraControls(object);
+            expect(button._hidden).toBe(true);
+            expect(follow._hidden).toBe(true);
+        } finally {
+            EventManager.removeEventListener("lookCameraSelected", object.onLookCameraSelected);
+            panel.destroy();
+            undoManager.clear();
+        }
     });
 
     test("relinking equal-size videos refreshes cached size and both tracks with the new lens", () => {

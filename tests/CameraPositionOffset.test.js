@@ -1,5 +1,5 @@
 import {PerspectiveCamera, Vector3} from "three";
-import {getTrackPositionBasis, offsetCameraPosition} from "../src/CameraPositionOffset";
+import {cameraOffsetsFromDisplacement, getTrackPositionBasis, offsetCameraPosition} from "../src/CameraPositionOffset";
 import {CNodeControllerAzElZoom} from "../src/nodes/CNodeControllerPTZUI";
 import {CNodeControllerTrackPosition, CNodeControllerTrackToTrack} from "../src/nodes/CNodeControllerVarious";
 import {getLocalUpVector} from "../src/SphericalMath";
@@ -46,6 +46,12 @@ test("cabin axes follow a climbing path and offsets do not move its source", () 
     expect(offset.dot(basis.forward)).toBeCloseTo(0.5, 8);
     expect(p).toEqual(original);
     expect(basis.forward.dot(getLocalUpVector(p))).toBeGreaterThan(0.09);
+});
+
+test.each([true, false])("a model offset round-trips on a sloping track with Road Track %s", roadTrack => {
+    const track = road(.3, roadTrack), p = track.p(42), delta = new Vector3(1.75, 0.01, 0.44);
+    const {positionOffsetX: x, positionOffsetY: y, positionOffsetZ: z} = cameraOffsetsFromDisplacement(delta, track, 42);
+    expect(offsetCameraPosition(p, track, 42, x, y, z).sub(p).distanceTo(delta)).toBeLessThan(1e-8);
 });
 
 test("stopped endpoints and a single fixed position produce stable finite cabin axes", () => {
