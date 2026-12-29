@@ -1068,6 +1068,75 @@ It is the report above, with these differences:
   video. They can differ from the frame times of the loaded video by a microsecond.
 - **Frames paired to a record** is the **Frame Pair** column of the table.
 
+## MISB Pointing Review
+
+Choose **File → File Analysis → MISB Pointing Review...** to inspect recordings without changing
+the current sitch. Drop one or more `.ts`, `.mts`, `.m2ts` or `.klv` files into the window,
+or use **Add folder** to include subfolders. Files are read locally. Each camera metadata stream
+has a numbered row. The PID identifies the stream within the file.
+
+### Compare cameras
+
+**UTC sync** puts every clip on the clock from MISB tag 2. With overlapping recordings the review
+opens near the middle of the longest interval with the most overlapping clips. The **N-way overlap**
+button returns there. Cameras that were off at the selected time have blank views. **Align starts**
+compares elapsed time instead. Use it to compare separate recordings of a similar maneuver.
+
+- **Compare** shows up to four streams at a time. Select a row to see its group or use **Focus**
+  to enlarge one view. Click or drag along the graphs to scrub. Left and right arrows step through
+  the selected stream at the interval you choose. Each view shows the UTC of its nearest sample.
+- **Angles first** combines platform heading, pitch and roll with sensor azimuth, elevation and
+  roll. It falls back to the direction from the sensor to the frame center when angles are
+  incomplete. **Frame center only** requires center elevation or ellipsoid height. The white
+  cross is the optical axis. The amber square shows the ground center projected using the angles.
+- **Axes difference** measures the angle between those two directions. **Pointing rate** measures
+  the change in direction per second, including the effect of platform motion. A red band marks
+  missing pointing. Gaps in time break the graph. **Shared scale** gives all rows the same vertical
+  scale. Hover over a graph for its scale. Select a peak in the side panel to inspect that sample.
+
+### Reconstruct a balloon in 3D
+
+Drop overlapping recordings of the same bright or dark spot from different cameras. Click
+**Track balloon** and inspect the green measurements. **Add to sitch** imports each
+continuous 3D interval as a separate track. See the [3D reconstruction walkthrough](PointTrack.md#reconstruct-a-balloon-in-3d)
+for timing requirements, manual corrections and validation against recorded truth.
+
+### Measure an object away from center
+
+1. Clear **Show reference** to make an independent measurement. Zoom with the mouse wheel over
+   the object. Click the object to mark its position in green. Click again to correct the mark.
+   The **Axis** and **Seen** readouts give the camera and object directions in degrees clockwise
+   from true north and degrees above the local horizon. A direction alone gives no range.
+2. Step forward and mark the object again. **Join marks** optionally interpolates positions in the
+   image between clicks within the selected time limit. A dashed green square indicates an
+   interpolated position. Use short intervals when the view moves or zooms. **Follow marks**
+   centers a magnified view on each available observation.
+3. Enable **Show reference** to compare. A cyan ring and one-second trail show where the reference
+   projects. **Follow reference** magnifies that part of each frame. Orange bands indicate a
+   projection outside the frame. Click an event to inspect it. An out-of-frame projection alone
+   cannot establish whether an object was visible.
+4. **Export CSV** saves one row per timestamped record, with clip numbers in place of filenames.
+   X and Y are fractions of the full width and height from the image center, positive right and
+   down. Error is the distance in decoded image pixels. The RMS includes joined observations.
+   The CSV identifies the active measurement and saves the raw automatic and manual points
+   separately, even when manual corrections are off. Hiding the reference omits its values
+   and errors from the export. Export before closing to keep a copy of the marks.
+
+### What the measurements assume
+
+- A separate Sitrec truth stream pairs by exact timestamp in the same program. Otherwise the
+  reference comes from tags 40–42. Treat those as estimates unless the source establishes truth.
+  The review identifies labeled BotBench synthetic target positions as truth.
+- Positions use WGS84 and EGM96. Image projection assumes a rectilinear lens and both fields of
+  view. Frame-center pointing assumes a level image. At nadir a ground point alone gives no
+  image orientation. Missing sensor roll defaults to zero. Angular offsets can remain available
+  when the pixel projection is unknown.
+- The picture uses local H.264 decoding on supported browsers, with one timestamped access unit
+  per PES and seekable key frames. **PTS** pairs the nearest video timestamp with the metadata
+  timestamp on the same transport clock. **Approx. start sync** uses elapsed time from the first
+  metadata sample when metadata PTS is absent. Check synchronization before measuring.
+  A diagram replaces unavailable video. Only decoded frames accept marks.
+
 ---
 
 ## See also

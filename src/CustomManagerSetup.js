@@ -1712,6 +1712,17 @@ export const setupMethods = {
                 .listen();
         }
 
+        guiMenus.contents.add({compareTracks: async () => {
+            const generation = Globals.loadGeneration;
+            try {
+                const {openTrackComparison} = await import("./analysis/TrackComparisonUI");
+                if (Globals.loadGeneration === generation) openTrackComparison();
+            } catch (error) {
+                showError("Could not open track comparison. " + error.message);
+            }
+        }}, "compareTracks").name("Compare Tracks…").moveToFirst()
+            .tooltip("Compare two tracks at matching sitch frames and inspect their separation in 3D.");
+
         guiMenus.contents.add(this, "filterTracks")
             .name(t("custom.showHide.filterTracks.label"))
             .moveToFirst()

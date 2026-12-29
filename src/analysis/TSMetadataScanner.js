@@ -96,7 +96,7 @@ export async function detectTransportStreamLayout(fileLike) {
     };
 }
 
-function parseTsHeader(packet) {
+export function parseTsHeader(packet) {
     if (!packet || packet.length < TS_PACKET_SIZE || packet[0] !== TS_SYNC_BYTE) {
         return null;
     }
@@ -382,7 +382,7 @@ export async function probeTransportStreamFile(fileLike, options = {}) {
     return {...analysis, layout};
 }
 
-function parsePesStart(packet, payloadStart) {
+export function parsePesStart(packet, payloadStart) {
     if (payloadStart + 9 > TS_PACKET_SIZE) {
         return {pesHeaderSkip: 0, ptsUs: null, hasPesStart: false, streamId: null};
     }
@@ -473,7 +473,7 @@ export async function scanTransportStreamForMetadata(fileLike, options = {}) {
         }
     }
 
-    const packetCount = await scanTransportPackets(fileLike, probe.layout, (packet) => {
+    const packetCount = await scanTransportPackets(fileLike, probe.layout, (packet, fileOffset) => {
         const header = parseTsHeader(packet);
         if (!header || !streamsByPid.has(header.pid)) return;
         const stats = pidStats.get(header.pid);
@@ -507,10 +507,13 @@ export async function scanTransportStreamForMetadata(fileLike, options = {}) {
         }
 
         if (pesPtsUs !== null) {
-            streamInfo.pesEntries.push({
-                offset: streamAccLen.get(header.pid) || 0,
-                ptsUs: pesPtsUs,
-            });
+            const entry = {offset: streamAccLen.get(header.pid) || 0, ptsUs: pesPtsUs};
+            streamInfo.pesEntries.push(entry);
+            // Optional seek index without retaining the video payload.
+            if (options.indexVideo && isVideoStream(streamInfo)) {
+                entry.fileOffset = fileOffset;
+                entry.randomAccess = !!((header.adaptationFieldControl & 2) && packet[4] && (packet[5] & 0x40));
+            }
         }
 
         if (payloadStart >= TS_PACKET_SIZE) return;

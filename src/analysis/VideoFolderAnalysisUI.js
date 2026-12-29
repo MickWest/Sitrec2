@@ -902,6 +902,13 @@ export function addFileAnalysisMenu() {
         .name("Analyze Video FMV Data...")
         .tooltip("Open the Analyze Video FMV Data window. It scans video and KLV files, without loading them into the sitch, and summarizes the timing of their MISB metadata. The View button of a file opens its MISB Timing Analysis report.\nFMV: full-motion video. MISB: Motion Imagery Standards Board.\nDrag in files or a folder, or choose them.")
         .perm();
+    fileAnalysisFolder.add({pointingReview: async () => {
+        const {openPointingReview} = await import("./PointingReviewUI");
+        openPointingReview();
+    }}, "pointingReview")
+        .name("MISB Pointing Review...")
+        .tooltip("Compare camera angles and frame centers across recorded TS files. Inspect synchronized frames and check observations against a reference track.")
+        .perm();
     addBotBenchMenu(fileAnalysisFolder);
     addResultChartsMenu(fileAnalysisFolder);
     addTrackBrowserMenu(fileAnalysisFolder);

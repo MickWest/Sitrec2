@@ -826,3 +826,138 @@ test("a tracking run records the changed samples once and preserves prior manual
     expect(undoManager.redo()).toBe(true);
     expect([...t.trackedPositions].sort()).toEqual(after.sort());
 });
+
+function spotTracker(method = "autoPoint") {
+    const dark = method === "autoDarkPoint";
+    const gray = value => Array(3).fill(dark ? 255 - value : value);
+    const {AutoPointTracker} = require("../src/PointTrackAuto");
+    const pixels = new Map();
+    const background = gray(70);
+    const {t, image} = pixelTracker(background, pixels);
+    const spot = (x, level = 226) => {
+        for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) {
+            if (dx * dx + dy * dy <= 9) pixels.set([x + dx, 100 + dy].join(","), gray(level));
+        }
+    };
+    t.autoPoint = new AutoPointTracker({dark});
+    t.trackingMethod = method;
+    t.videoView.videoData.getImage = () => image;
+    t.trackedPositions.set(0, {x: 1000, y: 500});
+    return {t, pixels, spot, gray, setBackground: level => background.fill(gray(level)[0])};
+}
+
+test.each(["autoPoint", "autoDarkPoint"])("%s keeps gaps, rejects a crosshair and confirms a displaced return", method => {
+    const {t, spot, gray, pixels} = spotTracker(method);
+    spot(101);
+    t.trackFrame(1);
+    expect(t.trackedPositions.get(1)).toEqual({x: 1010, y: 500});
+    pixels.clear();
+    for (let i = 90; i < 110; i++) pixels.set([i, 100].join(","), gray(255));
+    t.trackFrame(2);
+    expect(t.trackedPositions.has(2)).toBe(false);
+    spot(130);
+    t.trackFrame(3);
+    expect(t.trackedPositions.has(3)).toBe(false);
+    t.trackFrame(4);
+    expect(t.trackedPositions.get(4)).toEqual({x: 1300, y: 500});
+});
+
+test.each(["autoPoint", "autoDarkPoint"])("%s rejects a featureless patch at the acquisition intensity", method => {
+    for (const [level, flat] of [[255, 255], [226, 225]]) {
+        const {t, spot, pixels, setBackground} = spotTracker(method);
+        spot(100, level);
+        t.trackFrame(1);
+        expect(t.trackedPositions.get(1)).toEqual({x: 1000, y: 500});
+        pixels.clear();
+        setBackground(flat);
+        t.trackFrame(2);
+        expect(t.trackedPositions.unmeasuredFrames.has(2)).toBe(true);
+    }
+});
+
+test("Auto Bright Spot still follows a spot when its surroundings become brighter", () => {
+    const {t, spot, setBackground} = spotTracker();
+    spot(100);
+    t.trackFrame(1);
+    setBackground(255);
+    t.trackFrame(2);
+    expect(t.trackedPositions.get(2)).toEqual({x: 1000, y: 500});
+});
+
+test.each(["autoPoint", "autoDarkPoint"])("%s ranks visible spots ahead of a nearer masked distractor", method => {
+    const {t, spot} = spotTracker(method);
+    NodeMan.get.mockReturnValue({maskImageData: {}, maskCanvas: {width: 100, height: 100},
+        isPointMasked: (x, y) => Math.abs(x - 50) < 2 && Math.abs(y - 50) < 2});
+    spot(100, 255);
+    spot(115);
+    t.trackFrame(1);
+    expect(t.trackedPositions.get(1)).toEqual({x: 1150, y: 500});
+});
+
+test("a mask edge cannot create a spot on a uniform sky", () => {
+    const {t, spot, pixels, setBackground} = spotTracker();
+    spot(100, 255);
+    t.trackFrame(1);
+    pixels.clear();
+    setBackground(255);
+    NodeMan.get.mockReturnValue({maskImageData: {}, maskCanvas: {width: 200, height: 200},
+        isPointMasked: x => x >= 103});
+    t.trackFrame(2);
+    expect(t.trackedPositions.unmeasuredFrames.has(2)).toBe(true);
+});
+
+test("a manual correction resets the spot velocity and starts a new motion history", () => {
+    const {t, spot} = spotTracker();
+    for (let f = 0; f < 5; f++) t.trackedPositions.set(f, {x: 200, y: 500});
+    t.trackedPositions.set(5, {x: 1600, y: 500});
+    t.manualKeyframes.add(5);
+    t.trackFrame(5);
+    expect(t.predictPosition(6)).toEqual({x: 1600, y: 500});
+    spot(161);
+    t.trackFrame(6);
+    expect(t.trackedPositions.get(6)).toEqual({x: 1610, y: 500});
+    expect(t.predictPosition(7)).toEqual({x: 1620, y: 500});
+});
+
+test("spot reacquisition uses two independent pictures across held frames and restarts after a miss", async () => {
+    const {t, spot, pixels} = spotTracker();
+    const video = t.videoView.videoData;
+    video.isHeldFrame = frame => frame % 2 === 0;
+    const step = frame => t.trackStep(video, frame, () => true);
+    spot(100);
+    await step(1);
+    pixels.clear();
+    for (let f = 2; f <= 10; f++) await step(f);
+    spot(130);
+    await step(11);
+    expect(t.trackedPositions.has(11)).toBe(false);
+    t.trackedPositions.set(12, {x: 999, y: 500});
+    await step(12);
+    expect(t.trackedPositions.unmeasuredFrames.has(12)).toBe(true);
+    expect(t.trackedPositions.has(12)).toBe(false);
+    pixels.clear();
+    await step(13);
+    await step(14);
+    spot(130);
+    await step(15);
+    expect(t.trackedPositions.has(15)).toBe(false);
+    await step(16);
+    await step(17);
+    expect(t.trackedPositions.get(17)).toEqual({x: 1300, y: 500});
+});
+
+test("Auto Bright Spot follows a shrinking white spot and leaves a blank frame empty", () => {
+    const {AutoPointTracker} = require("../src/PointTrackAuto");
+    const pixels = new Map();
+    const {t, image} = pixelTracker([100, 100, 100], pixels);
+    const auto = new AutoPointTracker({centerSearch: true});
+    for (const radius of [2, 1, 0]) {
+        pixels.clear();
+        if (radius) for (let x = -radius; x <= radius; x++) for (let y = -radius; y <= radius; y++) {
+            pixels.set([100 + x, 100 + y].join(","), [255, 255, 255]);
+        }
+        const frame = 2 - radius;
+        const p = auto.measure(t, frame, image, t.predictPosition(frame));
+        expect(p).toEqual(radius ? {x: 100, y: 100} : null);
+    }
+});

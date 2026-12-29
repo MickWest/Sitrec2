@@ -397,12 +397,65 @@ Manual Tracking).
 | **Motion (Background)** | The object is small, or looks like the clutter it crosses: the same brightness, size or texture. Best on the three terrain/sea test clips (see [the table](#which-method-analyse-object-recommends)) |
 | **Template Match** | The object is large and has visible structure, such as a vehicle. Place a user point when it turns on screen |
 | **Optical Flow** | The object is textured and looks much the same through a short run. It follows corners from the first frame of the run, and it reads the whole frame at each step, so it is much slower than Template Match. When it finds no corners to follow, or follows none of them, it leaves the frame without a point instead of repeating the last position |
+| **Auto Bright Spot** | A small, bright, compact object that might disappear and return. The search widens automatically after a miss |
+| **Auto Dark Spot** | The same automatic search and recovery for a dark spot on a lighter background |
 | **Center on Bright** | A bright point on a darker or plain background, such as a light at night or a dot on sky |
 | **Center on Dark** | A dark point on a bright background, such as a distant object against overcast sky |
 | **Center on Color** | The object is distinguished by color rather than brightness |
 | **High Peak** | An isolated bright point, such as a light at night. It finds the peak to a fraction of a pixel, and leaves a frame without a point when the peak is not clear |
 | **Low Peak** | The same for dark points |
 | **SAM2 (Meta)** | Segmentation-based tracking. Local development builds only |
+
+### Auto Bright Spot
+
+Place the cursor on the object in a clear frame. Choose **Auto Bright Spot** for a bright disk
+or **Auto Dark Spot** for a dark one and start tracking. You can skip **Analyse Object**. The method works best with a disk
+roughly 3–8 pixels across in the decoded picture. It runs locally and loads on first use.
+
+The tracker predicts the next position from recent measurements and checks the brightness of
+the core against its surroundings. It also checks for the original brightness when the background
+becomes pale. After a miss it expands the search and eventually looks near the picture center.
+It avoids the outer 10% of the frame during wide searches to reduce false matches on captions.
+A large jump needs confirmation on the next independent image. A held frame cannot confirm
+a jump. Flat backgrounds and unconfirmed frames stay unmeasured.
+
+Similar bright objects can still cause a switch. Review the trail, especially after a gap.
+User points take priority. Use **Template Match** for large textured objects.
+
+### Reconstruct a balloon in 3D
+
+1. Open **File → File Analysis → [MISB Pointing Review](TimeAndSync.md#misb-pointing-review)**.
+   Drop overlapping TS clips of the **same object** from different cameras.
+   Keep **Show reference** off. Use **Angles first** when the cameras can roll.
+2. Select **Auto Bright Spot** or **Auto Dark Spot** and click **Track balloon**. Each camera runs the selected
+   tracker independently, starting near the center. The green line above each graph shows
+   measurements. **Follow marks** magnifies the object. Click a decoded frame to correct a
+   position. **Use manual marks** switches between corrected and automatic measurements.
+   If a video section fails to decode, the review reports the skipped frames and resumes
+   at the next key frame. Other cameras continue tracking.
+3. Inspect **3D intervals**. Click an interval to jump to its start. Hover to see the largest
+   distance from a fitted position to a contributing ray. The fit always uses absolute UTC,
+   even in **Align starts**. It needs video PTS, field of view, platform location and pointing.
+   Samples must agree to half the faster camera interval or 20 ms, whichever is shorter.
+   The fit rejects nearly parallel rays, points behind a camera and large disagreements.
+   Joined marks are excluded. Gaps split the result into separate tracks of at least two points.
+4. Optionally enable **Show reference**. The 3D RMS compares the completed fit with one
+   recorded position per matching UTC. The tracker and fit use neither target coordinates
+   nor slant range. Timestamps alone cannot establish that clips show the same object.
+5. Click **Add to sitch** to import timed tracks with altitude in metres above mean sea level.
+   A fresh sitch takes the time span of the reconstruction. An established sitch keeps its
+   timeline. Undo removes the imported intervals together. Save the sitch to keep them.
+
+With **Show reference** on, **Add & compare truth** appears when a single labeled truth
+series covers the full reconstruction without gaps or conflicting positions. Choose it
+instead of **Add to sitch** to import both and open [Compare Tracks](Tracks.md#compare-tracks).
+If you already added the reconstruction, **Add truth & compare** adds only the reference.
+For an ordinary recorded target the button says **Add & compare target**. These coordinates
+may be estimates. Verify their source before treating the difference as a measurement error.
+All reconstructed intervals are on A and the recorded reference is on B. Click **Overview** to
+frame both paths. Reopen **MISB Pointing Review** from the menu to return to your marks.
+The review compares exact UTC matches. Compare Tracks samples the current sitch timeline,
+so its frame count and RMS can differ.
 
 ### How Motion (Background) works
 
