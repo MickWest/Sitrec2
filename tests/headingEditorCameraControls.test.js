@@ -151,3 +151,22 @@ test("wheel zoom cannot cross the near plane of a picked track", () => {
     controls.zoomBy(1, true);
     expect(controls.camera.position.z).toBeGreaterThan(101.1);
 });
+
+test.each([4, 20])("a drag starting %d degrees below the horizon stays under the pointer through the horizon", angle => {
+    const camera = controls.view.camera = controls.camera = new PerspectiveCamera(60, 1, 1, 1e6);
+    camera.up.set(0, 0, 1);
+    camera.position.set(0, 0, 1000);
+    const radians = angle * Math.PI / 180;
+    controls.target = new Vector3(0, 1000 * Math.cos(radians), 1000 * (1 - Math.sin(radians)));
+    camera.lookAt(controls.target);
+    camera.updateMatrixWorld();
+    const plane = controls.pickedDragPlane();
+    for (let y = 99; y >= 20; --y) {
+        const previous = camera.position.clone();
+        controls.mouseEnd.set(100, y);
+        controls.dragOnPickedPlane(plane);
+        controls.mouseStart.copy(controls.mouseEnd);
+        expect(camera.position.distanceTo(previous)).toBeLessThan(75);
+        expect(controls.target.clone().project(camera).y).toBeCloseTo(1 - y / 100, 6);
+    }
+});

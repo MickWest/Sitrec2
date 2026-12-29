@@ -3,6 +3,7 @@
  */
 
 import {CGuiMenuBar} from '../src/lil-gui-extras';
+import {getInteractionRouter} from '../src/InteractionRouter';
 import {addMenuToRightSidebar, getRightSidebar, hideLeftSidebar, hideRightSidebar} from '../src/PageStructure';
 
 // Polyfill PointerEvent for jsdom environment
@@ -995,6 +996,67 @@ describe('CGuiMenuBar panel slots', () => {
         expect(track1.domElement.isConnected).toBe(false);
         expect(object.domElement.isConnected).toBe(true);
         expect(menuBar.activePersistentMenu).toBe(track2);
+    });
+
+    test("a right-click on another GUI closes only the outside popup, even immediately after opening", () => {
+        const editor = panel("Track", "track");
+        const popup = menuBar.createStandaloneMenu("Point", 10, 10, true, true);
+        const rightClick = target => target.dispatchEvent(new MouseEvent("contextmenu", {button: 2, bubbles: true}));
+        rightClick(editor.$title);
+        expect(menuBar.activeContextMenu).toBeNull();
+        expect(popup.domElement.isConnected).toBe(false);
+        expect(menuBar.activePersistentMenu).toBe(editor);
+        const other = menuBar.addFolder("Other");
+        other.$title.addEventListener("contextmenu", e => e.stopPropagation());
+        rightClick(other.$title);
+        expect(menuBar.activePersistentMenu).toBeNull();
+    });
+
+    test("a confirmed right-click closes the old menu before routing and leaves its replacement open", () => {
+        const canvas = document.body.appendChild(document.createElement("canvas"));
+        const router = getInteractionRouter(document);
+        const previous = menuBar.createStandaloneMenu("Ground", 5, 5, true);
+        const open = jest.fn(e => {
+            expect(menuBar.activeContextMenu).toBeNull();
+            expect(menuBar.dismissedContextMenus.get(e)).toEqual([previous]);
+            panel("Track", "track");
+        });
+        router.register({id: "view", hitTest: () => ({kind: "drag"}), contextMenu: open});
+        const send = (type, x = 50) => canvas.dispatchEvent(new PointerEvent(type, {
+            bubbles: true, button: 2, buttons: type === "pointerup" ? 0 : 2, clientX: x,
+        }));
+        try {
+            send("pointerdown");
+            send("contextmenu");
+            send("pointermove", 100);
+            send("pointerup");
+            expect(menuBar.activeContextMenu).toBe(previous);
+            send("pointerdown");
+            send("contextmenu");
+            send("pointerup");
+            send("contextmenu");
+            expect(open).toHaveBeenCalledTimes(1);
+            expect(menuBar.activePersistentMenu._panelSlot).toBe("track");
+            menuBar.activePersistentMenu.destroy();
+        } finally {
+            router.dispose();
+        }
+    });
+
+    test("a persistent popup can opt into right-click dismissal and still allow left clicks", () => {
+        const video = panel("Video Adjustments");
+        video.dismissOnOutsideRightClick = () => video.destroy();
+        const cleanup = jest.spyOn(video, "destroy");
+        const rightClick = target => target.dispatchEvent(new MouseEvent("contextmenu", {button: 2, bubbles: true}));
+        document.body.click();
+        rightClick(video.$title);
+        expect(cleanup).not.toHaveBeenCalled();
+        rightClick(document.body);
+        expect(cleanup).toHaveBeenCalledTimes(1);
+        const tool = panel("Unrelated tool");
+        rightClick(document.body);
+        expect(menuBar.activePersistentMenu).toBe(tool);
+        tool.destroy();
     });
 
     test('a persistent menu without a slot replaces every panel, as before', () => {

@@ -1545,10 +1545,12 @@ export class CNodeVideoView extends CNodeViewCanvas2D {
                 // The folder title is localized. Use the same source as the histogram.
                 const adjFolder = guiVideoEffectsFolder;
                 if (!Globals.menuBar || !guiMenus.video?.folders.includes(adjFolder) || !CustomManager) return;
+                if (Globals.menuBar.dismissedContextMenus?.has(e)) return;
                 const menu = Globals.menuBar.createStandaloneMenu(
                     adjFolder._title, e.clientX, e.clientY, false
                 );
                 if (!menu) return;
+                menu.dismissOnOutsideRightClick = () => menu.destroy();
                 if (menu._escapeKeyHandler) {
                     document.removeEventListener('keydown', menu._escapeKeyHandler);
                     menu._escapeKeyHandler = null;

@@ -25,9 +25,9 @@ import * as LAYER from "./LayerMasks";
 // intersectObject and ~0.06 ms through this walk. The BVH rejects a hidden tile
 // about as fast as the traversal skips it, so pruning pays for itself in the
 // answer, not the clock.
-export function intersectDisplayed(object, raycaster) {
+export function intersectDisplayed(object, raycaster, skipSubtree) {
     const intersects = [];
-    gatherDisplayed(object, raycaster, intersects);
+    gatherDisplayed(object, raycaster, intersects, skipSubtree);
     intersects.sort((a, b) => a.distance - b.distance);
     return intersects;
 }
@@ -48,14 +48,14 @@ export function intersectDisplayed(object, raycaster) {
 // InstancedMesh / BatchedMesh are Meshes, so isMesh would be enough today —
 // but a leaf with geometry is the property that actually matters here, and
 // there is no container in the tiles tree that has one.
-function gatherDisplayed(object, raycaster, intersects) {
-    if (object.visible === false) return;
+function gatherDisplayed(object, raycaster, intersects, skipSubtree) {
+    if (object.visible === false || skipSubtree?.(object)) return;
     if (object.geometry !== undefined && object.layers.test(raycaster.layers)) {
         object.raycast(raycaster, intersects);
     }
     const children = object.children;
     for (let i = 0; i < children.length; i++) {
-        gatherDisplayed(children[i], raycaster, intersects);
+        gatherDisplayed(children[i], raycaster, intersects, skipSubtree);
     }
 }
 

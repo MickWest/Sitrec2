@@ -1142,6 +1142,7 @@ export const menuMethods = {
         const buildingName = building.name || building.buildingID;
         const standaloneMenu = Globals.menuBar.createStandaloneMenu(`Edit: ${buildingName}`, mouseX, mouseY);
         this.buildingEditMenu = standaloneMenu;
+        standaloneMenu.dismissOnOutsideRightClick = () => building.setEditMode(false);
         
         this.setupDynamicMirroring(building.guiFolder, standaloneMenu);
         
@@ -1188,6 +1189,7 @@ export const menuMethods = {
         const cloudsName = clouds.name || clouds.cloudsID;
         const standaloneMenu = Globals.menuBar.createStandaloneMenu(`Edit: ${cloudsName}`, mouseX, mouseY);
         this.cloudsEditMenu = standaloneMenu;
+        standaloneMenu.dismissOnOutsideRightClick = () => clouds.setEditMode(false);
         
         this.setupDynamicMirroring(clouds.guiFolder, standaloneMenu);
         
@@ -1233,6 +1235,7 @@ export const menuMethods = {
         const overlayName = overlay.name || overlay.overlayID;
         const standaloneMenu = Globals.menuBar.createStandaloneMenu(`Edit: ${overlayName}`, mouseX, mouseY);
         this.overlayEditMenu = standaloneMenu;
+        standaloneMenu.dismissOnOutsideRightClick = () => overlay.setEditMode(false);
         
         this.setupDynamicMirroring(overlay.guiFolder, standaloneMenu);
         

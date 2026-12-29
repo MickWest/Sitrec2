@@ -22,16 +22,16 @@ const textWidths = {};
 export function setupControlContextMenus() {
     // Consume the browser menu only for a right-click we handled. Intercept it
     // before the document handler in index.js records a native menu as open.
-    let sliderRow;
+    let handledRow;
     window.addEventListener("contextmenu", event => {
-        if (sliderRow?.contains(event.target)) {
+        if (handledRow?.contains(event.target)) {
             event.preventDefault();
             event.stopPropagation();
         }
-        sliderRow = null;
+        handledRow = null;
     }, true);
     document.addEventListener("mousedown", event => {
-        sliderRow = null;
+        handledRow = null;
         if (event.button !== 2 || !Globals.menuBar) return;
         const anchor = event.target.closest?.(".controller, .lil-folder-toggle, .native-control");
         const controller = anchor?._sitrecController;
@@ -45,7 +45,10 @@ export function setupControlContextMenus() {
         if (!slider && !["boolean", "number"].includes(target.kind)) return;
         event.preventDefault();
         event.stopPropagation();
-        if (slider) sliderRow = anchor;
+        // Settings open on press, before the browser sends contextmenu.
+        // Close the previous popup now and keep the new one through release.
+        handledRow = anchor;
+        Globals.menuBar.dismissOutsideMenus?.(event);
         openControlSettingsMenu(controller, anchor, slider, target);
     }, true);
 }
@@ -106,6 +109,7 @@ function openControlSettingsMenu(controller, anchor, slider, target) {
 
     // Store reference to parent GUI so we can close this when the parent is closed/redocked
     menu._parentGUI = controller.parent.root;
+    menu.dismissOnOutsideRightClick = () => menu.destroy();
 
     // Wrap destroy to ensure background is restored regardless of how menu is closed
     const originalDestroy = menu.destroy.bind(menu);

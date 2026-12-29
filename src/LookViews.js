@@ -203,6 +203,7 @@ class LookSystem {
             }
         }
         NodeMan.get("cameraMenu", false)?.setCamera(active.cameraIndex);
+        EventManager.dispatchEvent("lookCameraSelected", active.cameraIndex);
         updateCameraFOVControls();
         setRenderOne(true);
     }

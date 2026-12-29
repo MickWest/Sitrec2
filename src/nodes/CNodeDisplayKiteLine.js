@@ -10,6 +10,7 @@ export class CNodeDisplayKiteLine extends CNode3DGroup {
     constructor(v) {
         v.layers ??= LAYER.MASK_HELPERS;
         super(v);
+        this.group.userData.ignoreContextMenu = true;
         this.input("track");
         this.color = v.color ?? 0xe8e8e8;
         this.line = null;

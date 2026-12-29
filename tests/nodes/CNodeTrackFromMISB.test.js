@@ -180,6 +180,8 @@ describe("CNodeTrackFromMISB timing source selection", () => {
         else expect(display.trackGeometry.instanceCount).toBe(1);
         // Two triangles per wall and two more for the roof.
         expect(display.trackWall.geometry.attributes.position.count).toBe(showCap ? 30 : 6);
+        expect(display.trackWall.userData.ignoreContextMenu).toBe(!showCap);
+        if (display.trackLine) expect(display.trackLine.userData.ignoreContextMenu).toBe(true);
         expect(display.trackLines).toBeDefined();
         display.recalculate();
         expect(display.group.children).toHaveLength(showCap ? 2 : 3);

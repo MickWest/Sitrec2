@@ -250,6 +250,9 @@ test.each([
         expect(drawn.map(d => d.text)).toEqual(elevation < 0 ? [] : ["Jupiter"]);
         camera.position.copy(eye);
         expect(pick()).toBe(elevation < 0 ? undefined : "planet");
+        overlay.nightSky.starsVisibleTo = () => false;
+        expect(pick()).toBeUndefined();
+        expect(camera.position).toEqual(eye);
 
         planet.sprite.visible = false;
         satellite.visible = true;
@@ -263,6 +266,12 @@ test.each([
             overlay.renderSatelliteNames(camera, true);
             expect(satellite.visibleInLook).toBe(visible);
             expect(pick()).toBe(visible ? "satellite" : undefined);
+            view.isLookView = satellite.hiddenInLookView = true;
+            expect(pick()).toBeUndefined();
+            view.isLookView = satellite.hiddenInLookView = false;
+            overlay.nightSky.satellites.showSatellites = false;
+            expect(pick()).toBeUndefined();
+            overlay.nightSky.satellites.showSatellites = true;
         }
     } finally {
         Globals.polarRadius = polar;

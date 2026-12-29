@@ -55,6 +55,11 @@ test.each([false, true])("feature arrow, rendered label and grab target preserve
             expect(grabs[1].x).toBeCloseTo(top[0], 7);
             expect(grabs[1].y).toBeCloseTo(top[1], 7);
         }
+        marker.layerMask = 0;
+        expect(FeatureManager.featureScreenPoints(marker, view)).toEqual([]);
+        marker.layerMask = camera.layers.mask;
+        marker.groupNode.group.layers = {mask: 0};
+        expect(FeatureManager.featureScreenPoints(marker, view)).toEqual([]);
     } finally {
         unregisterLabel3D(marker);
         arrow.mockRestore();

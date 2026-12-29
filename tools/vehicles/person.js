@@ -134,7 +134,8 @@ export function buildPerson(values={}) {
         rig.clear = wide;
         for (const {name,look,surface} of surfaces) poseMesh(rig,body,name,painted(...look),surface);
         Object.assign(rig,device(body,p));
-        posePerson(rig);
+        rig.pose = options => posePerson(rig, options);
+        rig.pose();
         root.updateMatrixWorld(true);
         return {root, rig, propellers:[], lamps:[], stats:{height:p.height}};
     });
