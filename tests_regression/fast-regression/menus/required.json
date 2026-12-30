@@ -2,6 +2,8 @@
   "core": [
     "main-fov",
     "look-display",
+    "file-pointing-review",
+    "compare-tracks",
     "time-seek-both-ways",
     "time-zone-preserves-instant",
     "time-clock-fields",

@@ -13,6 +13,7 @@ export async function behavior(h) {
         const frame = time('Frame in Video'), seconds = time('Time (sec)');
         const start = frame.getValue(), clock = node('dateTimeStart');
         const stamp = clock.dateStart.getTime();
+        const restored = clock.frameToMS(start);
         try {
             h.set(frame, 47);
             near(seconds.getValue(), 47 / Sit.fps, 'Video time after seeking by frame');
@@ -21,9 +22,14 @@ export async function behavior(h) {
             h.set(seconds, 3);
             h.assert(frame.getValue() === Math.round(3 * Sit.fps), 'Seeking by time chose the wrong frame');
             h.assert(time('Paused').getValue(), 'Seeking must pause playback');
+            await h.until(() => clock.dateNow.getTime() === clock.frameToMS(Math.round(3 * Sit.fps)),
+                'Rendered clock did not follow the time seek');
         } finally {
             h.set(frame, start);
-            await h.frames();
+            // Two animation callbacks can both precede the next Sitrec render.
+            await h.until(() => clock.dateNow.getTime() === restored && Date.parse(Sit.nowTime) === restored,
+                'Clock did not return to the initial frame');
+            near(clock.dateStart.getTime(), stamp, 'Seek changed frame zero');
         }
     });
 

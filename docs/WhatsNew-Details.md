@@ -9,6 +9,11 @@ lockstep with docs/WhatsNew.md.
 
 ---
 
+## Version 2.231.1 (2026-12-29)
+
+### Improvements
+- Version 2.231.0 never shipped. Version 2.231.1 is the first release to include the changes described in the 2.231.0 notes below. (d6a5e7ee; `docs/WhatsNew.md`, `docs/WhatsNew-Details.md`)
+
 ## Version 2.231.0 (2026-12-29)
 
 ### New Features

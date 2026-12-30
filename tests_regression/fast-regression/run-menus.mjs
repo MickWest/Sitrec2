@@ -14,10 +14,12 @@ const suites = {
     controls: ['roundtrips','controls']
 };
 const args = process.argv.slice(2);
+// Keep development and signed-build results independent of the initial ship check.
+const early = args.includes('--early');
 const arg = name => args.find(a => a.startsWith('--' + name + '='))?.split('=').slice(1).join('=');
 const base = localBase(arg('base') || process.env.SITREC_REGRESS_BASE);
 const selection = arg('only')?.split(',') ?? Object.keys(suites);
-if (args.some(a => !/^--(only|base)=.+/.test(a)) || selection.some(k => !Object.hasOwn(suites,k)) ||
+if ((early && arg('only')) || args.some(a => a !== '--early' && !/^--(only|base)=.+/.test(a)) || selection.some(k => !Object.hasOwn(suites,k)) ||
     new Set(selection).size !== selection.length) throw Error('Use --only=' + Object.keys(suites).join(',') + ' or --base=<local preview>');
 const output = new URL('./output/', import.meta.url);
 const required = JSON.parse(readFileSync(new URL('./menus/required.json', import.meta.url)));
@@ -89,7 +91,7 @@ try {
     if (s.controls) console.log('Distinct controls in passing cases:', s.controls.inPassingCases,
         'of', s.controls.registered, 'in', Object.keys(s.menus).length, 'menus');
     mkdirSync(output, {recursive: true});
-    const file = new URL('menus.json',output);
+    const file = new URL(early ? 'early-menus.json' : 'menus.json',output);
     writeFileSync(file,JSON.stringify(report,null,2));
     console.log('Elapsed',report.totalMs,'ms. Report:',fileURLToPath(file));
 }

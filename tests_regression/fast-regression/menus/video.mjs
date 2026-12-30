@@ -303,6 +303,17 @@ export async function video(h) {
         try {
             h.assert(tracker?.enabled && tracker.videoView === view && tracker.overlay?.offsetWidth,
                 "Enabling Point Track should show its cursor overlay on Video 1");
+            const method = row("Tracking Method");
+            const previous = method.getValue(), previousMode = tracker.trackingMethod;
+            try {
+                for (const [choice, mode] of [["Auto Bright Spot", "autoPoint"], ["Auto Dark Spot", "autoDarkPoint"]]) {
+                    h.set(method, choice);
+                    h.assert(tracker.trackingMethod === mode, choice + " did not reach the active tracker");
+                }
+            } finally {
+                h.set(method, previous);
+            }
+            h.assert(tracker.trackingMethod === previousMode, "Tracking method did not restore");
             // Restore the field before the next paint. Drawing the motion field
             // would load OpenCV and require multiple frames.
             for (const [label, key, value] of [["Show Motion Field", "showMotionField", true],

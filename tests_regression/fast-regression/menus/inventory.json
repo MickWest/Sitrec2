@@ -345,6 +345,7 @@
     "file › File Analysis": [
       ["Timing Analysis (Current File)...","button","timingAnalysis"],
       ["Analyze Video FMV Data...","button","analyzeVideoFMV"],
+      ["MISB Pointing Review...","button","pointingReview","behavior"],
       ["BOTBench...","button","botBench"],
       ["Result Charts...","button","charts"],
       ["Browse Track Folder...","button","browseTracks"]
@@ -609,7 +610,7 @@
       ["Include Video Readout","check","includeVideoInfo","edit"],
       ["Track Radius","number","trackRadius","edit"],
       ["Search Radius","number","searchRadius","edit"],
-      ["Tracking Method","select","trackingMethod","edit",["Template Match","Optical Flow","Center on Bright","Center on Dark","Center on Color","High Peak","Low Peak","Motion (Background)","SAM2 (Meta)"]],
+      ["Tracking Method","select","trackingMethod","edit",["Template Match","Optical Flow","Auto Bright Spot","Auto Dark Spot","Center on Bright","Center on Dark","Center on Color","High Peak","Low Peak","Motion (Background)","SAM2 (Meta)"]],
       ["Motion Polarity","select","motionPolarity","edit",["Either","Brighter than background","Darker than background"]],
       ["Motion Frame Gap","number","motionGap","edit"],
       ["Motion Parallax Slack","number","motionSlack","edit"],
@@ -1083,6 +1084,7 @@
       ["Sway Period (s)","number","swayPeriod","edit"]
     ],
     "contents": [
+      ["Compare Tracks…","button","compareTracks","behavior"],
       ["Frustum","color","value","conditional"],
       ["Toggle ALL [E]xtend To Ground","button","toggleExtendToGround"],
       ["Extend Tracks to Ground","check","allTracksExtendToGround","edit"],
